@@ -154,6 +154,8 @@ impl Nocta {
         if self.touch.active || self.touch.direct {
             self.touch.active = false;
             self.touch.direct = false;
+            // Liegt der Stift noch auf dem Gerät, gehört der Zeiger trotzdem der Maus, bis er sich rührt
+            self.pen.near = false;
             self.needs_redraw = true;
         }
     }

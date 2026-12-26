@@ -216,7 +216,7 @@ impl Dispatch<zwp_tablet_seat_v2::ZwpTabletSeatV2, ()> for St {
 impl Dispatch<zwp_tablet_tool_v2::ZwpTabletToolV2, ()> for St {
     fn event(
         st: &mut Self,
-        _: &zwp_tablet_tool_v2::ZwpTabletToolV2,
+        tool: &zwp_tablet_tool_v2::ZwpTabletToolV2,
         ev: zwp_tablet_tool_v2::Event,
         _: &(),
         _: &Connection,
@@ -224,7 +224,11 @@ impl Dispatch<zwp_tablet_tool_v2::ZwpTabletToolV2, ()> for St {
     ) {
         use zwp_tablet_tool_v2::Event as E;
         match ev {
-            E::ProximityIn { .. } => st.log.push("pen-in".into()),
+            E::ProximityIn { serial, .. } => {
+                st.log.push("pen-in".into());
+                // Wie Penumbra: zeigt selbst, wo der Stift ist
+                tool.set_cursor(serial, None, 0, 0);
+            }
             E::ProximityOut => st.log.push("pen-out".into()),
             E::Down { .. } => st.log.push("pen-down".into()),
             E::Up => st.log.push("pen-up".into()),
@@ -789,6 +793,34 @@ fn pixel(c: &Compositor, name: &str, x: u32, y: u32) -> [i32; 3] {
     let pm = tiny_skia::Pixmap::load_png(&path).unwrap();
     let p = pm.pixel(x, y).unwrap();
     [p.red() as i32, p.green() as i32, p.blue() as i32]
+}
+
+#[test]
+fn hiding_the_pen_ring_keeps_the_mouse_pointer() {
+    let c = start_env("pen-pointer", &[("NOCTA_HEADLESS_CURSOR", Path::new("1"))]);
+    ipc(&c, json!({"cmd": "pen", "x": 5, "y": 700})); // erst mit einem Stift gibt es das Protokoll
+    ipc(&c, json!({"cmd": "pen", "near": false}));
+    let mut a = App::open(&c, "Zeichnen", "test", (300, 200), Wants { pen: true, ..PLAIN });
+    std::thread::sleep(Duration::from_millis(600));
+    let (x, y) = window(&c, "Zeichnen");
+    let (x, y) = (x + 100.0, y + 100.0);
+    let below = (x as u32 + 2, y as u32 + 8); // im Körper des Pfeils
+    let empty = pixel(&c, "leer.png", below.0, below.1);
+    let mouse = |name: &str| {
+        ipc(&c, json!({"cmd": "pointer", "x": x, "y": y}));
+        pixel(&c, name, below.0, below.1)
+    };
+    assert_ne!(mouse("vorher.png"), empty, "Mauszeiger vor dem Stift");
+    ipc(&c, json!({"cmd": "pen", "x": x, "y": y}));
+    a.take(); // Stift kommt an
+    a.take(); // Wunsch nach „kein Bild“ ist beim Compositor
+    assert_eq!(pixel(&c, "stift.png", below.0, below.1), empty, "Ring trotz eigener Anzeige");
+    // Der Stift liegt noch da, die Hand ist schon an der Maus
+    assert_ne!(mouse("liegt.png"), empty, "Mauszeiger neben dem liegenden Stift");
+    ipc(&c, json!({"cmd": "pen", "x": x, "y": y}));
+    ipc(&c, json!({"cmd": "pen", "near": false}));
+    a.take();
+    assert_ne!(mouse("nachher.png"), empty, "Mauszeiger nach dem Stift");
 }
 
 #[test]

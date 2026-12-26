@@ -26,6 +26,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   KI-PE-078.
 - Nachweis: Tests `software_graphics`, `text_layout` und `office_start` in 64 und 32 Bit. Auf dem echten PC noch ungesehen.
 
+### 2026-12-26 · Mauszeiger bleibt neben dem Stift erhalten (Fehler aus D-174)
+- Zeigerwünsche von Maus und Stift waren im Compositor vertauscht: Blendete ein Programm das Bild am Stift aus (Penumbra), war
+  der Mauszeiger überall weg, und Formen wie Hand oder Textmarke kamen nicht an. Bei Stift und Finger bleibt er verborgen,
+  bis sich Maus oder Touchpad rühren, auch wenn der Stift noch auf dem Gerät liegt.
+- Nachweis: `hiding_the_pen_ring_keeps_the_mouse_pointer` (vorher rot). Am Framework 12 noch ungesehen.
+
 ### 2026-12-26 · Dateien auf dem Desktop (D-169)
 - Symbole aus dem Ordner „Schreibtisch“: auswählen (Rahmen, Strg, Umschalt, Pfeiltasten), umsetzen, in Ordner und
   Fenster ziehen, umbenennen, kopieren, ausschneiden, einfügen, Papierkorb, neuer Ordner, ausblenden.
