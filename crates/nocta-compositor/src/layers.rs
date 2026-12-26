@@ -97,9 +97,10 @@ impl Nocta {
             }
         }
         // Exklusive Tastatur (Launcher, Sperrbildschirm): Fokus an die Fläche, sobald sie sichtbar ist.
+        // Unter den Fenstern nur für die Dateien auf dem Desktop, solange dort ein Name getippt wird.
         let exclusive = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL).is_some_and(|l| {
             l.cached_state().keyboard_interactivity == smithay::wayland::shell::wlr_layer::KeyboardInteractivity::Exclusive
-                && matches!(l.layer(), Layer::Top | Layer::Overlay)
+                && (matches!(l.layer(), Layer::Top | Layer::Overlay) || l.namespace() == "nocta-files")
         });
         // Fläche bleibt offen, braucht die Tastatur aber nicht mehr (Insel klappt zu)
         let released = map

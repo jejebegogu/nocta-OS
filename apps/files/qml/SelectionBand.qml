@@ -1,4 +1,4 @@
-// Auswahlrahmen: im leeren Bereich eines Rasters losziehen und alles darunter markieren (D-163).
+// Auswahlrahmen: im leeren Bereich eines Rasters losziehen und alles darunter markieren (D-168).
 // Gehört als Kind in eine GridView und liegt hinter den Kacheln. Mit Strg kehrt der Rahmen den
 // Zustand der getroffenen Kacheln um, mit Umschalt nimmt er sie dazu. Der Finger blättert weiter.
 import QtQuick
