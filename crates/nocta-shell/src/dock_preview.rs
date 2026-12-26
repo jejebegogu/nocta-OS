@@ -1,4 +1,4 @@
-//! Fenstervorschau am Dock (D-184): Steht der Zeiger auf einer laufenden App, zeigt eine
+//! Fenstervorschau am Dock (D-185): Steht der Zeiger auf einer laufenden App, zeigt eine
 //! Glaskachel jedes ihrer Fenster mit Symbol, Titel und ×. Die Live-Bilder in den Feldern legt
 //! der Compositor darüber (`dock_preview` in nocta-compositor), hier entstehen Maße und Rahmen.
 

@@ -2185,16 +2185,6 @@ Fehlerbericht enthält das WLAN (Karte, Zustand, Protokoll) ohne Netznamen, Adre
 **Folgen:** Den Namen des verbundenen Netzes kennt NetworkManager ohne Suche. Ob damit am Gerät jeder Aussetzer weg ist, ist offen
 (KI-NET-002).
 
-## D-184 · 2026-12-26 · angenommen · Fenstervorschau am Dock: Rahmen vom Dock, Bilder vom Compositor
-**Kontext:** Steht der Zeiger auf einer laufenden App, sollen ihre Fenster zu sehen sein. Das Dock ist ein eigener Prozess
-und kennt keine Fensterinhalte.
-**Entscheidung:** Das Dock zeichnet Kachel, Titel und × in eine eigene Fläche und behandelt den Zeiger. Per IPC
-`dock_preview` meldet es, welches Fenster in welches Feld gehört; der Compositor legt die Live-Bilder darüber. Fenster haben
-dafür eine Kennung (`id` in `windows`), `activate_window` und `close_window` nehmen sie an.
-**Alternativen:** Bilder über ext-image-copy-capture ins Dock holen (verworfen: jedes Bild würde kopiert, und das Dock sähe
-alle Fensterinhalte); alles im Compositor zeichnen wie Alt+Tab (verworfen: Lage und Verstecken des Docks kennt nur das Dock).
-**Folgen:** Runde Ecken haben die kleinen Bilder nicht. Bei Fingerbedienung gibt es keine Vorschau, ein Tipp öffnet die App.
-
 ## D-183 · 2026-12-26 · angenommen · Nocta hält das WLAN verbunden, „bestes“ über Vorränge
 **Kontext:** Der Nutzer will, dass sich das WLAN von selbst wieder verbindet, wahlweise mit dem zuletzt benutzten oder dem besten
 Netz, je Netz abschaltbar. NetworkManager gibt nach vier Fehlversuchen für Minuten auf, nach einer abgelehnten Anmeldung ganz.
@@ -2206,6 +2196,16 @@ erfährt man nur über Server im Internet, deshalb fragt Nocta sie erst auf Knop
 **Alternativen:** `autoconnect-retries=0` (verworfen: versucht es ohne Pause und hilft nach einer abgelehnten Anmeldung nicht);
 bei stärkerem Netz umschalten (verworfen: jede Umschaltung unterbricht Anrufe und Downloads).
 **Folgen:** Neue Abhängigkeit `qrcodegen` (MIT, ohne weitere Abhängigkeiten).
+
+## D-185 · 2026-12-26 · angenommen · Fenstervorschau am Dock: Rahmen vom Dock, Bilder vom Compositor
+**Kontext:** Steht der Zeiger auf einer laufenden App, sollen ihre Fenster zu sehen sein. Das Dock ist ein eigener Prozess
+und kennt keine Fensterinhalte.
+**Entscheidung:** Das Dock zeichnet Kachel, Titel und × in eine eigene Fläche und behandelt den Zeiger. Per IPC
+`dock_preview` meldet es, welches Fenster in welches Feld gehört; der Compositor legt die Live-Bilder darüber. Fenster haben
+dafür eine Kennung (`id` in `windows`), `activate_window` und `close_window` nehmen sie an.
+**Alternativen:** Bilder über ext-image-copy-capture ins Dock holen (verworfen: jedes Bild würde kopiert, und das Dock sähe
+alle Fensterinhalte); alles im Compositor zeichnen wie Alt+Tab (verworfen: Lage und Verstecken des Docks kennt nur das Dock).
+**Folgen:** Runde Ecken haben die kleinen Bilder nicht. Bei Fingerbedienung gibt es keine Vorschau, ein Tipp öffnet die App.
 
 ## D-184 · 2026-12-26 · angenommen · Eingebettete Webseiten in Windows-Programmen zeichnet das Chromium des Systems
 **Kontext:** OneNote zeigt seine Anmeldung in der Browser-Komponente von Windows (WebBrowser, früher Internet Explorer). Viele
