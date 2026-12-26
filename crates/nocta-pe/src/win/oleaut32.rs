@@ -627,6 +627,137 @@ unsafe extern "win64" fn SafeArrayCopy(psa: usize, out: *mut u8) -> HResult {
     S_OK
 }
 
+/// Ein VARIANT mit einem Feld aus diesen Elementen (je 4 Byte: VT_I4 oder VT_R4) füllen
+unsafe fn put_words(out: *mut u8, t: u16, words: &[[u8; 4]]) -> HResult {
+    if out.is_null() {
+        return 0x8000_4003; // E_POINTER
+    }
+    set_vt(out, VT_EMPTY);
+    let psa = SafeArrayCreateVector(t, 0, words.len() as u32);
+    if psa == 0 {
+        return E_OUTOFMEMORY;
+    }
+    std::ptr::copy_nonoverlapping(words.as_ptr() as *const u8, Sa(psa).data() as *mut u8, 4 * words.len());
+    set_vt(out, VT_ARRAY | t);
+    wow::put_ptr(data(out), psa);
+    S_OK
+}
+pub(super) unsafe fn put_longs(out: *mut u8, v: &[i32]) -> i32 {
+    put_words(out, VT_I4, &v.iter().map(|x| x.to_le_bytes()).collect::<Vec<_>>()) as i32
+}
+pub(super) unsafe fn put_floats(out: *mut u8, v: &[f32]) -> i32 {
+    put_words(out, VT_R4, &v.iter().map(|x| x.to_le_bytes()).collect::<Vec<_>>()) as i32
+}
+/// Ein VARIANT mit einem Feld aus Texten füllen
+pub(super) unsafe fn put_texts(out: *mut u8, v: &[&str]) -> i32 {
+    if out.is_null() {
+        return 0x8000_4003_u32 as i32; // E_POINTER
+    }
+    set_vt(out, VT_EMPTY);
+    let psa = SafeArrayCreateVector(VT_BSTR, 0, v.len() as u32);
+    if psa == 0 {
+        return E_OUTOFMEMORY as i32;
+    }
+    for (i, s) in v.iter().enumerate() {
+        wow::put_ptr((Sa(psa).data() + i * wow::ptr_size()) as *mut u8, bstr(s));
+    }
+    set_vt(out, VT_ARRAY | VT_BSTR);
+    wow::put_ptr(data(out), psa);
+    S_OK as i32
+}
+/// Zahlen aus einem VARIANT mit eindimensionalem Feld aus VT_I4; ein leeres VARIANT ist ein leeres Feld
+pub(super) unsafe fn longs(v: *const u8) -> Option<Vec<i32>> {
+    if v.is_null() {
+        return None;
+    }
+    let psa = match vt(v) {
+        t if t == VT_ARRAY | VT_I4 => wow::get_ptr(data(v)),
+        t if t == VT_BYREF | VT_ARRAY | VT_I4 => match wow::get_ptr(data(v)) {
+            0 => return None,
+            p => wow::get_ptr(p as *const u8),
+        },
+        t if t == VT_BYREF | VT_VARIANT => {
+            let inner = wow::get_ptr(data(v)) as *const u8;
+            let nested = !inner.is_null() && vt(inner) == VT_BYREF | VT_VARIANT;
+            return if nested { None } else { longs(inner) };
+        }
+        VT_EMPTY | VT_NULL | VT_ERROR => return Some(Vec::new()), // VT_ERROR: Argument weggelassen
+        _ => return None,
+    };
+    if psa == 0 {
+        return Some(Vec::new());
+    }
+    let sa = Sa(psa);
+    if sa.dims() != 1 || sa.elem() != 4 {
+        return None;
+    }
+    Some((0..sa.count()).map(|i| ((sa.data() + 4 * i) as *const i32).read_unaligned()).collect())
+}
+/// Schlüssel in einem VARIANT: Nummer oder Text
+pub(super) enum Name {
+    Number(i32),
+    Text(String),
+}
+pub(super) unsafe fn name(v: *const u8) -> Option<Name> {
+    if v.is_null() || vt(v) & VT_ARRAY != 0 {
+        return None;
+    }
+    match read_val(v).ok()? {
+        Val::Int(i) => i32::try_from(i).ok().map(Name::Number),
+        Val::Text(s) => Some(Name::Text(s)),
+        _ => None,
+    }
+}
+pub(super) unsafe fn text(b: *const u16) -> String {
+    String::from_utf16_lossy(if b.is_null() { &[] } else { std::slice::from_raw_parts(b, bstr_len(b)) })
+}
+/// VARIANT mit einem Objekt; der Verweis geht an den Empfänger über
+pub(super) unsafe fn put_object(out: *mut u8, p: usize) {
+    set_vt(out, VT_DISPATCH);
+    wow::put_ptr(data(out), p);
+}
+/// Eigene Kopie eines VARIANTs, die sich selbst freigibt
+pub(super) struct Variant(usize);
+impl Variant {
+    /// `None` für Objekte, Verweise und beschädigte Werte
+    pub unsafe fn of(v: *const u8) -> Option<Variant> {
+        if v.is_null() || vt(v) & VT_BYREF != 0 || matches!(vt(v) & 0xFFF, VT_UNKNOWN | VT_DISPATCH | VT_VARIANT) {
+            return None;
+        }
+        let p = heap::calloc(1, variant_size());
+        if p.is_null() {
+            return None;
+        }
+        let new = Variant(p as usize);
+        (copy_into(p, v) == S_OK).then_some(new)
+    }
+    /// In ein noch leeres VARIANT des Programms kopieren
+    pub unsafe fn give(&self, out: *mut u8) -> i32 {
+        if out.is_null() {
+            return 0x8000_4003_u32 as i32; // E_POINTER
+        }
+        copy_into(out, self.0 as *const u8) as i32
+    }
+}
+impl Clone for Variant {
+    fn clone(&self) -> Variant {
+        // SAFETY: `self.0` ist ein gültiges VARIANT ohne Objekte
+        unsafe { Variant::of(self.0 as *const u8).expect("Kopie eines schon kopierten Werts") }
+    }
+}
+impl Drop for Variant {
+    fn drop(&mut self) {
+        // SAFETY: eigenes VARIANT aus dem C-Heap
+        unsafe {
+            clear(self.0 as *mut u8);
+            heap::free(self.0 as *mut u8);
+        }
+    }
+}
+pub(super) fn variant_bytes() -> usize {
+    variant_size()
+}
+
 unsafe extern "win64" fn SafeArrayAccessData(psa: usize, out: *mut u8) -> HResult {
     if psa == 0 || out.is_null() {
         return E_INVALIDARG;
@@ -781,6 +912,21 @@ unsafe extern "win64" fn SafeArrayGetVartype(psa: usize, out: *mut u16) -> HResu
     S_OK
 }
 
+/// Text als Zahl mit Dezimalpunkt; das Zahlenformat der Sprache wird nicht beachtet
+unsafe extern "win64" fn VarR4FromStr(s: *const u16, _lcid: u32, _flags: u32, out: *mut f32) -> HResult {
+    if out.is_null() {
+        return E_INVALIDARG;
+    }
+    let text = if s.is_null() { &[] } else { std::slice::from_raw_parts(s, super::wstr_len(s)) };
+    match String::from_utf16_lossy(text).trim().parse::<f64>() {
+        Ok(v) if v.abs() > f32::MAX as f64 => DISP_E_OVERFLOW,
+        Ok(v) if v.is_finite() => {
+            out.write_unaligned(v as f32);
+            S_OK
+        }
+        _ => DISP_E_TYPEMISMATCH,
+    }
+}
 /// VARCMP_LT 0, _EQ 1, _GT 2; ein leerer Zeiger gilt als leerer Text
 unsafe extern "win64" fn VarBstrCmp(a: *const u16, b: *const u16, lcid: u32, flags: u32) -> HResult {
     let len = |p| SysStringLen(p) as i32;
@@ -867,6 +1013,7 @@ pub fn exports() -> super::ExportTable {
     t![
         SafeArrayGetVartype,
         VarBstrCmp,
+        VarR4FromStr,
         SystemTimeToVariantTime,
         VariantTimeToSystemTime,
         LoadTypeLib,

@@ -137,6 +137,32 @@ static void objekte(void) {
     PRUEFE(IRunningObjectTable_Revoke(rot, c1) == E_INVALIDARG);
     PRUEFE(obj.refs == 1 && a.refs == 1 && a2.refs == 1);
 
+    // Eigene Kennung aus Trennzeichen und Name
+    IMoniker *m1 = NULL, *m2 = NULL, *m3 = NULL, *prefix = NULL;
+    IBindCtx *none = NULL;
+    LPOLESTR shown = NULL;
+    DWORD h1 = 0, h2 = 0, kind = 0;
+    PRUEFE(CreateItemMoniker(L"!", L"Nocta", &m1) == S_OK && CreateItemMoniker(L"!", L"NOCTA", &m2) == S_OK);
+    PRUEFE(CreateItemMoniker(L"!", L"anders", &m3) == S_OK);
+    PRUEFE(IMoniker_IsEqual(m1, m2) == S_OK && IMoniker_IsEqual(m1, m3) == S_FALSE);
+    PRUEFE(IMoniker_Hash(m1, &h1) == S_OK && IMoniker_Hash(m2, &h2) == S_OK && h1 == h2);
+    PRUEFE(IMoniker_IsSystemMoniker(m1, &kind) == S_OK && kind == MKSYS_ITEMMONIKER);
+    PRUEFE(IMoniker_GetDisplayName(m1, none, NULL, &shown) == S_OK && !wcscmp(shown, L"!Nocta"));
+    CoTaskMemFree(shown);
+    PRUEFE(IMoniker_CommonPrefixWith(m1, m2, &prefix) == MK_S_US && prefix == m1);
+    IMoniker_Release(prefix);
+    PRUEFE(IMoniker_CommonPrefixWith(m1, m3, &prefix) == MK_E_NOPREFIX && !prefix);
+    PRUEFE(IMoniker_IsRunning(m1, none, NULL, NULL) == S_FALSE && IMoniker_IsRunning(m1, none, NULL, m2) == S_OK);
+    PRUEFE(IRunningObjectTable_Register(rot, 0, (IUnknown *)&obj, m1, &c1) == S_OK);
+    PRUEFE(IMoniker_IsRunning(m2, none, NULL, NULL) == S_OK && IMoniker_IsRunning(m3, none, NULL, NULL) == S_FALSE);
+    PRUEFE(IRunningObjectTable_Revoke(rot, c1) == S_OK);
+    PRUEFE(IMoniker_Release(m1) == 0 && IMoniker_Release(m2) == 0 && IMoniker_Release(m3) == 0);
+
+    float f = 0;
+    PRUEFE(VarR4FromStr(L" 2.5 ", LOCALE_INVARIANT, 0, &f) == S_OK && f == 2.5f);
+    PRUEFE(VarR4FromStr(L"zwei", LOCALE_INVARIANT, 0, &f) == DISP_E_TYPEMISMATCH);
+    PRUEFE(VarR4FromStr(L"1e300", LOCALE_INVARIANT, 0, &f) == DISP_E_OVERFLOW);
+
     CLSID cls;
     PRUEFE(CoGetPSClsid(&IID_IEnumMoniker, &cls) == REGDB_E_IIDNOTREG);
     PRUEFE(CoRegisterPSClsid(&IID_IEnumMoniker, &CLSID_NetworkListManager) == S_OK);

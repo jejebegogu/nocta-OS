@@ -332,8 +332,12 @@ pub unsafe extern "win64" fn get_private_data(this: usize, iid: *const Iid, size
 
 /// Einmalige Meldung zu einer Lücke; der Aufrufer liefert dem Programm danach einen echten Fehler
 pub fn gap(what: &'static str) {
-    static SEEN: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
-    if SEEN.lock().unwrap().get_or_insert_with(HashSet::new).insert(what) {
+    if first_time(what) {
         eprintln!("nocta-pe: Grafik: {what} gibt es noch nicht (KI-PE-077)");
     }
+}
+/// Kommt diese Meldung zum ersten Mal?
+pub fn first_time(what: &'static str) -> bool {
+    static SEEN: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
+    SEEN.lock().unwrap().get_or_insert_with(HashSet::new).insert(what)
 }

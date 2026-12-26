@@ -2138,6 +2138,62 @@ fn office_parts() {
     assert_eq!(stdout, "netz=ok\nobjekte=ok\ngdiplus=ok\nkleines=ok\nrichedit=ok\nende=ok\nfertig\n", "{stderr}");
 }
 
+/// Tinten-Klassen des Tablet PC (InkDisp und Verwandte)
+#[test]
+fn ink() {
+    let Some(exe) = build("tinte", "tinte", &["-lole32", "-loleaut32", "-luuid"]) else { return };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    let want = "angemeldet 1
+InkDisp 0x0
+leer 0 veraendert 0
+strich 1 punkte 3 groesse 8 alle 3 veraendert -1
+punkte 0x0: 0 0 0 1000 1000 1000
+angaben 0x0: {598A6A8F {B53F9F75
+ecken 0x0: 0 1 2
+nur y 0x0: 1000 1000
+falscher anfang 0x80070057:
+kreuzungen 0x0: 0.50
+kein feld 0x80070057
+naechster 0x0 strich 1 stelle 1.50 abstand 73.5
+kreis 0 1
+rechteck 2 1
+im rechteck 0x0: -1.00 1.60
+lasso 1
+schleife 0x0: 4500 4000 7000 4000 7000 7000 4500 7000
+breite 53 falsch 0x80070057
+farbe 0000ff
+umriss -50 -50 1050 1050
+nur punkte 0 0 1000 1000
+angabe 0x0 Nocta -1
+verschoben 0x0: 0 0 1000 0
+gedreht 0x0: 0 0 0 1000
+matrix 2 0 0 2 10 20
+verformt 0x0: 10 20 10 2020
+breite 106 nicht umkehrbar 0x80070057
+gesetzt 1
+neu 0x0: 10 20 1 2
+teilen 0x0 neu 4 alle 4
+vorn 0x0: 0 0 0 1000 500 1000
+hinten 0x0: 500 1000 1000 1000
+zugeschnitten 0x0: 5200 5000 5400 5000
+unbekannt 0x80040222 sammlung 0x0
+aufzaehlung 0x1 2 zweiter 3
+gehoert dazu 1
+benannt 0x0 doppelt 0x80070057 2
+kopie 4 veraendert 0
+fremd 0x80070057 ausgeschnitten 2 rest 2 geloescht -1 0x80040222
+dazu 6
+alles weg 0
+speichern 0x80004001
+ueberlebt 0x0: 10 20 1 2
+letzter verweis 0
+stift allein 13
+fertig
+";
+    assert_eq!(stdout, want, "{stderr}");
+}
+
 /// Textsatz: IDWriteTextFormat, IDWriteTextLayout, IDWriteTextAnalyzer, DrawText und DrawTextLayout
 #[test]
 fn text_layout() {

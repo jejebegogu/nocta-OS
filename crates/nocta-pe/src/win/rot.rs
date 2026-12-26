@@ -51,6 +51,10 @@ unsafe fn find(moniker: usize) -> Option<u32> {
     let known: Vec<(u32, Ref)> = ENTRIES.lock().unwrap().iter().map(|e| (e.cookie, e.moniker.clone())).collect();
     known.into_iter().find(|(_, m)| comrest::method(m.ptr(), IS_EQUAL, &[moniker]) as i32 == S_OK).map(|(c, _)| c)
 }
+/// Ist ein gleicher Moniker angemeldet?
+pub(super) unsafe fn contains(moniker: usize) -> bool {
+    find(moniker).is_some()
+}
 fn entry<R>(cookie: u32, f: impl FnOnce(&mut Entry) -> R) -> Option<R> {
     ENTRIES.lock().unwrap().iter_mut().find(|e| e.cookie == cookie).map(f)
 }
