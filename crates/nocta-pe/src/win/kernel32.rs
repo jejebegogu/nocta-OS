@@ -895,12 +895,15 @@ extern "win64" fn SetUnhandledExceptionFilter(f: usize) -> usize {
 // „Beta: UTF-8 für weltweite Sprachunterstützung“. Andere Codepages: siehe KNOWN_ISSUES.
 
 const CP_ACP: u32 = 0;
+const CP_MACCP: u32 = 2;
+/// ANSI-Codepage des Threads: Jeder Thread hat dieselbe
+const CP_THREAD_ACP: u32 = 3;
 const CP_OEMCP: u32 = 1;
 const CP_UTF8: u32 = 65001;
 const MB_ERR_INVALID_CHARS: u32 = 0x8;
 
 fn codepage_supported(cp: u32) -> bool {
-    matches!(cp, CP_ACP | CP_OEMCP | CP_UTF8 | 20127 /* US-ASCII */) || sbcs_decode(cp).is_some()
+    matches!(cp, CP_ACP | CP_OEMCP | CP_MACCP | CP_THREAD_ACP | CP_UTF8 | 20127 /* US-ASCII */) || sbcs_decode(cp).is_some()
 }
 
 /// Windows-1252 0x80…0x9F (übrige Bytes = Latin-1). Nicht belegte Stellen (81, 8D, 8F, 90, 9D)

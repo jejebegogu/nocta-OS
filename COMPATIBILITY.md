@@ -1390,6 +1390,22 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   RtlInitializeSRWLock, RtlAcquireSRWLockExclusive/Shared, RtlReleaseSRWLockExclusive/Shared. **kernel32:** InitOnce* auch mit
   INIT_ONCE_ASYNC, GetCalendarInfoEx, GetNumberFormatW, GetCurrencyFormatW, IsDBCSLeadByte. **shlwapi:** PathAddExtensionW,
   PathRemoveArgsW, PathRemoveBlanksW. **ucrt/msvcrt:** fminf, fmaxf, isblank, _isctype. Grenzen: KI-PE-015.
+- **Direkte Aufrufe von ntdll (2026-12-26, Test `native_calls`, 64/32 Bit, Unit-Tests in avl.rs und ntstr.rs):** **ntdll:**
+  RtlCompareUnicodeString, RtlEqualUnicodeString, RtlPrefixUnicodeString, RtlCopyUnicodeString, RtlIntegerToUnicodeString,
+  RtlIsNameInExpression, RtlInitializeGenericTableAvl, RtlInsertElementGenericTableAvl, RtlDeleteElementGenericTableAvl,
+  RtlLookupElementGenericTableAvl, RtlEnumerateGenericTableAvl, RtlEnumerateGenericTableWithoutSplayingAvl,
+  RtlGetElementGenericTableAvl, RtlNumberGenericTableElementsAvl, RtlIsGenericTableEmptyAvl, NtEnumerateKey,
+  NtEnumerateValueKey, NtQueryKey (alle vier üblichen Klassen), NtRenameKey, NtFlushKey, NtDuplicateObject, NtSetEvent,
+  NtSetInformationThread (Grundstufe und fremde Kennung), NtQuerySecurityObject, NtSetSecurityObject (KI-PE-015),
+  NtNotifyChangeMultipleKeys lehnt ab (KI-PE-010). **kernel32:** FindFirstFileNameW, FindNextFileNameW (nur Dateien mit
+  einem einzigen Namen), MultiByteToWideChar und WideCharToMultiByte mit CP_THREAD_ACP und CP_MACCP. **ucrt:**
+  _get_heap_handle.
+- **Paketordner (2026-12-26, Test `package_folders_over_system_folders`, 64/32 Bit, Unit-Test in pkgvfs.rs):** Programme aus
+  einem Paket sehen dessen Ordner `VFS` über den Systemordnern (D-181).
+- **Selbst angemeldete Produkte (2026-12-26, Test `products_registered_by_programs`, 64/32 Bit, Unit-Tests in registered.rs):**
+  Die Auskünfte von **msi** (MsiGetProductCode, MsiGetComponentPath, MsiProvideQualifiedComponentEx, MsiQueryFeatureState, …)
+  kennen auch Produkte, die ein Programm wie Office selbst in der Registry des Windows Installers anmeldet. Entfernen und
+  reparieren kann Nocta sie nicht.
 
 | Installer (von Hand, Wegwerf-Umgebung, 2026-12-24) | Art | Installieren | Entfernen |
 |---|---|---|---|

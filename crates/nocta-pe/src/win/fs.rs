@@ -807,9 +807,21 @@ fn list(pattern: &str) -> Option<Vec<Entry>> {
             }
         }
     }
-    let mut names: Vec<_> = rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-    names.sort_by_key(|n| n.to_lowercase());
-    for n in names {
+    let name = |e: std::fs::DirEntry| e.file_name().to_string_lossy().into_owned();
+    let mut names: Vec<(String, PathBuf)> = rd.filter_map(|e| e.ok()).map(|e| (name(e), dir.clone())).collect();
+    // Programme aus einem Paket sehen dessen Dateien dazu; bei gleichem Namen gilt die Datei des Pakets
+    if let Some((twin, rd)) = super::pkgvfs::twin(&dir).and_then(|t| std::fs::read_dir(&t).ok().map(|rd| (t, rd))) {
+        for e in rd.filter_map(|e| e.ok()) {
+            let (file, n) = (e.path().is_file(), name(e));
+            match names.iter_mut().find(|(have, _)| have.to_lowercase() == n.to_lowercase()) {
+                Some(have) if file => *have = (n, twin.clone()),
+                Some(_) => {}
+                None => names.push((n, twin.clone())),
+            }
+        }
+    }
+    names.sort_by_key(|n| n.0.to_lowercase());
+    for (n, dir) in names {
         if paths::wildcard_match(pat, &n) {
             push(n.clone(), &dir.join(&n));
         }
@@ -923,6 +935,52 @@ extern "win64" fn FindClose(h: usize) -> Bool {
     }
 }
 
+/// Schreibt einen Namen samt Nullzeichen; `len` nennt vorher den Platz und nachher den Bedarf
+unsafe fn put_link_name(name: &str, len: *mut u32, out: *mut u16) -> Bool {
+    let w: Vec<u16> = name.encode_utf16().chain([0]).collect();
+    let room = len.read_unaligned() as usize;
+    len.write_unaligned(w.len() as u32);
+    if out.is_null() || room < w.len() {
+        teb::set_last_error(234); // ERROR_MORE_DATA
+        return FALSE;
+    }
+    std::ptr::copy_nonoverlapping(w.as_ptr(), out, w.len());
+    TRUE
+}
+/// Alle Namen (harten Links) einer Datei, ohne Laufwerk. Bei mehreren Namen müsste Nocta das ganze
+/// Dateisystem absuchen, denn Linux führt keine Liste davon; das lehnt es ab.
+unsafe extern "win64" fn FindFirstFileNameW(file: *const u16, flags: u32, len: *mut u32, out: *mut u16) -> usize {
+    if flags != 0 || len.is_null() {
+        teb::set_last_error(87); // ERROR_INVALID_PARAMETER
+        return INVALID_HANDLE_VALUE;
+    }
+    let Some(path) = str_w(file).and_then(|f| unix(&f)) else { return INVALID_HANDLE_VALUE };
+    let links = match std::fs::metadata(&path) {
+        Ok(m) => std::os::unix::fs::MetadataExt::nlink(&m),
+        Err(_) => {
+            teb::set_last_error(ERROR_FILE_NOT_FOUND);
+            return INVALID_HANDLE_VALUE;
+        }
+    };
+    if links > 1 {
+        teb::set_last_error(50); // ERROR_NOT_SUPPORTED
+        return INVALID_HANDLE_VALUE;
+    }
+    let win = super::paths::to_windows(&path.canonicalize().unwrap_or(path));
+    if put_link_name(win.get(2..).unwrap_or(&win), len, out) == FALSE {
+        return INVALID_HANDLE_VALUE;
+    }
+    let h = handles::insert(Object::Find);
+    FINDS.lock().unwrap().get_or_insert_with(HashMap::new).insert(h, (Vec::new(), 0));
+    h
+}
+/// Mehr als einen Namen gibt FindFirstFileNameW nie her
+extern "win64" fn FindNextFileNameW(h: usize, _len: *mut u32, _out: *mut u16) -> Bool {
+    let known = FINDS.lock().unwrap().as_ref().is_some_and(|m| m.contains_key(&h));
+    teb::set_last_error(if known { 38 } else { ERROR_INVALID_HANDLE }); // ERROR_HANDLE_EOF
+    FALSE
+}
+
 /// GetFinalPathNameByHandle: Pfad zu einem Datei-Handle (über /proc/self/fd). VOLUME_NAME_DOS (0)
 /// liefert „\\?\\C:\\…“, VOLUME_NAME_NONE (4) den Pfad ohne Laufwerk; VOLUME_NAME_NT (2)
 /// den Gerätenamen; Namen mit GUID fehlen.
@@ -1031,6 +1089,8 @@ pub fn exports() -> super::ExportTable {
         FindNextFileA,
         FindNextFileW,
         FindClose,
+        FindFirstFileNameW,
+        FindNextFileNameW,
     ]
 }
 

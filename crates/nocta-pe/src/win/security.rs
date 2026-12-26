@@ -1094,7 +1094,7 @@ extern "win64" fn ImpersonateSelf(level: u32) -> i32 {
     TRUE
 }
 /// `thread` zeigt auf das Handle, NULL meint den eigenen Thread; ein Token 0 beendet die fremde Kennung
-unsafe extern "win64" fn SetThreadToken(thread: *const u8, token: usize) -> i32 {
+pub(super) unsafe extern "win64" fn SetThreadToken(thread: *const u8, token: usize) -> i32 {
     if !thread.is_null() && !own_thread(wow::get_ptr(thread)) {
         teb::set_last_error(50); // ERROR_NOT_SUPPORTED
         return FALSE;

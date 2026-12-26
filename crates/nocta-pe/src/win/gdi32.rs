@@ -1080,9 +1080,13 @@ fn metrics(fi: FontInfo) -> (i32, i32) {
         None => ((fi.px * 0.8) as i32, (fi.px * 1.2) as i32),
     }
 }
+/// Zeichen, die etwas malen: Steuerzeichen für die Schreibrichtung stehen nicht als Kästchen da
+fn shown(s: &str) -> impl Iterator<Item = char> + '_ {
+    s.chars().filter(|&c| !super::wl::direction_mark(c))
+}
 fn text_width(fi: FontInfo, s: &str) -> i32 {
     let Some(f) = font_file(fi) else { return (s.chars().count() as f32 * fi.px * 0.55) as i32 };
-    s.chars().map(|c| f.metrics(c, fi.px).advance_width).sum::<f32>().round() as i32
+    shown(s).map(|c| f.metrics(c, fi.px).advance_width).sum::<f32>().round() as i32
 }
 
 /// Zeichnet eine Zeile; (x, y) = linke obere Ecke der Zelle.
@@ -1098,7 +1102,7 @@ fn render_line(c: &mut Canvas, fi: FontInfo, s: &str, x: i32, y: i32, color: u32
         return;
     };
     let mut pen_x = x as f32;
-    for ch in s.chars() {
+    for ch in shown(s) {
         let index = f.lookup_glyph_index(ch);
         let (cell, glyph) = nocta_text::raster_at(f, index, fi.px, pen_x);
         glyph.each(cell, y + asc, |x, y, a| c.blend(x, y, color, a));
@@ -2592,6 +2596,11 @@ pub fn user32_exports() -> ExportTable {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn direction_marks_take_no_room() {
+        assert_eq!(shown("\u{2068}Größe\u{2069}\u{200F}").collect::<String>(), "Größe");
+    }
 
     #[test]
     fn decode_dib_formats() {

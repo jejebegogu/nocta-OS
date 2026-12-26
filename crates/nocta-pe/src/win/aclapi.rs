@@ -328,6 +328,28 @@ unsafe extern "win64" fn GetSecurityInfo(
 ) -> u32 {
     describe(by_handle(h, kind), info, [owner, group, dacl, sacl], sd)
 }
+/// Dieselbe Beschreibung unter dem Namen von ntdll; auch für Registry-Schlüssel
+unsafe extern "win64" fn NtQuerySecurityObject(h: usize, info: u32, out: *mut u8, cap: u32, need: *mut u32) -> u32 {
+    if info & SACL != 0 {
+        return 0xC000_0061; // STATUS_PRIVILEGE_NOT_HELD
+    }
+    let d = match by_handle(h, 6) {
+        Ok(Target::File(_, st)) => filesec::descriptor(&st, info),
+        Ok(Target::Other) if handles::get(h).is_some() || super::advapi32::is_key(h) => own_descriptor(info),
+        _ => return 0xC000_0008, // STATUS_INVALID_HANDLE
+    };
+    if !need.is_null() {
+        need.write_unaligned(d.len() as u32);
+    }
+    if out.is_null() || (cap as usize) < d.len() {
+        return 0xC000_0023; // STATUS_BUFFER_TOO_SMALL
+    }
+    std::ptr::copy_nonoverlapping(d.as_ptr(), out, d.len());
+    0
+}
+pub fn ntdll_exports() -> super::ExportTable {
+    vec![("NtQuerySecurityObject", NtQuerySecurityObject as *const () as usize)]
+}
 unsafe extern "win64" fn GetNamedSecurityInfoW(
     name: *const u16,
     kind: u32,

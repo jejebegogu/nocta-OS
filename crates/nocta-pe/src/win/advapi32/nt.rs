@@ -1,16 +1,19 @@
-//! Registry über die native Schnittstelle von ntdll (`NtCreateKey`, `NtOpenKey`, …) samt der dafür
-//! nötigen Rtl-Zeichenketten. Chromium liest und schreibt damit seine Startwerte, bevor advapi32
+//! Registry über die native Schnittstelle von ntdll (`NtCreateKey`, `NtOpenKey`, …). Chromium liest und schreibt damit seine Startwerte, bevor advapi32
 //! geladen ist. Dahinter steht dieselbe Registry wie bei den Reg*-Funktionen.
 //!
 //! Quellen: Microsoft-Dokumentation „ZwCreateKey“, „ZwOpenKeyEx“, „ZwQueryValueKey“,
-//! „KEY_VALUE_PARTIAL_INFORMATION“, „RtlInitUnicodeString“, „RtlFreeUnicodeString“ und „Registry
-//! Key Object Routines“ (Schreibweise der Pfade).
+//! „KEY_VALUE_PARTIAL_INFORMATION“, „ZwEnumerateKey“, „ZwEnumerateValueKey“, „ZwQueryKey“,
+//! „KEY_FULL_INFORMATION“, „ZwFlushKey“, „NtRenameKey“ und „Registry Key Object Routines“
+//! (Schreibweise der Pfade).
 
-use super::super::{heap, ntfile::object_name, wstr_len};
+use super::super::ntstr::{put_unicode, text};
+use super::super::{heap, ntfile::object_name};
 use super::*;
 use crate::wow;
 
 const STATUS_BUFFER_OVERFLOW: u32 = 0x8000_0005;
+const STATUS_NO_MORE_ENTRIES: u32 = 0x8000_001A;
+const STATUS_INVALID_INFO_CLASS: u32 = 0xC000_0003;
 const STATUS_UNSUCCESSFUL: u32 = 0xC000_0001;
 const STATUS_INVALID_HANDLE: u32 = 0xC000_0008;
 const STATUS_INVALID_PARAMETER: u32 = 0xC000_000D;
@@ -111,17 +114,6 @@ extern "win64" fn NtDeleteKey(h: usize) -> u32 {
     }
 }
 
-/// Text einer UNICODE_STRING { Length (Bytes), MaximumLength, Buffer }
-unsafe fn text(us: *const u8) -> String {
-    if us.is_null() {
-        return String::new();
-    }
-    let n = (us as *const u16).read_unaligned() as usize / 2;
-    let b = wow::get_ptr(us.add(wow::ptr_size())) as *const u16;
-    let w: Vec<u16> = (0..n).map(|i| b.add(i).read_unaligned()).collect();
-    String::from_utf16_lossy(&w)
-}
-
 unsafe extern "win64" fn NtDeleteValueKey(h: usize, name: *const u8) -> u32 {
     status(delete_value(h, &text(name)))
 }
@@ -136,10 +128,22 @@ unsafe extern "win64" fn NtSetValueKey(h: usize, name: *const u8, _title: u32, t
 /// KEY_VALUE_BASIC_, _FULL_ und _PARTIAL_INFORMATION (Klassen 0 bis 2)
 unsafe extern "win64" fn NtQueryValueKey(h: usize, name: *const u8, class: u32, out: *mut u8, cap: u32, need: *mut u32) -> u32 {
     let name = text(name);
-    let (t, d) = match query(h, "", &name) {
-        Ok(v) => v,
-        Err(e) => return status(e),
-    };
+    match query(h, "", &name) {
+        Ok((t, d)) => value_info(&name, t, &d, class, out, cap, need),
+        Err(e) => status(e),
+    }
+}
+/// Dieselben Klassen, der Wert kommt über seine laufende Nummer
+unsafe extern "win64" fn NtEnumerateValueKey(h: usize, index: u32, class: u32, out: *mut u8, cap: u32, need: *mut u32) -> u32 {
+    match values_of(h) {
+        Ok(v) => match v.get(index as usize) {
+            Some((name, t, d)) => value_info(name, *t, d, class, out, cap, need),
+            None => STATUS_NO_MORE_ENTRIES,
+        },
+        Err(e) => status(e),
+    }
+}
+unsafe fn value_info(name: &str, t: u32, d: &[u8], class: u32, out: *mut u8, cap: u32, need: *mut u32) -> u32 {
     let wide: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
     let mut b = [0u32.to_le_bytes(), t.to_le_bytes()].concat();
     let mut put = |v: usize| b.extend((v as u32).to_le_bytes());
@@ -157,19 +161,23 @@ unsafe extern "win64" fn NtQueryValueKey(h: usize, name: *const u8, class: u32, 
             put(wide.len());
             b.extend(&wide);
             b.resize(at, 0);
-            b.extend(&d);
+            b.extend(d);
             20
         }
         2 => {
             put(d.len());
-            b.extend(&d);
+            b.extend(d);
             12
         }
         _ => {
-            eprintln!("nocta-pe: NtQueryValueKey: Informationsklasse {class} wird nicht unterstützt");
+            eprintln!("nocta-pe: Registrywert über ntdll: Informationsklasse {class} wird nicht unterstützt");
             return STATUS_INVALID_PARAMETER;
         }
     };
+    hand_out(&b, fixed, out, cap, need)
+}
+/// Kopiert, was passt. Reicht der Platz nicht einmal für den festen Teil, bleibt der Puffer unberührt.
+unsafe fn hand_out(b: &[u8], fixed: usize, out: *mut u8, cap: u32, need: *mut u32) -> u32 {
     if !need.is_null() {
         need.write_unaligned(b.len() as u32);
     }
@@ -185,28 +193,103 @@ unsafe extern "win64" fn NtQueryValueKey(h: usize, name: *const u8, class: u32, 
     }
 }
 
-// ---- Rtl-Zeichenketten ------------------------------------------------------------------------
-
-unsafe fn put_unicode(us: *mut u8, len: usize, max: usize, buf: usize) {
-    (us as *mut u16).write_unaligned(len as u16);
-    (us as *mut u16).add(1).write_unaligned(max as u16);
-    wow::put_ptr(us.add(wow::ptr_size()), buf);
+/// KEY_BASIC_, _NODE_, _FULL_ und _NAME_INFORMATION (Klassen 0 bis 3); Klassennamen und Schreibzeiten von
+/// Schlüsseln führt Nocta nicht, sie sind leer
+unsafe fn key_info(h: usize, class: u32, out: *mut u8, cap: u32, need: *mut u32) -> u32 {
+    let path = match more::native_path(h) {
+        Ok(p) => p,
+        Err(e) => return status(e),
+    };
+    let wide = |s: &str| -> Vec<u8> { s.encode_utf16().flat_map(u16::to_le_bytes).collect() };
+    let name = wide(path.rsplit('\\').next().unwrap_or(&path));
+    const NO_CLASS: u32 = u32::MAX; // ClassOffset ohne Klasse
+    let mut b = vec![0u8; 12]; // LastWriteTime, TitleIndex
+    let mut put = |v: &[u32]| b.extend(v.iter().flat_map(|v| v.to_le_bytes()));
+    let fixed = match class {
+        0 => {
+            put(&[name.len() as u32]);
+            b.extend(&name);
+            16
+        }
+        1 => {
+            put(&[NO_CLASS, 0, name.len() as u32]);
+            b.extend(&name);
+            24
+        }
+        2 => {
+            let (kids, vals) = match (subkeys_of(h), values_of(h)) {
+                (Ok(k), Ok(v)) => (k, v),
+                (Err(e), _) | (_, Err(e)) => return status(e),
+            };
+            let len = |s: &str| s.encode_utf16().count() as u32 * 2;
+            put(&[NO_CLASS, 0, kids.len() as u32, kids.iter().map(|k| len(k)).max().unwrap_or(0), 0, vals.len() as u32]);
+            put(&[vals.iter().map(|v| len(&v.0)).max().unwrap_or(0), vals.iter().map(|v| v.2.len() as u32).max().unwrap_or(0)]);
+            44
+        }
+        3 => {
+            let full = wide(&path);
+            b = (full.len() as u32).to_le_bytes().to_vec();
+            b.extend(full);
+            4
+        }
+        _ => return STATUS_INVALID_INFO_CLASS,
+    };
+    hand_out(&b, fixed, out, cap, need)
 }
-
-unsafe extern "win64" fn RtlInitUnicodeString(us: *mut u8, s: *const u16) {
-    if s.is_null() {
-        return put_unicode(us, 0, 0, 0);
+unsafe extern "win64" fn NtQueryKey(h: usize, class: u32, out: *mut u8, cap: u32, need: *mut u32) -> u32 {
+    key_info(h, class, out, cap, need)
+}
+/// Auskunft über den Unterschlüssel mit der laufenden Nummer
+unsafe extern "win64" fn NtEnumerateKey(h: usize, index: u32, class: u32, out: *mut u8, cap: u32, need: *mut u32) -> u32 {
+    if class > 2 {
+        return STATUS_INVALID_INFO_CLASS;
     }
-    // Die Längen sind 16 Bit breit; Windows kürzt auf 0xFFFC Bytes
-    let n = (wstr_len(s) * 2).min(0xFFFC);
-    put_unicode(us, n, n + 2, s as usize);
+    let kids = match subkeys_of(h) {
+        Ok(k) => k,
+        Err(e) => return status(e),
+    };
+    let Some(name) = kids.get(index as usize) else { return STATUS_NO_MORE_ENTRIES };
+    match open(h, name, false) {
+        Ok((sub, _)) => {
+            let r = key_info(sub, class, out, cap, need);
+            RegCloseKey(sub);
+            r
+        }
+        Err(e) => status(e),
+    }
 }
-
-unsafe extern "win64" fn RtlFreeUnicodeString(us: *mut u8) {
-    let b = wow::get_ptr(us.add(wow::ptr_size()));
-    if b != 0 {
-        heap::free(b as *mut u8);
-        put_unicode(us, 0, 0, 0);
+extern "win64" fn NtFlushKey(h: usize) -> u32 {
+    status(RegFlushKey(h))
+}
+/// Der Schlüssel behält sein Handle, der neue Name gilt neben dem alten Elternschlüssel
+unsafe extern "win64" fn NtRenameKey(h: usize, name: *const u8) -> u32 {
+    let mut n = super::super::ntstr::units(name);
+    n.push(0);
+    match more::RegRenameKey(h, std::ptr::null(), n.as_ptr()) {
+        183 => 0xC000_0035, // STATUS_OBJECT_NAME_COLLISION
+        87 => STATUS_INVALID_PARAMETER,
+        e => status(e),
+    }
+}
+/// Änderungen an der Registry werden nicht gemeldet, wie bei RegNotifyChangeKeyValue (KI-PE-010)
+#[allow(clippy::too_many_arguments)]
+extern "win64" fn NtNotifyChangeMultipleKeys(
+    h: usize,
+    _count: u32,
+    _others: usize,
+    _event: usize,
+    _apc: usize,
+    _apc_context: usize,
+    _iosb: usize,
+    _filter: u32,
+    _tree: u8,
+    _buffer: usize,
+    _size: u32,
+    _async: u8,
+) -> u32 {
+    match more::native_path(h) {
+        Ok(_) => 0xC000_0002, // STATUS_NOT_IMPLEMENTED
+        Err(e) => status(e),
     }
 }
 
@@ -234,8 +317,12 @@ pub fn exports() -> ExportTable {
         NtDeleteValueKey,
         NtSetValueKey,
         NtQueryValueKey,
-        RtlInitUnicodeString,
-        RtlFreeUnicodeString,
+        NtEnumerateKey,
+        NtEnumerateValueKey,
+        NtFlushKey,
+        NtNotifyChangeMultipleKeys,
+        NtQueryKey,
+        NtRenameKey,
         RtlFormatCurrentUserKeyPath,
     ]
 }

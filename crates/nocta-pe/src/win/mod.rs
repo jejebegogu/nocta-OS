@@ -15,6 +15,7 @@ pub mod aio;
 mod appchain;
 mod audio;
 pub mod authenticode;
+mod avl;
 mod bcrypt;
 mod capi;
 mod capikey;
@@ -95,11 +96,13 @@ mod netlist;
 pub mod nls;
 mod normaliz;
 mod ntfile;
+mod ntstr;
 mod objinfo;
 pub mod ole32;
 pub mod oleaut32;
 mod pathcch;
 pub mod paths;
+mod pkgvfs;
 pub mod printf;
 pub mod process;
 mod procinfo;
@@ -349,6 +352,9 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(rtl::exports());
             t.extend(advapi32::ntdll_exports());
             t.extend(objinfo::exports());
+            t.extend(avl::exports());
+            t.extend(ntstr::exports());
+            t.extend(aclapi::ntdll_exports());
             t.push(("__C_specific_handler", seh::__C_specific_handler as *const () as usize));
             Some(t)
         }

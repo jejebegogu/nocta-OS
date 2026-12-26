@@ -10,6 +10,7 @@
 use crate::msi::action::{Outcome, Session};
 use crate::msi::db::{Column, Db, Query, Val};
 use crate::msi::expr::{self, Context};
+use crate::msi::registered;
 use crate::msi::state::{normal_code, Product, Published};
 use crate::msi::{self, Job, Request, Ui};
 use std::collections::BTreeMap;
@@ -617,13 +618,13 @@ unsafe fn enum_products<T: Unit>(index: u32, buf: *mut T) -> u32 {
     if buf.is_null() {
         return ERROR_INVALID_PARAMETER;
     }
-    Product::all().get(index as usize).map_or(ERROR_NO_MORE_ITEMS, |p| give_guid(&p.code, buf))
+    registered::all().get(index as usize).map_or(ERROR_NO_MORE_ITEMS, |p| give_guid(&p.code, buf))
 }
 unsafe fn enum_related<T: Unit>(code: *const T, reserved: u32, index: u32, buf: *mut T) -> u32 {
     let Some(code) = T::read(code).and_then(|c| normal_code(&c)).filter(|_| reserved == 0 && !buf.is_null()) else {
         return ERROR_INVALID_PARAMETER;
     };
-    let list: Vec<Product> = Product::all().into_iter().filter(|p| p.upgrade == code).collect();
+    let list: Vec<Product> = registered::all().into_iter().filter(|p| p.upgrade == code).collect();
     list.get(index as usize).map_or(ERROR_NO_MORE_ITEMS, |p| give_guid(&p.code, buf))
 }
 /// Kontexte: 2 dieser Benutzer, 4 Maschine (1 = verwaltet gibt es nicht)
@@ -645,7 +646,7 @@ unsafe fn enum_products_ex<T: Unit>(
     cch: *mut u32,
 ) -> u32 {
     let code = T::read(code).and_then(|c| normal_code(&c));
-    let list = Product::all().into_iter().filter(|p| code.as_ref().is_none_or(|c| *c == p.code) && contexts & context(p) != 0);
+    let list = registered::all().into_iter().filter(|p| code.as_ref().is_none_or(|c| *c == p.code) && contexts & context(p) != 0);
     let Some(p) = list.collect::<Vec<_>>().into_iter().nth(index as usize) else { return ERROR_NO_MORE_ITEMS };
     if !buf.is_null() {
         give_guid(&p.code, buf);
@@ -657,7 +658,7 @@ unsafe fn enum_products_ex<T: Unit>(
 }
 unsafe fn product<T: Unit>(code: *const T) -> Result<Product, u32> {
     let code = T::read(code).and_then(|c| normal_code(&c)).ok_or(ERROR_INVALID_PARAMETER)?;
-    Product::load(&code).ok_or(ERROR_UNKNOWN_PRODUCT)
+    registered::load(&code).ok_or(ERROR_UNKNOWN_PRODUCT)
 }
 unsafe fn product_state<T: Unit>(code: *const T) -> i32 {
     match product(code) {
@@ -745,6 +746,7 @@ unsafe fn enum_features<T: Unit>(code: *const T, index: u32, buf: *mut T, parent
     if !parent.is_null() {
         let db = super::paths::to_unix(&p.package()).ok().and_then(|f| Db::open(&f).ok());
         let up = db.and_then(|d| d.find("Feature", "Feature", name).and_then(|r| r.opt("Feature_Parent")));
+        let up = up.or_else(|| registered::parent(&p.code, name));
         give_guid(&up.unwrap_or_default(), parent);
     }
     give_guid(name, buf)
@@ -755,10 +757,12 @@ unsafe fn component_path<T: Unit>(code: Option<Result<Product, u32>>, component:
     let products = match code {
         Some(Ok(p)) => vec![p],
         Some(Err(_)) => return INSTALLSTATE_UNKNOWN,
-        None => Product::all(),
+        None => registered::all(),
     };
     let Some(path) = products.iter().find_map(|p| p.components.get(&guid)) else { return INSTALLSTATE_UNKNOWN };
-    if !super::paths::to_unix(path).is_ok_and(|p| p.exists()) {
+    // „02:\Software\…“: Der Schlüsselpfad ist ein Registry-Schlüssel, keine Datei
+    let in_registry = path.as_bytes().get(2) == Some(&b':');
+    if !in_registry && !super::paths::to_unix(path).is_ok_and(|p| p.exists()) {
         return INSTALLSTATE_ABSENT;
     }
     match give(path, buf, cch) {
@@ -768,13 +772,13 @@ unsafe fn component_path<T: Unit>(code: Option<Result<Product, u32>>, component:
 }
 unsafe fn product_of_component<T: Unit>(component: *const T, buf: *mut T) -> u32 {
     let Some(guid) = T::read(component).and_then(|c| normal_code(&c)).filter(|_| !buf.is_null()) else { return ERROR_INVALID_PARAMETER };
-    let owner = Product::all().into_iter().find(|p| p.components.contains_key(&guid));
+    let owner = registered::all().into_iter().find(|p| p.components.contains_key(&guid));
     owner.map_or(ERROR_UNKNOWN_COMPONENT, |p| give_guid(&p.code, buf))
 }
 /// Produkte, die eine Komponente benutzen, der Reihe nach
 unsafe fn enum_clients<T: Unit>(component: *const T, index: u32, buf: *mut T) -> u32 {
     let Some(guid) = T::read(component).and_then(|c| normal_code(&c)).filter(|_| !buf.is_null()) else { return ERROR_INVALID_PARAMETER };
-    let owners: Vec<Product> = Product::all().into_iter().filter(|p| p.components.contains_key(&guid)).collect();
+    let owners: Vec<Product> = registered::all().into_iter().filter(|p| p.components.contains_key(&guid)).collect();
     match owners.get(index as usize) {
         Some(p) => give_guid(&p.code, buf),
         None if owners.is_empty() => ERROR_UNKNOWN_COMPONENT,
@@ -785,7 +789,7 @@ unsafe fn enum_clients<T: Unit>(component: *const T, index: u32, buf: *mut T) ->
 unsafe fn published<T: Unit>(category: *const T) -> Result<Vec<(Product, Published)>, u32> {
     let id = T::read(category).and_then(|c| normal_code(&c)).ok_or(ERROR_INVALID_PARAMETER)?;
     let of = |p: Product| p.published.clone().into_iter().filter(|q| q.category == id).map(move |q| (p.clone(), q)).collect::<Vec<_>>();
-    let list: Vec<_> = Product::all().into_iter().flat_map(of).collect();
+    let list: Vec<_> = registered::all().into_iter().flat_map(of).collect();
     if list.is_empty() {
         Err(ERROR_UNKNOWN_COMPONENT)
     } else {
