@@ -216,6 +216,11 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016).
+- **KI-PE-091** · Eingebettete Browser-Komponente (WebBrowser, seit 2026-12-26, D-184): Vom Dokument (IHTMLDocument2) gibt es nur
+  Titel, Adresse, Zustand und Hineinschreiben; Elemente, Skriptobjekt, Fensterobjekt und Rahmen fehlen, ebenso Drucken, Downloads,
+  `res:`-Adressen und `mk:`. Der Mauszeiger ändert sich über Links nicht, Rechtsklick zeigt kein Menü, eine
+  Eingabeaufforderung der Seite (`prompt`) kommt leer zurück. Ereignisse meldet Nocta nur für die ganze Seite, nicht für Rahmen
+  darin. Cookies, die ein Programm über wininet setzt, sieht die Seite nicht. `alert` hält die Seite an, bis jemand antwortet.
 - **KI-PE-090** · SOAP-Dienste (webservices.dll, seit 2026-12-26): nur als Aufrufer über HTTP und HTTPS. Eigene Dienste
   anbieten, TCP, Named Pipes, binäres XML, Kerberos/NTLM, Client-Zertifikate, WS-Security in der Nachricht und das Laden
   einer WSDL (WsReadMetadata) fehlen und melden WS_E_NOT_SUPPORTED, soweit es die Funktion gibt. Anmeldung am Server geht mit
@@ -287,9 +292,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-075** · OneNote (Microsoft 365) ist noch nicht alltagstauglich (seit 2026-12-25): Der Installer
   `OneNoteSetup.exe` läuft bis zum Ende. OneNote startet danach, öffnet ein vorhandenes Notizbuch, legt Seiten an, nimmt
   Text an und zeigt ihn nach einem Neustart wieder. Es meldet sich als nicht lizenziert und sperrt deshalb unter anderem
-  neue Notizbücher und die Optionen. „Sign in“ öffnet nichts Sichtbares: OneNote will die
-  Anmeldeseite in der eingebetteten Browser-Komponente von Windows (WebBrowser, CLSID 8856F961-…) zeigen, und die fehlt.
-  Der Abgleich ist deshalb ungeprüft. Ein Klick auf „Sticky Notes“ beendet OneNote (es bricht absichtlich ab, Grund offen). MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
+  neue Notizbücher und die Optionen. „Sign in“ öffnet das Anmeldefenster
+  (KI-PE-091). Die Seite darin kommt von odc.officeapps.live.com, den die Testumgebung bisher sperrt. Anmeldung und Abgleich sind deshalb ungeprüft. Ein Klick auf „Sticky Notes“ beendet OneNote (es bricht absichtlich ab, Grund offen). MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
   eine eigene Installationsoberfläche (MsiSetExternalUI) wird gemerkt, aber nie aufgerufen.
 - **KI-PE-074** · ChatGPT und MSIX-Pakete (seit 2026-12-24): Die Windows-Fassung von ChatGPT lässt sich installieren und
   startet bis zur Anmeldung. Die Rückleitung aus dem Browser und das Abholen der Zugangsdaten sind seit 2026-12-25
@@ -1007,6 +1011,10 @@ im Starter ebenso. Wischen vom Bildschirmrand holt nur verstecktes Dock und Leis
 ## KI-INPUT-004 · Scrollrichtung am Touchpad: am Gerät ungeprüft (2026-12-25)
 Speichern und Bedienung sind headless geprüft. Ob libinput das Touchpad erkennt (Merkmal: Tippen zum Klicken) und die
 Richtung umdreht, muss ein echtes Gerät zeigen.
+
+## KI-INPUT-009 · Lämpchen der Tastatur: am Gerät ungeprüft (2026-12-26)
+Der Compositor merkt sich den Zustand und gibt ihn an libinput weiter (leds.rs). Dass die Feststelltaste am Framework
+Laptop 12 wirklich leuchtet, muss das Gerät zeigen.
 
 ## KI-INPUT-005 · Scrolltempo: Annahmen ohne Messung (2026-12-25)
 Gemessen sind Chromium, Qt und GTK 3 mit nachgestelltem Scrollen. Nicht gemessen: Claude selbst (gleicher Unterbau wie

@@ -139,6 +139,32 @@ extern "win64" fn LresultFromObject(_iid: usize, _wp: usize, _object: usize) -> 
 
 // ---- Sicherheitszonen des Internet Explorers -----------------------------------------------------------
 
+/// Schalter der eingebetteten Browser-Komponente für dieses Programm (INTERNETFEATURELIST). Nocta merkt sie nur; Chromium
+/// hat seine eigenen Schutzregeln.
+static FEATURES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+const FEATURE_COUNT: u32 = 28;
+const E_FAIL: i32 = 0x8000_4005_u32 as i32;
+extern "win64" fn CoInternetSetFeatureEnabled(feature: u32, _flags: u32, on: i32) -> i32 {
+    use std::sync::atomic::Ordering::SeqCst;
+    if feature >= FEATURE_COUNT {
+        return E_FAIL;
+    }
+    let bit = 1 << feature;
+    if on != 0 {
+        FEATURES.fetch_or(bit, SeqCst);
+    } else {
+        FEATURES.fetch_and(!bit, SeqCst);
+    }
+    0
+}
+/// S_OK: an, S_FALSE: aus
+extern "win64" fn CoInternetIsFeatureEnabled(feature: u32, _flags: u32) -> i32 {
+    if feature >= FEATURE_COUNT {
+        return E_FAIL;
+    }
+    (FEATURES.load(std::sync::atomic::Ordering::SeqCst) >> feature & 1 ^ 1) as i32
+}
+
 unsafe extern "win64" fn CoInternetCreateSecurityManager(_provider: usize, out: *mut u8, _reserved: u32) -> i32 {
     null_out(out);
     E_NOTIMPL
@@ -305,7 +331,7 @@ pub fn oleacc_exports() -> super::ExportTable {
     t![CreateStdAccessibleObject, AccessibleObjectFromWindow, AccessibleChildren, WindowFromAccessibleObject, LresultFromObject]
 }
 pub fn urlmon_exports() -> super::ExportTable {
-    t![CoInternetCreateSecurityManager, MkParseDisplayNameEx]
+    t![CoInternetCreateSecurityManager, CoInternetSetFeatureEnabled, CoInternetIsFeatureEnabled, MkParseDisplayNameEx]
 }
 pub fn ole_exports() -> super::ExportTable {
     t![OleLoad, OleCreateLinkEx, MkParseDisplayName]

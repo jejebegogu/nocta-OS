@@ -28,11 +28,11 @@ const VT_R4: u16 = 4;
 const VT_R8: u16 = 5;
 const VT_CY: u16 = 6;
 const VT_DATE: u16 = 7;
-const VT_BSTR: u16 = 8;
-const VT_DISPATCH: u16 = 9;
+pub(super) const VT_BSTR: u16 = 8;
+pub(super) const VT_DISPATCH: u16 = 9;
 const VT_ERROR: u16 = 10;
-const VT_BOOL: u16 = 11;
-const VT_VARIANT: u16 = 12;
+pub(super) const VT_BOOL: u16 = 11;
+pub(super) const VT_VARIANT: u16 = 12;
 const VT_UNKNOWN: u16 = 13;
 const VT_I1: u16 = 16;
 const VT_UI1: u16 = 17;
@@ -128,7 +128,7 @@ unsafe extern "win64" fn SysAllocStringByteLen(s: *const u8, len: u32) -> *mut u
     *p.add(5 + len as usize) = 0;
     p.add(4) as *mut u16
 }
-unsafe extern "win64" fn SysFreeString(b: *mut u16) {
+pub(super) unsafe extern "win64" fn SysFreeString(b: *mut u16) {
     if !b.is_null() {
         heap::free((b as *mut u8).sub(4));
     }
@@ -732,6 +732,18 @@ pub(super) unsafe fn bytes(v: *const u8) -> Option<Vec<u8>> {
     }
     Some(std::slice::from_raw_parts(sa.data() as *const u8, sa.count()).to_vec())
 }
+/// Texte eines einfachen Felds von VARIANT-Werten, Zahlen gewandelt
+pub(super) unsafe fn texts(psa: usize) -> Option<Vec<String>> {
+    let sa = Sa(psa);
+    if psa == 0 || sa.dims() != 1 || sa.elem() != variant_size() {
+        return None;
+    }
+    let one = |i| match given((sa.data() + i * variant_size()) as *const u8) {
+        Given::Text(t) => t,
+        _ => String::new(),
+    };
+    Some((0..sa.count()).map(one).collect())
+}
 /// Schlüssel in einem VARIANT: Nummer oder Text
 pub(super) enum Name {
     Number(i32),
@@ -755,11 +767,17 @@ pub(super) unsafe fn put_object(out: *mut u8, p: usize) {
     set_vt(out, VT_DISPATCH);
     wow::put_ptr(data(out), p);
 }
+/// VARIANT, das auf einen Wert der Art `t` an der Adresse `p` verweist
+pub(super) unsafe fn put_reference(out: *mut u8, t: u16, p: *mut u8) {
+    set_vt(out, VT_BYREF | t);
+    wow::put_ptr(data(out), p as usize);
+}
 /// Einfacher Wert, den ein eingebautes Objekt als VARIANT zurückgibt
 pub(super) enum Plain<'a> {
     Null,
     Bool(bool),
     Int(i32),
+    Real(f64),
     Text(&'a str),
     /// Ein Verweis auf das Objekt geht an den Empfänger über
     Object(usize),
@@ -774,6 +792,7 @@ pub(super) unsafe fn put_plain(out: *mut u8, v: Plain) -> i32 {
         Plain::Null => {}
         Plain::Bool(b) => (d as *mut i16).write_unaligned(-(b as i16)),
         Plain::Int(i) => (d as *mut i32).write_unaligned(i),
+        Plain::Real(r) => (d as *mut f64).write_unaligned(r),
         Plain::Text(s) => wow::put_ptr(d, bstr(s)),
         Plain::Object(p) => wow::put_ptr(d, p),
     }
@@ -785,6 +804,7 @@ fn vt_of(v: &Plain) -> u16 {
         Plain::Null => VT_NULL,
         Plain::Bool(_) => VT_BOOL,
         Plain::Int(_) => VT_I4,
+        Plain::Real(_) => VT_R8,
         Plain::Text(_) => VT_BSTR,
         Plain::Object(_) => VT_DISPATCH,
     }

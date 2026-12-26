@@ -488,11 +488,11 @@ unsafe extern "win64" fn PeekMessage32(out: *mut u8, h: usize, min: u32, max: u3
     }
     r
 }
-unsafe extern "win64" fn TranslateMessage32(m: *const u8) -> i32 {
+pub(super) unsafe extern "win64" fn TranslateMessage32(m: *const u8) -> i32 {
     let b = msg64(m);
     TranslateMessage(b.as_ptr() as *const MSG)
 }
-unsafe extern "win64" fn DispatchMessage32(m: *const u8) -> isize {
+pub(super) unsafe extern "win64" fn DispatchMessage32(m: *const u8) -> isize {
     let b = msg64(m);
     dispatch(b.as_ptr() as *const MSG)
 }
