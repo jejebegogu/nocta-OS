@@ -2116,3 +2116,14 @@ eigener Code nach Microsofts Dokumentation. Direct2D malt über denselben Weg wi
 **Alternativen:** `cosmic-text` (verworfen: kennt weder eingebettete Objekte noch die Einheiten und Maße, die
 DirectWrite herausgibt); GDI-Textausgabe (verworfen: ganze Bildpunkte, kein Formen).
 **Folgen:** KI-PE-054.
+
+## D-177 · 2026-12-26 · angenommen · Bildschirmfoto-Knopf im umgeklappten Laptop
+**Kontext:** Umgeklappt gibt es keine Tasten für Super+Umschalt+S. Der Nutzer will dann oben ein Symbol und die Aufnahme
+mit Finger oder Stift machen.
+**Entscheidung:** Neuer Baustein „Bildschirmfoto“ in der Leiste, zu sehen nur im Tablet-Modus. Bestehende Belegungen
+bekommen ihn einmal ganz links im rechten Bereich dazu (`v=3`), danach lässt er sich wie jeder andere verschieben oder
+entfernen. Er öffnet dieselbe Auswahl wie das Kürzel. `nocta-shot` nimmt echte Berührungen an: Die Übersetzung in
+Mausereignisse hätte einen ruhenden Finger als Rechtsklick gewertet und damit abgebrochen. Während des Fotos wartet das
+automatische Drehen, und der Knopf der Bildschirmtastatur verschwindet, auch vom Bild.
+**Alternativen:** Knopf immer zeigen (verworfen: mit Tastatur unnötig); schwebender Knopf (verdeckt Inhalt).
+**Folgen:** Hängt am Umklapp-Schalter des Geräts (KI-INPUT-003).

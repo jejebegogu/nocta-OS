@@ -231,6 +231,10 @@ impl Nocta {
 
     /// Bildschirm an Lage und Modus anpassen
     pub fn apply_rotation(&mut self) {
+        // Ein laufendes Bildschirmfoto passt nur zur alten Lage; end_freeze holt das Drehen nach
+        if self.freeze.is_some() {
+            return;
+        }
         let Some(o) = self.builtin_output() else { return };
         let name = o.name();
         let auto = self.tablet.config.rotate && self.tablet_like();

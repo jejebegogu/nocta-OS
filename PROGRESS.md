@@ -19,12 +19,24 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-26 · Bildschirmfoto-Knopf im umgeklappten Laptop (D-177)
+- Leiste zeigt umgeklappt ein Symbol fürs Bildschirmfoto; die Auswahl geht mit Finger und Stift.
+- Nachweis: headless durchgespielt (Ausschnitt mit Finger und Stift, Fenster antippen, Fotos geprüft),
+  `screenshot_waits_with_rotation_and_hides_the_keyboard_button`, `screenshot_button_only_when_folded`. Auf dem Framework
+  Laptop 12 noch ungesehen.
+
 ### 2026-12-26 · Direct2D, Textsatz, Direct3D 10 und WIC in der Windows-Schicht (D-172, D-173)
 - Windows-Programme malen jetzt mit Direct2D und Direct3D 10 (vom Prozessor) und lesen Bilder über WIC. Dazu Musterpinsel,
   Adressen zerlegen (WinHTTP, WinINet) und Klassen in Strömen. DirectWrite setzt Text: Umbruch, Kürzung, Schreibrichtung.
 - OneNote öffnet damit in der Testumgebung sein erstes Fenster, ein Meldungsfenster, noch ohne sichtbaren Inhalt. Offen: KI-PE-054, KI-PE-075, KI-PE-077,
   KI-PE-078.
 - Nachweis: Tests `software_graphics`, `text_layout` und `office_start` in 64 und 32 Bit. Auf dem echten PC noch ungesehen.
+
+### 2026-12-26 · Mauszeiger bleibt neben dem Stift erhalten (Fehler aus D-174)
+- Zeigerwünsche von Maus und Stift waren im Compositor vertauscht: Blendete ein Programm das Bild am Stift aus (Penumbra), war
+  der Mauszeiger überall weg, und Formen wie Hand oder Textmarke kamen nicht an. Bei Stift und Finger bleibt er verborgen,
+  bis sich Maus oder Touchpad rühren, auch wenn der Stift noch auf dem Gerät liegt.
+- Nachweis: `hiding_the_pen_ring_keeps_the_mouse_pointer` (vorher rot). Am Framework 12 noch ungesehen.
 
 ### 2026-12-26 · Dateien auf dem Desktop (D-169)
 - Symbole aus dem Ordner „Schreibtisch“: auswählen (Rahmen, Strg, Umschalt, Pfeiltasten), umsetzen, in Ordner und
