@@ -264,6 +264,32 @@ static void builtin(void) {
     has_null(&h, &b);
     printf(" nullzeichen=%d %d\n", a, b);
 
+    // Paketverwaltung: Nocta führt keine Paketliste, also finden alle Suchen nichts
+    static const GUID FACTORY = {0x35, 0, 0, {0xc0, 0, 0, 0, 0, 0, 0, 0x46}};
+    static const GUID MANAGER = {0x9a7d4b65, 0x5e8f, 0x4fc7, {0xa2, 0xe5, 0x7f, 0x69, 0x25, 0xcb, 0x8b, 0x53}};
+    static const GUID PACKAGES = {0x69ad6aa7, 0x0c49, 0x5f27, {0xa5, 0xeb, 0xef, 0x4d, 0x59, 0x46, 0x7b, 0x6d}};
+    typedef HRESULT(WINAPI * find_t)(void *, void *, void **);
+    void *any = NULL, *manager = NULL, *found_list = NULL, *all = NULL, *end = NULL, *one = &h;
+    r = get(text(&h, L"Windows.Management.Deployment.PackageManager"), &FACTORY, &f);
+    if (r) {
+        printf("pakete=%lx\n", r);
+        return;
+    }
+    HRESULT made = CALL(f, 6, out_t)(f, &any);
+    CALL(any, 0, HRESULT(WINAPI *)(void *, const GUID *, void **))(any, &MANAGER, &manager);
+    HRESULT found = CALL(manager, 19, find_t)(manager, text(&h, L"Microsoft.Office.OneNote_8wekyb3d8bbwe"), &found_list);
+    CALL(found_list, 0, HRESULT(WINAPI *)(void *, const GUID *, void **))(found_list, &PACKAGES, &all);
+    CALL(all, 6, out_t)(all, &end);
+    BYTE current = 9, next = 9;
+    CALL(end, 7, HRESULT(WINAPI *)(void *, BYTE *))(end, &current);
+    CALL(end, 8, HRESULT(WINAPI *)(void *, BYTE *))(end, &next);
+    HRESULT nothing = CALL(end, 6, out_t)(end, &v);
+    HRESULT single = CALL(manager, 17, find_t)(manager, text(&h, L"gibt_es_nicht"), &one);
+    HRESULT gone = CALL(manager, 8, find_t)(manager, text(&h, L"gibt_es_nicht"), &v);
+    printf("pakete=%lx %lx %d %d ende=%lx einzeln=%lx %d entfernen=%lx\n", made, found, current, next, nothing, single, one == NULL, gone);
+    void *drops[] = {end, all, found_list, manager, any, f};
+    for (int i = 0; i < 6; i++) CALL(drops[i], 2, release_t)(drops[i]);
+
     // Größe einer Cache-Zeile, Funktionen von Direct2D nach Nummer, verbauter Speicher
     LONG(WINAPI *query)(int, void *, ULONG, ULONG *) = proc("ntdll.dll", "NtQuerySystemInformation");
     ULONG line = 0, got = 0;

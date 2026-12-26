@@ -13,6 +13,20 @@ struct Stubs {
 static STUBS: Mutex<Stubs> = Mutex::new(Stubs { page: 0, used: 0, names: Vec::new() });
 const STUB: usize = 128;
 
+/// Eine Zeile Protokoll: nach stderr, bei `NOCTA_PE_CALLTRACE=/pfad` in die Datei `/pfad.<Prozessnummer>`. Das braucht es
+/// bei Programmen, die die Ausgabe ihrer Kindprozesse selbst auswerten.
+pub fn line(text: &str) {
+    static FILE: std::sync::OnceLock<Option<std::fs::File>> = std::sync::OnceLock::new();
+    let file = FILE.get_or_init(|| {
+        let path = std::env::var("NOCTA_PE_CALLTRACE").ok().filter(|p| p.starts_with('/'))?;
+        std::fs::File::create(format!("{path}.{}", std::process::id())).ok()
+    });
+    match file {
+        Some(f) => drop(std::io::Write::write_all(&mut &*f, format!("{text}\n").as_bytes())),
+        None => eprintln!("{text}"),
+    }
+}
+
 pub fn enabled() -> bool {
     static T: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *T.get_or_init(|| std::env::var_os("NOCTA_PE_CALLTRACE").is_some())
@@ -23,7 +37,7 @@ extern "win64" fn log(index: usize, regs: *const u64) {
     // SAFETY: Sprungstelle übergibt ihren eigenen Stapelbereich (siehe wrap)
     let r = |k: usize| unsafe { regs.add(k).read() };
     let name = STUBS.lock().unwrap().names.get(index).cloned().unwrap_or_default();
-    eprintln!("nocta-pe/call64 {:X} {name}({:#x}, {:#x}, {:#x}, {:#x}, {:#x}, {:#x})", r(4), r(3), r(2), r(1), r(0), r(9), r(10));
+    line(&format!("nocta-pe/call64 {:X} {name}({:#x}, {:#x}, {:#x}, {:#x}, {:#x}, {:#x})", r(4), r(3), r(2), r(1), r(0), r(9), r(10)));
 }
 
 /// Sprungstelle für `target` mit Namen `name`

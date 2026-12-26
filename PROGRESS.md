@@ -1088,3 +1088,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Nach mehreren Abstürzen beendete sich OneNote beim Start wortlos: Es wollte über dem Schreibtisch fragen, wie es starten soll,
   und Nocta ließ das Schreibtisch-Fenster nicht als Fenster gelten. Jetzt erscheint die Frage, „Start Normally“ führt ins
   Notizbuch. Nachweis: Test `notepadpp_parts` in 64 und 32 Bit, in der Wegwerf-Umgebung gesehen (KI-PE-075).
+
+### OneNotes Installer kommt über das Startbild hinaus (2026-12-26)
+- Er drehte sich endlos: Während ein Fehlerbehandler eines 32-Bit-Programms läuft, muss Windows' eigener Eintrag in der Kette
+  FS:[0] stehen, sonst hängt die C++-Laufzeit von MSVC den fangenden Rahmen an sich selbst. Betraf jedes 32-Bit-Programm mit
+  statischer Laufzeit, das im Catch-Block noch einmal wirft. Nachweis: Test `wow32_structured_exceptions`.
+- Was er einrichten soll, steht in einer zweiten Unterschrift in der Datei. Nocta liest signierte Nachrichten jetzt aus.
+  Nachweis: Test `signed_messages` in 64 und 32 Bit, Unit-Tests in certmsg.rs (KI-PE-037, KI-PE-075).
+- `NOCTA_PE_CALLTRACE=/pfad` schreibt den Mitschnitt je Prozess in eine Datei, denn dieser Installer liest die Ausgabe
+  seiner Kindprozesse.

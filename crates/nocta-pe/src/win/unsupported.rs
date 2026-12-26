@@ -180,9 +180,6 @@ extern "win64" fn PrintDlgExW(_a0: usize) -> i32 {
 
 // ---- crypt32: ASN.1-Strukturen und PFX-Dateien --------------------------------------------------
 
-extern "win64" fn CryptDecodeObjectEx(_a0: u32, _a1: usize, _a2: usize, _a3: u32, _a4: u32, _a5: usize, _a6: usize, _a7: usize) -> i32 {
-    no()
-}
 extern "win64" fn CryptEncodeObjectEx(_a0: u32, _a1: usize, _a2: usize, _a3: u32, _a4: usize, _a5: usize, _a6: usize) -> i32 {
     no()
 }
@@ -862,7 +859,7 @@ pub fn exports(dll: &str) -> super::ExportTable {
         ],
         "cfgmgr32" => t![CM_Register_Notification, CM_Unregister_Notification],
         "comdlg32" => t![PrintDlgExW],
-        "crypt32" => t![CryptDecodeObjectEx, CryptEncodeObjectEx, PFXImportCertStore],
+        "crypt32" => t![CryptEncodeObjectEx, PFXImportCertStore],
         "cryptui" => t![CryptUIDlgCertMgr, CryptUIDlgViewCertificateW],
         "dbghelp" => t![
             MiniDumpWriteDump,

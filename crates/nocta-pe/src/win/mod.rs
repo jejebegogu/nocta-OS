@@ -20,6 +20,7 @@ mod capi;
 mod capikey;
 mod certchain;
 mod certfind;
+mod certmsg;
 mod certstore;
 mod changenotify;
 mod chromium;
@@ -144,6 +145,7 @@ mod wininet;
 mod winmm;
 mod winrt;
 mod winrtclass;
+mod winrtpackages;
 pub mod wl;
 mod wow32k;
 mod ws2_32;
@@ -429,6 +431,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(certstore::exports());
             t.extend(certchain::exports());
             t.extend(certfind::exports());
+            t.extend(certmsg::exports());
             Some(t)
         }
         "userenv" => {

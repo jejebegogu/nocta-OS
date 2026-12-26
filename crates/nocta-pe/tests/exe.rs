@@ -1960,7 +1960,9 @@ fn wow32_structured_exceptions() {
         out,
         "av code=C0000005 lesen=0 adresse=0\ngelesen=42\ndiv code=C0000094\nquotient=5\n\
          fpu flags=1 xmm1=15 mxcsr=1F80 fcw=037F\nxmm1=25\n\
-         raise code=E0000001 n=2 p=7,9\nkette=r2\nreihenfolge=123\nveh E0000002\nfertig\n"
+         raise code=E0000001 n=2 p=7,9\nkette=r2\nreihenfolge=123\nveh E0000002\n\
+         eigener Eintrag=1\nabgewickelt=1\nim fangenden Rahmen E0000004 verschachtelt=1\n\
+         aussen E0000004 verschachtelt=0\nkette danach=1\nfertig\n"
     );
 }
 
@@ -2307,6 +2309,7 @@ fn modern_runtime() {
         speicher=1 87\nwecker=1 0\nlaufzeit=6 1\nschema=1 1 0 2.5\nmehrfach=80012 1 80004002 1\nname=1 0\nsandkasten=1 0 paket=15700\n\
         wert=0 0 4 1 -300 -300 8002000a 7 0 -300 80004002\nname=Windows.Foundation.IReference`1<Int32> 3 1 0\n\
         komma=2 2.75 text=0 1 80028ca0 guid=0 1 feld=80004001 1\nschlange=0 0 1 nullzeichen=0 1\n\
+         pakete=0 0 0 0 ende=8000000b einzeln=0 1 entfernen=80073cf1\n\
         zeile=0 1 4 nummern=5 ram=1 0 87\n";
     assert_eq!(stdout.replace("\r\n", "\n"), want, "{stderr}");
 }
@@ -2481,6 +2484,49 @@ Sperrung unbekannt: 2 Glieder, Status 0x1000040, Richtlinie 1 0x80092013
 veraendert: 2 Glieder, Status 0x8, Richtlinie 1 0x80096004
 ";
     assert_eq!(out.replace('\r', ""), want);
+}
+
+/// Signierte Nachrichten lesen: aus dem Speicher und aus der Zertifikatstabelle einer Programmdatei
+#[test]
+fn signed_messages() {
+    let Some(exe) = build("nachricht", "nachricht", &["-lcrypt32"]) else { return };
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("nachricht-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let ssl = |args: &str| {
+        let o = Command::new("openssl").args(args.split(' ')).current_dir(&d).output().expect("openssl");
+        assert!(o.status.success(), "openssl {args}: {}", String::from_utf8_lossy(&o.stderr));
+    };
+    ssl("req -x509 -newkey rsa:2048 -nodes -keyout k.pem -out c.pem -days 90 -set_serial 0x1234 -subj /O=Mond/CN=Nocta");
+    std::fs::write(d.join("text"), "Hallo").unwrap();
+    ssl("cms -sign -binary -nodetach -md sha256 -in text -signer c.pem -inkey k.pem -outform DER -out m.der");
+    // Unterschrift an eine Kopie des Programms hängen: WIN_CERTIFICATE und Eintrag im Datenverzeichnis
+    let (mut pe, message) = (std::fs::read(&exe).unwrap(), std::fs::read(d.join("m.der")).unwrap());
+    pe.resize(pe.len().next_multiple_of(8), 0);
+    let (at, len) = (pe.len() as u32, (8 + message.len()).next_multiple_of(8) as u32);
+    let nt = u32::from_le_bytes(pe[0x3C..0x40].try_into().unwrap()) as usize;
+    let dirs = nt + 24 + if pe[nt + 24..nt + 26] == [0x0B, 1] { 96 } else { 112 };
+    pe[dirs + 32..dirs + 36].copy_from_slice(&at.to_le_bytes());
+    pe[dirs + 36..dirs + 40].copy_from_slice(&len.to_le_bytes());
+    pe.extend(len.to_le_bytes());
+    pe.extend([0, 2, 2, 0]);
+    pe.extend(&message);
+    pe.resize((at + len) as usize, 0);
+    std::fs::write(d.join("signiert.exe"), pe).unwrap();
+    let (code, out, err) = run(&exe, &["--strict"], &[d.join("m.der").to_str().unwrap(), d.join("signiert.exe").to_str().unwrap()]);
+    let _ = std::fs::remove_dir_all(&d);
+    let shown = "unterzeichner=1 zertifikate=1 inhalt=1.2.840.113549.1.7.1
+aussteller=O=Mond, CN=Nocta nummer=2,34 hash=2.16.840.1.101.3.4.2.1 verfahren=1.2.840.113549.1.1.1 unterschrift=256
+zeit=1 8 1
+pruefsumme=1 32
+ohne=0 8009100f index=0 80091008
+zertifikat=Mond, Nocta
+";
+    let want = format!(
+        "stuecke=0 1 1 art=2\ninhalt=Hallo\nzu=1\nabfrage=1 10001 8 1\n{shown}abfrage=1 10001 10 1\n{shown}\
+         falsche art=0 80092009\nopus=1 Mond 1 http://xy 1\nunbekannt=0 2\nfertig\n"
+    );
+    assert_eq!(out.replace('\r', ""), want, "{err}");
+    assert_eq!(code, 0, "{err}");
 }
 
 /// Eine wartende Pipe-Instanz lässt sich vererben; das Kind bedient sie, auch wenn der Elternprozess

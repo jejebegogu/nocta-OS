@@ -3,10 +3,9 @@
 //!
 //! Quellen: Microsoft-Dokumentation „CertFindCertificateInStore“, „CertAddCertificateContextToStore“,
 //! „CertCompareCertificateName“, „CertVerifyTimeValidity“, „CertGetIntendedKeyUsage“,
-//! „CertGetNameStringW“, „CertFindChainInStore“, „CryptQueryObject“; RFC 5280 (Namen, Erweiterungen).
+//! „CertGetNameStringW“, „CertFindChainInStore“; RFC 5280 (Namen, Erweiterungen).
 //!
-//! Private Schlüssel, signierte Nachrichten (PKCS #7) und Kataloge gibt es nicht: Diese Aufrufe
-//! melden das als Fehler (KI-PE-037).
+//! Private Schlüssel und Kataloge gibt es nicht: Diese Aufrufe melden das als Fehler (KI-PE-037).
 
 use super::certstore::{self, tlv};
 use crate::{teb, wow};
@@ -14,17 +13,16 @@ use sha1::{Digest, Sha1};
 
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_NOT_SUPPORTED: u32 = 50;
-const ERROR_INVALID_HANDLE: u32 = 6;
 const CRYPT_E_NOT_FOUND: u32 = 0x8009_2004;
 const CRYPT_E_NO_KEY_PROPERTY: u32 = 0x8009_200B;
 
-fn failed(code: u32) -> i32 {
+pub(super) fn failed(code: u32) -> i32 {
     teb::set_last_error(code);
     0
 }
 
 /// CRYPT_DATA_BLOB { DWORD cbData; BYTE* pbData }
-unsafe fn blob(p: *const u8) -> Vec<u8> {
+pub(super) unsafe fn blob(p: *const u8) -> Vec<u8> {
     let data = wow::get_ptr(p.add(wow::ptr_size())) as *const u8;
     if data.is_null() {
         return Vec::new();
@@ -52,7 +50,7 @@ fn name_parts(name: &[u8]) -> Vec<(Vec<u8>, String)> {
     out
 }
 /// BMPString (0x1E) ist UTF-16, höchstes Byte zuerst; T61String (0x14) lesen wir als Latin-1
-fn text(tag: u8, v: &[u8]) -> String {
+pub(super) fn text(tag: u8, v: &[u8]) -> String {
     match tag {
         0x1E => String::from_utf16_lossy(&v.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect::<Vec<_>>()),
         0x14 => v.iter().map(|&b| b as char).collect(),
@@ -309,33 +307,6 @@ unsafe extern "win64" fn CryptAcquireCertificatePrivateKey(
     failed(CRYPT_E_NO_KEY_PROPERTY)
 }
 #[allow(clippy::too_many_arguments)]
-extern "win64" fn CryptQueryObject(
-    _object: u32,
-    _data: usize,
-    _content: u32,
-    _format: u32,
-    _flags: u32,
-    _enc: usize,
-    _content_out: usize,
-    _format_out: usize,
-    _store: usize,
-    _message: usize,
-    _context: usize,
-) -> i32 {
-    failed(ERROR_NOT_SUPPORTED)
-}
-/// Nachrichten vergibt dieses Modul nie; NULL zu schließen ist erlaubt
-extern "win64" fn CryptMsgClose(message: usize) -> i32 {
-    if message == 0 {
-        1
-    } else {
-        failed(ERROR_INVALID_HANDLE)
-    }
-}
-extern "win64" fn CryptMsgGetParam(_message: usize, _kind: u32, _index: u32, _out: usize, _len: usize) -> i32 {
-    failed(ERROR_INVALID_HANDLE)
-}
-#[allow(clippy::too_many_arguments)]
 extern "win64" fn CryptVerifyCertificateSignatureEx(
     _prov: usize,
     _enc: u32,
@@ -364,9 +335,6 @@ pub fn exports() -> super::ExportTable {
         CertVerifyTimeValidity,
         CertGetIntendedKeyUsage,
         CryptAcquireCertificatePrivateKey,
-        CryptQueryObject,
-        CryptMsgClose,
-        CryptMsgGetParam,
         CryptVerifyCertificateSignatureEx,
     ]
 }

@@ -48,6 +48,11 @@ pub(super) struct Signer {
     pub time: u64,
 }
 
+/// PKCS-#7-Nachricht aus der Zertifikatstabelle einer Programmdatei, ungeprüft
+pub(super) fn embedded(file: &[u8]) -> Option<Vec<u8>> {
+    Pe::parse(file)?.signature().map(<[u8]>::to_vec)
+}
+
 /// Prüft eine Programmdatei. Der Unterzeichner steht auch bei einem Fehler im Ergebnis, sofern er
 /// sich bestimmen lässt.
 pub(super) fn verify(file: &[u8], revocation: Option<Revocation>) -> (Option<Signer>, u32) {
