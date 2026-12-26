@@ -20,6 +20,56 @@ __declspec(dllexport) int EigeneFassung(void) { return 4711; }
 static int fehler;
 #define PRUEFE(x) do { if (!(x)) { printf("FALSCH Zeile %d: %s\n", __LINE__, #x); fehler = 1; } } while (0)
 
+/* ---- Verzeichnis der bekannten Ordner ---- */
+static void ordner(void) {
+    IKnownFolderManager *m = NULL;
+    IKnownFolder *f = NULL;
+    IShellItem *item = NULL;
+    KNOWNFOLDERID *ids = NULL, id;
+    KNOWNFOLDER_DEFINITION d;
+    KF_CATEGORY k;
+    WCHAR *p = NULL, *q = NULL, unten[MAX_PATH];
+    UINT n = 0, namen = 0;
+    int csidl = 0;
+    PRUEFE(CoCreateInstance(&CLSID_KnownFolderManager, NULL, CLSCTX_INPROC_SERVER, &IID_IKnownFolderManager, (void **)&m) == S_OK && m);
+    if (!m) return;
+    PRUEFE(IKnownFolderManager_GetFolderIds(m, &ids, &n) == S_OK && n > 40);
+    for (UINT i = 0; i < n; i++) {
+        PRUEFE(IKnownFolderManager_GetFolder(m, &ids[i], &f) == S_OK);
+        PRUEFE(IKnownFolder_GetFolderDefinition(f, &d) == S_OK && d.pszName);
+        namen += d.pszName && *d.pszName;
+        PRUEFE(IKnownFolder_GetPath(f, 0, &p) == S_OK && p && p[1] == ':');
+        /* Elternordner und Rest ergeben zusammen wieder den Pfad */
+        if (d.pszRelativePath && SHGetKnownFolderPath(&d.fidParent, 0, NULL, &q) == S_OK) {
+            PRUEFE(PathCombineW(unten, q, d.pszRelativePath) && !lstrcmpiW(unten, p));
+            CoTaskMemFree(q);
+        }
+        FreeKnownFolderDefinitionFields(&d);
+        CoTaskMemFree(p);
+        IKnownFolder_Release(f);
+    }
+    PRUEFE(namen == n);
+    CoTaskMemFree(ids);
+
+    PRUEFE(IKnownFolderManager_GetFolderByName(m, L"local appdata", &f) == S_OK);
+    PRUEFE(IKnownFolder_GetId(f, &id) == S_OK && IsEqualGUID(&id, &FOLDERID_LocalAppData));
+    PRUEFE(IKnownFolder_GetCategory(f, &k) == S_OK && k == KF_CATEGORY_PERUSER);
+    PRUEFE(IKnownFolder_GetShellItem(f, 0, &IID_IShellItem, (void **)&item) == S_OK && item);
+    if (item) IShellItem_Release(item);
+    PRUEFE(IKnownFolder_GetPath(f, 0, &p) == S_OK && PathCombineW(unten, p, L"Nocta\\Tief"));
+    CoTaskMemFree(p);
+    IKnownFolder_Release(f);
+    PRUEFE(IKnownFolderManager_FindFolderFromPath(m, unten, FFFP_EXACTMATCH, &f) != S_OK && !f);
+    PRUEFE(IKnownFolderManager_FindFolderFromPath(m, unten, FFFP_NEARESTPARENTMATCH, &f) == S_OK);
+    PRUEFE(IKnownFolder_GetId(f, &id) == S_OK && IsEqualGUID(&id, &FOLDERID_LocalAppData));
+    IKnownFolder_Release(f);
+
+    PRUEFE(IKnownFolderManager_FolderIdFromCsidl(m, CSIDL_FONTS, &id) == S_OK && IsEqualGUID(&id, &FOLDERID_Fonts));
+    PRUEFE(IKnownFolderManager_FolderIdToCsidl(m, &FOLDERID_Fonts, &csidl) == S_OK && csidl == CSIDL_FONTS);
+    PRUEFE(IKnownFolderManager_GetFolder(m, &IID_IUnknown, &f) == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) && !f);
+    PRUEFE(IKnownFolderManager_Release(m) == 0);
+}
+
 /* ---- Netzwerkstatus ---- */
 static LONG refs = 1;
 static HRESULT WINAPI s_qi(INetworkListManagerEvents *t, REFIID i, void **o) {
@@ -277,6 +327,7 @@ static void kleines(void) {
     RegCloseKey(a), RegCloseKey(b);
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\NoctaBausteine");
 
+    ordner();
     PIDLIST_ABSOLUTE id = NULL;
     WCHAR *want = NULL, have[MAX_PATH] = L"";
     PRUEFE(SHGetKnownFolderIDList(&FOLDERID_RoamingAppData, 0, NULL, &id) == S_OK && SHGetPathFromIDListW(id, have));

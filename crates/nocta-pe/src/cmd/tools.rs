@@ -9,8 +9,10 @@ use super::{decode, Io, Shell};
 use std::path::Path;
 
 /// Namen der Programme (ohne .exe); `C:\Windows\System32\chcp.com` heißt unter Windows so
-pub const NAMES: &[&str] =
-    &["attrib", "chcp", "choice", "find", "findstr", "hostname", "more", "sort", "taskkill", "timeout", "where", "whoami", "xcopy"];
+pub const NAMES: &[&str] = &[
+    "attrib", "chcp", "choice", "find", "findstr", "hostname", "more", "schtasks", "sort", "taskkill", "timeout", "where", "whoami",
+    "xcopy",
+];
 
 type Out = Result<i32, String>;
 
@@ -32,6 +34,7 @@ pub fn main(name: &str, args: &[String]) -> i32 {
             l.iter().for_each(|(_, _, t)| io.line(t));
             0
         }),
+        "schtasks" => super::schtasks::main(&sh, &io, args),
         "sort" => sort(&sh, &io, args),
         "taskkill" => taskkill(&io, args),
         "timeout" => timeout(&io, args),

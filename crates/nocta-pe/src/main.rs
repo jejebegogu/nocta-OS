@@ -53,6 +53,11 @@ fn main() -> ExitCode {
             };
             std::process::exit(code);
         }
+        Some("--tasks") => std::process::exit(nocta_pe::tasks::planner(args.get(1).is_some_and(|a| a == "logon"))),
+        Some("--task") => {
+            nocta_pe::win::sysinfo::register_pending_ops_at_exit();
+            std::process::exit(nocta_pe::tasks::run(args.get(1).map_or("", String::as_str)));
+        }
         _ => {}
     }
     if args.first().map(String::as_str) == Some("--msi-aktion") {

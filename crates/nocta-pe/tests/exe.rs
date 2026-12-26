@@ -1604,6 +1604,29 @@ fn win32_scrollbars() {
     assert_eq!(prog.0.wait().unwrap().code(), Some(6));
 }
 
+/// Drei Prozesse schreiben gleichzeitig tausende Einträge (D-179): keiner geht verloren, und es geht zügig
+#[test]
+fn registry_keeps_changes_of_parallel_processes() {
+    let Some(exe) = build("registry", "registry_viele", &[]) else { return };
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("registry-viele{}", if i686() { "-x86" } else { "" }));
+    let _ = std::fs::remove_dir_all(&dir);
+    let start = |mode: &str, who: &str| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_nocta-run"));
+        c.arg(&exe).args([mode, who]).env("NOCTA_PE_REGISTRY", &dir).stdout(std::process::Stdio::piped());
+        c.stderr(std::process::Stdio::piped()).spawn().unwrap()
+    };
+    let writers: Vec<_> = ["a", "b", "c"].map(|who| start("viele", who)).into_iter().collect();
+    for w in writers {
+        let out = w.wait_with_output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(out.status.success(), "{err}");
+        eprint!("{err}");
+    }
+    assert!(dir.join("hklm.log").exists(), "ein großer Bestand wächst über das Protokoll");
+    let out = start("zaehlen", "abc").wait_with_output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "viele 2100 fehler 0", "{}", String::from_utf8_lossy(&out.stderr));
+}
+
 #[test]
 fn registry_persists_between_runs() {
     let Some(exe) = build("registry", "registry", &[]) else {
@@ -2173,7 +2196,7 @@ fn gdiplus_shapes() {
 /// AES-Schlüssel der CryptoAPI und der leere Lizenzdienst
 #[test]
 fn keys_and_licenses() {
-    let Some(exe) = build("schluessel", "schluessel", &["-ladvapi32"]) else { return };
+    let Some(exe) = build("schluessel", "schluessel", &["-ladvapi32", "-lcrypt32", "-lwintrust"]) else { return };
     let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
     assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
     let want = "erzeugt 1 rc4 0 0x80090008
@@ -2185,6 +2208,8 @@ halber block 0 0x80090004
 nist 7649abac8119b246cee98e9b12e9197d
 abgeleitet 1 gleich 1
 weg 1 0 0x6
+module 1 0 C:\\pruefer.dll 0 Ablegen ab 1 0 0x2 pruefweg 1 0 weg.dll 0 Urteil ab 1 2 -
+dokument 0xc004f011 falsch 0xc004f01f ablegen 0x0 finden 0x0 gleich 1 lesen 0x0 1 status 0xc004f015 weg 0x0 0xc004f011
 slc.dll 0x0 1 status 0xc004f015 0 1 recht 0xc004f015 liste 0xc004f012 zu 0x0
 sppc.dll 0x0 1 status 0xc004f015 0 1 recht 0xc004f015 liste 0xc004f012 zu 0x0
 fertig
@@ -2388,6 +2413,77 @@ c
     assert_eq!(out.status.code(), Some(42));
 }
 
+/// Aufgabenplanung: Aufgabe aus XML wie bei Office, Auslöser beim Anlegen, Schalten, Abfragen, Löschen
+#[test]
+fn scheduled_tasks_run() {
+    let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join("aufgaben");
+    let _ = std::fs::remove_dir_all(&home);
+    let c = home.join(".local/share/nocta/c");
+    std::fs::create_dir_all(&c).unwrap();
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_nocta-run"))
+            .args(args)
+            .env("HOME", &home)
+            .env("NOCTA_LANG", "en")
+            .env("LANG", "en_US.UTF-8")
+            .env_remove("LC_ALL")
+            .env_remove("NOCTA_PE_REGISTRY")
+            .env_remove("WAYLAND_DISPLAY")
+            .current_dir(&c)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).replace("\r\n", "\n");
+        (out.status.code().unwrap_or(-1), text)
+    };
+    run(&["--programs"]);
+    let tool = c.join("Windows/System32/schtasks.exe");
+    let tasks = |args: &[&str]| run(&[&[tool.to_str().unwrap()], args].concat());
+    let until = |what: &str, ok: &dyn Fn() -> bool| {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !ok() {
+            assert!(std::time::Instant::now() < end, "{what}");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    };
+    let xml = r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Triggers><RegistrationTrigger /><IdleTrigger /></Triggers>
+  <Settings><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries></Settings>
+  <Actions><Exec><Command>%windir%\System32\cmd.exe</Command><Arguments>/c "echo lief>>C:\lief.txt&amp; exit 7"</Arguments></Exec></Actions>
+</Task>"#;
+    let utf16: Vec<u8> = std::iter::once(0xFEFF).chain(xml.encode_utf16()).flat_map(u16::to_le_bytes).collect();
+    std::fs::write(c.join("a.xml"), utf16).unwrap();
+    let name = "Firma\\Mit Leer";
+    let ran = || std::fs::read_to_string(c.join("lief.txt")).unwrap_or_default().lines().count();
+    let list = || tasks(&["/query", "/tn", name, "/fo", "csv", "/nh", "/v"]).1;
+
+    assert_eq!(tasks(&["/Delete", "/F", "/tn", name]).0, 1);
+    let (code, text) = tasks(&["/Create", "/tn", name, "/XML", "C:\\a.xml"]);
+    assert_eq!((code, text.contains("SUCCESS"), text.contains("IdleTrigger")), (0, true, true), "{text}");
+    until("der Planer startet die Aufgabe", &|| list().contains("\"7\""));
+    assert_eq!(ran(), 1);
+    assert_eq!(tasks(&["/change", "/tn", name, "/disable"]).0, 0);
+    assert!(list().contains("Disabled"), "{}", list());
+    assert_eq!(tasks(&["/change", "/tn", name, "/enable"]).0, 0);
+    assert_eq!(tasks(&["/run", "/tn", name]).0, 0);
+    until("/run startet die Aufgabe", &|| ran() == 2);
+    // Ohne /f fragt schtasks; ohne Antwort bleibt alles, wie es ist
+    assert_eq!(tasks(&["/delete", "/tn", name]).0, 1);
+
+    let warten = "C:\\Windows\\System32\\timeout.exe /t 600 /nobreak";
+    let (code, text) = tasks(&["/create", "/tn", "Lang", "/tr", warten, "/sc", "monthly", "/mo", "LASTDAY", "/st", "03:00"]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(tasks(&["/run", "/tn", "Lang"]).0, 0);
+    until("die lange Aufgabe läuft", &|| tasks(&["/query"]).1.contains("Running"));
+    assert_eq!(tasks(&["/end", "/tn", "lang"]).0, 0);
+    let (_, table) = tasks(&["/query", "/tn", "lang"]);
+    assert!(table.contains("03:00:00") && table.contains("Ready"), "{table}");
+
+    assert_eq!(tasks(&["/delete", "/tn", "*", "/f"]).0, 0);
+    assert!(!c.join("Windows/System32/Tasks/Firma").exists());
+    assert!(tasks(&["/query"]).1.contains("no scheduled tasks"));
+}
+
 /// cmd aus Programmen heraus: system, _popen, ComSpec, Stapeldateien über CreateProcess
 #[test]
 fn cmd_from_programs() {
@@ -2543,6 +2639,36 @@ kaputt 1 0 c00ce56d Zeile 2
 Base64 0 Tm9jdGE=
 Bytes 0 2011 Nocta
 Ende 0 0
+"#;
+    assert_eq!(out.replace("\r\n", "\n"), want, "{err}");
+}
+
+/// Umwandlungen (XSLT) und Prüfung gegen XML-Schemas über die Klassen von MSXML
+#[test]
+fn xml_transforms_and_schemas() {
+    let Some(exe) = build("xmlregeln", "xmlregeln", &["-lole32", "-loleaut32", "-luuid"]) else { return };
+    let (code, out, err) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    let want = r#"Text 0 <?xml version="1.0" encoding="UTF-16"?><r><c n="1">eins</c><c n="2">zwei</c></r>
+Baum 0 <?xml version="1.0"?>\r\n<r><c n="1">eins</c><c n="2">zwei</c></r>\r\n
+Vorlage 0 80004005
+Prozessor 0 0 0 2
+umwandeln 0 0 -1
+Ergebnis 0 <?xml version="1.0" encoding="UTF-16"?><r>Jürgen<c n="1">eins</c><c n="2">zwei</c></r>
+Strom 0 0 <?xml version="1.0" encoding="UTF-8"?><r><c n="1">eins</c><c n="2">zwei</c></r>
+Strom frei 1
+Vorlage frei 0
+unbekannt 80004005 
+Sammlung 0 falsch 80004005 erstes 0 unvollständig 80004005 zweites 0 alle 0 Zahl 2
+Name 0 u:z
+ohne Schema 1 c00ce224 Grund
+Schemas 0 0 9
+gültig 0 0 -
+laden 1 0 ohne Prüfung 0 -1
+zu lang 1 c00ce169 Grund
+fremd 1 c00ce014 Grund
+Attribut fehlt 1 c00ce020 Grund
+Sammlung frei 0
 "#;
     assert_eq!(out.replace("\r\n", "\n"), want, "{err}");
 }

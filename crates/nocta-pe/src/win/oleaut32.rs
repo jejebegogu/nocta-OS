@@ -761,6 +761,8 @@ pub(super) enum Plain<'a> {
     Bool(bool),
     Int(i32),
     Text(&'a str),
+    /// Ein Verweis auf das Objekt geht an den Empfänger über
+    Object(usize),
 }
 pub(super) unsafe fn put_plain(out: *mut u8, v: Plain) -> i32 {
     if out.is_null() {
@@ -773,6 +775,7 @@ pub(super) unsafe fn put_plain(out: *mut u8, v: Plain) -> i32 {
         Plain::Bool(b) => (d as *mut i16).write_unaligned(-(b as i16)),
         Plain::Int(i) => (d as *mut i32).write_unaligned(i),
         Plain::Text(s) => wow::put_ptr(d, bstr(s)),
+        Plain::Object(p) => wow::put_ptr(d, p),
     }
     set_vt(out, t);
     S_OK as i32
@@ -783,6 +786,7 @@ fn vt_of(v: &Plain) -> u16 {
         Plain::Bool(_) => VT_BOOL,
         Plain::Int(_) => VT_I4,
         Plain::Text(_) => VT_BSTR,
+        Plain::Object(_) => VT_DISPATCH,
     }
 }
 /// Was in einem VARIANT steht, das ein Programm übergibt; Verweise auf ein anderes sind aufgelöst
@@ -831,6 +835,24 @@ pub(super) unsafe fn given(v: *const u8) -> Given {
             Ok(Val::Real(r)) => Given::Text(r.to_string()),
             _ => Given::Other,
         },
+    }
+}
+/// Wahrheitswert oder Zahl in einem VARIANT, für Aufrufer, denen der Unterschied zu Text wichtig ist
+pub(super) enum Scalar {
+    Bool(bool),
+    Number(f64),
+}
+pub(super) unsafe fn scalar(v: *const u8) -> Option<Scalar> {
+    if v.is_null() || vt(v) & (VT_BYREF | VT_ARRAY) != 0 {
+        return None;
+    }
+    if vt(v) == VT_BOOL {
+        return Some(Scalar::Bool((data(v) as *const i16).read_unaligned() != 0));
+    }
+    match read_val(v) {
+        Ok(Val::Int(i)) => Some(Scalar::Number(i as f64)),
+        Ok(Val::Real(r)) => Some(Scalar::Number(r)),
+        _ => None,
     }
 }
 /// Eigene Kopie eines VARIANTs, die sich selbst freigibt

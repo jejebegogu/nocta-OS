@@ -822,7 +822,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   call, goto, shift, exit /b, set /a und /p, Pipes, Umleitungen, &&, ||, Klammern. Befehle: cd,
   cls, copy, date /t, del, dir, echo, md, mklink, move, path, pause, popd, prompt, pushd, rd, ren,
   start, time /t, title, type, ver, vol. Dazu als eigene Programme in System32: attrib, chcp,
-  choice, find, findstr, hostname, more, sort, taskkill, timeout, where, whoami, xcopy.
+  choice, find, findstr, hostname, more, schtasks, sort, taskkill, timeout, where, whoami, xcopy.
   `system`, `_wsystem`, `_popen` und CreateProcess auf Stapeldateien laufen darüber.
 
 - **Vulkan (2026-12-24, D-065, Test `vulkan_window`):** **vulkan-1.dll (neu):** alle Funktionen des
@@ -1007,7 +1007,10 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 - **AES-Schlüssel und Lizenzdienst (2026-12-26, Test `keys_and_licenses` 64/32 Bit):** **advapi32:** CryptGenKey, CryptDeriveKey,
   CryptImportKey, CryptExportKey, CryptDuplicateKey, CryptDestroyKey, CryptSetKeyParam, CryptGetKeyParam, CryptEncrypt und
   CryptDecrypt für AES-128/192/256 in CBC und ECB (KI-PE-037). **slc, sppc:** SLOpen, SLClose und die übrigen Funktionen des
-  Lizenzdienstes. Er kennt nie eine Lizenz und sagt das auch, Installieren und Aktivieren lehnt er ab (KI-PE-082).
+  Lizenzdienstes. Er kennt nie eine gültige Lizenz und sagt das auch, Produktschlüssel und Aktivieren lehnt er ab.
+  **crypt32, wintrust:** CryptSIPAddProvider, CryptSIPRemoveProvider, WintrustAddActionID, WintrustRemoveActionID tragen
+  Prüfmodule in die Registry ein; Nocta ruft sie nicht auf (KI-PE-022). **slc:** SLInstallLicense, SLGetLicenseFileId,
+  SLGetLicense und SLUninstallLicense legen Lizenzdokumente nur ab (KI-PE-082).
 - **Entfernte Aufrufe und Dateiströme (2026-12-26, Tests `remote_calls` und `client_parts` 64/32 Bit):**
   **rpcrt4 (D-177, KI-PE-085):** NdrClientCall2, NdrServerCall2, RpcBindingCopy, RpcBindingFree, RpcBindingFromStringBindingW,
   RpcBindingInqAuthClientW, RpcBindingSetAuthInfoW, RpcBindingSetAuthInfoExW, RpcBindingToStringBindingW,
@@ -1147,7 +1150,9 @@ Treiber voraussetzen, gelten als nicht unterstützt.
     midiOutPrepareHeader, midiOutUnprepareHeader, mixerOpen, mixerClose, mixerGetID, mixerGetDevCapsA,
     mixerGetLineInfoA, mixerGetLineControlsA, mixerGetControlDetailsA, mixerSetControlDetails.
   - **winspool.drv:** EnumPrintersW, OpenPrinterW, GetDefaultPrinterW, ClosePrinter, GetPrinterW,
-    GetPrinterDriverW, DeviceCapabilitiesW, DocumentPropertiesW.
+    GetPrinterDriverW, DeviceCapabilitiesW, DocumentPropertiesW. Einrichten lehnen ab: UploadPrinterDriverPackageW,
+    InstallPrinterDriverFromPackageW, AddPrinterW, DeletePrinter, DeletePrinterDriverExW,
+    XcvDataW.
 - **Melden einen Fehler, weil der Teil fehlt (KI-PE-022, KI-PE-053, KI-PE-057, KI-PE-067, KI-PE-072):**
   - **advapi32:** RegCreateKeyTransactedW, RegOpenKeyTransactedW. **comdlg32:** ChooseColorW.
     **ole32:** CoCreateFreeThreadedMarshaler.
@@ -1363,6 +1368,10 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
 - **XML-Dokumente (2026-12-26, Test `xml_documents`, 64/32 Bit):** **msxml6:** DllGetClassObject und die Klassen
   Msxml2.DOMDocument.6.0 und Msxml2.FreeThreadedDOMDocument.6.0 mit IXMLDOMDocument bis IXMLDOMDocument3, allen Knotenarten,
   Listen, Attributen, Fehlerangaben und XPath 1.0. Laden aus Text, Datei, Strom und Bytes, Speichern ebenso. Grenzen: KI-PE-084.
+  **Umwandlungen und Schemas** (Test `xml_transforms_and_schemas`, Unit-Tests in xslt.rs und xsd.rs): Klassen
+  Msxml2.XSLTemplate.6.0 und Msxml2.XMLSchemaCache.6.0, transformNode, transformNodeToObject, validate, validateNode.
+- **Bekannte Ordner (2026-12-26, Test `office_parts`, 64/32 Bit):** Klasse KnownFolderManager mit IKnownFolderManager und
+  IKnownFolder. Grenzen: KI-PE-087.
 - **Installationshilfen (2026-12-26, Test `setup_helpers`, 64/32 Bit, Unit-Tests in setupparts.rs):** **setupapi:**
   SetupIterateCabinetW. **kernel32:** CreateMemoryResourceNotification, QueryMemoryResourceNotification, IsSystemResumeAutomatic.
   **shlwapi:** PathGetArgsA/W, PathGetCharTypeA/W. **iphlpapi:** CreateSortedAddressPairs. Von Hand am Installer von OneNote

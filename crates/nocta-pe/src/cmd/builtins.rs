@@ -977,7 +977,7 @@ pub fn read_key(io: &Io) -> Option<u8> {
     }
     matches!(r, Ok(1)).then_some(b[0])
 }
-fn ask(io: &Io, q: &str) -> bool {
+pub fn ask(io: &Io, q: &str) -> bool {
     io.print(q);
     io.read_line().is_some_and(|l| matches!(l.trim().chars().next(), Some('j' | 'J' | 'y' | 'Y')))
 }

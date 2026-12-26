@@ -74,6 +74,7 @@ mod kernelmore;
 mod kernelx;
 pub mod keyboard;
 mod keymap;
+mod knownfolders;
 mod memstream;
 mod mf;
 mod mmdevapi;
@@ -83,7 +84,7 @@ pub(crate) mod msi;
 mod msisign;
 mod msixsign;
 pub mod msvcrt;
-mod msxml;
+pub(crate) mod msxml;
 mod ncrypt;
 mod netapi;
 mod netchange;
@@ -135,6 +136,7 @@ pub mod sysparams;
 mod threadpool;
 mod toolhelp;
 mod trust;
+mod trustreg;
 pub mod ucrt;
 mod unsupported;
 pub mod user32;
@@ -450,6 +452,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(certchain::exports());
             t.extend(certfind::exports());
             t.extend(certmsg::exports());
+            t.extend(trustreg::crypt_exports());
             Some(t)
         }
         "userenv" => {
@@ -498,7 +501,11 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "mfplat" => Some(mf::exports()),
         "ncrypt" => Some(ncrypt::exports()),
         "credui" => Some(netapi::credui_exports()),
-        "wintrust" => Some(trust::wintrust_exports()),
+        "wintrust" => {
+            let mut t = trust::wintrust_exports();
+            t.extend(trustreg::wintrust_exports());
+            Some(t)
+        }
         // RichEdit: Laden genügt, die Fensterklassen sind eingebaut (user32/richedit.rs)
         "msftedit" | "riched20" | "riched32" => Some(Vec::new()),
         "shell32" => {
