@@ -1212,7 +1212,10 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   IDXGIAdapter1, IDXGIFactory2, IDXGISurface1, IDXGISwapChain1, IDXGIResource. **d2d1:** D2D1CreateFactory (auch Ordinalzahl 1),
   D2D1CreateDevice, D2D1CreateDeviceContext, D2D1MakeRotateMatrix, D2D1MakeSkewMatrix, D2D1IsMatrixInvertible,
   D2D1InvertMatrix, D2D1ComputeMaximumScaleFactor, D2D1SinCos, D2D1Tan, D2D1Vec3Length; ID2D1Factory1, ID2D1Device,
-  ID2D1DeviceContext und Ziele für DXGI-Flächen, GDI, Fenster und WIC-Bilder; Rechteck-, Ellipsen-, Pfad-, Gruppen- und
+  ID2D1DeviceContext und Ziele für DXGI-Flächen, GDI, Fenster und WIC-Bilder (auch IWICBitmap, die das Programm selbst
+  mitbringt); Effekte (ID2D1Effect) 2D Affine Transform, 3D Transform, Scale, Atlas, Crop, Border, Tile, Flood, Color
+  Matrix, Composite, Gaussian Blur und Shadow, dazu eigene Effekte (RegisterEffectFromString, UnregisterEffect,
+  GetRegisteredEffects, ID2D1EffectContext, ID2D1TransformGraph, ID2D1DrawInfo) mit Pixelshadern; Rechteck-, Ellipsen-, Pfad-, Gruppen- und
   bewegte Geometrien; Farb-, Verlaufs- und Bildpinsel, Stricharten, Ebenen, DrawGlyphRun. **windowscodecs:**
   WICCreateImagingFactory_Proxy, WICConvertBitmapSource; IWICImagingFactory mit Bildern, Umrechnen, Skalieren,
   Ausschneiden, Drehen, IWICStream und Lesern für PNG, JPEG, GIF und BMP. Grenzen: KI-PE-077, KI-PE-078.

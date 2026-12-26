@@ -13,7 +13,7 @@ use super::{get_factory, point, target, BITMAP_CANNOT_DRAW, UNSUPPORTED_FORMAT, 
 use std::sync::{Arc, Mutex};
 
 pub const IRESOURCE: Iid = guid(0x2cd9_0691, 0x12e2, 0x11dc, 0x9fed_0011_43a0_55f9);
-const IIMAGE: Iid = guid(0x6501_9f75, 0x8da2, 0x497c, 0xb32c_dfa3_4e48_ede6);
+pub const IIMAGE: Iid = guid(0x6501_9f75, 0x8da2, 0x497c, 0xb32c_dfa3_4e48_ede6);
 pub const IBITMAP: Iid = guid(0xa229_6057, 0xea42, 0x4099, 0x983b_539f_b650_5426);
 const IBITMAP1: Iid = guid(0xa898_a84c, 0x3873, 0x4588, 0xb08b_ebbf_978d_f041);
 pub const IBRUSH: Iid = guid(0x2cd9_06a8, 0x12e2, 0x11dc, 0x9fed_0011_43a0_55f9);

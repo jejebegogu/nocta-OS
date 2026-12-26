@@ -221,15 +221,18 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   (kein Encoder). Umrechnen und Skalieren geschehen sofort statt erst beim Abholen. Bilder mit Farbtabelle kommen schon
   aufgelöst an, Farbprofile und Metadaten (EXIF, auch die Drehung) werden übergangen.
 - **KI-PE-077** · Direct2D und Direct3D 10 (seit 2026-12-26): Alles malt der Prozessor (D-172), eine Grafikkarte wird nicht
-  gemeldet. In Direct2D fehlen Effekte (auch eigene), Befehlslisten, Meshes, Farbprofile, Metadateien, Druck, der
-  Mischmodus MASK_INVERT und das Verknüpfen, Vergleichen und Zerlegen von Geometrien. Schrift nur grau geglättet, nicht mit
+  gemeldet. Von den eingebauten Effekten gibt es zwölf (Liste in COMPATIBILITY.md). Eigene Effekte von Programmen haben nur
+  Pixelshader, keine Vertex- und Compute-Shader und keine eigenen Texturen. In Direct2D fehlen außerdem Befehlslisten,
+  Meshes, Farbprofile, Metadateien, Druck, der Mischmodus MASK_INVERT und das Verknüpfen, Vergleichen und Zerlegen von
+  Geometrien. Schrift nur grau geglättet, nicht mit
   Farbkanten. Direct3D 11 und 12 fehlen ganz.
 - **KI-PE-076** · XML-Leser (xmllite, seit 2026-12-25): Schreiben (IXmlWriter) fehlt. Der Leser zerlegt den ganzen Strom
   auf einmal, kennt keine Entitäten aus einem Dokumenttyp, keinen eigenen Auflöser (IXmlResolver) und fünf Kodierungen.
 - **KI-PE-075** · OneNote (Microsoft 365) läuft noch nicht (seit 2026-12-25): Mit einer nachgebildeten Installation geht
   ein Fenster auf, das eine fehlende „Desktop Experience“ (Windows Server) bemängelt, weil die Tinten-Klasse InkDisp fehlt.
-  Trägt man sie zum Test nur in der Registry ein, erscheint das Hauptfenster mit leerem Menüband und dem Hinweis, dass die
-  Lizenz nicht prüfbar ist (sppc.dll und slc.dll fehlen). Hinweisfenster bleiben teils leer. Der Installer braucht den
+  Trägt man sie zum Test nur in der Registry ein, erscheint das Hauptfenster mit Menüband und dem Hinweis, dass die
+  Lizenz nicht prüfbar ist (sppc.dll und slc.dll fehlen). Im Menüband sind Reiter abgeschnitten, Knöpfe in Hinweisen haben
+  keine Beschriftung. Der Installer braucht den
   Office-Dienst ClickToRunSvc über RPC; beides fehlt, `OfficeSetup.exe` bricht deshalb ab. Anmeldung und Abgleich sind
   ungeprüft. MsiProvideQualifiedComponent installiert Fehlendes nicht nach, eine eigene Installationsoberfläche (MsiSetExternalUI)
   wird gemerkt, aber nie aufgerufen.
