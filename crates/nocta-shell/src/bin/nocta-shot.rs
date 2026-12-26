@@ -14,6 +14,7 @@
 //! `grim -t ppm -o NAME - | nocta-shot --teil DATEI X Y B H [x,y;…]`; die freie Form aus einem
 //! fertigen Foto schneidet `nocta-shot --form DATEI BREITE x,y;…`.
 //!
+//! Finger: Der erste zählt, er wirkt wie die gedrückte linke Maustaste. Ein Stift kommt als Maus an.
 //! Tasten: Esc bricht ab, 1 bis 5 wählen den Knopf, Tab geht weiter.
 
 use nocta_design::{tokens, Color};
@@ -23,20 +24,21 @@ use smithay_client_toolkit::reexports::calloop::EventLoop;
 use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
 use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
 use smithay_client_toolkit::reexports::client::protocol::{
-    wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_subsurface::WlSubsurface, wl_surface,
+    wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_subsurface::WlSubsurface, wl_surface, wl_touch,
 };
 use smithay_client_toolkit::reexports::client::{Connection, Dispatch, Proxy, QueueHandle};
 use smithay_client_toolkit::reexports::protocols::wp::viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, Region},
     delegate_compositor, delegate_keyboard, delegate_layer, delegate_output, delegate_pointer, delegate_registry, delegate_seat,
-    delegate_shm, delegate_subcompositor,
+    delegate_shm, delegate_subcompositor, delegate_touch,
     output::{OutputHandler, OutputState},
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
     seat::{
         keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers},
         pointer::{CursorIcon, PointerEvent, PointerEventKind, PointerHandler, ThemeSpec, ThemedPointer},
+        touch::TouchHandler,
         Capability, SeatHandler, SeatState,
     },
     shell::{
@@ -106,6 +108,9 @@ struct App {
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<ThemedPointer>,
     cursor: Option<CursorIcon>,
+    touch: Option<wl_touch::WlTouch>,
+    /// Finger auf dem Bildschirm: Nummer und Fläche, auf der er aufgesetzt hat
+    finger: Option<(i32, wl_surface::WlSurface)>,
     qh: QueueHandle<App>,
     screens: Vec<Screen>,
     /// Fenster auf dem Standbild, oberstes zuerst
@@ -426,6 +431,12 @@ impl App {
         Some(format!("teil {} {} {} {} {} {}", s.name, d.x, d.y, d.w, d.h, shot::points_to_text(&pts, d)).trim_end().to_string())
     }
 
+    /// Punkt auf einer Fläche in Koordinaten über alle Bildschirme
+    fn global(&self, surface: &wl_surface::WlSurface, (x, y): (f64, f64)) -> Option<Point> {
+        let o = self.screens.iter().find(|s| s.layer.wl_surface() == surface)?.rect;
+        Some((o.x + x as f32, o.y + y as f32))
+    }
+
     fn update_cursor(&mut self, conn: &Connection) {
         let Some(p) = self.at else { return };
         let bar = self.drag.is_empty() && self.over_bar(p).is_some();
@@ -513,6 +524,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         keyboard: None,
         pointer: None,
         cursor: None,
+        touch: None,
+        finger: None,
         qh: qh.clone(),
         screens: Vec::new(),
         windows: Vec::new(),
@@ -650,8 +663,7 @@ impl KeyboardHandler for App {
 impl PointerHandler for App {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for ev in events {
-            let Some(o) = self.screens.iter().find(|s| s.layer.wl_surface() == &ev.surface).map(|s| s.rect) else { continue };
-            let p = (o.x + ev.position.0 as f32, o.y + ev.position.1 as f32);
+            let Some(p) = self.global(&ev.surface, ev.position) else { continue };
             match ev.kind {
                 PointerEventKind::Enter { .. } => {
                     self.cursor = None; // gilt je Fläche neu
@@ -677,6 +689,51 @@ impl PointerHandler for App {
     }
 }
 
+impl TouchHandler for App {
+    fn down(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_touch::WlTouch,
+        _: u32,
+        _: u32,
+        surface: wl_surface::WlSurface,
+        id: i32,
+        at: (f64, f64),
+    ) {
+        let Some(p) = self.global(&surface, at).filter(|_| self.finger.is_none()) else { return };
+        self.finger = Some((id, surface));
+        self.press(p);
+    }
+    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, id: i32, at: (f64, f64)) {
+        if let Some(p) = self.finger.as_ref().filter(|f| f.0 == id).and_then(|f| self.global(&f.1, at)) {
+            self.moved(p);
+        }
+    }
+    fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, _: u32, id: i32) {
+        if self.finger.take_if(|f| f.0 == id).is_none() {
+            return;
+        }
+        if let Some(p) = self.at {
+            self.release(p);
+        }
+        // Nach dem Loslassen schwebt nichts mehr über Knöpfen und Fenstern
+        self.at = None;
+        self.bar.set_hover(None);
+        self.redraw();
+    }
+    fn cancel(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch) {
+        self.finger = None;
+        self.pressed = None;
+        self.drag.clear();
+        self.at = None;
+        self.bar.set_hover(None);
+        self.redraw();
+    }
+    fn shape(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64, _: f64) {}
+    fn orientation(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64) {}
+}
+
 impl SeatHandler for App {
     fn seat_state(&mut self) -> &mut SeatState {
         &mut self.seat_state
@@ -689,6 +746,9 @@ impl SeatHandler for App {
         }
         if cap == Capability::Keyboard && self.keyboard.is_none() {
             self.keyboard = self.seat_state.get_keyboard(qh, &seat, None).ok();
+        }
+        if cap == Capability::Touch && self.touch.is_none() {
+            self.touch = self.seat_state.get_touch(qh, &seat).ok();
         }
     }
     fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, _: Capability) {}
@@ -743,5 +803,6 @@ delegate_shm!(App);
 delegate_seat!(App);
 delegate_keyboard!(App);
 delegate_pointer!(App);
+delegate_touch!(App);
 delegate_layer!(App);
 delegate_registry!(App);

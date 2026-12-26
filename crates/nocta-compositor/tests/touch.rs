@@ -825,3 +825,24 @@ fn every_finger_shows_a_dot_that_fades() {
     assert_eq!(dots(&c), 0);
     assert!(std::fs::read_to_string(c.runtime.join("nocta/touch")).unwrap().contains("dots=off"));
 }
+
+#[test]
+fn screenshot_waits_with_rotation_and_hides_the_keyboard_button() {
+    let c = start("foto");
+    ipc(&c, json!({"cmd": "tablet", "folded": true}));
+    tap(&c, 5.0, 700.0);
+    assert!(!ipc(&c, json!({"cmd": "osk"}))["button"].is_null());
+    let mut helper = Command::new("sleep").arg("30").spawn().unwrap();
+    ipc(&c, json!({"cmd": "freeze", "area": true, "pid": helper.id()}));
+    assert!(ipc(&c, json!({"cmd": "osk"}))["button"].is_null(), "Knopf liegt über der Auswahl");
+    ipc(&c, json!({"cmd": "tablet", "orientation": "left-up"}));
+    assert_eq!(output(&c)["transform"], "normal", "Bild dreht sich mitten in der Auswahl");
+    helper.kill().unwrap();
+    helper.wait().unwrap();
+    let end = Instant::now() + Duration::from_secs(5);
+    while output(&c)["transform"] != "90" && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(output(&c)["transform"], "90", "Drehung nach dem Foto nicht nachgeholt");
+    assert!(!ipc(&c, json!({"cmd": "osk"}))["button"].is_null());
+}
