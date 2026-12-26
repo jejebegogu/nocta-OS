@@ -363,7 +363,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   WM_DELETEITEM; LB_SETITEMHEIGHT, LB_ITEMFROMPOINT), RichEdit-Klassen (RICHEDIT50W,
   RichEdit20W/A, RICHEDIT; msftedit/riched20/riched32 ladbar) mit RTF ein/aus (WM_SETTEXT,
   EM_STREAMIN/OUT, EM_SET/GETTEXTEX, EM_GETTEXTLENGTHEX, EM_EX(GET|SET)SEL, EM_EXLIMITTEXT).
-  shell32: SHGetKnownFolderPath (44 bekannte Ordner). kernel32: GetComputerNameA/W,
+  shell32: SHGetKnownFolderPath (45 bekannte Ordner). kernel32: GetComputerNameA/W,
   GetComputerNameExA/W. bcrypt.dll (neu): BCryptOpenAlgorithmProvider (ECDSA_P256, RNG),
   BCryptCloseAlgorithmProvider, BCryptGenerateKeyPair, BCryptFinalizeKeyPair,
   BCryptImportKeyPair/BCryptExportKey (ECCPUBLICBLOB, ECCPRIVATEBLOB), BCryptDestroyKey,
@@ -1227,6 +1227,18 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   ReadClassStm, OleSaveToStream, OleLoadFromStream, OleRun; OleLoad, OleCreateLinkEx und MkParseDisplayName(Ex) lehnen ab.
   **user32:** GetAwarenessFromDpiAwarenessContext, IsWinEventHookInstalled, SystemParametersInfo mit SPI_GETANIMATION.
   Grenzen: KI-PE-059, KI-PE-075.
+- **Bausteine für Office (2026-12-26, Test `office_parts`, 64/32 Bit):** **gdiplus:** GdipGetDC, GdipReleaseDC, GdipCreatePen2,
+  GdipSetPenStartCap, GdipSetPenEndCap, GdipSetPenLineCap197819, GdipAddPathLine, GdipAddPathBezier, GdipAddPathArc,
+  GdipAddPathRectangle (je auch mit Endung `I`), GdipFillRectangle, GdipDrawRectangle(I), GdipDrawImage, GdipDrawImageRect,
+  GdipGetSmoothingMode, -InterpolationMode, -PixelOffsetMode, -CompositingMode. **COM-Klasse NetworkListManager:**
+  INetworkListManager, INetwork, INetworkConnection, ihre Aufzählungen, INetworkCostManager und die Meldung
+  INetworkListManagerEvents, alles aus den echten Schnittstellen des Rechners. **ole32:** GetRunningObjectTable (nur im
+  eigenen Prozess), CoRegisterPSClsid, CoGetPSClsid. **shell32:** SHGetKnownFolderIDList, SHCreateItemFromIDList.
+  **advapi32, shlwapi:** RegCopyTreeA/W, SHCopyKeyA/W, PathStripToRootA/W. **gdi32:** GetSystemPaletteUse. **kernel32:**
+  PulseEvent; TerminateProcess am eigenen Prozess endet sofort, ohne DLLs und atexit-Funktionen zu benachrichtigen;
+  SetFileShortNameW und GetThreadIOPendingFlag lehnen ab. **user32:** RegisterTouchHitTestingWindow, GetAutoRotationState,
+  GetCurrentInputMessageSource, InheritWindowMonitor. **msvcrt:** _wtol. Ein Programm mit eigener riched20.dll oder
+  msftedit.dll bekommt diese statt der eingebauten. Grenzen: KI-PE-030, KI-PE-079.
 - **XML lesen (2026-12-25, Test `modern_runtime`, 64/32 Bit):** **xmllite:** CreateXmlReader (IXmlReader vollständig),
   CreateXmlReaderInputWithEncodingName, CreateXmlReaderInputWithEncodingCodePage (UTF-8, UTF-16, ASCII, ISO-8859-1,
   Windows-1252); CreateXmlWriter und CreateXmlWriterOutputWithEncodingName melden E_NOTIMPL. **ucrt:** _create_locale,

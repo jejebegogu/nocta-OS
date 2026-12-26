@@ -2121,6 +2121,23 @@ fn messages_in_english_and_german() {
     }
 }
 
+/// Netzwerkstatus, laufende Objekte, weitere GDI+-Funktionen, kleine Helfer und ein RichEdit, das das
+/// Programm selbst mitbringt
+#[test]
+fn office_parts() {
+    let libs = ["-municode", "-lole32", "-loleaut32", "-luuid", "-lgdiplus", "-lgdi32", "-lshlwapi", "-lshell32"];
+    let Some(exe) = build("bausteine", "bausteine", &libs) else { return };
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("eigen_{}", if i686() { "x86" } else { "x64" }));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dll = dir.join("RICHED20.DLL");
+    let made = Command::new(mingw("gcc")).args(["-shared", "-DALS_DLL", "-o"]).arg(&dll).arg(src_dir().join("bausteine.c")).status();
+    assert!(made.unwrap().success());
+    let path = format!("Z:{}", dll.to_str().unwrap().replace('/', "\\"));
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[&path]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    assert_eq!(stdout, "netz=ok\nobjekte=ok\ngdiplus=ok\nkleines=ok\nrichedit=ok\nende=ok\nfertig\n", "{stderr}");
+}
+
 /// Textsatz: IDWriteTextFormat, IDWriteTextLayout, IDWriteTextAnalyzer, DrawText und DrawTextLayout
 #[test]
 fn text_layout() {

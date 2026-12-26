@@ -20,6 +20,7 @@ use std::sync::Mutex;
 const OK: u32 = 0;
 const GENERIC_ERROR: u32 = 1;
 const INVALID_PARAMETER: u32 = 2;
+const OBJECT_BUSY: u32 = 4;
 const NOT_IMPLEMENTED: u32 = 6;
 const WRONG_STATE: u32 = 8;
 const FILE_NOT_FOUND: u32 = 10;
@@ -46,6 +47,7 @@ struct Img {
     lock: Option<(usize, bool, (i32, i32, i32, i32), u32, bool, i32)>,
 }
 
+#[derive(Clone, Copy)]
 enum Target {
     Dc(usize),
     Image(usize),
@@ -57,6 +59,28 @@ struct Gfx {
     interp: i32,
     pixel_offset: i32,
     copy: bool,
+    /// Gerätekontext, den das Programm gerade von GdipGetDC hat
+    dc: Option<Lent>,
+}
+impl Gfx {
+    fn new(target: Target) -> Gfx {
+        Gfx { target, smoothing: 0, interp: 0, pixel_offset: 0, copy: false, dc: None }
+    }
+}
+
+/// Verliehener Gerätekontext. Zeichnet der Grafikkontext in ein Bild, ist es ein Speicherkontext
+/// mit einer Kopie davon; `before` sind deren Pixel bei der Übergabe.
+struct Lent {
+    hdc: usize,
+    copy: Option<(usize, usize, Vec<u32>)>, // (Bitmap, vorher ausgewähltes Objekt, before)
+}
+
+/// Stift: Farbe, Breite in Pixeln und Linienenden (GpLineCap)
+#[derive(Clone, Copy)]
+struct Pen {
+    color: u32,
+    width: f32,
+    caps: [i32; 2],
 }
 
 #[derive(Clone)]
@@ -70,7 +94,7 @@ struct Path {
 enum Obj {
     Image(Img),
     Graphics(Gfx),
-    Pen(u32, f32),
+    Pen(Pen),
     Brush(u32),
     Path(Path),
 }
@@ -282,6 +306,18 @@ unsafe extern "win64" fn GdipCreateBitmapFromHBITMAP(hbm: usize, _pal: usize, ou
     out(outp, add(Obj::Image(Img { w, h, fmt: PF_32RGB, px, ext: None, lock: None })))
 }
 
+/// Leere 32-Bit-DIB-Sektion, oberste Zeile zuerst: (Bitmap, Pixel)
+unsafe fn section(w: i32, h: i32) -> Option<(usize, *mut u32)> {
+    let mut head = [0u8; 40];
+    for (at, v) in [(0, 40), (4, w), (8, -h), (12, 1 | 32 << 16)] {
+        head[at..at + 4].copy_from_slice(&i32::to_le_bytes(v));
+    }
+    // CreateDIBSection schreibt die Adresse in der Zeigerbreite des Programms
+    let mut bits = [0u8; 8];
+    let hbm = super::gdi32::CreateDIBSection(0, head.as_ptr(), 0, bits.as_mut_ptr() as *mut usize, 0, 0);
+    (hbm != 0).then(|| (hbm, wow::get_ptr(bits.as_ptr()) as *mut u32))
+}
+
 /// 32-Bit-DIB-Sektion mit dem Bild auf der Hintergrundfarbe; wie unter Windows behalten die Pixel
 /// ihre Deckkraft (vormultipliziert), damit AlphaBlend damit arbeiten kann
 unsafe extern "win64" fn GdipCreateHBITMAPFromBitmap(h: usize, outp: *mut u8, background: u32) -> u32 {
@@ -291,16 +327,9 @@ unsafe extern "win64" fn GdipCreateHBITMAPFromBitmap(h: usize, outp: *mut u8, ba
     let mut hbm = 0;
     let r = img(h, |i| {
         i.pull();
-        let mut head = [0u8; 40];
-        for (at, v) in [(0, 40), (4, i.w), (8, -i.h), (12, 1 | 32 << 16)] {
-            head[at..at + 4].copy_from_slice(&i32::to_le_bytes(v));
-        }
-        let mut bits = 0usize;
-        hbm = super::gdi32::CreateDIBSection(0, head.as_ptr(), 0, &mut bits, 0, 0);
-        if hbm == 0 {
-            return Err(GENERIC_ERROR);
-        }
-        let to = std::slice::from_raw_parts_mut(bits as *mut u32, i.px.len());
+        let Some((bitmap, bits)) = section(i.w, i.h) else { return Err(GENERIC_ERROR) };
+        hbm = bitmap;
+        let to = std::slice::from_raw_parts_mut(bits, i.px.len());
         for (d, &s) in to.iter_mut().zip(&i.px) {
             let a = s >> 24;
             let mix = |shift: u32| {
@@ -751,13 +780,13 @@ unsafe extern "win64" fn GdipCreateFromHDC(hdc: usize, outp: *mut u8) -> u32 {
     if !started() {
         return NOT_INITIALIZED;
     }
-    out(outp, add(Obj::Graphics(Gfx { target: Target::Dc(hdc), smoothing: 0, interp: 0, pixel_offset: 0, copy: false })))
+    out(outp, add(Obj::Graphics(Gfx::new(Target::Dc(hdc)))))
 }
 unsafe extern "win64" fn GdipGetImageGraphicsContext(h: usize, outp: *mut u8) -> u32 {
     if img(h, |_| ()).is_none() {
         return INVALID_PARAMETER;
     }
-    out(outp, add(Obj::Graphics(Gfx { target: Target::Image(h), smoothing: 0, interp: 0, pixel_offset: 0, copy: false })))
+    out(outp, add(Obj::Graphics(Gfx::new(Target::Image(h)))))
 }
 
 fn remove(h: usize, ok: impl Fn(&Obj) -> bool) -> u32 {
@@ -770,6 +799,7 @@ fn remove(h: usize, ok: impl Fn(&Obj) -> bool) -> u32 {
     })
 }
 extern "win64" fn GdipDeleteGraphics(g: usize) -> u32 {
+    give_back(g, None);
     remove(g, |o| matches!(o, Obj::Graphics(_)))
 }
 fn gfx_set(g: usize, f: impl FnOnce(&mut Gfx)) -> u32 {
@@ -794,12 +824,139 @@ extern "win64" fn GdipSetCompositingMode(g: usize, m: i32) -> u32 {
     gfx_set(g, |x| x.copy = m == 1)
 }
 
+unsafe fn gfx_get(g: usize, outp: *mut i32, f: impl FnOnce(&Gfx) -> i32) -> u32 {
+    let v = with(|t| match t.objs.get(&g) {
+        Some(Obj::Graphics(x)) => Some(f(x)),
+        _ => None,
+    });
+    match v {
+        Some(v) if !outp.is_null() => {
+            outp.write_unaligned(v);
+            OK
+        }
+        _ => INVALID_PARAMETER,
+    }
+}
+unsafe extern "win64" fn GdipGetSmoothingMode(g: usize, outp: *mut i32) -> u32 {
+    // HighSpeed und HighQuality meldet Windows als die Kantenglättung, für die sie stehen
+    gfx_get(g, outp, |x| match x.smoothing {
+        1 => 3, // SmoothingModeNone
+        2 => 4, // SmoothingModeAntiAlias8x4
+        m => m,
+    })
+}
+unsafe extern "win64" fn GdipGetInterpolationMode(g: usize, outp: *mut i32) -> u32 {
+    gfx_get(g, outp, |x| x.interp)
+}
+unsafe extern "win64" fn GdipGetPixelOffsetMode(g: usize, outp: *mut i32) -> u32 {
+    gfx_get(g, outp, |x| x.pixel_offset)
+}
+unsafe extern "win64" fn GdipGetCompositingMode(g: usize, outp: *mut i32) -> u32 {
+    gfx_get(g, outp, |x| x.copy as i32)
+}
+
+/// Speicherkontext mit einer Kopie der Pixel (vormultipliziert, wie GDI und AlphaBlend sie erwarten)
+unsafe fn image_dc(w: i32, h: i32, px: Vec<u32>) -> Option<Lent> {
+    let (hbm, bits) = section(w, h)?;
+    std::ptr::copy_nonoverlapping(px.as_ptr(), bits, px.len());
+    let hdc = super::gdi32::CreateCompatibleDC(0);
+    let old = super::gdi32::SelectObject(hdc, hbm);
+    Some(Lent { hdc, copy: Some((hbm, old, px)) })
+}
+/// Bis GdipReleaseDC gehört der Grafikkontext dem Programm: Zeichnen meldet so lange ObjectBusy.
+unsafe extern "win64" fn GdipGetDC(g: usize, outp: *mut u8) -> u32 {
+    if outp.is_null() {
+        return INVALID_PARAMETER;
+    }
+    let target = with(|t| match t.objs.get(&g) {
+        Some(Obj::Graphics(Gfx { dc: Some(_), .. })) => Err(OBJECT_BUSY),
+        Some(Obj::Graphics(x)) => Ok(x.target),
+        _ => Err(INVALID_PARAMETER),
+    });
+    let lent = match target {
+        Err(e) => return e,
+        Ok(Target::Dc(hdc)) => Some(Lent { hdc, copy: None }),
+        Ok(Target::Image(h)) => {
+            let Some((w, hh, px)) = img(h, |i| {
+                i.pull();
+                (i.w, i.h, i.px.iter().map(|&c| premul(c)).collect())
+            }) else {
+                return INVALID_PARAMETER;
+            };
+            image_dc(w, hh, px)
+        }
+    };
+    let Some(lent) = lent else { return GENERIC_ERROR };
+    let hdc = lent.hdc;
+    gfx_set(g, |x| x.dc = Some(lent));
+    out(outp, hdc)
+}
+/// Verliehenen Kontext zurücknehmen; `hdc` muss ihn nennen, `None` nimmt jeden
+fn give_back(g: usize, hdc: Option<usize>) -> u32 {
+    let taken = with(|t| match t.objs.get_mut(&g) {
+        Some(Obj::Graphics(x)) if x.dc.as_ref().is_some_and(|d| hdc.is_none_or(|h| h == d.hdc)) => Some((x.target, x.dc.take()?)),
+        _ => None,
+    });
+    let Some((target, lent)) = taken else { return INVALID_PARAMETER };
+    let (Target::Image(image), Some((hbm, old, before))) = (target, lent.copy) else { return OK };
+    if let Some((_, _, now)) = super::gdi32::api::bitmap_pixels(hbm) {
+        img(image, |i| {
+            for ((d, &b), &n) in i.px.iter_mut().zip(&before).zip(&now) {
+                if n != b {
+                    // GDI kennt keine Deckkraft und hinterlässt dort 0: Was es gemalt hat, deckt
+                    *d = if n >> 24 == 0 { n | 0xFF00_0000 } else { unpremul(n) };
+                }
+            }
+            i.push();
+        });
+    }
+    super::gdi32::SelectObject(lent.hdc, old);
+    super::gdi32::DeleteDC(lent.hdc);
+    super::gdi32::DeleteObject(hbm);
+    OK
+}
+extern "win64" fn GdipReleaseDC(g: usize, hdc: usize) -> u32 {
+    give_back(g, Some(hdc))
+}
+
 /// GdipCreatePen1(ARGB, Breite, Einheit, Stift*): Einheiten außer Pixel/Welt nicht umgesetzt
 unsafe extern "win64" fn GdipCreatePen1(argb: u32, width: f32, unit: i32, outp: *mut u8) -> u32 {
     if !matches!(unit, 0 | 2) {
         eprintln!("nocta-pe: GDI+: Stift-Einheit {unit} wird als Pixel behandelt (KI-PE-030)");
     }
-    out(outp, add(Obj::Pen(argb, width)))
+    out(outp, add(Obj::Pen(Pen { color: argb, width, caps: [0; 2] })))
+}
+/// Stift aus einem Pinsel; es gibt nur einfarbige
+unsafe extern "win64" fn GdipCreatePen2(brush: usize, width: f32, unit: i32, outp: *mut u8) -> u32 {
+    match brush_of(brush) {
+        Some(c) => GdipCreatePen1(c, width, unit, outp),
+        None => INVALID_PARAMETER,
+    }
+}
+fn set_cap(p: usize, ends: &[usize], cap: i32) -> u32 {
+    if cap > 3 {
+        eprintln!("nocta-pe: GDI+: Linienende {cap:#x} wird flach gezeichnet (KI-PE-030)");
+    }
+    with(|t| match t.objs.get_mut(&p) {
+        Some(Obj::Pen(x)) => {
+            ends.iter().for_each(|&e| x.caps[e] = cap);
+            OK
+        }
+        _ => INVALID_PARAMETER,
+    })
+}
+extern "win64" fn GdipSetPenStartCap(p: usize, cap: i32) -> u32 {
+    set_cap(p, &[0], cap)
+}
+extern "win64" fn GdipSetPenEndCap(p: usize, cap: i32) -> u32 {
+    set_cap(p, &[1], cap)
+}
+/// Das Ende einzelner Striche (`_dash`) spielt keine Rolle: Strichmuster gibt es nicht.
+extern "win64" fn GdipSetPenLineCap197819(p: usize, start: i32, end: i32, _dash: i32) -> u32 {
+    match set_cap(p, &[0], start) {
+        OK => set_cap(p, &[1], end),
+        e => e,
+    }
 }
 extern "win64" fn GdipDeletePen(p: usize) -> u32 {
     remove(p, |o| matches!(o, Obj::Pen(..)))
@@ -853,17 +1010,41 @@ impl Path {
 extern "win64" fn GdipAddPathLineI(p: usize, x1: i32, y1: i32, x2: i32, y2: i32) -> u32 {
     path(p, |x| x.extend(&[(x1 as f32, y1 as f32), (x2 as f32, y2 as f32)])).map_or(INVALID_PARAMETER, |_| OK)
 }
+extern "win64" fn GdipAddPathLine(p: usize, x1: f32, y1: f32, x2: f32, y2: f32) -> u32 {
+    path(p, |x| x.extend(&[(x1, y1), (x2, y2)])).map_or(INVALID_PARAMETER, |_| OK)
+}
+#[allow(clippy::too_many_arguments)]
+extern "win64" fn GdipAddPathBezier(p: usize, x1: f32, y1: f32, x2: f32, y2: f32, x3: f32, y3: f32, x4: f32, y4: f32) -> u32 {
+    let pts = bezier([(x1, y1), (x2, y2), (x3, y3), (x4, y4)]);
+    path(p, |x| x.extend(&pts)).map_or(INVALID_PARAMETER, |_| OK)
+}
 #[allow(clippy::too_many_arguments)]
 extern "win64" fn GdipAddPathBezierI(p: usize, x1: i32, y1: i32, x2: i32, y2: i32, x3: i32, y3: i32, x4: i32, y4: i32) -> u32 {
     let pts = bezier([(x1, y1), (x2, y2), (x3, y3), (x4, y4)].map(|(a, b)| (a as f32, b as f32)));
     path(p, |x| x.extend(&pts)).map_or(INVALID_PARAMETER, |_| OK)
 }
 extern "win64" fn GdipAddPathArcI(p: usize, x: i32, y: i32, w: i32, h: i32, start: f32, sweep: f32) -> u32 {
-    if w <= 0 || h <= 0 {
+    GdipAddPathArc(p, x as f32, y as f32, w as f32, h as f32, start, sweep)
+}
+extern "win64" fn GdipAddPathArc(p: usize, x: f32, y: f32, w: f32, h: f32, start: f32, sweep: f32) -> u32 {
+    if w <= 0.0 || h <= 0.0 {
         return INVALID_PARAMETER;
     }
-    let pts = arc(x as f32, y as f32, w as f32, h as f32, start, sweep);
+    let pts = arc(x, y, w, h, start, sweep);
     path(p, |x| x.extend(&pts)).map_or(INVALID_PARAMETER, |_| OK)
+}
+/// Rechteck als eigene, geschlossene Figur
+extern "win64" fn GdipAddPathRectangle(p: usize, x: f32, y: f32, w: f32, h: f32) -> u32 {
+    path(p, |o| {
+        if w > 0.0 && h > 0.0 {
+            o.figures.push((corners(x, y, w, h), true));
+        }
+        o.open_new = true;
+    })
+    .map_or(INVALID_PARAMETER, |_| OK)
+}
+extern "win64" fn GdipAddPathRectangleI(p: usize, x: i32, y: i32, w: i32, h: i32) -> u32 {
+    GdipAddPathRectangle(p, x as f32, y as f32, w as f32, h as f32)
 }
 extern "win64" fn GdipStartPathFigure(p: usize) -> u32 {
     path(p, |x| x.open_new = true).map_or(INVALID_PARAMETER, |_| OK)
@@ -876,6 +1057,10 @@ extern "win64" fn GdipClosePathFigure(p: usize) -> u32 {
         x.open_new = true;
     })
     .map_or(INVALID_PARAMETER, |_| OK)
+}
+
+fn corners(x: f32, y: f32, w: f32, h: f32) -> Vec<(f32, f32)> {
+    vec![(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
 }
 
 /// Kubische Bézierkurve in Strecken
@@ -990,7 +1175,8 @@ fn fill_polys(polys: &[Vec<(f32, f32)>], winding: bool, aa: bool, bounds: (i32, 
     }
 }
 
-/// Linienzug als Polygone (Rechteck je Strecke, Gelenke als Achtecke) – Füllen mit Winding
+/// Linienzug als Polygone (Rechteck je Strecke, Gelenke als Achtecke) – Füllen mit Winding.
+/// Alle Polygone laufen gleich herum, sonst höben sie sich an den Überlappungen auf.
 fn stroke(pts: &[(f32, f32)], closed: bool, width: f32) -> Vec<Vec<(f32, f32)>> {
     let r = width.max(1.0) / 2.0;
     let mut out = Vec::new();
@@ -1014,27 +1200,54 @@ fn stroke(pts: &[(f32, f32)], closed: bool, width: f32) -> Vec<Vec<(f32, f32)>> 
     }
     out
 }
+/// Linienenden eines offenen Linienzugs: Quadrat (1), Halbkreis (2), Dreieck (3); alles andere flach
+fn cap_polys(pts: &[(f32, f32)], width: f32, caps: [i32; 2]) -> Vec<Vec<(f32, f32)>> {
+    let r = width.max(1.0) / 2.0;
+    let n = pts.len();
+    if n < 2 {
+        return Vec::new();
+    }
+    // (Ende, Punkt davor, Art): Das Ende zeigt vom Punkt davor weg
+    [(pts[0], pts[1], caps[0]), (pts[n - 1], pts[n - 2], caps[1])]
+        .into_iter()
+        .filter_map(|(e, from, cap)| {
+            let (dx, dy) = (e.0 - from.0, e.1 - from.1);
+            let len = dx.hypot(dy);
+            if len < 1e-6 {
+                return None;
+            }
+            let (dx, dy) = (dx / len * r, dy / len * r);
+            // Punkt am Ende: a in Strichrichtung, b quer dazu, je in halben Strichbreiten
+            let at = |a: f32, b: f32| (e.0 + a * dx - b * dy, e.1 + a * dy + b * dx);
+            match cap {
+                1 => Some(vec![at(0.0, 1.0), at(1.0, 1.0), at(1.0, -1.0), at(0.0, -1.0)]),
+                2 => Some(
+                    (0..=12)
+                        .map(|k| std::f32::consts::FRAC_PI_2 - k as f32 * std::f32::consts::PI / 12.0)
+                        .map(|a| at(a.cos(), a.sin()))
+                        .collect(),
+                ),
+                3 => Some(vec![at(0.0, 1.0), at(1.0, 0.0), at(0.0, -1.0)]),
+                _ => None,
+            }
+        })
+        .collect()
+}
 fn octagon(c: (f32, f32), r: f32) -> Vec<(f32, f32)> {
-    (0..8).map(|k| k as f32 * std::f32::consts::FRAC_PI_4).map(|a| (c.0 + r * a.cos(), c.1 + r * a.sin())).collect()
+    (0..8).rev().map(|k| k as f32 * std::f32::consts::FRAC_PI_4).map(|a| (c.0 + r * a.cos(), c.1 + r * a.sin())).collect()
 }
 
 /// Ziel des Grafikkontexts ansteuern: `f(bounds, put(x, y, ARGB, Deckung))`
 fn render(g: usize, f: impl FnOnce((i32, i32, i32, i32), bool, &mut dyn FnMut(i32, i32, u32, f32))) -> u32 {
-    let Some((target, aa, off, copy)) = with(|t| match t.objs.get(&g) {
-        Some(Obj::Graphics(x)) => Some((
-            match x.target {
-                Target::Dc(d) => Target::Dc(d),
-                Target::Image(i) => Target::Image(i),
-            },
-            matches!(x.smoothing, 2 | 4 | 5),
-            matches!(x.pixel_offset, 2 | 4),
-            x.copy,
-        )),
-        _ => None,
-    }) else {
-        return INVALID_PARAMETER;
+    let found = with(|t| match t.objs.get(&g) {
+        Some(Obj::Graphics(x)) if x.dc.is_some() => Err(OBJECT_BUSY),
+        Some(Obj::Graphics(x)) => Ok((x.target, matches!(x.smoothing, 2 | 4 | 5), x.copy)),
+        _ => Err(INVALID_PARAMETER),
+    });
+    let (target, aa, copy) = match found {
+        Ok(f) => f,
+        Err(e) => return e,
     };
-    let _ = off;
     match target {
         Target::Dc(hdc) => {
             let ok = super::gdi32::api::raster(hdc, |b, put| {
@@ -1109,9 +1322,9 @@ fn over(d: u32, s: u32, sa: f32) -> u32 {
     ((oa * 255.0).round() as u32) << 24 | ch(16) | ch(8) | ch(0)
 }
 
-fn pen_of(p: usize) -> Option<(u32, f32)> {
+fn pen_of(p: usize) -> Option<Pen> {
     with(|t| match t.objs.get(&p) {
-        Some(Obj::Pen(c, w)) => Some((*c, *w)),
+        Some(Obj::Pen(x)) => Some(*x),
         _ => None,
     })
 }
@@ -1124,9 +1337,12 @@ fn brush_of(b: usize) -> Option<u32> {
 
 /// Pixelmitten: ganzzahlige Koordinaten treffen Pixelmitten (+0,5), außer PixelOffsetMode Half
 fn draw_lines(g: usize, pen: usize, pts: Vec<(f32, f32)>, closed: bool) -> u32 {
-    let Some((c, w)) = pen_of(pen) else { return INVALID_PARAMETER };
+    let Some(Pen { color: c, width, caps }) = pen_of(pen) else { return INVALID_PARAMETER };
     let pts: Vec<(f32, f32)> = pts.into_iter().map(|(x, y)| (x + 0.5, y + 0.5)).collect();
-    let polys = stroke(&pts, closed, w);
+    let mut polys = stroke(&pts, closed, width);
+    if !closed {
+        polys.extend(cap_polys(&pts, width, caps));
+    }
     render(g, |b, aa, put| fill_polys(&polys, true, aa, b, &mut |x, y, cov| put(x, y, c, cov)))
 }
 
@@ -1149,13 +1365,24 @@ extern "win64" fn GdipDrawBezierI(g: usize, pen: usize, x1: i32, y1: i32, x2: i3
     draw_lines(g, pen, pts, false)
 }
 extern "win64" fn GdipFillRectangleI(g: usize, brush: usize, x: i32, y: i32, w: i32, h: i32) -> u32 {
+    GdipFillRectangle(g, brush, x as f32, y as f32, w as f32, h as f32)
+}
+extern "win64" fn GdipFillRectangle(g: usize, brush: usize, x: f32, y: f32, w: f32, h: f32) -> u32 {
     let Some(c) = brush_of(brush) else { return INVALID_PARAMETER };
-    if w <= 0 || h <= 0 {
+    if w <= 0.0 || h <= 0.0 {
         return OK;
     }
-    let (x, y, r, b) = (x as f32, y as f32, (x + w) as f32, (y + h) as f32);
-    let poly = vec![vec![(x, y), (r, y), (r, b), (x, b)]];
+    let poly = [corners(x, y, w, h)];
     render(g, |bd, aa, put| fill_polys(&poly, false, aa, bd, &mut |px, py, cov| put(px, py, c, cov)))
+}
+extern "win64" fn GdipDrawRectangle(g: usize, pen: usize, x: f32, y: f32, w: f32, h: f32) -> u32 {
+    if w <= 0.0 || h <= 0.0 {
+        return OK;
+    }
+    draw_lines(g, pen, corners(x, y, w, h), true)
+}
+extern "win64" fn GdipDrawRectangleI(g: usize, pen: usize, x: i32, y: i32, w: i32, h: i32) -> u32 {
+    GdipDrawRectangle(g, pen, x as f32, y as f32, w as f32, h as f32)
 }
 extern "win64" fn GdipFillPath(g: usize, brush: usize, p: usize) -> u32 {
     let Some(c) = brush_of(brush) else { return INVALID_PARAMETER };
@@ -1225,12 +1452,18 @@ fn draw_image(g: usize, im: usize, d: (f32, f32, f32, f32), s: (f32, f32, f32, f
 }
 
 extern "win64" fn GdipDrawImageI(g: usize, im: usize, x: i32, y: i32) -> u32 {
+    GdipDrawImage(g, im, x as f32, y as f32)
+}
+extern "win64" fn GdipDrawImage(g: usize, im: usize, x: f32, y: f32) -> u32 {
     let Some((w, h)) = img(im, |i| (i.w as f32, i.h as f32)) else { return INVALID_PARAMETER };
-    draw_image(g, im, (x as f32, y as f32, w, h), (0.0, 0.0, w, h))
+    draw_image(g, im, (x, y, w, h), (0.0, 0.0, w, h))
 }
 extern "win64" fn GdipDrawImageRectI(g: usize, im: usize, x: i32, y: i32, w: i32, h: i32) -> u32 {
+    GdipDrawImageRect(g, im, x as f32, y as f32, w as f32, h as f32)
+}
+extern "win64" fn GdipDrawImageRect(g: usize, im: usize, x: f32, y: f32, w: f32, h: f32) -> u32 {
     let Some((iw, ih)) = img(im, |i| (i.w as f32, i.h as f32)) else { return INVALID_PARAMETER };
-    draw_image(g, im, (x as f32, y as f32, w as f32, h as f32), (0.0, 0.0, iw, ih))
+    draw_image(g, im, (x, y, w, h), (0.0, 0.0, iw, ih))
 }
 /// …RectRectI(g, Bild, Ziel x/y/b/h, Quelle x/y/b/h, Einheit, ImageAttributes, Rückruf, Daten)
 #[allow(clippy::too_many_arguments)]
@@ -1293,7 +1526,27 @@ pub fn exports() -> super::ExportTable {
         GdipSetInterpolationMode,
         GdipSetPixelOffsetMode,
         GdipSetCompositingMode,
+        GdipGetSmoothingMode,
+        GdipGetInterpolationMode,
+        GdipGetPixelOffsetMode,
+        GdipGetCompositingMode,
+        GdipGetDC,
+        GdipReleaseDC,
         GdipCreatePen1,
+        GdipCreatePen2,
+        GdipSetPenStartCap,
+        GdipSetPenEndCap,
+        GdipSetPenLineCap197819,
+        GdipAddPathLine,
+        GdipAddPathBezier,
+        GdipAddPathArc,
+        GdipAddPathRectangle,
+        GdipAddPathRectangleI,
+        GdipFillRectangle,
+        GdipDrawRectangle,
+        GdipDrawRectangleI,
+        GdipDrawImage,
+        GdipDrawImageRect,
         GdipDeletePen,
         GdipCreateSolidFill,
         GdipCloneBrush,

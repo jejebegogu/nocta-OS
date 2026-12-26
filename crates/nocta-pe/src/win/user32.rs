@@ -295,6 +295,8 @@ struct Ui {
     /// Zeigerposition und Zeit der zuletzt abgeholten Nachricht (GetMessagePos/GetMessageTime)
     msg_pos: (i32, i32),
     msg_time: u32,
+    /// Nummer der zuletzt abgeholten Nachricht (GetCurrentInputMessageSource)
+    msg_kind: u32,
     focus: usize,
     active: usize,
     capture: usize,
@@ -2096,6 +2098,7 @@ fn next_message(hwnd: usize, min: u32, max: u32, remove: bool) -> Option<Msg> {
                 if remove {
                     u.msg_pos = m.pt;
                     u.msg_time = m.time;
+                    u.msg_kind = m.message;
                 }
                 return Some(m);
             }

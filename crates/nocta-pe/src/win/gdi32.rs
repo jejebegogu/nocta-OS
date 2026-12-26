@@ -784,6 +784,10 @@ unsafe extern "win64" fn SetPaletteEntries(hpal: usize, start: u32, n: u32, src:
         k as u32
     })
 }
+/// Der Bildschirm hat keine Palette, für die das eine Rolle spielt: SYSPAL_ERROR
+extern "win64" fn GetSystemPaletteUse(_hdc: usize) -> u32 {
+    0
+}
 /// Systempalette eines (gedachten) 256-Farben-Geräts: feste Farben vorn und hinten, dazwischen schwarz
 unsafe extern "win64" fn GetSystemPaletteEntries(_hdc: usize, start: u32, n: u32, out: *mut u8) -> u32 {
     if out.is_null() {
@@ -2444,6 +2448,7 @@ pub fn exports() -> ExportTable {
         GetPaletteEntries,
         SetPaletteEntries,
         GetSystemPaletteEntries,
+        GetSystemPaletteUse,
         GetNearestPaletteIndex,
         CreateCompatibleDC,
         CreateDCW,
