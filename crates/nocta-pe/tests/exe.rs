@@ -2547,6 +2547,36 @@ Ende 0 0
     assert_eq!(out.replace("\r\n", "\n"), want, "{err}");
 }
 
+/// Umwandlungen (XSLT) und Prüfung gegen XML-Schemas über die Klassen von MSXML
+#[test]
+fn xml_transforms_and_schemas() {
+    let Some(exe) = build("xmlregeln", "xmlregeln", &["-lole32", "-loleaut32", "-luuid"]) else { return };
+    let (code, out, err) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    let want = r#"Text 0 <?xml version="1.0" encoding="UTF-16"?><r><c n="1">eins</c><c n="2">zwei</c></r>
+Baum 0 <?xml version="1.0"?>\r\n<r><c n="1">eins</c><c n="2">zwei</c></r>\r\n
+Vorlage 0 80004005
+Prozessor 0 0 0 2
+umwandeln 0 0 -1
+Ergebnis 0 <?xml version="1.0" encoding="UTF-16"?><r>Jürgen<c n="1">eins</c><c n="2">zwei</c></r>
+Strom 0 0 <?xml version="1.0" encoding="UTF-8"?><r><c n="1">eins</c><c n="2">zwei</c></r>
+Strom frei 1
+Vorlage frei 0
+unbekannt 80004005 
+Sammlung 0 falsch 80004005 erstes 0 unvollständig 80004005 zweites 0 alle 0 Zahl 2
+Name 0 u:z
+ohne Schema 1 c00ce224 Grund
+Schemas 0 0 9
+gültig 0 0 -
+laden 1 0 ohne Prüfung 0 -1
+zu lang 1 c00ce169 Grund
+fremd 1 c00ce014 Grund
+Attribut fehlt 1 c00ce020 Grund
+Sammlung frei 0
+"#;
+    assert_eq!(out.replace("\r\n", "\n"), want, "{err}");
+}
+
 /// Kleine Helfer der Installer: Kabinette auspacken, Speicherwarnung, Pfadargumente, Zieladressen, Fehlernummern
 #[test]
 fn setup_helpers() {

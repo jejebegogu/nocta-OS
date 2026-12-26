@@ -61,6 +61,8 @@ pub struct Fault {
     pub column: u32,
     pub position: u32,
     pub source: String,
+    /// Eigener Wortlaut; ohne ihn gilt der übliche zur Fehlerzahl
+    pub reason: Option<String>,
 }
 
 /// Alle Knoten eines Dokuments. Gelöst heißt nicht gelöscht: Das Programm kann einen Knoten noch halten und wieder
@@ -97,6 +99,10 @@ impl Tree {
         self.nodes.push(Node { kind, name, uri, value, parent: None, children: Vec::new(), attrs: Vec::new() });
         self.nodes.len() - 1
     }
+    /// Abschrift, in der jeder Knoten seine Nummer behält
+    pub fn duplicate(&self) -> Tree {
+        Tree { nodes: self.nodes.clone() }
+    }
     pub fn len(&self) -> usize {
         self.nodes.len()
     }
@@ -109,7 +115,7 @@ impl Tree {
         r.map_err(|code| {
             self.clear();
             let (line, column, position, source) = p.place();
-            Fault { code, line, column, position, source }
+            Fault { code, line, column, position, source, reason: None }
         })
     }
     fn clear(&mut self) {
@@ -523,7 +529,7 @@ pub fn is_name(s: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     pub fn tree(s: &str) -> Tree {

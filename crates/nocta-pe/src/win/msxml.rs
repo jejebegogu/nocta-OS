@@ -4,11 +4,16 @@
 //! Quellen: Microsoft-Dokumentation „MSXML“ (DOM-Referenz, `setProperty`, „XML Error Messages“), W3C „Document Object
 //! Model (Core) Level 1“; Reihenfolge der Methoden, Kennungen und Fehlerzahlen aus den Windows-Metadaten von Microsoft.
 //!
-//! Der Baum steht in [`tree`], die Suche in [`xpath`]. Laden geschieht immer sofort, auch mit `async`. Umwandlungen
-//! (XSLT), Schemas, Entitäten, Adressen im Netz, SAX und Aufrufe über Namen fehlen (KI-PE-084).
+//! Der Baum steht in [`tree`], die Suche in [`xpath`], Umwandlungen in [`xslt`] und [`processor`], Schemas in [`xsd`] und
+//! [`schemas`]. Laden geschieht immer sofort, auch mit `async`. Entitäten, Adressen im Netz, SAX und Aufrufe über Namen
+//! fehlen (KI-PE-084).
 
+mod processor;
+mod schemas;
 mod tree;
 mod xpath;
+mod xsd;
+mod xslt;
 
 use super::crypt32::{b64_decode, b64_encode};
 use super::dispatch::dual;
@@ -20,11 +25,42 @@ use crate::wow;
 use std::sync::{Arc, Mutex, MutexGuard};
 use tree::{Fault, Id, Kind, Rules, Tree, ROOT};
 
+/// Fassung für x86: Ein VARIANT als Wert sind dort vier Worte auf dem Stapel, bei x64 ein Zeiger.
+macro_rules! words {
+    ($v:vis $name:ident = $f:ident($($a:ident: $t:ty,)* * $(, $b:ident: $u:ty)*)) => {
+        $v unsafe extern "win64" fn $name(this: usize, $($a: $t,)* w0: u32, w1: u32, w2: u32, w3: u32 $(, $b: $u)*) -> HResult {
+            $f(this, $($a,)* [w0, w1, w2, w3].as_ptr() as *const u8 $(, $b)*)
+        }
+    };
+}
+use words;
+/// Schnittstelle auf IDispatch mit eigenen Fassungen mancher Methoden für x86
+macro_rules! both {
+    ($x64:ident, $x86:ident, [$($iid:expr),*], { $($f:expr => $a:literal $(, $g:expr => $b:literal)?;)* }) => {
+        super::dual!($x64, [$($iid),*], { $($f => $a,)* });
+        super::both!(@x86 $x86, [$($iid),*], [] $($f => $a $(, $g => $b)?;)*);
+    };
+    (@x86 $x86:ident, [$($iid:expr),*], [$($done:tt)*]) => { super::dual!($x86, [$($iid),*], { $($done)* }); };
+    (@x86 $x86:ident, $iids:tt, [$($done:tt)*] $f:expr => $a:literal; $($rest:tt)*) => {
+        super::both!(@x86 $x86, $iids, [$($done)* $f => $a,] $($rest)*);
+    };
+    (@x86 $x86:ident, $iids:tt, [$($done:tt)*] $f:expr => $a:literal, $g:expr => $b:literal; $($rest:tt)*) => {
+        super::both!(@x86 $x86, $iids, [$($done)* $g => $b,] $($rest)*);
+    };
+}
+use both;
+
 const CLSID_DOCUMENT: Iid = guid(0x88d9_6a05, 0xf192, 0x11d4, 0xa65f_0040_9632_51e5);
 const CLSID_FREE_DOCUMENT: Iid = guid(0x88d9_6a06, 0xf192, 0x11d4, 0xa65f_0040_9632_51e5);
+const CLSID_SCHEMAS: Iid = guid(0x88d9_6a07, 0xf192, 0x11d4, 0xa65f_0040_9632_51e5);
+const CLSID_TEMPLATE: Iid = guid(0x88d9_6a08, 0xf192, 0x11d4, 0xa65f_0040_9632_51e5);
 /// Klassen mit ihren Namen, wie sie auch in der Registry stehen
-pub const CLASSES: [(Iid, &str); 2] =
-    [(CLSID_DOCUMENT, "Msxml2.DOMDocument.6.0"), (CLSID_FREE_DOCUMENT, "Msxml2.FreeThreadedDOMDocument.6.0")];
+pub const CLASSES: [(Iid, &str); 4] = [
+    (CLSID_DOCUMENT, "Msxml2.DOMDocument.6.0"),
+    (CLSID_FREE_DOCUMENT, "Msxml2.FreeThreadedDOMDocument.6.0"),
+    (CLSID_SCHEMAS, "Msxml2.XMLSchemaCache.6.0"),
+    (CLSID_TEMPLATE, "Msxml2.XSLTemplate.6.0"),
+];
 
 const fn dom(first: u32) -> Iid {
     guid(first, 0x7b36, 0x11d2, 0xb20e_00c0_4f98_3e60)
@@ -71,6 +107,7 @@ struct State {
     selection: (String, Vec<(String, String)>),
     prohibit_dtd: bool,
     max_depth: u32,
+    schemas: Option<schemas::Schemas>,
 }
 type Shared = Arc<Mutex<State>>;
 
@@ -112,21 +149,69 @@ unsafe fn give_found(this: usize, out: *mut u8, f: impl FnOnce(&Tree, Id) -> Opt
     give_node(out, &s, found)
 }
 
-pub unsafe fn create(iid: *const Iid, out: *mut u8) -> HResult {
-    let state = State {
-        tree: Tree::new(),
-        asynchronous: true,
-        validate: true,
-        resolve: false,
-        keep_space: false,
-        url: String::new(),
-        fault: None,
-        selection: Default::default(),
-        prohibit_dtd: true,
-        max_depth: 256,
-    };
-    let doc = Ref::adopt(node_object(&Arc::new(Mutex::new(state)), ROOT));
-    qi(doc.ptr(), iid, out)
+impl State {
+    fn new() -> State {
+        State {
+            tree: Tree::new(),
+            asynchronous: true,
+            validate: true,
+            resolve: false,
+            keep_space: false,
+            url: String::new(),
+            fault: None,
+            selection: Default::default(),
+            prohibit_dtd: true,
+            max_depth: 256,
+            schemas: None,
+        }
+    }
+    /// Neuen Inhalt übernehmen; ob es ging, steht danach in `fault`
+    fn load(&mut self, source: Result<String, i32>, url: String) {
+        let max_depth = if self.max_depth == 0 { DEEPEST } else { self.max_depth.min(DEEPEST) };
+        let rules = Rules { keep_space: self.keep_space, dtd: !self.prohibit_dtd, max_depth };
+        let place = |code| Fault { code, line: 0, column: 0, position: 0, source: String::new(), reason: None };
+        let r = match source {
+            Ok(text) => self.tree.parse(&text, &rules).map_err(|mut f| {
+                let first = f.code as u32;
+                f.code = msxml_error(f.code);
+                // XmlLite nennt beides „Wurzelelement“ und Text außerhalb nur „Syntax“
+                if first == 0xC00C_EE3A && !f.source.trim().is_empty() {
+                    f.code = 0xC00C_E555_u32 as i32;
+                } else if first == 0xC00C_EE2D {
+                    f.code = 0xC00C_E556_u32 as i32;
+                }
+                f
+            }),
+            Err(code) => self.tree.parse("", &rules).or(Err(place(msxml_error(code)))),
+        };
+        self.url = url;
+        self.fault = r.err();
+        // validateOnParse: gilt nur für Dokumente, zu denen es ein Schema gibt
+        if let (None, true, Some(set)) = (&self.fault, self.validate, &self.schemas) {
+            match schemas::check(&self.tree, ROOT, set) {
+                Ok(f) => self.fault = f.filter(|f| f.code != xsd::NO_SCHEMA as i32),
+                Err(code) => self.fault = Some(place(code)),
+            }
+            if self.fault.is_some() {
+                self.tree.parse("", &rules).ok();
+            }
+        }
+        if let Some(f) = &self.fault {
+            let part: String = f.source.trim().chars().take(120).collect();
+            eprintln!("nocta-pe: MSXML: {} ({:#010x}, Zeile {}, Spalte {}): {part}", reason(f).trim(), f.code, f.line, f.column);
+        }
+    }
+}
+
+pub unsafe fn create(class: &Iid, iid: *const Iid, out: *mut u8) -> HResult {
+    match *class {
+        CLSID_SCHEMAS => give_as(iid, out, schemas::Cache::new()),
+        CLSID_TEMPLATE => give_as(iid, out, processor::Template::default()),
+        _ => {
+            let doc = Ref::adopt(node_object(&Arc::new(Mutex::new(State::new())), ROOT));
+            qi(doc.ptr(), iid, out)
+        }
+    }
 }
 
 // ---- Argumente ---------------------------------------------------------------------------------------------
@@ -171,21 +256,13 @@ fn missing(what: &'static str) -> HResult {
     }
     E_NOTIMPL
 }
-/// Fassung für x86: Ein VARIANT als Wert sind dort vier Worte auf dem Stapel, bei x64 ein Zeiger.
-macro_rules! words {
-    ($name:ident = $f:ident($($a:ident: $t:ty,)* * $(, $b:ident: $u:ty)*)) => {
-        unsafe extern "win64" fn $name(this: usize, $($a: $t,)* w0: u32, w1: u32, w2: u32, w3: u32 $(, $b: $u)*) -> HResult {
-            $f(this, $($a,)* [w0, w1, w2, w3].as_ptr() as *const u8 $(, $b)*)
-        }
-    };
-}
 /// Schnittstelle, die auf IXMLDOMNode aufbaut, für x64 und x86
 macro_rules! node_interface {
     ($x64:ident, $x86:ident, [$($iid:expr),*], { $($f:expr => $a:literal $(, $g:expr => $b:literal)?;)* }) => {
         node_interface!(@all $x64, [$($iid),*], { $($f => $a,)* }, set_value => b"ww", insert_before => b"wwww",
-            set_typed => b"ww", transform_to => b"www");
+            set_typed => b"ww", processor::transform_to => b"www");
         node_interface!(@all $x86, [$($iid),*], { $(node_interface!(@f $f $(, $g)?) => (node_interface!(@s $a $(, $b)?)),)* },
-            set_value86 => b"wwwww", insert_before86 => b"wwwwwww", set_typed86 => b"wwwww", transform_to86 => b"wwwwww");
+            set_value86 => b"wwwww", insert_before86 => b"wwwwwww", set_typed86 => b"wwwww", processor::transform_to86 => b"wwwwww");
     };
     (@f $f:expr) => { $f };
     (@f $f:expr, $g:expr) => { $g };
@@ -204,7 +281,7 @@ macro_rules! node_interface {
                 remove_child as *const (), append_child as *const (), has_children as *const (), owner as *const (),
                 clone_node as *const (), type_name as *const (), get_text as *const (), set_text as *const (),
                 specified as *const (), definition as *const (), typed as *const (), $t as *const (),
-                data_type as *const (), set_data_type as *const (), xml as *const (), transform as *const (),
+                data_type as *const (), set_data_type as *const (), xml as *const (), processor::transform as *const (),
                 select_nodes as *const (), select_single as *const (), parsed as *const (), namespace_uri as *const (),
                 prefix as *const (), base_name as *const (), $o as *const (),
                 $($f as *const (),)*
@@ -251,8 +328,8 @@ node_interface!(DOCUMENT, DOCUMENT86, [IDOCUMENT, IDOCUMENT2, IDOCUMENT3], {
     load_xml => b"www"; save => b"ww", save86 => b"wwwww"; get_validate => b"ww"; set_validate => b"ww"; get_resolve => b"ww";
     set_resolve => b"ww"; get_space => b"ww"; set_space => b"ww"; on_ready => b"ww", on_ready86 => b"wwwww";
     on_data => b"ww", on_data86 => b"wwwww"; on_transform => b"ww", on_transform86 => b"wwwww";
-    namespaces => b"ww"; schemas => b"ww"; set_schemas => b"ww", set_schemas86 => b"wwwww"; validate => b"ww";
-    set_property => b"www", set_property86 => b"wwwwww"; get_property => b"www"; validate_node => b"www"; import_node => b"wwww";
+    namespaces => b"ww"; schemas::schemas => b"ww"; schemas::set_schemas => b"ww", schemas::set_schemas86 => b"wwwww"; schemas::validate => b"ww";
+    set_property => b"www", set_property86 => b"wwwwww"; get_property => b"www"; schemas::validate_node => b"www"; import_node => b"wwww";
 });
 
 impl Class for NodeObject {
@@ -496,7 +573,7 @@ unsafe extern "win64" fn clone_node(this: usize, deep: i16, out: *mut u8) -> HRe
                 tree.insert(ROOT, c, None);
             }
         }
-        State { tree, url: s.url.clone(), fault: None, selection: s.selection.clone(), ..*s }
+        State { tree, url: s.url.clone(), fault: None, selection: s.selection.clone(), schemas: s.schemas.clone(), ..*s }
     };
     wow::put_ptr(out, node_object(&Arc::new(Mutex::new(state)), ROOT));
     S_OK
@@ -537,13 +614,6 @@ unsafe extern "win64" fn xml(this: usize, out: *mut u8) -> HResult {
     let s = with(this, |s, id| s.tree.xml(id, false));
     put_text(out, &s)
 }
-unsafe extern "win64" fn transform(_: usize, _style: usize, out: *mut u8) -> HResult {
-    fail(out, missing("transformNode (XSLT)"))
-}
-unsafe extern "win64" fn transform_to(_: usize, _style: usize, _out: *const u8) -> HResult {
-    missing("transformNodeToObject (XSLT)")
-}
-words!(transform_to86 = transform_to(style: usize, *));
 unsafe extern "win64" fn namespace_uri(this: usize, out: *mut u8) -> HResult {
     put_optional(out, with(this, |s, id| Some(s.tree[id].uri.clone())))
 }
@@ -989,8 +1059,11 @@ fn msxml_error(code: i32) -> i32 {
     };
     (0xC00C_E500_u32 + at) as i32
 }
-fn reason(code: i32) -> String {
-    let s = match code as u32 {
+fn reason(fault: &Fault) -> String {
+    if let Some(r) = &fault.reason {
+        return format!("{r}\r\n");
+    }
+    let s = match fault.code as u32 {
         0xC00C_E559 => nocta_i18n::pick("Das Dokument endet zu früh.", "Unexpected end of file."),
         0xC00C_E56D => nocta_i18n::pick("Anfang und Ende eines Elements passen nicht zusammen.", "End tag does not match the start tag."),
         0xC00C_E555 => {
@@ -1016,29 +1089,7 @@ unsafe fn fill(this: usize, source: Result<String, i32>, url: String, out: *mut 
         return E_INVALIDARG;
     }
     let ok = with(this, |s, _| {
-        let max_depth = if s.max_depth == 0 { DEEPEST } else { s.max_depth.min(DEEPEST) };
-        let rules = Rules { keep_space: s.keep_space, dtd: !s.prohibit_dtd, max_depth };
-        let place = |code| Fault { code, line: 0, column: 0, position: 0, source: String::new() };
-        let r = match source {
-            Ok(text) => s.tree.parse(&text, &rules).map_err(|mut f| {
-                let first = f.code as u32;
-                f.code = msxml_error(f.code);
-                // XmlLite nennt beides „Wurzelelement“ und Text außerhalb nur „Syntax“
-                if first == 0xC00C_EE3A && !f.source.trim().is_empty() {
-                    f.code = 0xC00C_E555_u32 as i32;
-                } else if first == 0xC00C_EE2D {
-                    f.code = 0xC00C_E556_u32 as i32;
-                }
-                f
-            }),
-            Err(code) => s.tree.parse("", &rules).or(Err(place(msxml_error(code)))),
-        };
-        s.url = url;
-        s.fault = r.err();
-        if let Some(f) = &s.fault {
-            let part: String = f.source.trim().chars().take(120).collect();
-            eprintln!("nocta-pe: MSXML: {} ({:#010x}, Zeile {}, Spalte {}): {part}", reason(f.code).trim(), f.code, f.line, f.column);
-        }
+        s.load(source, url);
         s.fault.is_none()
     });
     put_bool(out, ok);
@@ -1058,7 +1109,8 @@ fn file_path(s: &str) -> Option<String> {
         None => Some(s.into()),
     }
 }
-unsafe extern "win64" fn load(this: usize, from: *const u8, out: *mut i16) -> HResult {
+/// Text eines Dokuments, das ein Programm als Adresse, Bytes, Strom oder anderes Dokument übergibt, und woher er kommt
+unsafe fn source(from: *const u8) -> Option<(Result<String, i32>, String)> {
     let (bytes, url) = match given(from) {
         Given::Text(name) => {
             let data = match file_path(&name) {
@@ -1071,18 +1123,23 @@ unsafe extern "win64" fn load(this: usize, from: *const u8, out: *mut i16) -> HR
             (data, name)
         }
         Given::Bytes(b) => (Ok(b), String::new()),
-        Given::Object(p) => {
-            if let Some(n) = ours::<NodeObject>(p).filter(|n| n.kind == Kind::Document) {
+        Given::Object(p) => match ours::<NodeObject>(p).filter(|n| matches!(n.kind, Kind::Document | Kind::Element)) {
+            Some(n) => {
                 let (other, id) = n.place.lock().unwrap().clone();
                 let text = lock(&other).tree.xml(id, false);
-                return fill(this, Ok(text), String::new(), out);
+                return Some((Ok(text), String::new()));
             }
-            (xmllite::drain(p), String::new())
-        }
-        _ => return E_INVALIDARG,
+            None => (xmllite::drain(p), String::new()),
+        },
+        _ => return None,
     };
-    let text = bytes.and_then(|b| xmllite::decode(&b, None));
-    fill(this, text, url, out)
+    Some((bytes.and_then(|b| xmllite::decode(&b, None)), url))
+}
+unsafe extern "win64" fn load(this: usize, from: *const u8, out: *mut i16) -> HResult {
+    match source(from) {
+        Some((text, url)) => fill(this, text, url, out),
+        None => E_INVALIDARG,
+    }
 }
 words!(load86 = load(*, out: *mut i16));
 unsafe extern "win64" fn load_xml(this: usize, v: *const u16, out: *mut i16) -> HResult {
@@ -1205,23 +1262,6 @@ words!(on_data86 = on_data(*));
 words!(on_transform86 = on_transform(*));
 unsafe extern "win64" fn namespaces(_: usize, out: *mut u8) -> HResult {
     fail(out, missing("namespaces"))
-}
-unsafe extern "win64" fn schemas(_: usize, out: *mut u8) -> HResult {
-    if out.is_null() {
-        return E_INVALIDARG;
-    }
-    put_plain(out, Plain::Null);
-    S_FALSE
-}
-unsafe extern "win64" fn set_schemas(_: usize, v: *const u8) -> HResult {
-    handler(v, "schemas")
-}
-words!(set_schemas86 = set_schemas(*));
-unsafe extern "win64" fn validate(_: usize, out: *mut u8) -> HResult {
-    fail(out, missing("validate"))
-}
-unsafe extern "win64" fn validate_node(_: usize, _node: usize, out: *mut u8) -> HResult {
-    fail(out, missing("validateNode"))
 }
 unsafe extern "win64" fn set_property(this: usize, name: *const u16, v: *const u8) -> HResult {
     let name = text(name);
@@ -1435,7 +1475,7 @@ unsafe extern "win64" fn error_url(this: usize, out: *mut u8) -> HResult {
     put_optional(out, me.fault.as_ref().map(|_| me.url.clone()))
 }
 unsafe extern "win64" fn error_reason(this: usize, out: *mut u8) -> HResult {
-    put_optional(out, data::<ParseError>(this).fault.as_ref().map(|f| reason(f.code)))
+    put_optional(out, data::<ParseError>(this).fault.as_ref().map(reason))
 }
 unsafe extern "win64" fn error_source(this: usize, out: *mut u8) -> HResult {
     put_optional(out, data::<ParseError>(this).fault.as_ref().map(|f| f.source.clone()))
@@ -1461,18 +1501,18 @@ unsafe extern "win64" fn has_feature(_: usize, feature: *const u16, version: *co
 }
 
 /// IClassFactory für Programme, die msxml6.dll selbst laden
-struct Factory;
+struct Factory(Iid);
 interface!(FACTORY, [ICLASSFACTORY], { create_instance => b"wwww", lock_server => b"ww" });
 impl Class for Factory {
     fn interfaces(&self) -> &'static [&'static Interface] {
         const { &[&FACTORY] }
     }
 }
-unsafe extern "win64" fn create_instance(_: usize, outer: usize, iid: *const Iid, out: *mut u8) -> HResult {
+unsafe extern "win64" fn create_instance(this: usize, outer: usize, iid: *const Iid, out: *mut u8) -> HResult {
     if outer != 0 {
         return fail(out, 0x8004_0110_u32 as i32); // CLASS_E_NOAGGREGATION
     }
-    create(iid, out)
+    create(&data::<Factory>(this).0, iid, out)
 }
 extern "win64" fn lock_server(_: usize, _on: i32) -> HResult {
     S_OK
@@ -1481,7 +1521,7 @@ unsafe extern "win64" fn DllGetClassObject(class: *const Iid, iid: *const Iid, o
     if class.is_null() || !CLASSES.iter().any(|c| c.0 == class.read_unaligned()) {
         return fail(out, 0x8004_0111_u32 as i32); // CLASS_E_CLASSNOTAVAILABLE
     }
-    give_as(iid, out, Factory)
+    give_as(iid, out, Factory(class.read_unaligned()))
 }
 extern "win64" fn DllCanUnloadNow() -> HResult {
     S_FALSE

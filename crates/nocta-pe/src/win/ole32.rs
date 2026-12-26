@@ -225,7 +225,7 @@ pub(super) unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, outer: us
             return super::ink::create(&class, iid as *const [u8; 16], out as *mut u8);
         }
         if super::msxml::CLASSES.iter().any(|(c, _)| *c == class) {
-            return super::msxml::create(iid as *const [u8; 16], out as *mut u8);
+            return super::msxml::create(&class, iid as *const [u8; 16], out as *mut u8);
         }
         if super::wic::CLSIDS.contains(&class) {
             return super::wic::create(iid, out as *mut u8);
