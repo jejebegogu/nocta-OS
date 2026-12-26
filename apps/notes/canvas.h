@@ -351,7 +351,8 @@ private:
         bool replace = false, closed = false; // <…=> / endet mit =
         const Element *model = nullptr; // ein Strich, dessen Stift das Ergebnis bekommt
     };
-    bool readMath(int page, const QRectF &sign, bool held, MathLine *out) const;
+    // `closing`: dieser Strich ist (vielleicht) das > von <…=>
+    bool readMath(int page, const QRectF &sign, bool held, MathLine *out, const Element *closing = nullptr) const;
     void tryMath();                  // kurz nach dem letzten Strich
     bool holdMath(QPointF p);        // auf ein = gedrückt gehalten
     void writeResult(const MathLine &m, const QString &line, bool replace);

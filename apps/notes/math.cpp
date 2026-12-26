@@ -35,7 +35,7 @@ QString eitherOf(const QStringList &v) { return v.size() == 2 ? NoteCanvas::tr("
 } // namespace
 
 // `sign` umschließt das = (beim Schreiben auch das > danach)
-bool NoteCanvas::readMath(int page, const QRectF &sign, bool held, MathLine *out) const {
+bool NoteCanvas::readMath(int page, const QRectF &sign, bool held, MathLine *out, const Element *closing) const {
     const Elements &items = m_book->pages[page]->items;
     const double cy = sign.center().y();
     // Zeichenhöhe: die nächsten hohen Striche auf dieser Zeile
@@ -85,15 +85,60 @@ bool NoteCanvas::readMath(int page, const QRectF &sign, bool held, MathLine *out
         in << recognize::Input{{b.topLeft(), b.topLeft() + QPointF(b.width(), dice::heightOf(*e))}, dice::total(*e).replace(QChar(0x2212), '-')};
     }
 
+    // Ein Strich, der für sich steht: nichts anderes liegt darüber
+    const auto alone = [&](int i) {
+        const QRectF a = line[i]->bounds();
+        for (int k = 0; k < line.size(); k++) {
+            const QRectF b = line[k]->bounds();
+            if (k != i && std::min(a.right(), b.right()) - std::max(a.left(), b.left()) > std::min(a.width(), b.width()) * 0.35) return false;
+        }
+        return true;
+    };
+    const auto opens = [&](int i) { return line[i]->kind == Element::Stroke && recognize::pointed(in[i].points, -1) && alone(i); };
+    QVector<recognize::Reading> readings;
+    bool sure = true; // das > ist auch für sich gelesen eines
+    if (!closing) {
+        readings = recognize::read(in, H);
+    } else {
+        // Steht am Ende ein >, muss vorn ein < stehen. Welcher Strich das ist, darf ruhig schlampig sein.
+        int last = -1;
+        for (int i = 0; i < line.size(); i++) if (line[i].get() == closing) last = i;
+        if (last < 0) return false;
+        sure = recognize::classify({in[last].points})[recognize::classes().indexOf('>')] > -1.2;
+        in[last].fixed = QStringLiteral(">");
+        QVector<std::pair<double, int>> starts; // wie wenig es nach < aussieht, Strich
+        for (int i = 0; i < line.size(); i++) {
+            if (i == last || line[i]->kind != Element::Stroke) continue;
+            const QRectF b = line[i]->bounds();
+            if (b.height() < H * 0.18 || b.height() > H * 1.4 || !alone(i)) continue;
+            const double p = recognize::classify({in[i].points})[recognize::classes().indexOf('<')];
+            if (p > -5 || opens(i)) starts << std::pair{std::min(-p, opens(i) ? 2. : 5.), i};
+        }
+        std::sort(starts.begin(), starts.end());
+        if (starts.size() > 4) starts.resize(4);
+        for (const auto &[doubt, i] : std::as_const(starts)) {
+            const double x = line[i]->bounds().center().x();
+            QVector<recognize::Input> part;
+            QVector<int> ids;
+            for (int k = 0; k < in.size(); k++)
+                if (line[k]->bounds().center().x() >= x) { part << in[k]; ids << k; if (k == i) part.last().fixed = QStringLiteral("<"); }
+            for (recognize::Reading r : recognize::read(part, H)) {
+                for (recognize::Symbol &c : r.symbols) for (int &k : c.strokes) k = ids[k];
+                r.score -= doubt + 2 * double(in.size() - part.size());
+                readings << r;
+            }
+        }
+        std::sort(readings.begin(), readings.end(), [](const auto &a, const auto &b) { return a.score > b.score; });
+    }
     double bestScore = -1e18;
-    for (const recognize::Reading &reading : recognize::read(in, H)) {
+    for (const recognize::Reading &reading : std::as_const(readings)) {
         const QVector<recognize::Symbol> &s = reading.symbols;
         const int n = int(s.size());
         int end = n;
         bool close = false;
         // <…=>: endet mit >, davor meist ein =
         if (!held && end && s[end - 1].text == ">") { close = true; end--; }
-        if (!held && !close && (!end || s[end - 1].text != "=")) continue;
+        if (!held && (!close || !sure) && (!end || s[end - 1].text != "=")) continue;
         double dropped = 0;
         for (int from = 0; from < end; from++) {
             if (from) dropped += 2 * double(s[from - 1].strokes.size());
@@ -113,7 +158,7 @@ bool NoteCanvas::readMath(int page, const QRectF &sign, bool held, MathLine *out
                 score += s[i].score;
                 worst = std::min(worst, s[i].score);
             }
-            if (!good || text.isEmpty() || score / (end - first) < -0.7 || worst < -2.6) continue;
+            if (!good || text.isEmpty() || score / (end - first) < (closing ? -1.1 : -0.7) || worst < (closing ? -3.5 : -2.6)) continue;
             const bool ends = text.endsWith('=');
             if (ends) text.chop(1);
             if (!worthIt(text)) continue;
@@ -129,7 +174,9 @@ bool NoteCanvas::readMath(int page, const QRectF &sign, bool held, MathLine *out
             m.H = H;
             m.closed = ends || close;
             m.replace = bracket && close;
-            if (bracket && !close && !held) { *out = {}; out->text = QStringLiteral("<"); break; } // wartet auf das >
+            // wartet auf das >, auch wenn das < als Ziffer durchging
+            const bool waits = bracket || (s[from].strokes.size() == 1 && s[from].text != "(" && opens(s[from].strokes[0]));
+            if (waits && !close && !held) { *out = {}; out->text = QStringLiteral("<"); break; }
             for (int i = from; i < (close ? n : end); i++)
                 for (int k : s[i].strokes) {
                     m.used << line[k];
@@ -167,9 +214,10 @@ void NoteCanvas::tryMath() {
         const auto is = [&](QChar c) { return p[recognize::classes().indexOf(c)] > -1.2; };
         const QRectF b = items[i]->bounds();
         sign = last.size() == 1 ? b : united(sign, b);
-        if (last.size() == 1 ? !is('>') : !is('=')) continue;
+        const Element *closing = last.size() == 1 ? items[i].get() : nullptr;
+        if (closing ? !is('>') && !recognize::pointed(last[0], 1) : !is('=')) continue;
         MathLine m;
-        if (!readMath(m_strokePage, sign, false, &m)) return;
+        if (!readMath(m_strokePage, sign, false, &m, closing)) { if (closing) continue; return; }
         const calc::Result r = calc::evaluate(m.text);
         if (!r.ok) { if (!r.error.isEmpty()) emit message(r.error); return; }
         m_mathLine = m;
