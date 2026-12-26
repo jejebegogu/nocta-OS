@@ -130,15 +130,17 @@ pub(super) fn locale_value(lcid: u32, t: u32) -> Option<String> {
         0x1003 => s("h:mm:ss tt", "HH:mm:ss"),                                               // LOCALE_STIMEFORMAT
         0x1004 => Some("65001".into()),                                                      // LOCALE_IDEFAULTANSICODEPAGE
         0x1005 => s("1", "0"),                                                               // LOCALE_ITIMEMARKPOSN
-        0x1007 => s("MMMM, yyyy", "MMMM yyyy"),                                              // LOCALE_SYEARMONTH
+        0x1006 => s("MMMM yyyy", "MMMM yyyy"),                                               // LOCALE_SYEARMONTH
         0x1009 => Some("1".into()),                                                          // LOCALE_ICALENDARTYPE (gregorianisch)
         0x100B => Some("0".into()),                                                          // LOCALE_IOPTIONALCALENDAR
         0x100C => s("6", "0"),                                                               // LOCALE_IFIRSTDAYOFWEEK (0 = Montag)
         0x100D => s("0", "2"),                                                               // LOCALE_IFIRSTWEEKOFYEAR
         0x1014 => Some("0".into()),                                                          // LOCALE_IDIGITSUBSTITUTION
-        0x1016 => s("US Dollar", "Euro"),                                                    // LOCALE_SENGCURRNAME
-        0x1017 => s("US Dollar", "Euro"),                                                    // LOCALE_SNATIVECURRNAME
-        0x100F | 0x1010 => s("", ""),                                                        // SPOSINFINITY/SNEGINFINITY ältere Werte
+        0x1007 | 0x1008 => s("US Dollar", "Euro"),                                           // LOCALE_SENGCURRNAME, LOCALE_SNATIVECURRNAME
+        0x60..=0x66 => Some(day_abbr(de, (t - 0x60) as usize).chars().take(2).collect()),    // LOCALE_SSHORTESTDAYNAME1..7
+        0x6A => Some("∞".into()),                                                            // LOCALE_SPOSINFINITY
+        0x6B => Some("-∞".into()),                                                           // LOCALE_SNEGINFINITY
+        0x78 => s("MMMM d", "d. MMMM"),                                                      // LOCALE_SMONTHDAY
         _ => None,
     }
 }
@@ -594,7 +596,7 @@ unsafe extern "win64" fn GetDateFormatW(lcid: u32, flags: u32, st: *const u16, p
             let ty = if flags & DATE_LONGDATE != 0 {
                 0x20
             } else if flags & DATE_YEARMONTH != 0 {
-                0x1007
+                0x1006
             } else {
                 let _ = DATE_SHORTDATE;
                 0x1F
@@ -618,6 +620,64 @@ unsafe extern "win64" fn GetDateFormatW(lcid: u32, flags: u32, st: *const u16, p
     need
 }
 
+/// Angabe zum gregorianischen Kalender (CAL_*); das meiste steht in der Ländereinstellung
+fn calendar_value(lcid: u32, cal: u32) -> Option<String> {
+    let de = german(lcid);
+    let own = |d: &str, e: &str| Some(if de { d } else { e }.to_string());
+    let kind = match cal {
+        1 => return own("1", "1"),                                         // CAL_ICALINTVALUE
+        2 => return own("Gregorianischer Kalender", "Gregorian Calendar"), // CAL_SCALNAME
+        3 => return own("0", "0"),                                         // CAL_IYEAROFFSETRANGE: kein Versatz
+        4 => return own("n. Chr.", "A.D."),                                // CAL_SERASTRING
+        33 | 46 => return own("", ""),                                     // Namen eines 13. Monats
+        48 => return own("2049", "2049"),                                  // CAL_ITWODIGITYEARMAX
+        5 => 0x1F,                                                         // CAL_SSHORTDATE
+        6 => 0x20,                                                         // CAL_SLONGDATE
+        7..=13 => 0x2A + cal - 7,                                          // CAL_SDAYNAME1 (Montag) …
+        14..=20 => 0x31 + cal - 14,                                        // CAL_SABBREVDAYNAME1 …
+        21..=32 => 0x38 + cal - 21,                                        // CAL_SMONTHNAME1 …
+        34..=45 => 0x44 + cal - 34,                                        // CAL_SABBREVMONTHNAME1 …
+        47 => 0x1006,                                                      // CAL_SYEARMONTH
+        49..=55 => 0x60 + cal - 49,                                        // CAL_SSHORTESTDAYNAME1 …
+        56 => 0x78,                                                        // CAL_SMONTHDAY
+        _ => return None,
+    };
+    locale_value(lcid, kind)
+}
+/// GetCalendarInfoEx: hier gibt es nur den gregorianischen Kalender (1)
+unsafe extern "win64" fn GetCalendarInfoEx(
+    name: *const u16,
+    calendar: u32,
+    _reserved: *const u16,
+    kind: u32,
+    buf: *mut u16,
+    cap: i32,
+    value: *mut u32,
+) -> i32 {
+    let cal = kind & 0xFFFF;
+    let text = match lcid_of(name) {
+        Some(lcid) if calendar == 1 && cap >= 0 => calendar_value(lcid, cal),
+        _ => None,
+    };
+    let Some(text) = text else { return bad_locale() };
+    // CAL_RETURN_NUMBER gibt es nur für die beiden Zahlen
+    if kind & LOCALE_RETURN_NUMBER != 0 {
+        let (Ok(n), true, false) = (text.parse(), matches!(cal, 1 | 48), value.is_null()) else { return bad_locale() };
+        value.write_unaligned(n);
+        return 2;
+    }
+    let need = text.encode_utf16().count() as i32 + 1;
+    if cap == 0 {
+        return need;
+    }
+    if cap < need || buf.is_null() {
+        teb::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    put_w(&text, buf, cap as u32);
+    need
+}
+
 /// EnumCalendarInfoW: nur der gregorianische Kalender; Rückruf bekommt den Wert als Text
 unsafe extern "win64" fn EnumCalendarInfoW(proc_: usize, lcid: u32, calendar: u32, caltype: u32) -> Bool {
     const ENUM_ALL_CALENDARS: u32 = 0xFFFF_FFFF;
@@ -628,14 +688,7 @@ unsafe extern "win64" fn EnumCalendarInfoW(proc_: usize, lcid: u32, calendar: u3
     if calendar != 1 && calendar != ENUM_ALL_CALENDARS {
         return TRUE; // andere Kalender gibt es hier nicht: nichts aufzuzählen
     }
-    let de = german(lcid);
-    let value = match caltype & 0xFFFF {
-        0x04 => Some(if de { "n. Chr." } else { "A.D." }.to_string()), // CAL_SERASTRING
-        0x05 => locale_value(lcid, 0x1F),                              // CAL_SSHORTDATE
-        0x06 => locale_value(lcid, 0x20),                              // CAL_SLONGDATE
-        0x2F => locale_value(lcid, 0x1007),                            // CAL_SYEARMONTH
-        _ => None,
-    };
+    let value = calendar_value(lcid, caltype & 0xFFFF);
     if let Some(v) = value {
         let w: Vec<u16> = v.encode_utf16().chain([0]).collect();
         // Text muss für 32-Bit-Programme unter 2 GiB liegen
@@ -1109,7 +1162,7 @@ pub(super) fn locale_of(lcid: u32) -> Option<String> {
     let n = unsafe { GetLocaleInfoW(lcid, 0x5C, buf.as_mut_ptr(), 85) };
     (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
 }
-unsafe extern "win64" fn LCIDToLocaleName(lcid: u32, buf: *mut u16, cap: i32, _flags: u32) -> i32 {
+pub(super) unsafe extern "win64" fn LCIDToLocaleName(lcid: u32, buf: *mut u16, cap: i32, _flags: u32) -> i32 {
     GetLocaleInfoW(lcid, 0x5C, buf, cap)
 }
 unsafe extern "win64" fn GetUserDefaultLocaleName(buf: *mut u16, cap: i32) -> i32 {
@@ -1507,6 +1560,7 @@ pub fn kernel32_exports() -> super::ExportTable {
         DosDateTimeToFileTime,
         GetDateFormatW,
         EnumCalendarInfoW,
+        GetCalendarInfoEx,
         GetThreadPreferredUILanguages,
         CompareStringOrdinal,
         GetTimeZoneInformation,

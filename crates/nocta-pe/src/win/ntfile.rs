@@ -313,6 +313,9 @@ fn times(st: &libc::stat) -> [u64; 4] {
     [c, filetime(st.st_atime, st.st_atime_nsec), filetime(st.st_mtime, st.st_mtime_nsec), c]
 }
 fn attributes(fd: i32, st: &libc::stat) -> u32 {
+    if let Some(a) = super::fs::open_link(fd, st) {
+        return a;
+    }
     match path_of(fd).and_then(|p| std::fs::metadata(&p).ok().map(|m| attributes_of(&p, &m))) {
         Some(a) => a,
         None if st.st_mode & libc::S_IFMT == libc::S_IFDIR => 0x10,

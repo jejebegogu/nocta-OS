@@ -1035,6 +1035,10 @@ unsafe fn fill(this: usize, source: Result<String, i32>, url: String, out: *mut 
         };
         s.url = url;
         s.fault = r.err();
+        if let Some(f) = &s.fault {
+            let part: String = f.source.trim().chars().take(120).collect();
+            eprintln!("nocta-pe: MSXML: {} ({:#010x}, Zeile {}, Spalte {}): {part}", reason(f.code).trim(), f.code, f.line, f.column);
+        }
         s.fault.is_none()
     });
     put_bool(out, ok);

@@ -384,36 +384,44 @@ impl Tree {
     /// Eigenschaft `xml` hat sie keinen Sinn, weil dort immer UTF-16 herauskommt.
     pub fn xml(&self, id: Id, keep_encoding: bool) -> String {
         let mut s = String::new();
-        self.write(id, keep_encoding, &mut s);
+        self.write(id, keep_encoding, &mut Vec::new(), &mut s);
         s
     }
-    fn write(&self, id: Id, keep: bool, s: &mut String) {
+    /// `scope`: Namensräume (Präfix, Adresse), die im bisher Geschriebenen an dieser Stelle gelten. Wer nur einen Teil des
+    /// Dokuments abfragt, bekommt so die weiter oben erklärten Namensräume mit und kann den Text für sich wieder einlesen.
+    fn write(&self, id: Id, keep: bool, scope: &mut Vec<(String, String)>, s: &mut String) {
         let n = &self[id];
         match n.kind {
             Kind::Document => {
                 for &c in &n.children {
-                    self.write(c, keep, s);
+                    self.write(c, keep, scope, s);
                     s.push_str("\r\n");
                 }
             }
-            Kind::Fragment => n.children.iter().for_each(|&c| self.write(c, keep, s)),
+            Kind::Fragment => n.children.iter().for_each(|&c| self.write(c, keep, scope, s)),
             Kind::Element => {
                 let _ = write!(s, "<{}", n.name);
                 for a in &n.attrs {
                     s.push(' ');
-                    self.write(*a, keep, s);
+                    self.write(*a, keep, scope, s);
                 }
-                for (prefix, uri) in self.undeclared(id) {
+                let outside = scope.len();
+                for a in n.attrs.iter().map(|&a| &self[a]).filter(|a| a.declares()) {
+                    scope.push((if a.name == "xmlns" { "" } else { a.local() }.into(), a.value.clone()));
+                }
+                for (prefix, uri) in self.undeclared(id, scope) {
                     let name = if prefix.is_empty() { "xmlns".to_string() } else { format!("xmlns:{prefix}") };
                     let _ = write!(s, " {name}=\"{}\"", escape(&uri, true));
+                    scope.push((prefix, uri));
                 }
                 if n.children.is_empty() {
                     s.push_str("/>");
                 } else {
                     s.push('>');
-                    n.children.iter().for_each(|&c| self.write(c, keep, s));
+                    n.children.iter().for_each(|&c| self.write(c, keep, scope, s));
                     let _ = write!(s, "</{}>", n.name);
                 }
+                scope.truncate(outside);
             }
             Kind::Attribute => {
                 let _ = write!(s, "{}=\"{}\"", n.name, escape(&n.value, true));
@@ -443,7 +451,7 @@ impl Tree {
         }
     }
     /// Namensräume, die Element und Attribute brauchen, aber an dieser Stelle niemand erklärt
-    fn undeclared(&self, id: Id) -> Vec<(String, String)> {
+    fn undeclared(&self, id: Id, scope: &[(String, String)]) -> Vec<(String, String)> {
         let n = &self[id];
         let used = std::iter::once(n).chain(n.attrs.iter().map(|&a| &self[a]).filter(|a| !a.declares() && !a.prefix().is_empty()));
         let mut out: Vec<(String, String)> = Vec::new();
@@ -454,8 +462,8 @@ impl Tree {
                 .iter()
                 .map(|&a| &self[a])
                 .any(|a| a.declares() && if prefix.is_empty() { a.name == "xmlns" } else { a.local() == prefix && a.name != "xmlns" });
-            let above = || n.parent.filter(|&p| self[p].kind == Kind::Element).and_then(|p| self.namespace(p, prefix)).unwrap_or_default();
-            if prefix != "xml" && !here && above() != x.uri && !out.iter().any(|o| o.0 == prefix) {
+            let known = || scope.iter().rev().find(|k| k.0 == prefix).map_or("", |k| &k.1);
+            if prefix != "xml" && !here && known() != x.uri && !out.iter().any(|o| o.0 == prefix) {
                 out.push((prefix.into(), x.uri.clone()));
             }
         }
@@ -581,6 +589,10 @@ mod tests {
         let d = t.add(Kind::Element, "p:d", "u:2", "");
         assert!(t.insert(c, d, None));
         assert_eq!(t.xml(a, false), "<a xmlns=\"u:1\"><p:b xmlns:p=\"u:2\"><c xmlns=\"\"><p:d/></c></p:b></a>");
+        // Ein Teil für sich bringt mit, was weiter oben erklärt ist, auch wenn es erst tiefer gebraucht wird
+        let t = tree("<a xmlns:p='u:2' xmlns:q='u:3'><p:b><c q:x='1'/><q:d/></p:b></a>");
+        let b = t[t[ROOT].children[0]].children[0];
+        assert_eq!(t.xml(b, false), "<p:b xmlns:p=\"u:2\"><c q:x=\"1\" xmlns:q=\"u:3\"/><q:d xmlns:q=\"u:3\"/></p:b>");
         assert_eq!(t.namespace(d, "p").as_deref(), Some("u:2"));
     }
 }

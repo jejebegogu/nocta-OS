@@ -380,6 +380,23 @@ unsafe extern "win64" fn GetCurrencyFormatEx(
     emit(&currency(neg, &s, &symbol, pos_order, neg_order), buf, cap)
 }
 
+/// Name zu einer Sprachkennung, für die älteren Fassungen mit LCID
+unsafe fn name_of(lcid: u32) -> Option<[u16; 85]> {
+    let mut b = [0u16; 85];
+    (super::nls::LCIDToLocaleName(lcid, b.as_mut_ptr(), 85, 0) > 0).then_some(b)
+}
+unsafe extern "win64" fn GetNumberFormatW(lcid: u32, flags: u32, value: *const u16, fmt: *const u8, buf: *mut u16, cap: i32) -> i32 {
+    match name_of(lcid) {
+        Some(n) => GetNumberFormatEx(n.as_ptr(), flags, value, fmt, buf, cap),
+        None => fail(ERROR_INVALID_PARAMETER),
+    }
+}
+unsafe extern "win64" fn GetCurrencyFormatW(lcid: u32, flags: u32, value: *const u16, fmt: *const u8, buf: *mut u16, cap: i32) -> i32 {
+    match name_of(lcid) {
+        Some(n) => GetCurrencyFormatEx(n.as_ptr(), flags, value, fmt, buf, cap),
+        None => fail(ERROR_INVALID_PARAMETER),
+    }
+}
 /// MAP_FOLDDIGITS (0x80): Ziffern anderer Schriften zu 0–9; MAP_PRECOMPOSED/COMPOSITE,
 /// MAP_FOLDCZONE und MAP_EXPAND_LIGATURES brauchen die Unicode-Zerlegung und werden abgelehnt
 unsafe extern "win64" fn FoldStringW(flags: u32, src: *const u16, n: i32, dst: *mut u16, cap: i32) -> i32 {
@@ -548,6 +565,8 @@ pub fn exports() -> super::ExportTable {
         FindVolumeClose,
         GetNumberFormatEx,
         GetCurrencyFormatEx,
+        GetNumberFormatW,
+        GetCurrencyFormatW,
         FoldStringW,
         GetCurrentApplicationUserModelId,
         GetPackagePathByFullName,

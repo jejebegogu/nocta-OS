@@ -1131,3 +1131,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   `system_folders_ini_and_shell_operations` in 64 und 32 Bit.
 - Dazu gebaut: JPEG und GIF in GDI+ (KI-PE-030), Zeitzonen, die ein Programm selbst mitbringt, und das Land des Benutzers.
 - Ein abgebrochener Installationsversuch lässt sich wiederholen: PathGetDriveNumber kennt jetzt die lange Schreibweise `\\?\C:\`.
+
+### OneNotes Dienst richtet die Dateien ein (2026-12-26)
+- Der Dienst legt jetzt alle Dateien ab, trägt OneNote in die Registry ein und startet Microsofts Integrator. Dafür gebaut:
+  Rechte, die ein Objekt von seinem Elternobjekt erbt, Windows-Rechte als Text (SDDL, vorher nur eine leere Hülle) und Hilfen
+  aus ntdll. Nachweis: Test `private_object_rights_and_ntdll_helpers` in 64 und 32 Bit.
+- Verknüpfungen lassen sich mit FILE_FLAG_OPEN_REPARSE_POINT selbst öffnen, statt nur ihr Ziel (KI-PE-086).
+- Ein Teil eines XML-Dokuments bringt seine Namensräume mit und lässt sich allein wieder einlesen; MSXML-Fehler stehen im Protokoll.

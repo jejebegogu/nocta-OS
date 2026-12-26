@@ -13,7 +13,11 @@
 #![allow(non_snake_case)]
 
 mod convert;
+mod private;
+mod sddl;
 pub use convert::exports as more_exports;
+pub use private::exports as private_exports;
+pub use sddl::exports as sddl_exports;
 
 use super::handles::{self, Object};
 use super::kernel32::{Bool, FALSE, TRUE};
@@ -452,25 +456,68 @@ unsafe extern "win64" fn ConvertSidToStringSidA(p: *const u8, out: *mut u8) -> B
     TRUE
 }
 
+/// Kurzformen bekannter SIDs aus der Dokumentation „SID Strings“
+const SHORT_SIDS: [(&str, u64, &[u32]); 47] = [
+    ("WD", 1, &[0]),
+    ("CO", 3, &[0]),
+    ("CG", 3, &[1]),
+    ("OW", 3, &[4]),
+    ("NU", 5, &[2]),
+    ("IU", 5, &[4]),
+    ("SU", 5, &[6]),
+    ("AN", 5, &[7]),
+    ("ED", 5, &[9]),
+    ("PS", 5, &[10]),
+    ("AU", 5, &[11]),
+    ("RC", 5, &[12]),
+    ("SY", 5, &[18]),
+    ("LS", 5, &[19]),
+    ("NS", 5, &[20]),
+    ("WR", 5, &[33]),
+    ("BA", 5, &[32, 544]),
+    ("BU", 5, &[32, 545]),
+    ("BG", 5, &[32, 546]),
+    ("PU", 5, &[32, 547]),
+    ("AO", 5, &[32, 548]),
+    ("SO", 5, &[32, 549]),
+    ("PO", 5, &[32, 550]),
+    ("BO", 5, &[32, 551]),
+    ("RE", 5, &[32, 552]),
+    ("RS", 5, &[32, 553]),
+    ("RU", 5, &[32, 554]),
+    ("RD", 5, &[32, 555]),
+    ("NO", 5, &[32, 556]),
+    ("MU", 5, &[32, 558]),
+    ("LU", 5, &[32, 559]),
+    ("IS", 5, &[32, 568]),
+    ("CY", 5, &[32, 569]),
+    ("ER", 5, &[32, 573]),
+    ("CD", 5, &[32, 574]),
+    ("RA", 5, &[32, 575]),
+    ("ES", 5, &[32, 576]),
+    ("HA", 5, &[32, 578]),
+    ("AA", 5, &[32, 579]),
+    ("UD", 5, &[84, 0, 0, 0, 0, 0]),
+    ("AC", 15, &[2, 1]),
+    ("LW", 16, &[4096]),
+    ("ME", 16, &[8192]),
+    ("MP", 16, &[8448]),
+    ("HI", 16, &[12288]),
+    ("SI", 16, &[16384]),
+    ("SS", 18, &[2]),
+];
+
 /// „S-1-5-32-544“ oder eine der Kurzformen aus der SDDL-Dokumentation („BA“)
 fn parse_sid(s: &str) -> Option<Vec<u8>> {
-    let short: Option<(u64, &[u32])> = match s.to_ascii_uppercase().as_str() {
-        "WD" => Some((1, &[0])),
-        "CO" => Some((3, &[0])),
-        "AN" => Some((5, &[7])),
-        "IU" => Some((5, &[4])),
-        "AU" => Some((5, &[11])),
-        "SY" => Some((5, &[18])),
-        "LS" => Some((5, &[19])),
-        "NS" => Some((5, &[20])),
-        "BA" => Some((5, &[32, 544])),
-        "BU" => Some((5, &[32, 545])),
-        "BG" => Some((5, &[32, 546])),
-        "PU" => Some((5, &[32, 547])),
-        _ => None,
-    };
-    if let Some((auth, subs)) = short {
-        return Some(sid_bytes(auth, subs));
+    if let Some((_, auth, subs)) = SHORT_SIDS.iter().find(|(k, ..)| k.eq_ignore_ascii_case(s)) {
+        return Some(sid_bytes(*auth, subs));
+    }
+    // Konten des Rechners selbst; die der Domäne gibt es ohne Domäne nicht
+    if let Some(rid) = [("LA", 500u32), ("LG", 501)].iter().find(|(k, _)| k.eq_ignore_ascii_case(s)).map(|k| k.1) {
+        let mut sid = user_sid();
+        let n = sid.len();
+        sid[n - 4..].copy_from_slice(&rid.to_le_bytes());
+        return Some(sid);
     }
     let mut parts = s.strip_prefix("S-1-").or_else(|| s.strip_prefix("s-1-"))?.split('-');
     let a = parts.next()?;
@@ -697,35 +744,6 @@ unsafe extern "win64" fn LookupAccountNameA(
     kind: *mut u32,
 ) -> Bool {
     lookup_name(super::fs::str_a(account), sid, cs, dom, cd, kind, false)
-}
-
-/// SDDL wird nur auf Grundform geprüft (O:/G:/D:/S:-Abschnitte) und in eine leere, selbstbezogene
-/// Sicherheitsbeschreibung übersetzt: nocta-pe setzt keine Windows-Zugriffsrechte durch.
-unsafe extern "win64" fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
-    sddl: *const u16,
-    rev: u32,
-    out: *mut u8,
-    size: *mut u32,
-) -> Bool {
-    let Some(s) = super::fs::str_w(sddl) else {
-        teb::set_last_error(ERROR_INVALID_PARAMETER);
-        return FALSE;
-    };
-    let well_formed =
-        s.is_empty() || (s.len() >= 2 && matches!(&s[..2], "O:" | "G:" | "D:" | "S:") && s.matches('(').count() == s.matches(')').count());
-    if rev != 1 || out.is_null() || !well_formed {
-        teb::set_last_error(1336); // ERROR_INVALID_ACL
-        return FALSE;
-    }
-    // SECURITY_DESCRIPTOR_RELATIVE: Revision 1, Sbz1, Control SE_SELF_RELATIVE, 4 Versätze 0
-    let p = super::heap::calloc(1, 20);
-    *p = 1;
-    std::ptr::write_unaligned(p.add(2) as *mut u16, 0x8000);
-    wow::put_ptr(out, p as usize);
-    if !size.is_null() {
-        *size = 20;
-    }
-    TRUE
 }
 
 /// CheckTokenMembership: Token NULL = Token des Threads/Prozesses
@@ -1126,7 +1144,6 @@ pub fn exports() -> super::ExportTable {
         LookupAccountNameW,
         LookupAccountNameA,
         ConvertSidToStringSidA,
-        ConvertStringSecurityDescriptorToSecurityDescriptorW,
         InitializeSecurityDescriptor,
         IsValidSecurityDescriptor,
         GetSecurityDescriptorLength,

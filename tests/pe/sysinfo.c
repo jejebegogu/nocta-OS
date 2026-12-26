@@ -3,6 +3,7 @@
 #define UNICODE
 #define _UNICODE
 #include <windows.h>
+#include <winioctl.h>
 #include <shlobj.h>
 #include <shellapi.h>
 #include <stdio.h>
@@ -127,6 +128,15 @@ int main(void) {
     GetFileAttributesExW(verweis, GetFileExInfoStandard, &daten);
     f = CreateFileW(verweis, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
     say(L"fund %#lx %#lx %lu daten %#lx %lu inhalt %lu", fund.dwFileAttributes, fund.dwReserved0, fund.nFileSizeLow, daten.dwFileAttributes, daten.nFileSizeLow, GetFileSize(f, NULL));
+    CloseHandle(f);
+    f = CreateFileW(verweis, FILE_READ_ATTRIBUTES, 7, NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    FILE_ATTRIBUTE_TAG_INFO art = {0};
+    BYTE punkt[1024] = {0};
+    GetFileInformationByHandleEx(f, FileAttributeTagInfo, &art, sizeof art);
+    erst = DeviceIoControl(f, FSCTL_GET_REPARSE_POINT, NULL, 0, punkt, sizeof punkt, &geschrieben, NULL);
+    WORD *w = (WORD *)punkt;
+    wchar_t *name = (wchar_t *)(punkt + 20 + w[6]);
+    say(L"punkt %#lx %#lx lesen %lu %#lx ziel %d laenge %d", art.FileAttributes, art.ReparseTag, erst, *(DWORD *)punkt, !lstrcmpW(name, ziel), geschrieben == 8u + w[2]);
     CloseHandle(f);
     DeleteFileW(ziel);
     erst = GetFileAttributesW(verweis);

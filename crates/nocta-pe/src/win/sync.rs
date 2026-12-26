@@ -1274,13 +1274,13 @@ unsafe fn srw(l: *mut usize) -> *mut libc::pthread_rwlock_t {
     lazy(l, || RwLock(std::cell::UnsafeCell::new(libc::PTHREAD_RWLOCK_INITIALIZER))).0.get()
 }
 
-unsafe extern "win64" fn InitializeSRWLock(l: *mut usize) {
+pub(super) unsafe extern "win64" fn InitializeSRWLock(l: *mut usize) {
     crate::wow::put_ptr(l as *mut u8, 0);
 }
-unsafe extern "win64" fn AcquireSRWLockExclusive(l: *mut usize) {
+pub(super) unsafe extern "win64" fn AcquireSRWLockExclusive(l: *mut usize) {
     libc::pthread_rwlock_wrlock(srw(l));
 }
-unsafe extern "win64" fn AcquireSRWLockShared(l: *mut usize) {
+pub(super) unsafe extern "win64" fn AcquireSRWLockShared(l: *mut usize) {
     libc::pthread_rwlock_rdlock(srw(l));
 }
 unsafe extern "win64" fn TryAcquireSRWLockExclusive(l: *mut usize) -> u8 {
@@ -1289,10 +1289,10 @@ unsafe extern "win64" fn TryAcquireSRWLockExclusive(l: *mut usize) -> u8 {
 unsafe extern "win64" fn TryAcquireSRWLockShared(l: *mut usize) -> u8 {
     (libc::pthread_rwlock_tryrdlock(srw(l)) == 0) as u8
 }
-unsafe extern "win64" fn ReleaseSRWLockExclusive(l: *mut usize) {
+pub(super) unsafe extern "win64" fn ReleaseSRWLockExclusive(l: *mut usize) {
     libc::pthread_rwlock_unlock(srw(l));
 }
-unsafe extern "win64" fn ReleaseSRWLockShared(l: *mut usize) {
+pub(super) unsafe extern "win64" fn ReleaseSRWLockShared(l: *mut usize) {
     libc::pthread_rwlock_unlock(srw(l));
 }
 

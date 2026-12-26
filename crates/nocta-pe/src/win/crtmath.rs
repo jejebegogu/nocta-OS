@@ -222,6 +222,12 @@ extern "win64" fn fmin(x: f64, y: f64) -> f64 {
 extern "win64" fn fmax(x: f64, y: f64) -> f64 {
     x.max(y)
 }
+extern "win64" fn fminf(x: f32, y: f32) -> f32 {
+    x.min(y)
+}
+extern "win64" fn fmaxf(x: f32, y: f32) -> f32 {
+    x.max(y)
+}
 extern "win64" fn ldexp(x: f64, e: i32) -> f64 {
     let r = x * 2f64.powi(e.clamp(-2100, 2100));
     // für sehr kleine Exponenten schrittweise, damit Subnormale korrekt werden
@@ -384,6 +390,22 @@ fn class(c: i32, t: fn(&u8) -> bool) -> i32 {
 extern "win64" fn isspace(c: i32) -> i32 {
     ((0..=127).contains(&c) && (c as u8 == b' ' || (9..=13).contains(&c))) as i32
 }
+/// Allgemeine Fassung der is…-Funktionen; `mask` mischt die Zeichenklassen aus ctype.h
+extern "win64" fn _isctype(c: i32, mask: i32) -> i32 {
+    let table: [(i32, extern "win64" fn(i32) -> i32); 7] =
+        [(1, isupper), (2, islower), (4, isdigit), (8, isspace), (0x10, ispunct), (0x20, iscntrl), (0x80, isxdigit)];
+    let mut found = table.iter().filter(|(bit, f)| mask & bit != 0 && f(c) != 0).fold(0, |v, (bit, _)| v | bit);
+    if c == 32 {
+        found |= mask & 0x40; // _BLANK: in der Tabelle der CRT nur das Leerzeichen, isblank nimmt den Tabulator dazu
+    }
+    if isalpha(c) != 0 {
+        found |= mask & 0x100;
+    }
+    found
+}
+extern "win64" fn isblank(c: i32) -> i32 {
+    matches!(c, 9 | 32) as i32
+}
 extern "win64" fn isdigit(c: i32) -> i32 {
     class(c, u8::is_ascii_digit)
 }
@@ -523,6 +545,8 @@ pub fn exports() -> ExportTable {
         copysignf,
         fmin,
         fmax,
+        fmaxf,
+        fminf,
         ldexp,
         frexp,
         modf,
@@ -546,6 +570,8 @@ pub fn exports() -> ExportTable {
         atoi,
         atoll,
         isspace,
+        isblank,
+        _isctype,
         isdigit,
         isxdigit,
         isalpha,

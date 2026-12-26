@@ -566,6 +566,8 @@ pub fn exports(dll: &str) -> super::ExportTable {
         "advapi32" => {
             let mut v = t![CloseEventLog, ControlTraceW, EnableTraceEx, EventActivityIdControl, ReadEventLogW];
             v.extend(security::more_exports());
+            v.extend(security::private_exports());
+            v.extend(security::sddl_exports());
             v
         }
         "tdh" => t![TdhGetProperty, TdhGetPropertySize],

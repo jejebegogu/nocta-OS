@@ -218,7 +218,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-086** · Verknüpfungen (seit 2026-12-26): GetFileAttributes, GetFileAttributesEx und FindFirstFile melden eine
   Verknüpfung nur dann als solche (FILE_ATTRIBUTE_REPARSE_POINT), wenn sie auf Laufwerk C: liegt und dort hinführt. Bei
   Verknüpfungen von Linux und den Ordnern des Benutzers sehen Programme gleich das Ziel, weil viele beim Durchsuchen
-  Verknüpfungen auslassen. FILE_FLAG_OPEN_REPARSE_POINT öffnet immer das Ziel, FSCTL_GET_REPARSE_POINT fehlt.
+  Verknüpfungen auslassen; auch FILE_FLAG_OPEN_REPARSE_POINT öffnet dort das Ziel. FSCTL_SET_REPARSE_POINT fehlt.
 - **KI-PE-085** · Entfernte Aufrufe (RPC, seit 2026-12-26): nur zwischen Windows-Programmen in Nocta, über ncalrpc und ncacn_np
   auf dem eigenen Rechner. Netzprotokolle, dynamische Endpunkte (Endpoint Mapper), asynchrone Aufrufe, Pipes,
   Kontext-Handles, Schnittstellen als Parameter (COM über Prozessgrenzen), eigene Typen (wire_marshal) und das 64-Bit-Format
@@ -368,8 +368,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-015** · Delphi/Inno-Setup-Grundlagen (2026-12-18): Gebietsschemadaten nur für Deutsch
   und Englisch (andere Sprachen erhalten Englisch); Text↔Zahl in VariantChangeType ohne
   Gebietsschema; HeapDestroy gibt die Blöcke eines privaten Heaps nicht gesammelt frei;
-  Zugriffsrechte (ACLs) werden nicht durchgesetzt, SDDL wird nur auf
-  Grundform geprüft; „Als Administrator“ heißt nur, dass ein Programm sich so sieht (D-064);
+  Zugriffsrechte (ACLs) werden nicht durchgesetzt; SDDL wird
+  gelesen und geschrieben, außer Einträgen mit Bedingungen oder Ressourcenattributen (XA, XD, XU, ZA, RA) und Kurznamen von
+  Domänenkonten; „Als Administrator“ heißt nur, dass ein Programm sich so sieht (D-064);
   Tasten folgen der Belegung der Sitzung, ToUnicodeEx merkt sich aber keine Tottasten;
   GetKeyboardState kennt nur Umschalt/Strg/Alt; Paletten werden verwaltet, aber nicht auf Farben angewendet; GetObject
   meldet für Schriften den Ersatznamen (Segoe UI/Consolas). Keine eigene Z-Reihenfolge:

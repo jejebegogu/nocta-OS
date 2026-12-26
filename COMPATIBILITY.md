@@ -1372,6 +1372,15 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
 - **Unterschriften (2026-12-26, Test `certificate_chains`, Unit-Tests in authenticode.rs und certchain.rs):** WinVerifyTrust prüft
   auch Kabinette (D-176). CertGetEnhancedKeyUsage liest den Zweck wirklich, CertVerifyCertificateChainPolicy kennt
   CERT_CHAIN_POLICY_MICROSOFT_ROOT.
+- **Rechte und Hilfen für Installer (2026-12-26, Test `private_object_rights_and_ntdll_helpers`, 64/32 Bit, Unit-Tests in
+  private.rs, sddl.rs und rtl.rs):** **advapi32:** CreatePrivateObjectSecurity, CreatePrivateObjectSecurityEx,
+  CreatePrivateObjectSecurityWithMultipleInheritance, SetPrivateObjectSecurity(Ex), DestroyPrivateObjectSecurity,
+  ConvertStringSecurityDescriptorToSecurityDescriptorA/W (liest jetzt den ganzen Text), ConvertSecurityDescriptorToString-
+  SecurityDescriptorA/W. **ntdll:** RtlRunOnceInitialize, RtlRunOnceBeginInitialize, RtlRunOnceComplete, RtlRunOnceExecuteOnce,
+  RtlInitializeBitMap, RtlFindNextForwardRunClear, RtlNumberOfSetBits, RtlUpcaseUnicodeChar, RtlAllocateHeap, RtlFreeHeap,
+  RtlInitializeSRWLock, RtlAcquireSRWLockExclusive/Shared, RtlReleaseSRWLockExclusive/Shared. **kernel32:** InitOnce* auch mit
+  INIT_ONCE_ASYNC, GetCalendarInfoEx, GetNumberFormatW, GetCurrencyFormatW, IsDBCSLeadByte. **shlwapi:** PathAddExtensionW,
+  PathRemoveArgsW, PathRemoveBlanksW. **ucrt/msvcrt:** fminf, fmaxf, isblank, _isctype. Grenzen: KI-PE-015.
 
 | Installer (von Hand, Wegwerf-Umgebung, 2026-12-24) | Art | Installieren | Entfernen |
 |---|---|---|---|
