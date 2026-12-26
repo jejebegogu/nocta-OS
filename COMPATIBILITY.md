@@ -993,6 +993,9 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   - **ntdll:** RtlGetCurrentPeb, RtlGetNtVersionNumbers, RtlIsDosDeviceName_U, RtlNtStatusToDosErrorNoTeb.
   - **Sonst:** GetFileInformationByHandleEx mit Ordnerinhalt (Klassen 10, 11, 14, 15), WerGetFlags und WerSetFlags
     (Berichte gibt es nicht, der Wert wird nur gemerkt), GetProfilesDirectoryW, Wow64GetThreadContext (Fehler).
+- **Fragefenster (2026-12-26, Test `task_dialogs` 64/32 Bit, Grenzen in KI-PE-080):** **comctl32:** TaskDialog,
+  TaskDialogIndirect mit eigenen Knöpfen, Befehlsverknüpfungen, Optionsfeldern, Bestätigungsfeld, Aufklapptext,
+  Fußzeile, Fortschrittsbalken, Links, TDM_-Nachrichten und TDN_-Meldungen samt Seitenwechsel (TDM_NAVIGATE_PAGE).
 - **Vorhanden, melden aber „nicht unterstützt“ (KI-PE-073):**
   - **advapi32:** AccessCheck, AddConditionalAce, AddMandatoryAce, CreateProcessAsUserW,
     CreateProcessWithLogonW, CreateProcessWithTokenW, CreateRestrictedToken, CryptDecrypt, CryptDestroyKey,
@@ -1003,7 +1006,6 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   - **bthprops:** BluetoothEnableDiscovery, BluetoothEnableIncomingConnections, BluetoothGetRadioInfo,
     BluetoothIsConnectable, BluetoothSdpGetAttributeValue, BluetoothSdpGetContainerElementData.
   - **cfgmgr32:** CM_Register_Notification, CM_Unregister_Notification.
-  - **comctl32:** TaskDialogIndirect.
   - **comdlg32:** PrintDlgExW.
   - **crypt32:** CryptDecodeObjectEx, CryptEncodeObjectEx, PFXImportCertStore.
   - **cryptui:** CryptUIDlgCertMgr, CryptUIDlgViewCertificateW.

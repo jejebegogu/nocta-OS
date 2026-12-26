@@ -356,7 +356,11 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "mscms" => Some(absent::mscms_exports()),
         "msimg32" => Some(gdi32::msimg32_exports()),
         "gdiplus" => Some(gdiplus::exports()),
-        "comctl32" => Some(comctl32::exports()),
+        "comctl32" => Some({
+            let mut t = comctl32::exports();
+            t.extend(user32::taskdlg_exports());
+            t
+        }),
         "ole32" | "combase" => {
             let mut t = ole32::exports();
             t.extend(absent::winrt_exports());
