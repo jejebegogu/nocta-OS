@@ -74,7 +74,7 @@ const EN_CHANGE: usize = 0x0300;
 const STN_CLICKED: usize = 0;
 
 const WS_DISABLED: u32 = 0x0800_0000;
-const WS_TABSTOP: u32 = 0x0001_0000;
+pub(super) const WS_TABSTOP: u32 = 0x0001_0000;
 const WS_GROUP: u32 = 0x0002_0000;
 pub(super) const WS_SYSMENU: u32 = 0x0008_0000;
 
@@ -109,10 +109,10 @@ pub(super) const FACE_PRESSED: u32 = 0xE6E6E6;
 // ---- Zustand je Steuerelement ---------------------------------------------------------------------
 
 #[derive(Clone, Default)]
-struct Ctl {
+pub(super) struct Ctl {
     font: usize,
     /// Knopf: gedrückt (Maus), Haken (0/1/2)
-    pressed: bool,
+    pub(super) pressed: bool,
     /// Teilknopf: Pfeilbereich gedrückt (BCN_DROPDOWN läuft / BCM_SETDROPDOWNSTATE)
     dropped: bool,
     check: usize,
@@ -129,7 +129,7 @@ struct Ctl {
 
 static CTL: Mutex<Option<HashMap<usize, Ctl>>> = Mutex::new(None);
 
-fn ctl<R>(hwnd: usize, f: impl FnOnce(&mut Ctl) -> R) -> R {
+pub(super) fn ctl<R>(hwnd: usize, f: impl FnOnce(&mut Ctl) -> R) -> R {
     let mut m = CTL.lock().unwrap();
     let e = m.get_or_insert_with(HashMap::new).entry(hwnd).or_insert_with(|| Ctl {
         font: g::default_font(),
@@ -1340,6 +1340,8 @@ pub(super) fn builtin_classes() -> Vec<(&'static str, u16, usize, i32)> {
         ("scrollbar", super::scroll::SCROLLBAR_ATOM, super::scroll::scrollbar_proc as *const () as usize, 0),
         ("combobox", 0x85, super::lists::combobox_proc as *const () as usize, 0),
         ("nocta-msgbox", 0xBFF0, msgbox_proc as *const () as usize, 0),
+        ("nocta-taskdialog", super::taskdlg::DIALOG_ATOM, super::taskdlg::dialog_proc as *const () as usize, 0),
+        ("nocta-link", super::taskdlg::LINK_ATOM, super::taskdlg::link_proc as *const () as usize, 0),
         ("#32770", 0x8002, super::dialogs::dialog_proc as *const () as usize, super::dialogs::DLG_EXTRA),
         // comctl32 (W7)
         ("msctls_progress32", super::commctl::PROGRESS_ATOM, super::commctl::progress_proc as *const () as usize, 0),

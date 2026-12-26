@@ -1040,3 +1040,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Zwölf eingebaute Effekte, eigene Effekte von Programmen mit Pixelshadern und Bilder des Programms als Malziel. Nachweis:
   Test `software_effects` in 64 und 32 Bit, Unit-Tests in filter.rs und author.rs. OneNote zeigt damit in der
   Wegwerf-Umgebung sein Menüband samt Beschriftungen (KI-PE-075).
+
+### Fragefenster und Textbreite (2026-12-26)
+- TaskDialog und TaskDialogIndirect sind selbst gebaut, Texte auf Deutsch und Englisch. Nachweis: Test `task_dialogs` in 64
+  und 32 Bit, Unit-Tests in taskdlg.rs. In OneNote selbst noch nicht gesehen: Nach mehreren Abstürzen beendet es sich
+  beim Start, ohne ein Fragefenster anzufordern (KI-PE-075).

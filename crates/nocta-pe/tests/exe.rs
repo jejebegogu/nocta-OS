@@ -2769,6 +2769,72 @@ fn overlay_window_and_foreign_drawing() {
     assert_eq!(prog.0.wait().unwrap().code(), Some(0));
 }
 
+/// Aufgabendialoge: Mitteilungen und Nachrichten, Verweis, Aufklapper, Befehlsverweis, Seitenwechsel
+#[test]
+fn task_dialogs() {
+    let Some(exe) = build("aufgabe", "aufgabe", &["-lcomctl32"]) else { return };
+    let c = start_compositor();
+    let (mut prog, rx) = spawn_gui(&c, &exe);
+    let mut seen = Vec::new();
+    wait_line(&rx, &mut seen, "zweiter 0 0");
+    let place = |title: &str| {
+        let w = find_window(&c, title);
+        let n = |k: &str| w[k].as_u64().unwrap() as u32;
+        (n("x"), n("y"), n("height"))
+    };
+    let (x, y, h) = place("Aufgabe Zwei");
+    click(&c, x + 30, y + 22);
+    wait_line(&rx, &mut seen, "verweis https://example.com/");
+    click(&c, x + 40, y + h - 57);
+    wait_line(&rx, &mut seen, "zweiter 10 1");
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while place("Aufgabe Zwei").2 <= h {
+        assert!(std::time::Instant::now() < end, "Einzelheiten nicht aufgeklappt");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    // Aufklapper hat den Fokus: Die Eingabetaste klappt wieder zu.
+    let key = |code: u32| ipc(&c, serde_json::json!({"cmd": "key", "code": code}));
+    key(28);
+    wait_line(&rx, &mut seen, "zweiter 10 0");
+    let (x, y, _) = place("Aufgabe Zwei");
+    click(&c, x + 100, y + 80);
+    wait_line(&rx, &mut seen, "zweiter 1 0");
+    find_window(&c, "Aufgabe Drei");
+    key(1);
+    wait_line(&rx, &mut seen, "zweiter fertig 0 knopf 2");
+    find_window(&c, "Aufgabe Vier");
+    key(28);
+    wait_line(&rx, &mut seen, "ende");
+    assert_eq!(prog.0.wait().unwrap().code(), Some(0));
+    let want = "falsche groesse 0x80070057 knopf 0, ohne 0x80070057
+meldung 7 0 0 daten 1
+meldung 0 0 0 daten 1
+sichtbar 1
+meldung 6 202 0 daten 1
+meldung 8 1 0 daten 1
+balken vorher 0, danach 20, bereich 320000
+gewachsen 1
+takt 1
+meldung 2 6 0 daten 1
+meldung 2 101 0 daten 1
+meldung 5 0 0 daten 1
+erster 0 knopf 101 feld 202 haken 1
+zweiter 7 0
+zweiter 0 0
+verweis https://example.com/
+zweiter 10 1
+zweiter 10 0
+zweiter 2 301
+zweiter 7 0
+zweiter 1 0
+zweiter 2 2
+zweiter 5 0
+zweiter fertig 0 knopf 2
+vierter 0 knopf 4
+ende";
+    assert_eq!(seen.join("\n"), want);
+}
+
 /// Eigene Titelleiste (WM_NCHITTEST): ziehen, maximieren, zurück, minimieren und zurückholen
 #[test]
 fn own_title_bar() {

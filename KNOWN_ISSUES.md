@@ -213,6 +213,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016).
+- **KI-PE-080** · Fragefenster (TaskDialog, seit 2026-12-26): Rechts-nach-links-Anordnung fehlt, Links lassen sich nur mit
+  der Maus auslösen und zeigen keinen Handzeiger, Knöpfe tragen kein Schild für Administratorrechte.
+  TDM_UPDATE_ELEMENT_TEXT vergrößert das Fenster bei längerem Text, obwohl Windows die Größe behält.
 - **KI-PE-079** · Netzliste und Objekttabelle (seit 2026-12-26): NetworkListManager kennt genau ein Netz, meldet es immer als
   öffentlich und ohne Domäne und hält jede Verbindung für unbegrenzt, auch Mobilfunk. „Online“ heißt, dass es einen Weg ins
   Internet gibt, nicht dass Server erreichbar sind. GetRunningObjectTable gilt nur im eigenen Prozess, Programme finden
@@ -234,7 +237,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Lizenz nicht prüfbar ist (sppc.dll und slc.dll fehlen). Der Installer braucht den
   Office-Dienst ClickToRunSvc über RPC; beides fehlt, `OfficeSetup.exe` bricht deshalb ab. Anmeldung und Abgleich sind
   ungeprüft. MsiProvideQualifiedComponent installiert Fehlendes nicht nach, eine eigene Installationsoberfläche (MsiSetExternalUI)
-  wird gemerkt, aber nie aufgerufen.
+  wird gemerkt, aber nie aufgerufen. Nach mehreren gezählten Abstürzen (Registry-Werte ConsecutiveBootCrashes und
+  ConsecutiveEarlyCrashes) beendet sich OneNote beim Start ohne Fenster und ohne Frage; Ursache offen.
 - **KI-PE-074** · ChatGPT und MSIX-Pakete (seit 2026-12-24): Die Windows-Fassung von ChatGPT lässt sich installieren und
   startet bis zur Anmeldung. Die Rückleitung aus dem Browser und das Abholen der Zugangsdaten sind seit 2026-12-25
   gegen einen nachgestellten Anmeldeserver geprüft; Anmelden bei OpenAI selbst und Chatten sind ungeprüft. Gezeichnet wird in Software, weil Direct3D und EGL fehlen.
