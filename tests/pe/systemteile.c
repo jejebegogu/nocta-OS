@@ -127,6 +127,15 @@ static void nothing_there(void) {
     CHECK(EnumPrintersW(PRINTER_ENUM_LOCAL, NULL, 2, NULL, 0, &need, &n) && !need && !n);
     HANDLE p = (HANDLE)1;
     CHECK(!OpenPrinterW((WCHAR *)L"Drucker", &p, NULL) && GetLastError() == ERROR_INVALID_PRINTER_NAME && !p);
+    // Sitzung aus dem Token und aus der Prozessnummer müssen übereinstimmen
+    HANDLE token = NULL;
+    DWORD session = 0, of_process = 7;
+    CHECK(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token));
+    CHECK(GetTokenInformation(token, TokenSessionId, &session, sizeof session, &need) && need == sizeof session);
+    CHECK(ProcessIdToSessionId(GetCurrentProcessId(), &of_process) && session == of_process);
+    CloseHandle(token);
+    CHECK(!AddPrinterW(NULL, 2, NULL) && GetLastError() == ERROR_NOT_SUPPORTED);
+    CHECK(!DeletePrinterDriverExW(NULL, NULL, (WCHAR *)L"Treiber", 0, 0) && GetLastError() == ERROR_UNKNOWN_PRINTER_DRIVER);
     HMODULE ev = LoadLibraryW(L"wevtapi.dll");
     HANDLE(WINAPI * query)(HANDLE, const WCHAR *, const WCHAR *, DWORD) = (void *)GetProcAddress(ev, "EvtQuery");
     CHECK(query && !query(NULL, L"System", L"*", 1) && GetLastError() == 15007); // ERROR_EVT_CHANNEL_NOT_FOUND

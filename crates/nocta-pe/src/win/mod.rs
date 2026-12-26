@@ -15,6 +15,7 @@ pub mod aio;
 mod appchain;
 mod audio;
 pub mod authenticode;
+mod avl;
 mod bcrypt;
 mod capi;
 mod capikey;
@@ -74,6 +75,7 @@ mod kernelmore;
 mod kernelx;
 pub mod keyboard;
 mod keymap;
+mod knownfolders;
 mod memstream;
 mod mf;
 mod mmdevapi;
@@ -83,7 +85,7 @@ pub(crate) mod msi;
 mod msisign;
 mod msixsign;
 pub mod msvcrt;
-mod msxml;
+pub(crate) mod msxml;
 mod ncrypt;
 mod netapi;
 mod netchange;
@@ -94,11 +96,13 @@ mod netlist;
 pub mod nls;
 mod normaliz;
 mod ntfile;
+mod ntstr;
 mod objinfo;
 pub mod ole32;
 pub mod oleaut32;
 mod pathcch;
 pub mod paths;
+mod pkgvfs;
 pub mod printf;
 pub mod process;
 mod procinfo;
@@ -135,6 +139,7 @@ pub mod sysparams;
 mod threadpool;
 mod toolhelp;
 mod trust;
+mod trustreg;
 pub mod ucrt;
 mod unsupported;
 pub mod user32;
@@ -347,6 +352,9 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(rtl::exports());
             t.extend(advapi32::ntdll_exports());
             t.extend(objinfo::exports());
+            t.extend(avl::exports());
+            t.extend(ntstr::exports());
+            t.extend(aclapi::ntdll_exports());
             t.push(("__C_specific_handler", seh::__C_specific_handler as *const () as usize));
             Some(t)
         }
@@ -450,6 +458,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(certchain::exports());
             t.extend(certfind::exports());
             t.extend(certmsg::exports());
+            t.extend(trustreg::crypt_exports());
             Some(t)
         }
         "userenv" => {
@@ -498,7 +507,11 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "mfplat" => Some(mf::exports()),
         "ncrypt" => Some(ncrypt::exports()),
         "credui" => Some(netapi::credui_exports()),
-        "wintrust" => Some(trust::wintrust_exports()),
+        "wintrust" => {
+            let mut t = trust::wintrust_exports();
+            t.extend(trustreg::wintrust_exports());
+            Some(t)
+        }
         // RichEdit: Laden genügt, die Fensterklassen sind eingebaut (user32/richedit.rs)
         "msftedit" | "riched20" | "riched32" => Some(Vec::new()),
         "shell32" => {

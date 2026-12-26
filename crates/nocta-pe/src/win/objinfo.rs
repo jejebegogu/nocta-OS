@@ -1,14 +1,15 @@
 #![allow(non_snake_case)]
-//! ntdll.dll: Auskunft über ein Handle (Zugriffsrechte, Objektart, Name).
+//! ntdll.dll: Auskunft über ein Handle (Zugriffsrechte, Objektart, Name), Verdoppeln, Events, Einstellungen
+//! von Threads und Rechte auf Objekte.
 //!
 //! Quellen: Microsoft-Dokumentation „NtQueryObject“, „PUBLIC_OBJECT_BASIC_INFORMATION“,
-//! „PUBLIC_OBJECT_TYPE_INFORMATION“, Zugriffsrechte der einzelnen Objektarten.
+//! „PUBLIC_OBJECT_TYPE_INFORMATION“, „ZwDuplicateObject“, „NtSetInformationThread“, „ZwSetSecurityObject“, Zugriffsrechte der einzelnen Objektarten.
 //! Rechte je Handle führen wir nur für Dateien (Öffnungsart) und Dateiabbildungen; alle anderen
 //! Handles haben immer die vollen Rechte ihrer Art. Zähler der Handles und Zeiger sind 1.
 
 use super::handles::{self, Object};
-use super::{filemap, fs, sync};
-use crate::wow;
+use super::{advapi32, aio, crtmisc, filemap, fs, security, sync};
+use crate::{teb, wow};
 
 const STATUS_INFO_LENGTH_MISMATCH: u32 = 0xC000_0004;
 const STATUS_INVALID_INFO_CLASS: u32 = 0xC000_0003;
@@ -111,9 +112,89 @@ extern "win64" fn NtResumeProcess(_process: usize) -> u32 {
     STATUS_NOT_SUPPORTED
 }
 
+const STATUS_INVALID_PARAMETER: u32 = 0xC000_000D;
+
+/// Zweites Handle; `attributes` mit OBJ_INHERIT vererbt es. Registry-Schlüssel sind hier auch Objekte.
+unsafe extern "win64" fn NtDuplicateObject(
+    from_process: usize,
+    h: usize,
+    to_process: usize,
+    out: *mut usize,
+    access: u32,
+    attributes: u32,
+    options: u32,
+) -> u32 {
+    if handles::get(h).is_none() {
+        if let Some(new) = advapi32::duplicate_key(h) {
+            if from_process != CURRENT_PROCESS || to_process != CURRENT_PROCESS {
+                advapi32::RegCloseKey(new);
+                return STATUS_NOT_SUPPORTED;
+            }
+            if options & 1 != 0 {
+                advapi32::RegCloseKey(h); // DUPLICATE_CLOSE_SOURCE
+            }
+            if out.is_null() {
+                advapi32::RegCloseKey(new);
+            } else {
+                wow::put_ptr(out as *mut u8, new);
+            }
+            return 0;
+        }
+    }
+    let inherit = attributes & 2 != 0;
+    match crtmisc::DuplicateHandle(from_process, h, to_process, out, access, inherit as i32, options) {
+        0 => aio::status_of(teb::last_error()),
+        _ => 0,
+    }
+}
+/// `before` bekommt den alten Zustand (1: war schon gesetzt)
+unsafe extern "win64" fn NtSetEvent(h: usize, before: *mut i32) -> u32 {
+    match sync::signal_event(h) {
+        Some(was) => {
+            if !before.is_null() {
+                before.write_unaligned(was as i32);
+            }
+            0
+        }
+        None if handles::get(h).is_some() => 0xC000_0024, // STATUS_OBJECT_TYPE_MISMATCH
+        None => STATUS_INVALID_HANDLE,
+    }
+}
+/// Grundstufe (3) und fremde Kennung (5) eines Threads; den Rest lehnt Nocta ab
+unsafe extern "win64" fn NtSetInformationThread(h: usize, class: u32, data: *const u8, len: u32) -> u32 {
+    let ok = match class {
+        3 if len == 4 => crtmisc::SetThreadPriority(h, (data as *const i32).read_unaligned()),
+        5 if len as usize == wow::ptr_size() => {
+            let mut thread = [0u8; 8];
+            wow::put_ptr(thread.as_mut_ptr(), h);
+            security::SetThreadToken(thread.as_ptr(), wow::get_ptr(data))
+        }
+        3 | 5 => return STATUS_INFO_LENGTH_MISMATCH,
+        _ => return STATUS_NOT_SUPPORTED,
+    };
+    match ok {
+        0 => aio::status_of(teb::last_error()),
+        _ => 0,
+    }
+}
+/// Rechte auf Objekte setzt Nocta nicht durch (KI-PE-015); die Beschreibung muss trotzdem eine sein
+unsafe extern "win64" fn NtSetSecurityObject(h: usize, _info: u32, sd: *const u8) -> u32 {
+    if handles::get(h).is_none() && !advapi32::is_key(h) {
+        STATUS_INVALID_HANDLE
+    } else if sd.is_null() || *sd != 1 {
+        STATUS_INVALID_PARAMETER
+    } else {
+        0
+    }
+}
+
 pub fn exports() -> super::ExportTable {
     vec![
         ("NtQueryObject", NtQueryObject as *const () as usize),
+        ("NtDuplicateObject", NtDuplicateObject as *const () as usize),
+        ("NtSetEvent", NtSetEvent as *const () as usize),
+        ("NtSetInformationThread", NtSetInformationThread as *const () as usize),
+        ("NtSetSecurityObject", NtSetSecurityObject as *const () as usize),
         ("NtSuspendProcess", NtSuspendProcess as *const () as usize),
         ("NtResumeProcess", NtResumeProcess as *const () as usize),
     ]

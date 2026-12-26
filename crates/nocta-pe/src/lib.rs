@@ -35,6 +35,7 @@ pub mod msix;
 pub mod pe;
 pub mod programs;
 pub mod squirrel;
+pub mod tasks;
 pub mod teb;
 pub mod unwind;
 pub mod win;

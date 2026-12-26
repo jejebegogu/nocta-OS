@@ -1,16 +1,19 @@
 //! XPath 1.0 über [`Tree`].
 //!
-//! Quelle: W3C „XML Path Language (XPath) Version 1.0“. Es fehlen Variablen und die Achse `namespace`; beides ist ein
-//! Fehler, nie ein leeres Ergebnis.
+//! Quelle: W3C „XML Path Language (XPath) Version 1.0“. Variablen, die Achse `namespace` und
+//! die Funktionen aus „XSL Transformations (XSLT) Version 1.0“ gibt es nur innerhalb einer Umwandlung ([`World`]);
+//! sonst sind sie ein Fehler, nie ein leeres Ergebnis.
 
 use super::super::xmllite::{is_name, is_name_start};
 use super::tree::{Id, Kind, Tree, ROOT};
+use std::borrow::Cow;
+use std::collections::HashMap;
 
 /// Präfix und Adresse aus der Eigenschaft SelectionNamespaces
 pub type Spaces = [(String, String)];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Op {
+pub enum Op {
     Or,
     And,
     Eq,
@@ -27,7 +30,7 @@ enum Op {
     Union,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Axis {
+pub enum Axis {
     Child,
     Descendant,
     DescendantOrSelf,
@@ -39,6 +42,7 @@ enum Axis {
     FollowingSibling,
     PrecedingSibling,
     Attribute,
+    Namespace,
     This,
 }
 impl Axis {
@@ -48,7 +52,7 @@ impl Axis {
     }
 }
 #[derive(Debug)]
-enum Test {
+pub enum Test {
     /// `*`
     Any,
     /// `p:*`
@@ -60,13 +64,14 @@ enum Test {
     Instruction(Option<String>),
 }
 #[derive(Debug)]
-struct Step {
+pub struct Step {
     axis: Axis,
     test: Test,
     conditions: Vec<Expr>,
 }
 #[derive(Debug)]
-enum Expr {
+pub enum Expr {
+    Variable(String),
     Number(f64),
     Text(String),
     Negative(Box<Expr>),
@@ -77,7 +82,7 @@ enum Expr {
     Path(Start, Vec<Step>),
 }
 #[derive(Debug)]
-enum Start {
+pub enum Start {
     Root,
     Here,
     Of(Box<Expr>),
@@ -142,6 +147,8 @@ struct Reader<'a> {
     at: usize,
     spaces: &'a Spaces,
     depth: u32,
+    /// Teil einer Umwandlung: Variablen und Funktionen von XSLT sind erlaubt
+    style: bool,
 }
 impl Reader<'_> {
     fn peek(&self) -> Option<&Token> {
@@ -214,7 +221,7 @@ impl Reader<'_> {
         const KINDS: [&str; 4] = ["node", "text", "comment", "processing-instruction"];
         let call = matches!(self.peek(), Some(Token::Name(n)) if !KINDS.contains(&n.as_str())) && self.after("(");
         let mut steps = Vec::new();
-        let start = if call || self.is("(") || matches!(self.peek(), Some(Token::Number(_) | Token::Text(_))) {
+        let start = if call || self.is("(") || matches!(self.peek(), Some(Token::Number(_) | Token::Text(_) | Token::Sign("$"))) {
             let first = self.primary()?;
             let conditions = self.conditions()?;
             let first = if conditions.is_empty() { first } else { Expr::Filter(Box::new(first), conditions) };
@@ -251,6 +258,11 @@ impl Reader<'_> {
         Some(match t {
             Token::Number(n) => Expr::Number(n),
             Token::Text(s) => Expr::Text(s),
+            Token::Sign("$") if self.style => {
+                let Some(Token::Name(name)) = self.peek().cloned() else { return None };
+                self.at += 1;
+                Expr::Variable(expanded(&name, self.spaces)?)
+            }
             Token::Sign("(") => {
                 let e = self.expr(0)?;
                 self.need(")")?;
@@ -269,7 +281,8 @@ impl Reader<'_> {
                     }
                 }
                 // Anzahl gleich prüfen: Der Fehler gehört zum Ausdruck, nicht zu einem bestimmten Knoten
-                let (least, most) = arity(&name)?;
+                let name = expanded(&name, self.spaces)?;
+                let (least, most) = arity(&name).or_else(|| style_arity(&name).filter(|_| self.style))?;
                 (least..=most).contains(&args.len()).then_some(())?;
                 Expr::Call(name, args)
             }
@@ -299,6 +312,7 @@ impl Reader<'_> {
                 "following-sibling" => Axis::FollowingSibling,
                 "preceding-sibling" => Axis::PrecedingSibling,
                 "attribute" => Axis::Attribute,
+                "namespace" if self.style => Axis::Namespace,
                 "self" => Axis::This,
                 _ => return None,
             };
@@ -339,6 +353,26 @@ impl Reader<'_> {
     }
 }
 
+/// Name mit Präfix als `{Adresse}Name`; ohne Präfix unverändert
+pub fn expanded(name: &str, spaces: &Spaces) -> Option<String> {
+    match name.split_once(':') {
+        Some((p, local)) => spaces.iter().rev().find(|s| s.0 == p).map(|s| format!("{{{}}}{local}", s.1)),
+        None => Some(name.into()),
+    }
+}
+/// Funktionen, die es nur in Umwandlungen gibt
+fn style_arity(name: &str) -> Option<(usize, usize)> {
+    Some(match name {
+        "current" => (0, 0),
+        "generate-id" => (0, 1),
+        "system-property" | NODE_SET => (1, 1),
+        "key" => (2, 2),
+        _ => return None,
+    })
+}
+const NODE_SET: &str = "{urn:schemas-microsoft-com:xslt}node-set";
+/// Microsofts Erweiterung `ms:string-compare(a, b, Sprache, Schalter)`, auch außerhalb von Umwandlungen
+const COMPARE: &str = "{urn:schemas-microsoft-com:xslt}string-compare";
 /// Zulässige Zahl der Argumente; `None` für unbekannte Funktionen
 fn arity(name: &str) -> Option<(usize, usize)> {
     Some(match name {
@@ -348,6 +382,7 @@ fn arity(name: &str) -> Option<(usize, usize)> {
         "starts-with" | "contains" | "substring-before" | "substring-after" => (2, 2),
         "substring" => (2, 3),
         "translate" => (3, 3),
+        COMPARE => (2, 4),
         "concat" => (2, usize::MAX),
         _ => return None,
     })
@@ -367,13 +402,26 @@ pub enum Value {
 struct Eval<'a> {
     t: &'a Tree,
     /// Stelle jedes Knotens im Dokument
-    order: Vec<u32>,
+    order: Cow<'a, [u32]>,
+    world: Option<World<'a>>,
 }
 #[derive(Clone, Copy)]
-struct Place {
-    node: Id,
-    position: usize,
-    size: usize,
+pub struct Place {
+    pub node: Id,
+    pub position: usize,
+    pub size: usize,
+}
+/// Was eine Umwandlung zum Auswerten beisteuert
+#[derive(Clone, Copy)]
+pub struct World<'a> {
+    pub variable: &'a dyn Fn(&str) -> Option<Value>,
+    /// Schlüssel (`xsl:key`): Name, Wert, Knoten
+    pub keys: &'a HashMap<String, HashMap<String, Vec<Id>>>,
+    /// Namensräume, die an einem Element gelten, als Knoten: Attribute mit dem Namen der Erklärung
+    pub spaces: &'a HashMap<Id, Vec<Id>>,
+    pub order: &'a [u32],
+    /// Knoten, um den es in der Umwandlung gerade geht
+    pub current: Id,
 }
 
 fn number_of(s: &str) -> f64 {
@@ -487,16 +535,19 @@ impl Eval<'_> {
                 let before = std::iter::once(n).chain(up(n)).flat_map(|a| side(a, -1));
                 before.flat_map(|s| t.walk(s).into_iter().rev()).collect()
             }
+            Axis::Namespace => self.world.and_then(|w| w.spaces.get(&n)).cloned().unwrap_or_default(),
             Axis::Attribute => t[n].attrs.iter().copied().filter(|&a| !t[a].declares()).collect(),
         }
     }
     fn fits(&self, axis: Axis, test: &Test, n: Id) -> bool {
         let x = &self.t[n];
-        let main = if axis == Axis::Attribute { Kind::Attribute } else { Kind::Element };
+        let main = if matches!(axis, Axis::Attribute | Axis::Namespace) { Kind::Attribute } else { Kind::Element };
         // Die XML-Deklaration ist für XPath kein Knoten
         let declaration = x.kind == Kind::Instruction && x.name == "xml";
         match test {
             Test::Any => x.kind == main,
+            // Ein Namensraum heißt wie sein Präfix und gehört selbst zu keinem
+            Test::Name(uri, local) if x.declares() => axis == Axis::Namespace && uri.is_empty() && space_name(x) == local,
             Test::Space(uri) => x.kind == main && x.uri == *uri,
             Test::Name(uri, local) => x.kind == main && x.local() == local && x.uri == *uri,
             Test::Node => !declaration && x.kind != Kind::DocumentType,
@@ -532,6 +583,7 @@ impl Eval<'_> {
         Some(match e {
             Expr::Number(n) => Value::Number(*n),
             Expr::Text(s) => Value::Text(s.clone()),
+            Expr::Variable(name) => (self.world?.variable)(name)?,
             Expr::Negative(e) => Value::Number(-self.number(&self.run(e, at)?)),
             Expr::Filter(e, conditions) => Value::Nodes(self.filter(self.nodes(e, at)?, conditions)?),
             Expr::Path(start, steps) => {
@@ -601,9 +653,11 @@ impl Eval<'_> {
                 arg(0)?;
                 Value::Nodes(Vec::new())
             }
-            "local-name" => Value::Text(node()?.map(|n| n.local().to_string()).unwrap_or_default()),
-            "name" => Value::Text(node()?.map(|n| n.name.clone()).unwrap_or_default()),
-            "namespace-uri" => Value::Text(node()?.map(|n| n.uri.clone()).unwrap_or_default()),
+            "local-name" => {
+                Value::Text(node()?.map(|n| if n.declares() { space_name(n) } else { n.local() }.to_string()).unwrap_or_default())
+            }
+            "name" => Value::Text(node()?.map(|n| if n.declares() { space_name(n).into() } else { n.name.clone() }).unwrap_or_default()),
+            "namespace-uri" => Value::Text(node()?.filter(|n| !n.declares()).map(|n| n.uri.clone()).unwrap_or_default()),
             "string" => Value::Text(self.text(&own()?)),
             "number" => Value::Number(self.number(&own()?)),
             "boolean" => Value::Bool(self.truth(&arg(0)?)),
@@ -640,17 +694,132 @@ impl Eval<'_> {
             "floor" => Value::Number(self.number(&arg(0)?).floor()),
             "ceiling" => Value::Number(self.number(&arg(0)?).ceil()),
             "round" => Value::Number(round(self.number(&arg(0)?))),
+            "current" => Value::Nodes(vec![self.world?.current]),
+            "generate-id" => match own()? {
+                Value::Nodes(n) => Value::Text(n.first().map(|n| format!("id{n}")).unwrap_or_default()),
+                _ => return None,
+            },
+            "system-property" => {
+                let name = s(0)?;
+                Value::Text(match name.split_once(':').map_or(&*name, |n| n.1) {
+                    "version" => "1".into(),
+                    "vendor" => "Nocta".into(),
+                    "vendor-url" => String::new(),
+                    _ => String::new(),
+                })
+            }
+            COMPARE => {
+                let (a, b) = (s(0)?, s(1)?);
+                // „i“: ohne Groß und Klein, „u“: Großbuchstaben zuerst
+                let options = if args.len() > 3 { s(3)? } else { String::new() };
+                options.chars().all(|c| matches!(c, 'i' | 'u')).then_some(())?;
+                let relaxed = super::super::nls::compare(&a, &b, true);
+                let order = match (options.contains('i'), options.contains('u')) {
+                    (true, _) => relaxed,
+                    (_, true) if relaxed.is_eq() => super::super::nls::compare(&b, &a, false),
+                    _ => super::super::nls::compare(&a, &b, false),
+                };
+                Value::Number(order as i8 as f64)
+            }
+            NODE_SET => Value::Nodes(self.nodes(&args[0], at)?),
+            "key" => {
+                let keys = self.world?.keys.get(&s(0)?)?;
+                let wanted = match arg(1)? {
+                    Value::Nodes(n) => n.iter().map(|&n| self.t.string(n)).collect(),
+                    v => vec![self.text(&v)],
+                };
+                Value::Nodes(self.sorted(wanted.iter().filter_map(|w| keys.get(w)).flatten().copied().collect()))
+            }
             _ => return None,
         })
     }
+    /// Passt der Knoten auf ein Muster (XSLT 1.0, 5.2)? Gelesen wird es von hinten: erst der Knoten, dann sein Elternknoten.
+    fn matches(&self, pattern: &Expr, node: Id) -> Option<bool> {
+        match pattern {
+            Expr::Binary(Op::Union, a, b) => Some(self.matches(a, node)? || self.matches(b, node)?),
+            Expr::Path(start, steps) => self.backwards(matches!(start, Start::Root), steps, node),
+            _ => None,
+        }
+    }
+    fn backwards(&self, root: bool, steps: &[Step], node: Id) -> Option<bool> {
+        let top = |n: Id| matches!(self.t[n].kind, Kind::Document | Kind::Fragment) && self.t[n].parent.is_none();
+        let Some((last, before)) = steps.split_last() else { return Some(!root || top(node)) };
+        if last.axis == Axis::DescendantOrSelf {
+            // „//“: irgendein Vorfahr oder der Knoten selbst
+            let mut up = std::iter::successors(Some(node), |&n| self.t[n].parent);
+            return up.try_fold(false, |hit, n| Some(hit || self.backwards(root, before, n)?));
+        }
+        let x = &self.t[node];
+        let kind = (x.kind == Kind::Attribute) == (last.axis == Axis::Attribute) && !x.declares();
+        let Some(parent) = x.parent.filter(|_| kind && self.fits(last.axis, &last.test, node)) else { return Some(false) };
+        if !last.conditions.is_empty() {
+            let mut all = self.along(last.axis, parent);
+            all.retain(|&n| self.fits(last.axis, &last.test, n));
+            if !self.filter(all, &last.conditions)?.contains(&node) {
+                return Some(false);
+            }
+        }
+        self.backwards(root, before, parent)
+    }
+}
+fn space_name(n: &super::tree::Node) -> &str {
+    n.name.strip_prefix("xmlns:").unwrap_or("")
 }
 
-/// Ausdruck vom Knoten `at` aus auswerten; `None` bei einem fehlerhaften Ausdruck
-pub fn evaluate(t: &Tree, at: Id, text: &str, spaces: &Spaces) -> Option<Value> {
+/// Zerlegter Ausdruck; `style` erlaubt, was nur in Umwandlungen gilt
+pub fn compile(text: &str, spaces: &Spaces, style: bool) -> Option<Expr> {
     const MOST: usize = 5000; // jede Verknüpfung kostet beim Auswerten Stapel
-    let mut r = Reader { all: tokens(text).filter(|t| t.len() <= MOST)?, at: 0, spaces, depth: 0 };
+    let mut r = Reader { all: tokens(text).filter(|t| t.len() <= MOST)?, at: 0, spaces, depth: 0, style };
     let e = r.expr(0)?;
-    (r.at == r.all.len()).then_some(())?;
+    (r.at == r.all.len()).then_some(e)
+}
+/// Muster samt Vorrang (XSLT 1.0, 5.5), je Möglichkeit eines
+pub fn pattern(text: &str, spaces: &Spaces) -> Option<Vec<(Expr, f64)>> {
+    fn split(e: Expr, out: &mut Vec<(Expr, f64)>) -> Option<()> {
+        let rank = match e {
+            Expr::Binary(Op::Union, a, b) => return split(*a, out).and_then(|_| split(*b, out)),
+            Expr::Path(Start::Of(_), _) => return None,
+            Expr::Path(ref start, ref steps) => {
+                let slash = |s: &Step| s.axis == Axis::DescendantOrSelf && matches!(s.test, Test::Node) && s.conditions.is_empty();
+                steps.iter().all(|s| matches!(s.axis, Axis::Child | Axis::Attribute) || slash(s)).then_some(())?;
+                match &steps[..] {
+                    [s] if matches!(start, Start::Here) && s.conditions.is_empty() => match s.test {
+                        Test::Name(..) | Test::Instruction(Some(_)) => 0.0,
+                        Test::Space(_) => -0.25,
+                        _ => -0.5,
+                    },
+                    _ => 0.5,
+                }
+            }
+            _ => return None,
+        };
+        out.push((e, rank));
+        Some(())
+    }
+    let mut out = Vec::new();
+    split(compile(text, spaces, true)?, &mut out)?;
+    Some(out)
+}
+/// Innerhalb einer Umwandlung auswerten
+pub fn evaluate_in(t: &Tree, e: &Expr, at: Place, world: World) -> Option<Value> {
+    Eval { t, order: Cow::Borrowed(world.order), world: Some(world) }.run(e, at)
+}
+pub fn matches_in(t: &Tree, pattern: &Expr, node: Id, world: World) -> Option<bool> {
+    Eval { t, order: Cow::Borrowed(world.order), world: Some(world) }.matches(pattern, node)
+}
+/// Werte umwandeln, wie es die Funktionen string, number und boolean tun
+pub fn to_text(t: &Tree, v: &Value) -> String {
+    Eval { t, order: Cow::Borrowed(&[]), world: None }.text(v)
+}
+pub fn to_number(t: &Tree, v: &Value) -> f64 {
+    Eval { t, order: Cow::Borrowed(&[]), world: None }.number(v)
+}
+pub fn to_bool(t: &Tree, v: &Value) -> bool {
+    Eval { t, order: Cow::Borrowed(&[]), world: None }.truth(v)
+}
+
+/// Stelle jedes Knotens in dem Dokument, zu dem `at` gehört
+pub fn order(t: &Tree, at: Id) -> Vec<u32> {
     let mut order = vec![0; t.len()];
     let mut next = 0;
     let top = std::iter::successors(Some(at), |&n| t[n].parent).last().unwrap_or(ROOT);
@@ -660,7 +829,13 @@ pub fn evaluate(t: &Tree, at: Id, text: &str, spaces: &Spaces) -> Option<Value> 
             order[x] = next;
         }
     }
-    Eval { t, order }.run(&e, Place { node: at, position: 1, size: 1 })
+    order
+}
+/// Ausdruck vom Knoten `at` aus auswerten; `None` bei einem fehlerhaften Ausdruck
+pub fn evaluate(t: &Tree, at: Id, text: &str, spaces: &Spaces) -> Option<Value> {
+    let e = compile(text, spaces, false)?;
+    let order = order(t, at);
+    Eval { t, order: Cow::Owned(order), world: None }.run(&e, Place { node: at, position: 1, size: 1 })
 }
 /// Knoten zu einem Ausdruck; auch `None`, wenn er etwas anderes als Knoten ergibt
 pub fn select(t: &Tree, at: Id, text: &str, spaces: &Spaces) -> Option<Vec<Id>> {
@@ -697,7 +872,7 @@ mod tests {
     fn run(s: &str) -> Option<String> {
         let mut t = Tree::new();
         t.parse(DOC, &Rules { keep_space: false, dtd: false, max_depth: 0 }).unwrap();
-        let spaces = namespaces("xmlns:m='u:n' xmlns:q=\"u:q\"").unwrap();
+        let spaces = namespaces("xmlns:m='u:n' xmlns:q=\"u:q\" xmlns:ms='urn:schemas-microsoft-com:xslt'").unwrap();
         let at = t.document_element().unwrap();
         Some(match evaluate(&t, at, s, &spaces)? {
             Value::Nodes(n) => {
@@ -753,6 +928,10 @@ mod tests {
             ("substring('12345', 1.5, 2.6)", "'234'"),
             ("substring('12345', 2)", "'2345'"),
             ("translate('bar','abc','AB')", "'BAr'"),
+            ("ms:string-compare('Root', 'rOOT', '', 'i')", "0"),
+            ("ms:string-compare('a', 'B')", "-1"),
+            ("ms:string-compare('a', 'A')", "-1"),
+            ("ms:string-compare('a', 'A', 'en-US', 'u')", "1"),
             ("normalize-space('  a  b ')", "'a b'"),
             ("concat('a', 1, true())", "'a1true'"),
             ("substring-after('1999/04','/')", "'04'"),

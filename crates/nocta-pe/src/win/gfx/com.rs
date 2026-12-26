@@ -147,8 +147,23 @@ pub unsafe extern "win64" fn qi(this: usize, iid: *const Iid, out: *mut u8) -> H
         }
         None => {
             wow::put_ptr(out, 0);
+            note_missing(&id, o);
             E_NOINTERFACE
         }
+    }
+}
+/// Bei Fehlersuche (`NOCTA_PE_TRACE`) sagen, welche Schnittstelle ein Programm vergeblich wollte, einmal je Klasse
+fn note_missing(id: &Iid, o: &Object) {
+    static SEEN: Mutex<Vec<(Iid, Iid)>> = Mutex::new(Vec::new());
+    if std::env::var_os("NOCTA_PE_TRACE").is_none() {
+        return;
+    }
+    let own = o.interfaces[0].iids[0];
+    let mut seen = SEEN.lock().unwrap();
+    if !seen.contains(&(own, *id)) {
+        seen.push((own, *id));
+        let text = |g: &Iid| crate::win::ole32::guid_string(g.as_ptr());
+        eprintln!("nocta-pe: Objekt {} kennt die Schnittstelle {} nicht", text(&own), text(id));
     }
 }
 pub unsafe extern "win64" fn add(this: usize) -> u32 {

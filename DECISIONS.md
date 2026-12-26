@@ -2009,6 +2009,17 @@ Dateien. Am wichtigsten ist der Handballen-Schutz.
 hätten den Kern umgebaut); PDF als Speicherformat (verworfen: Striche ließen sich danach schlecht ändern).
 **Folgen:** Neue Abhängigkeit `libpoppler-qt6-3t64`. KI-NOTES-001.
 
+## D-179 · 2026-12-26 · angenommen · Große Registry als Datei mit Änderungsprotokoll
+**Kontext:** Jede Änderung schrieb die ganze JSON-Datei neu (D-028). OneNotes Installer trägt tausende Werte ein, das dauerte
+Minuten. Schrieben zwei Prozesse gleichzeitig, gewann der letzte, und die Änderung des anderen war weg.
+**Entscheidung:** Ab 32 KB kommt jede Änderung als Zeile in ein Protokoll neben der Datei (`hklm.log`). Wird es lang, wandert
+sein Inhalt in die JSON-Datei. Andere Prozesse lesen nur den neuen Teil. Eine Dateisperre lässt immer nur einen Prozess lesen
+und ändern. Kleine Bestände stehen weiter ganz in der lesbaren JSON-Datei.
+**Alternativen:** SQLite (verworfen: große Abhängigkeit für eine einfache Ablage); ein eigener Registry-Dienst (verworfen:
+noch ein Prozess, der laufen muss); erst beim Ende des Programms schreiben (verworfen: nach einem Absturz fehlt alles).
+**Folgen:** Stirbt ein Prozess mitten beim Schreiben, bleibt höchstens die letzte Zeile unlesbar; sie wird übergangen. Ältere
+Fassungen von Nocta kennen das Protokoll nicht.
+
 ## D-177 · 2026-12-26 · angenommen · Entfernte Aufrufe (RPC) auf eigenem Weg, mit Microsofts Beschreibung der Parameter
 **Kontext:** Dienste von Windows-Programmen sprechen mit ihren Oberflächen über RPC, bei OneNote ist das der ganze
 Installationsdienst. Die Programme bringen Beschreibungen ihrer Parameter mit (Formatketten von MIDL); das Verpacken und der
@@ -2141,3 +2152,23 @@ wenig, wenn sie liegen bleiben oder ein zweiter Finger dazukommt. Der Stift selb
 **Alternativen:** Größe der Auflagefläche auswerten (libinput gibt sie nicht weiter); Knopf beim Schreiben ganz
 ausblenden (verworfen: Text mitten in einer Notiz tippen ginge nicht mehr).
 **Folgen:** Liegt die Hand kurz auf, bevor je ein Stift in der Nähe war, zählt sie weiter als Finger.
+
+## D-180 · 2026-12-26 · angenommen · Eigener Planer für Windows-Aufgaben
+**Kontext:** Installer legen Aufgaben mit `schtasks` an und brechen ohne es ab, zum Beispiel der von Office. Eine
+angelegte Aufgabe muss auch wirklich laufen, sonst wäre die Erfolgsmeldung gelogen.
+**Entscheidung:** Aufgaben liegen wie unter Windows als XML in `C:\Windows\System32\Tasks`. `nocta-run --tasks` startet sie:
+ein kleiner Prozess der Sitzung, der jede Minute nachsieht und endet, sobald es keine Aufgabe mehr gibt. Die Sitzung
+startet ihn beim Anmelden, `schtasks` beim Anlegen. Jeder Lauf ist eine eigene Prozessgruppe, damit `/end` ihn beenden kann.
+Letzter Lauf und Ergebnis stehen in `tasks.json` neben der Registry.
+**Alternativen:** Ein systemd-Timer je Aufgabe (verworfen: Wiederholungen, „jede zweite Woche“ und Enddaten lassen sich
+dort nicht ausdrücken, und die Einträge überleben das Löschen von Laufwerk C:); nur ablegen, ohne zu starten (gelogen).
+**Folgen:** KI-PE-088.
+
+## D-181 · 2026-12-26 · angenommen · Paketordner VFS liegt über den Systemordnern
+**Kontext:** Office und MSIX-Pakete legen Dateien im eigenen Ordner `VFS` ab und suchen sie danach unter
+`C:\Program Files\Common Files` oder `C:\Windows\System32`. Unter Windows leitet ein Filter die Dateizugriffe um; bei Office
+biegt eine mitgelieferte DLL dafür Funktionen von ntdll um. Bei Nocta gehen Dateizugriffe nicht durch ntdll.
+**Entscheidung:** Nocta macht es beim Übersetzen der Pfade selbst, nach Microsofts Tabelle „Packaged VFS locations“. Es gilt nur
+für Programme, deren EXE in einem Paket liegt. Dateien des Pakets gehen vor, Ordner zeigen beides, Neues landet im echten Ordner.
+**Alternativen:** Alle Dateifunktionen durch die eigenen Nt-Funktionen leiten, damit die DLL von Office sie umbiegen kann
+(verworfen: großer Umbau, hilft MSIX nicht); Dateien beim Einrichten kopieren (verworfen: Updates träfen die Kopien nicht).

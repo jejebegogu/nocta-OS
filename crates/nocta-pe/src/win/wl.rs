@@ -201,13 +201,11 @@ pub fn surface_id(s: &wl_surface::WlSurface) -> u32 {
 /// Titel ohne die unsichtbaren Zeichen für die Schreibrichtung, mit denen Programme ihn gern einfassen. Schriften ohne sie
 /// zeigen dort Kästchen; das Programm selbst bekommt seinen Titel unverändert zurück.
 pub fn visible_title(t: &str) -> String {
-    t.replace(
-        [
-            '\u{200E}', '\u{200F}', '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}', '\u{2066}', '\u{2067}', '\u{2068}',
-            '\u{2069}',
-        ],
-        "",
-    )
+    t.chars().filter(|&c| !direction_mark(c)).collect()
+}
+/// Unsichtbare Steuerzeichen für die Schreibrichtung (Unicode, Eigenschaft Bidi_Control ohne U+061C)
+pub fn direction_mark(c: char) -> bool {
+    matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
 /// Das Programm zeichnet Titel und Knöpfe selbst: Nocta lässt seinen Rahmen weg (D-094)

@@ -1996,6 +1996,7 @@ dependencies = [
  "nocta-text",
  "p256",
  "png",
+ "regex",
  "ring",
  "rustls",
  "rustls-pki-types",
