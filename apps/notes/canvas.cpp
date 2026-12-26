@@ -41,6 +41,10 @@ NoteCanvas::NoteCanvas(QQuickItem *parent) : QQuickItem(parent) {
     setAcceptTouchEvents(true);
     m_clock.start();
     m_pool.setMaxThreadCount(qBound(1, QThread::idealThreadCount() - 1, 6));
+    m_mathWait.setSingleShot(true);
+    connect(&m_mathWait, &QTimer::timeout, this, &NoteCanvas::tryMath);
+    m_rollTimer.setInterval(55);
+    connect(&m_rollTimer, &QTimer::timeout, this, &NoteCanvas::rollTick);
     m_hold.setSingleShot(true);
     connect(&m_hold, &QTimer::timeout, this, &NoteCanvas::holdReached);
     m_autosave.setSingleShot(true);

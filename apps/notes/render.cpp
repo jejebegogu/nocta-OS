@@ -1,4 +1,5 @@
 #include "render.h"
+#include "dice.h"
 #include "textbox.h"
 #include <QCache>
 #include <QFileInfo>
@@ -356,7 +357,8 @@ void element(QPainter &p, const Element &e, const PageStyle &style, const QStrin
     QTransform inv;
     inv.rotate(-e.angle);
     inv.translate(-e.center.x(), -e.center.y());
-    asset(p, dir + "/anhang/" + e.asset, e.pdfPage, box, e.crop, inv.mapRect(clip), scale);
+    if (!e.dice.isEmpty()) dice::paint(p, e);
+    else asset(p, dir + "/anhang/" + e.asset, e.pdfPage, box, e.crop, inv.mapRect(clip), scale);
     p.restore();
 }
 

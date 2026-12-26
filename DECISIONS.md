@@ -2009,6 +2009,23 @@ Dateien. Am wichtigsten ist der Handballen-Schutz.
 hätten den Kern umgebaut); PDF als Speicherformat (verworfen: Striche ließen sich danach schlecht ändern).
 **Folgen:** Neue Abhängigkeit `libpoppler-qt6-3t64`. KI-NOTES-001.
 
+## D-175 · 2026-12-26 · angenommen · Penumbra rechnet und würfelt aus der Handschrift
+**Kontext:** Der Nutzer will im D&D-Heft Lebenspunkte und Würfe direkt hinschreiben: „291×1=“, „<198-8=>“, „102+x=9“,
+„2d6+3+1d8+1d4+15=“.
+**Entscheidung:**
+- **Lesen auf dem Gerät:** Ein kleines eigenes Netz (`symbols.net`, 60 KB, `training/train.py`) benennt Zeichen, eine Suche
+  entscheidet, welche Striche zusammengehören. Gelernt aus MNIST, freien Handschrift-Fonts und eigenen Vorlagen für deutsche
+  Schreibweisen (1 mit Aufstrich, 7 mit Querstrich). Gerechnet wird nur, wenn die ganze Zeile Sinn ergibt; mitten in einer
+  Zahl fängt keine Rechnung an.
+- **Ausfüllen:** 0,65 s nach dem „=“ steht das Ergebnis in der Tinte der Rechnung daneben. `<…=>` wird ganz ersetzt. Ein
+  Schild sagt kurz, was gelesen wurde, und lässt es ändern. Jeder Schritt ist ein Rückgängig.
+- **Gleichungen:** nur auf Nachfrage, durch Halten auf dem „=“. Bis x².
+- **Würfel:** Zufall aus `getrandom`, Werte über dem letzten vollen Vielfachen werden verworfen, sonst kämen kleine Zahlen
+  öfter. Der Wurf ist ein Element auf der Seite mit Summe und jedem Würfel; Antippen wirft neu.
+**Alternativen:** Tesseract oder fertige Mathe-Erkenner (verworfen: groß, lesen Bilder statt Striche); Dienst im Netz (verworfen:
+Notizen bleiben auf dem Gerät).
+**Folgen:** KI-NOTES-002.
+
 ## D-166 · 2026-12-26 · angenommen · „Öffnen mit“ und „Ausführen“ im Dateimanager
 **Kontext:** Dateien öffnete nur die Standard-App; ein anderes Programm ließ sich nicht wählen, und Skripte oder
 Java-Programme waren gar nicht zu starten.
