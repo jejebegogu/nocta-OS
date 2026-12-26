@@ -2159,3 +2159,12 @@ Letzter Lauf und Ergebnis stehen in `tasks.json` neben der Registry.
 **Alternativen:** Ein systemd-Timer je Aufgabe (verworfen: Wiederholungen, „jede zweite Woche“ und Enddaten lassen sich
 dort nicht ausdrücken, und die Einträge überleben das Löschen von Laufwerk C:); nur ablegen, ohne zu starten (gelogen).
 **Folgen:** KI-PE-088.
+
+## D-181 · 2026-12-26 · angenommen · Paketordner VFS liegt über den Systemordnern
+**Kontext:** Office und MSIX-Pakete legen Dateien im eigenen Ordner `VFS` ab und suchen sie danach unter
+`C:\Program Files\Common Files` oder `C:\Windows\System32`. Unter Windows leitet ein Filter die Dateizugriffe um; bei Office
+biegt eine mitgelieferte DLL dafür Funktionen von ntdll um. Bei Nocta gehen Dateizugriffe nicht durch ntdll.
+**Entscheidung:** Nocta macht es beim Übersetzen der Pfade selbst, nach Microsofts Tabelle „Packaged VFS locations“. Es gilt nur
+für Programme, deren EXE in einem Paket liegt. Dateien des Pakets gehen vor, Ordner zeigen beides, Neues landet im echten Ordner.
+**Alternativen:** Alle Dateifunktionen durch die eigenen Nt-Funktionen leiten, damit die DLL von Office sie umbiegen kann
+(verworfen: großer Umbau, hilft MSIX nicht); Dateien beim Einrichten kopieren (verworfen: Updates träfen die Kopien nicht).

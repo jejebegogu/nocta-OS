@@ -600,6 +600,17 @@ const ERROR_PRIVILEGE_NOT_HELD: i32 = 1314;
 extern "win64" fn RegLoadKeyW(_hkey: usize, _sub: usize, _file: usize) -> i32 {
     ERROR_PRIVILEGE_NOT_HELD
 }
+/// Offener oder vordefinierter Schlüssel?
+pub(super) fn is_key(h: usize) -> bool {
+    with(|r| base(r, h)).is_ok()
+}
+/// Zweites Handle auf denselben Schlüssel
+pub(super) fn duplicate_key(h: usize) -> Option<usize> {
+    with(|r| {
+        let (hive, path) = r.handles.get(&h).cloned()?;
+        Some(new_handle(r, hive, path))
+    })
+}
 extern "win64" fn RegSaveKeyW(_hkey: usize, _file: usize, _sec: usize) -> i32 {
     ERROR_PRIVILEGE_NOT_HELD
 }

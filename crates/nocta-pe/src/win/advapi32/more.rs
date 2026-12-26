@@ -1,7 +1,7 @@
 //! Seltenere Registry-Funktionen: Standardwert, Umbenennen, Rechte und der Name hinter einem Handle.
 //!
 //! Quellen: Microsoft-Dokumentation „RegOpenCurrentUser“, „RegQueryValueW“, „RegRenameKey“, „RegGetKeySecurity“,
-//! „RegSetKeySecurity“, „RegSaveKeyExW“, „RegRestoreKeyW“, „ZwQueryKey“, „KEY_NAME_INFORMATION“ und „SHDeleteKeyW“.
+//! „RegSetKeySecurity“, „RegSaveKeyExW“, „RegRestoreKeyW“, und „SHDeleteKeyW“.
 
 use super::*;
 use crate::win::{aclapi, security};
@@ -33,7 +33,7 @@ unsafe extern "win64" fn RegQueryValueW(hkey: usize, sub: *const u16, data: *mut
     }
 }
 /// Hängt den Schlüssel samt allem darunter unter einen neuen Namen
-unsafe extern "win64" fn RegRenameKey(hkey: usize, sub: *const u16, new: *const u16) -> i32 {
+pub(super) unsafe extern "win64" fn RegRenameKey(hkey: usize, sub: *const u16, new: *const u16) -> i32 {
     let (sub, new) = (norm(&arg_w(sub)), arg_w(new));
     if new.is_empty() || new.contains('\\') {
         return ERROR_INVALID_PARAMETER;
@@ -137,7 +137,7 @@ unsafe extern "win64" fn SHDeleteKeyW(hkey: usize, sub: *const u16) -> i32 {
 // ---- ntdll ---------------------------------------------------------------------------------------------
 
 /// Pfad des Schlüssels, wie ihn der Kernel nennt
-fn native_path(hkey: usize) -> Result<String, i32> {
+pub(super) fn native_path(hkey: usize) -> Result<String, i32> {
     let (h, p) = with(|r| base(r, hkey))?;
     let root = match h {
         Hive::Machine => "\\REGISTRY\\MACHINE".to_string(),
@@ -145,29 +145,6 @@ fn native_path(hkey: usize) -> Result<String, i32> {
         Hive::Users => "\\REGISTRY\\USER".to_string(),
     };
     Ok(join(&root, &p))
-}
-/// KeyNameInformation (3): Länge in Bytes, dann der Name ohne Nullzeichen
-unsafe extern "win64" fn NtQueryKey(h: usize, class: u32, out: *mut u8, cap: u32, need: *mut u32) -> u32 {
-    let Ok(path) = native_path(h) else { return 0xC000_0008 }; // STATUS_INVALID_HANDLE
-    if class != 3 {
-        return 0xC000_0003; // STATUS_INVALID_INFO_CLASS
-    }
-    let name = utf16(&path);
-    let name = &name[..path.encode_utf16().count() * 2];
-    if !need.is_null() {
-        need.write_unaligned(4 + name.len() as u32);
-    }
-    if cap < 4 {
-        return 0xC000_0023; // STATUS_BUFFER_TOO_SMALL
-    }
-    (out as *mut u32).write_unaligned(name.len() as u32);
-    let n = name.len().min(cap as usize - 4);
-    std::ptr::copy_nonoverlapping(name.as_ptr(), out.add(4), n);
-    if n < name.len() {
-        0x8000_0005 // STATUS_BUFFER_OVERFLOW
-    } else {
-        0
-    }
 }
 /// Schreibzeit und Umleitung für alte Programme: Beides führt Nocta nicht
 extern "win64" fn NtSetInformationKey(h: usize, _class: u32, _data: usize, _len: u32) -> u32 {
@@ -186,7 +163,7 @@ pub fn exports(dll: &str) -> ExportTable {
             t![RegGetKeySecurity, RegOpenCurrentUser, RegQueryValueW, RegRenameKey, RegRestoreKeyW, RegSaveKeyExW, RegSetKeySecurity,]
         }
         "shlwapi" => t![SHDeleteKeyW],
-        "ntdll" => t![NtQueryKey, NtSetInformationKey],
+        "ntdll" => t![NtSetInformationKey],
         _ => Vec::new(),
     }
 }

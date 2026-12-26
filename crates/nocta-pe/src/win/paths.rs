@@ -62,8 +62,13 @@ pub fn to_unix_raw(win: &str) -> Result<PathBuf, UnknownDrive> {
 }
 
 /// Löst Bestandteile ohne Beachtung der Groß-/Kleinschreibung auf. Nicht vorhandene Reste
-/// werden unverändert angehängt (für das Anlegen neuer Dateien).
+/// werden unverändert angehängt (für das Anlegen neuer Dateien). Programme aus einem Paket sehen
+/// dessen Dateien über den Systemordnern ([`super::pkgvfs`]).
 pub fn resolve_case(p: &Path) -> PathBuf {
+    super::pkgvfs::overlay(p).unwrap_or_else(|| resolve_real(p))
+}
+/// Dasselbe ohne Paket: nur, was wirklich an dieser Stelle liegt
+pub(super) fn resolve_real(p: &Path) -> PathBuf {
     if p.exists() {
         return p.to_path_buf();
     }

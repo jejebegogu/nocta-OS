@@ -9,6 +9,7 @@ pub mod db;
 pub mod expr;
 pub mod install;
 pub mod journal;
+pub mod registered;
 pub mod state;
 
 use crate::win::{paths, process, sysinfo, user32};

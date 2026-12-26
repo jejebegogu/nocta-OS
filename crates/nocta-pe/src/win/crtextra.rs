@@ -735,6 +735,10 @@ extern "win64" fn _set_new_handler(f: usize) -> usize {
     static H: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     H.swap(f, std::sync::atomic::Ordering::SeqCst)
 }
+/// Der Heap, aus dem malloc schöpft; es ist der des Prozesses
+extern "win64" fn _get_heap_handle() -> usize {
+    super::kernel32::PROCESS_HEAP
+}
 extern "win64" fn _callnewh(_size: usize) -> i32 {
     0
 }
@@ -1541,6 +1545,7 @@ pub fn exports() -> ExportTable {
         _msize,
         _recalloc,
         _callnewh,
+        _get_heap_handle,
         _set_new_handler,
         _invoke_watson,
         _wassert,

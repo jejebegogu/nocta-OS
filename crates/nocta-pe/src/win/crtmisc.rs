@@ -391,7 +391,7 @@ extern "win64" fn GetThreadPriority(h: usize) -> i32 {
         None => 0,
     }
 }
-extern "win64" fn SetThreadPriority(h: usize, p: i32) -> i32 {
+pub(super) extern "win64" fn SetThreadPriority(h: usize, p: i32) -> i32 {
     let mut g = PRIORITIES.lock().unwrap();
     let (level, background) = g.get_or_insert_with(HashMap::new).entry(thread_key(h)).or_insert((0, false));
     let error = match p {
@@ -474,7 +474,15 @@ unsafe fn duplicate_across(sp: usize, src: usize, tp: usize, out: *mut usize, ac
 
 /// DuplicateHandle innerhalb des eigenen Prozesses: Sync-Objekte bekommen ein zweites Handle
 /// auf dasselbe Objekt, Dateideskriptoren werden mit dup() verdoppelt.
-unsafe extern "win64" fn DuplicateHandle(sp: usize, src: usize, tp: usize, out: *mut usize, access: u32, inherit: i32, opts: u32) -> i32 {
+pub(super) unsafe extern "win64" fn DuplicateHandle(
+    sp: usize,
+    src: usize,
+    tp: usize,
+    out: *mut usize,
+    access: u32,
+    inherit: i32,
+    opts: u32,
+) -> i32 {
     use super::handles::{self, Object};
     let own = |p: usize| p == CURRENT_PROCESS || super::sync::process_state(p).is_some_and(|s| s.0 == std::process::id());
     if !own(sp) || !own(tp) {

@@ -168,6 +168,7 @@ fn token_info(class: u32) -> Option<Vec<u8>> {
                 out.extend_from_slice(sid);
             }
         }
+        12 => out.extend_from_slice(&1u32.to_le_bytes()), // TokenSessionId, wie ProcessIdToSessionId
         // TokenElevationType: 1 Default (keine UAC), 2 Full
         18 => out.extend_from_slice(&(1 + is_admin() as u32).to_le_bytes()),
         20 => out.extend_from_slice(&(is_admin() as u32).to_le_bytes()), // TokenElevation
@@ -1093,7 +1094,7 @@ extern "win64" fn ImpersonateSelf(level: u32) -> i32 {
     TRUE
 }
 /// `thread` zeigt auf das Handle, NULL meint den eigenen Thread; ein Token 0 beendet die fremde Kennung
-unsafe extern "win64" fn SetThreadToken(thread: *const u8, token: usize) -> i32 {
+pub(super) unsafe extern "win64" fn SetThreadToken(thread: *const u8, token: usize) -> i32 {
     if !thread.is_null() && !own_thread(wow::get_ptr(thread)) {
         teb::set_last_error(50); // ERROR_NOT_SUPPORTED
         return FALSE;

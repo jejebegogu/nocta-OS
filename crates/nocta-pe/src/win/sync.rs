@@ -710,6 +710,13 @@ pub(crate) fn set_event(h: usize, v: bool) -> Bool {
     })
     .unwrap_or(FALSE)
 }
+/// Setzt ein Event und sagt, ob es vorher schon gesetzt war
+pub(super) fn signal_event(h: usize) -> Option<bool> {
+    with_obj(h, |o| match o {
+        Obj::Event { set, .. } => Some(std::mem::replace(set, true)),
+        _ => None,
+    })
+}
 extern "win64" fn SetEvent(h: usize) -> Bool {
     set_event(h, true)
 }

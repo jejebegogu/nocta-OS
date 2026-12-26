@@ -1169,3 +1169,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Aufgabenplanung: `schtasks` legt Aufgaben an, ändert, zeigt, startet und löscht sie; ein eigener Planer führt sie zu ihren
   Zeiten aus (D-180, KI-PE-088). Nachweis: Test `scheduled_tasks_run`.
 - Lizenzdokumente legt der Lizenzdienst jetzt ab. Als lizenziert gilt dadurch nichts (KI-PE-082).
+
+### OneNote startet aus der echten Installation (2026-12-26)
+- Der Installer läuft bis zum Ende, danach öffnet OneNote Begrüßung, Hauptfenster und Lizenzvertrag. Von Hand gesehen in der
+  Wegwerf-Umgebung, ohne Eingriff in die Installation.
+- Dafür gebaut: rund 30 Funktionen aus ntdll, die Microsofts Startschicht (App-V) direkt ruft (Test `native_calls`), der
+  Ordner `VFS` eines Pakets über den Systemordnern (D-181, Test `package_folders_over_system_folders`) und Auskünfte über
+  Produkte, die Office selbst beim Windows Installer anmeldet (Test `products_registered_by_programs`), alles in 64 und 32 Bit.
+- Fenstertexte zeigen Steuerzeichen für die Schreibrichtung nicht mehr als Kästchen.

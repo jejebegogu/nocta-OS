@@ -2794,6 +2794,57 @@ fn stored_credentials() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Zeichenketten, sortierte Tabellen, Registry und Handles über ntdll; dazu die Namen einer Datei
+#[test]
+fn native_calls() {
+    let Some(exe) = build("kern", "kern", &["-ladvapi32"]) else { return };
+    let reg = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("kern-reg-{}", std::process::id()));
+    let out = Command::new(env!("CARGO_BIN_EXE_nocta-run")).arg(&exe).env("NOCTA_PE_REGISTRY", &reg).output().unwrap();
+    let _ = std::fs::remove_dir_all(&reg);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && text.contains("alles in Ordnung"), "{text}{}", String::from_utf8_lossy(&out.stderr));
+}
+
+/// Programme aus einem Paket sehen dessen Ordner VFS über den Systemordnern (D-181)
+#[test]
+fn package_folders_over_system_folders() {
+    let Some(exe) = build("kern", "kern-paket", &["-ladvapi32"]) else { return };
+    let c = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("paket-c-{}", std::process::id()));
+    let (app, shared) = (c.join("Program Files/Paket"), c.join("Program Files/Common Files/Firma"));
+    let package = app.join("VFS/ProgramFilesCommonX64/Firma");
+    for d in [&package, &shared, &app.join("Programm")] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let own = app.join("Programm/kern.exe");
+    std::fs::copy(&exe, &own).unwrap();
+    std::fs::write(package.join("Teil.txt"), "Paket").unwrap();
+    std::fs::write(shared.join("teil.txt"), "System").unwrap();
+    std::fs::write(shared.join("echt.txt"), "").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_nocta-run"))
+        .args([own.as_os_str(), "paket".as_ref()])
+        .env("NOCTA_PE_DRIVE_C", &c)
+        .env("NOCTA_PE_REGISTRY", c.join("reg"))
+        .output()
+        .unwrap();
+    let landed = shared.join("neu.txt").is_file() && !package.join("neu.txt").exists();
+    let _ = std::fs::remove_dir_all(&c);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && landed, "{text}{}", String::from_utf8_lossy(&out.stderr));
+}
+
+/// Office meldet sich selbst in der Registry an; msi.dll findet Produkt, Features und Komponenten
+#[test]
+fn products_registered_by_programs() {
+    let Some(exe) = build("anmeldung", "anmeldung", &["-lmsi", "-ladvapi32"]) else { return };
+    let c = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("anmeldung-c-{}", std::process::id()));
+    std::fs::create_dir_all(&c).unwrap();
+    let mut run = Command::new(env!("CARGO_BIN_EXE_nocta-run"));
+    let out = run.arg(&exe).env("NOCTA_PE_DRIVE_C", &c).env("NOCTA_PE_REGISTRY", c.join("reg")).output().unwrap();
+    let _ = std::fs::remove_dir_all(&c);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && text.contains("alles in Ordnung"), "{text}{}", String::from_utf8_lossy(&out.stderr));
+}
+
 /// Systemteile, die Steam und Chromium beim Start brauchen
 #[test]
 fn system_parts() {
