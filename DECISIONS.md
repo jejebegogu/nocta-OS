@@ -1925,7 +1925,7 @@ bei GitHub angemeldet ist, weiß das Widget nicht.
 **Alternativen:** GitHub-API mit Token auf dem PC (verworfen: Zugangsdaten); Gast-Agent oder geteilter Ordner
 (verworfen: VM neu einrichten, weniger abgeschottet).
 
-## D-163 · 2026-12-25 · angenommen · Mehrere Dateien auswählen: Rahmen, Strg, Umschalt
+## D-168 · 2026-12-25 · angenommen · Mehrere Dateien auswählen: Rahmen, Strg, Umschalt
 **Kontext:** Im Dateimanager ließ sich immer nur eine Datei auswählen. Einen Auswahlrahmen und Umschalt+Klick gab es
 nicht, und Strg+Klick fiel gleich wieder auf eine Datei zurück: Das Setzen der aktuellen Kachel wählte sie allein aus.
 **Entscheidung:** `SelectionBand.qml` liegt im Inhalt des Rasters hinter den Kacheln und gilt für Dateien und die
@@ -1946,6 +1946,19 @@ in `~/.config/gtk-3.0/bookmarks`; Zeilen, die nicht auf lokale Ordner zeigen, bl
 verschobene Ordner bleiben angeheftet, nicht vorhandene (abgezogener Stick) sind ausgeblendet und kommen von selbst wieder.
 **Alternativen:** Eigene Nocta-Datei (verworfen: die Dateidialoge von GTK-Programmen wüssten nichts davon).
 **Folgen:** Die Dateiauswahl für andere Apps zeigt die Ordner auch. KI-FILES-007.
+
+## D-165 · 2026-12-25 · angenommen · X11-Fokus nur setzen, wenn er fehlt; Fensterlage zweimal melden
+**Kontext:** In Java-Programmen (PokeRandoZX) klappten Auswahllisten auf, der angeklickte Eintrag wurde aber nicht
+übernommen. Zwei Ursachen, beide mit einem Swing-Programm nachgestellt: (1) Jeder Klick setzte den X-Eingabefokus neu, auch
+auf die Liste selbst. Java hält ihn in einem unsichtbaren Kindfenster, verlor ihn dadurch kurz und schloss die Liste. (2) Kam
+die erste Lagemeldung (ConfigureNotify) zusammen mit dem Umhängen in den Rahmen an, verwarf Java sie, hielt das Fenster für
+oben links und wertete Klicks in die Liste als Klicks daneben.
+**Entscheidung:** Der X-Fokus wird nur gesetzt, wenn er nicht schon im Fenster oder einem Kind davon liegt. Ein Klick auf ein
+Fenster mit override-redirect (Menü, Liste) lässt den Fokus beim Programm, ebenso das Schließen von Menüs und Tipps. Die Lage
+wird 150 ms und 1 s nach dem Abbilden noch einmal gemeldet.
+**Alternativen:** Als anderer Fenstermanager ausgeben, damit Java einen Sonderweg nimmt (verworfen: die Namen lösen in anderen
+Programmen eigene Sonderwege aus).
+**Folgen:** Vor dem Setzen des Fokus fragt der Compositor den X-Server ab und wartet kurz auf die Antwort.
 
 ## D-170 · 2026-12-25 · angenommen · Dateien wartet nie im Fenster; Passwortabfrage immer ganz oben
 **Kontext:** Ein Klick auf das Windows-Laufwerk rief `udisksctl` auf und wartete bis zu 2 min im Oberflächen-Thread auf
@@ -1972,3 +1985,19 @@ Wahl, werden aber nie von allein Standard, sonst liefe die Datei beim Doppelklic
 **Alternativen:** Beim Doppelklick fragen, ob ausgeführt werden soll (verworfen: ein Klick zu viel daneben, und fremder Code
 läuft); Java fest mitliefern (verworfen: groß, die meisten brauchen es nie).
 **Folgen:** KI-FILES-006.
+
+## D-169 · 2026-12-26 · angenommen · Dateien auf dem Desktop
+**Kontext:** Der Desktop zeigte nur Widgets. Der Nutzer will die Dateien aus dem Ordner „Schreibtisch“ dort sehen, mit
+Auswahlrahmen, Strg, Umschalt, Ziehen und Rechtsklick wie unter Windows.
+**Entscheidung:** `nocta-widgets` zeichnet sie (files.rs, Logik in `nocta_shell::deskfiles`), weil es schon den Rechtsklick
+auf den freien Desktop bedient. Eine Fläche `nocta-files` (Ebene „Background“, ohne Glas) liegt über dem Hauptbildschirm,
+aber nur, wenn es Dateien gibt; neu gezeichnet wird nur der geänderte Ausschnitt. Plätze stehen in
+`~/.config/nocta/desktop-icons`, neue Dateien füllen freie Zellen spaltenweise, unter Widgets liegt nichts. Ziehen auf dem
+Desktop ändert den Platz, auf einen Ordner verschiebt es, sonst gelten die Regeln aus D-138. Kopieren überschreibt nie,
+Löschen geht nur in den Papierkorb. Starter laufen nur mit Ausführrecht, sonst könnte ein Download sich als App tarnen.
+Beim Umbenennen hält die Fläche die Tastatur, das erlaubt der Compositor unter Fenstern nur ihr. Das Menü des freien
+Desktops beginnt mit den Dateien, die Widgets stehen eine Ebene tiefer. Geöffnet wird über `nocta-files --open`, also mit
+derselben Zuordnung wie im Dateimanager (D-166).
+**Alternativen:** Fenster von `nocta-files` (Qt) als Desktop (verworfen: LayerShellQt gibt es für das Qt der Bauumgebung
+nicht); eine Fläche je Symbol (verworfen: kein Auswahlrahmen darüber).
+**Folgen:** KI-FILES-009.

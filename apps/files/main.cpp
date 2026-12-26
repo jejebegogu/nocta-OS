@@ -22,7 +22,15 @@ int main(int argc, char *argv[]) {
     // Dateiauswahl für andere Apps (Portal, pick.h): nocta-files --pick JSON
     const bool picking = argc > 2 && QByteArray(argv[1]) == "--pick";
     QString start = QDir::homePath();
-    if (argc > 1 && !picking) { // Pfad oder file://-URL (Exec=nocta-files %U)
+    // Vom Desktop (D-169): nocta-files --open DATEI öffnet mit der Standard-App, --open-with fragt
+    // immer. Gibt es keine Standard-App, geht der Ordner auf und fragt dort.
+    QString ask;
+    const QByteArray flag = argc > 2 ? QByteArray(argv[1]) : QByteArray();
+    if (flag == "--open" || flag == "--open-with") {
+        ask = QFileInfo(QString::fromLocal8Bit(argv[2])).absoluteFilePath();
+        if (flag == "--open" && Fs().open(ask)) return 0;
+        start = QFileInfo(ask).absolutePath();
+    } else if (argc > 1 && !picking) { // Pfad oder file://-URL (Exec=nocta-files %U)
         const QString a = QString::fromLocal8Bit(argv[1]);
         const QString p = a.startsWith("file:") ? QUrl(a).toLocalFile() : QFileInfo(a).absoluteFilePath();
         if (QFileInfo(p).isDir()) start = QDir(p).absolutePath();
@@ -42,6 +50,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("transfer", &transfer);
     engine.rootContext()->setContextProperty("copier", &copier);
     engine.rootContext()->setContextProperty("startDir", start);
+    engine.rootContext()->setContextProperty("askOpen", ask);
     Pick pick(picking ? QByteArray(argv[2]) : QByteArray("{}"));
     if (picking) {
         app.setDesktopFileName("nocta-files-pick");
