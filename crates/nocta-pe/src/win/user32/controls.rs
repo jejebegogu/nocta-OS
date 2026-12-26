@@ -1342,6 +1342,8 @@ pub(super) fn builtin_classes() -> Vec<(&'static str, u16, usize, i32)> {
         ("nocta-msgbox", 0xBFF0, msgbox_proc as *const () as usize, 0),
         ("nocta-taskdialog", super::taskdlg::DIALOG_ATOM, super::taskdlg::dialog_proc as *const () as usize, 0),
         ("nocta-link", super::taskdlg::LINK_ATOM, super::taskdlg::link_proc as *const () as usize, 0),
+        ("nocta-webpump", super::webview::PUMP_ATOM, super::webview::pump_proc as *const () as usize, 0),
+        ("internet explorer_server", super::webview::VIEW_ATOM, super::webview::view_proc as *const () as usize, 0),
         ("#32770", 0x8002, super::dialogs::dialog_proc as *const () as usize, super::dialogs::DLG_EXTRA),
         // comctl32 (W7)
         ("msctls_progress32", super::commctl::PROGRESS_ATOM, super::commctl::progress_proc as *const () as usize, 0),

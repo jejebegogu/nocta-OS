@@ -56,6 +56,7 @@ mod trackbar;
 mod updown;
 pub use subclass::exports as subclass_exports;
 mod treeview;
+pub mod webview;
 mod wndmisc;
 pub(crate) use wndmisc::IsIconic;
 mod wow32;

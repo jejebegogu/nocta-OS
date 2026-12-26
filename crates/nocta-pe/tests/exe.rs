@@ -4109,3 +4109,76 @@ lesen 3 1 kurz
 ordner 0 183 161 C:\\
 name 0x80040154 -
 ";
+
+/// Seiten für `web_browser_control`; das Protokoll enthält zu jeder Anfrage Methode, Pfad, eigene Kopfzeile und Inhalt
+fn page_server() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use std::io::Read;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = log.clone();
+    const PAGE: &str = "<!doctype html><title>x</title><body style='margin:0;background:#00f'>\
+        <input id=i style='position:absolute;left:10px;top:10px;width:100px' onkeydown='try { external.Taste() } catch (e) {}'>\
+        <button style='position:absolute;left:10px;top:50px;width:80px;height:30px' onclick='external.Klick(i.value, 7, true, 2.5)'>x</button>\
+        <script>external.Farbe = external.Frage('wie?') + (external.Farbe + 1) + ('Fehlt' in external) + typeof external.Fehlt</script>";
+    let answer = move |mut s: std::net::TcpStream| {
+        let mut r = std::io::BufReader::new(s.try_clone().unwrap());
+        let (mut head, mut length) = (String::new(), 0);
+        while !head.ends_with("\r\n\r\n") {
+            let at = head.len();
+            if r.read_line(&mut head).unwrap_or(0) == 0 {
+                return;
+            }
+            if let Some(v) = head[at..].to_ascii_lowercase().strip_prefix("content-length:") {
+                length = v.trim().parse().unwrap();
+            }
+        }
+        let mut body = vec![0; length];
+        r.read_exact(&mut body).unwrap();
+        let path = head.split(' ').nth(1).unwrap().to_string();
+        let own =
+            head.lines().filter(|l| l.to_ascii_lowercase().starts_with("x-nocta") || l.to_ascii_lowercase().starts_with("content-type"));
+        let mut line = head.split(" HTTP").next().unwrap().to_string();
+        own.for_each(|l| line += &format!("|{}", l.to_ascii_lowercase()));
+        seen.lock().unwrap().push(format!("{line}|{}", String::from_utf8_lossy(&body)));
+        let (status, page) = match path.as_str() {
+            "/weiter" => ("302 Found\r\nLocation: urn:nocta:fertig?code=7", ""),
+            "/" => ("200 OK", PAGE),
+            "/formular" => ("200 OK", "<title>danke</title>"),
+            _ => ("404 Not Found", "gibt es nicht"),
+        };
+        let _ =
+            write!(s, "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{page}", page.len());
+    };
+    std::thread::spawn(move || {
+        for s in listener.incoming().flatten() {
+            let answer = answer.clone();
+            std::thread::spawn(move || answer(s));
+        }
+    });
+    (port, log)
+}
+
+/// Die eingebettete Browser-Komponente lädt, zeigt und bedient eine Seite, die mit dem Programm spricht (D-184)
+#[test]
+fn web_browser_control() {
+    let own = std::env::var_os("NOCTA_PE_CHROMIUM").map(PathBuf::from);
+    let usual = ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome"].map(PathBuf::from);
+    if !own.into_iter().chain(usual).any(|p| p.exists()) {
+        eprintln!("ÜBERSPRUNGEN: Chromium nicht installiert (NOCTA_PE_CHROMIUM)");
+        return;
+    }
+    let Some(exe) = build("browser", "browser", &["-lole32", "-loleaut32", "-luuid", "-lgdi32", "-lurlmon"]) else { return };
+    let (port, log) = page_server();
+    let out = run_net(&exe, &[&port.to_string()], None, None);
+    let want = "Name 1\nanmelden 0 0 1\nRahmen 0 0 1 0\nDokument 1\nanzeigen 0 0 internet explorer_server 200x100 1 1\n\
+        vorher / 7 1\nsteht / \nFrage [wie?] 1\nFarbe [Grüße6falseundefined] 1 -3\nfertig / 4\n\
+        Dokument 0 0\nAdresse /\nFarbe ff0000\nFokus 1\nKlick [Hä] 7 1 2.5\nTasten 1\n\
+        vorher /formular 7 1 mit Daten\nsteht /formular\nfertig /formular 4\nHTML 0 danke complete neu\nschreiben 0 0\nFrage [geschrieben] 1\n\
+        vorher /weiter 7 1\nvorher urn:nocta:fertig?code=7 7 1\nweg 0 0 0\nabmelden 0 80040200\nfrei 0\n";
+    assert_eq!(out, want.replace("steht / \n", "steht /\n"), "{out}");
+    let log = log.lock().unwrap();
+    let pages: Vec<&String> = log.iter().filter(|l| !l.contains("favicon")).collect();
+    let form = "POST /formular|content-type: application/x-www-form-urlencoded|x-nocta: ja|a=b&c";
+    assert_eq!(pages[..], ["GET /|", form, "GET /weiter|"], "{log:?}");
+}

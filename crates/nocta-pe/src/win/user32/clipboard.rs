@@ -360,3 +360,24 @@ pub(super) fn exports() -> ExportTable {
         RemoveClipboardFormatListener,
     ]
 }
+
+/// Text aus der Zwischenablage für ein eingebautes Fenster
+pub(super) fn text(hwnd: usize) -> Option<String> {
+    if OpenClipboard(hwnd) == 0 {
+        return None;
+    }
+    let h = GetClipboardData(CF_UNICODETEXT);
+    // SAFETY: Handle der offenen Zwischenablage
+    let t = (h != 0).then(|| unsafe { text_of(CF_UNICODETEXT, h) }).flatten();
+    CloseClipboard();
+    t
+}
+/// Text eines eingebauten Fensters in die Zwischenablage legen
+pub(super) fn set_text(hwnd: usize, s: &str) {
+    if OpenClipboard(hwnd) != 0 {
+        EmptyClipboard();
+        // SAFETY: frischer Speicherblock, der an die Zwischenablage übergeht
+        SetClipboardData(CF_UNICODETEXT, unsafe { global_from(&utf16z(s)) });
+        CloseClipboard();
+    }
+}
