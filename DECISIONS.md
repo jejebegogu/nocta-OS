@@ -1912,6 +1912,19 @@ Crates `idna` und `icu_normalizer` (beide MIT/Apache mit Unicode-Daten, `idna` s
 selbst schreiben (verworfen: große Unicode-Tabellen, die gepflegt werden müssen).
 **Folgen:** Die Klassen von Windows selbst fehlen weiter (KI-PE-053).
 
+## D-171 · 2026-12-25 · angenommen · Eigene Zweige vor dem Einbauen auf dem PC testen
+**Kontext:** Der PC baute nur Updates von `main` (D-149). Die Tests davor warteten weiter auf GitHubs Maschinen; der
+Nutzer will den Zeitgewinn auch dort.
+**Entscheidung:** Der Job `pc` in `ci.yml` schickt jeden Push an den PC. Dort führt `pc-test.yml` den Commit mit `main`
+zusammen und testet ihn mit denselben Schritten wie GitHub (`.github/actions/testen`). Der Lauf zum Pull Request liest
+beim selben Commit nur mit. Ist der PC aus oder beschäftigt oder scheitert dort etwas, testet GitHub, und dessen
+Ergebnis zählt. Es laufen nur Commits, die auf einem Zweig von nocta-os selbst liegen, nie welche aus Forks: `ci.yml`
+schickt sie nicht, und `pc-test.yml` prüft es vor dem ersten Schritt aus dem Stand noch einmal. Der Signierschlüssel
+bleibt bei GitHub, seine Prüfung ist ein eigener Job.
+**Alternativen:** Runner direkt an nocta-os (verworfen: öffentlich, Forks könnten Code auf dem PC ausführen).
+**Folgen:** Wer auf Zweige von nocta-os pushen darf, führt Code in der VM aus. Es gibt einen Runner, Aufträge laufen
+nacheinander; Tests stellen sich nicht an, sondern weichen auf GitHub aus.
+
 ## D-162 · 2026-12-26 · angenommen · Widget „Nocta-Bau“ liest den Stand der Bau-VM ohne GitHub
 **Kontext:** Der Nutzer möchte sehen, woran die Bau-VM (D-151) gerade arbeitet, und sie dort pausieren. Das Repo
 `nocta-bau` ist privat, Zugangsdaten sollen nicht auf den PC.
