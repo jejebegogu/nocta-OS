@@ -14,6 +14,8 @@ ColumnLayout {
     property string manualError: ""
     property string busy: ""          // SSID, mit der gerade verbunden wird
     property bool scanning: false
+    property string problem: ""       // warum es keine Daten gibt; leer = noch keine Antwort
+    property int misses: 0            // Abfragen hintereinander ohne Daten
     property var pending: null        // neue Liste, die auf das Schließen des Passwortfelds wartet
     property var errors: ({})         // SSID → Meldung
     readonly property bool on: !!wifi && wifi.enabled
@@ -21,6 +23,11 @@ ColumnLayout {
     // Aufgeklapptes Formular: Die Seite soll so weit rollen, dass es ganz zu sehen ist
     signal reveal(var item)
     spacing: 16
+    // Erst der Zustand, der sofort da ist, dann die Suche: Sie dauert auf echten Karten viele Sekunden
+    function start() {
+        scanning = true;
+        ctl.runAsync("wifi-now", ["wifi", "now"]);
+    }
     function refresh(rescan) {
         if (rescan) scanning = true;
         ctl.runAsync(rescan ? "wifi-rescan" : "wifi", rescan ? ["wifi", "rescan"] : ["wifi"])
@@ -32,14 +39,25 @@ ColumnLayout {
         if (JSON.stringify(r) !== JSON.stringify(wifi)) wifi = r;
     }
     onOpenChanged: if (open === "" && pending) show(pending)
-    onActiveChanged: if (active) refresh(true)
+    // Eine einzelne missglückte Abfrage wirft die Anzeige nicht weg, erst die zweite in Folge
+    function take(r) {
+        if (r.networks !== undefined) { misses = 0; problem = ""; show(r); return }
+        misses++;
+        problem = r.error || qsTr("NetworkManager antwortet nicht");
+        if (misses > 1) { pending = null; wifi = null }
+    }
+    onActiveChanged: if (active && !scanning) start()
     Timer { interval: 8000; repeat: true; running: page.active && page.busy === "" && !page.scanning; onTriggered: page.refresh(false) }
     Connections {
         target: ctl
         function onDone(tag, r) {
-            if (tag === "wifi" || tag === "wifi-rescan") {
+            if (tag === "wifi-now") {
+                page.take(r);
+                if (r.networks !== undefined && r.enabled) page.refresh(true);
+                else page.scanning = false;
+            } else if (tag === "wifi" || tag === "wifi-rescan") {
                 if (tag === "wifi-rescan") page.scanning = false;
-                page.show((r && r.networks !== undefined) ? r : null);
+                page.take(r);
             } else if (tag.startsWith("wifi-connect:")) {
                 const ssid = tag.slice(13);
                 const message = r.ok ? "" : (r.message || r.error || qsTr("Verbindung fehlgeschlagen"));
@@ -113,12 +131,12 @@ ColumnLayout {
         Layout.fillWidth: true
         NRow {
             title: qsTr("WLAN")
-            subtitle: !page.wifi ? qsTr("NetworkManager (nmcli) nicht gefunden") : (page.wifi.enabled ? qsTr("Eingeschaltet") : qsTr("Ausgeschaltet"))
+            subtitle: !page.wifi ? (page.problem || qsTr("Wird abgefragt …")) : (page.wifi.enabled ? qsTr("Eingeschaltet") : qsTr("Ausgeschaltet"))
             divider: page.on
             NSwitch {
                 enabled: !!page.wifi
                 checked: !!page.wifi && page.wifi.enabled
-                onToggled: { ctl.set("wifi", checked ? "on" : "off"); page.refresh(true) }
+                onToggled: { ctl.set("wifi", checked ? "on" : "off"); page.start() }
             }
         }
         NRow {

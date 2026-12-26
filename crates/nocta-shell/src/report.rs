@@ -2,7 +2,8 @@
 //! Suchen von Rucklern und Grafikfehlern nötig ist. Es wird nichts verschickt.
 //!
 //! Bewusst sparsam: aus den Protokollen nur Zeilen des Compositors und Kernelzeilen zu Grafik, USB
-//! und Eingabe; Benutzername, Rechnername, Seriennummern und Netzadressen bleiben draußen.
+//! und Eingabe, dazu das WLAN; Benutzername, Rechnername, Seriennummern, Netzadressen, Netznamen und
+//! Passwörter bleiben draußen.
 
 use nocta_i18n::{pick, tf, tr};
 use serde_json::{json, Value};
@@ -277,6 +278,117 @@ fn power() -> String {
     out
 }
 
+/// IP-Adressen unkenntlich machen (IPv4 und IPv6), Uhrzeiten bleiben
+fn mask_ips(line: &str) -> String {
+    let word = |c: char| c.is_ascii_hexdigit() || c == ':' || c == '.';
+    let (mut out, mut token) = (String::new(), String::new());
+    for c in line.chars().map(Some).chain([None]) {
+        if let Some(c) = c.filter(|c| word(*c)) {
+            token.push(c);
+            continue;
+        }
+        let end = token.trim_end_matches([':', '.']);
+        let tail = token[end.len()..].to_string();
+        out += if end.parse::<std::net::IpAddr>().is_ok() { "IP" } else { end };
+        out += &tail;
+        token.clear();
+        out.extend(c);
+    }
+    out
+}
+
+/// Protokollzeilen zum WLAN ohne Netznamen und Adressen. `ssids` sind gespeicherte und sichtbare Netze.
+fn wifi_lines(text: &str, ssids: &[String]) -> Vec<String> {
+    let mut names: Vec<(usize, &String)> = ssids.iter().enumerate().filter(|(_, s)| !s.is_empty()).collect();
+    names.sort_by_key(|(_, s)| std::cmp::Reverse(s.len())); // „Heim 5G“ vor „Heim“
+    let mut v: Vec<String> = text
+        .lines()
+        .filter(|l| {
+            let l = l.to_lowercase();
+            ["wifi", "wlan", "wlp", "wlx", "wpa_supplicant", "supplicant", "iwlwifi", "cfg80211", "mt79", "rtw8", "ath1", "dhcp4", "dhcp6"]
+                .iter()
+                .any(|k| l.contains(k))
+                || ["autoconnect", "auto-activat", "connectivity", "manager: networkmanager state", "sleep"].iter().any(|k| l.contains(k))
+        })
+        .filter(|l| !["psk", "password", "passphrase", "identity", "secret="].iter().any(|k| l.to_lowercase().contains(k)))
+        .map(|l| {
+            let mut l = l.to_string();
+            for (i, name) in &names {
+                // In Anführungszeichen immer; frei im Text nur, wenn der Name lang genug ist
+                for q in ["'", "\""] {
+                    l = l.replace(&format!("{q}{name}{q}"), &format!("{q}NETZ{}{q}", i + 1));
+                }
+                if name.chars().count() >= 4 {
+                    l = l.replace(name.as_str(), &format!("NETZ{}", i + 1));
+                }
+            }
+            mask_ips(&hide_quoted_ssid(&l))
+        })
+        .collect();
+    let n = v.len();
+    if n > 700 {
+        v.drain(100..n - 600);
+        v.insert(100, tf!("… {} Zeilen ausgelassen …", "… {} lines left out …", n - 700));
+    }
+    v
+}
+
+/// Auch Namen von Netzen, die nicht mehr in der Liste stehen: `SSID='…'`, `ssid '…'`, `ssid="…"`
+fn hide_quoted_ssid(line: &str) -> String {
+    let low = line.to_ascii_lowercase();
+    let Some((start, q)) = ["ssid='", "ssid=\"", "ssid '", "ssid \"", "network '", "point '"]
+        .iter()
+        .filter_map(|k| low.find(k).map(|i| (i + k.len(), k.chars().last().unwrap())))
+        .min()
+    else {
+        return line.to_string();
+    };
+    // Letztes Anführungszeichen der Zeile: Ein Name darf selbst eines enthalten
+    match line[start..].rfind(q) {
+        Some(_) if line[start..].starts_with("NETZ") => line.to_string(),
+        Some(end) => format!("{}NETZ{}", &line[..start], &line[start + end..]),
+        None => line[..start].to_string(),
+    }
+}
+
+/// Zustand der WLAN-Karte und der gespeicherten Netze, ohne Namen und Passwörter
+fn wifi_state(ssids: &[String]) -> String {
+    let nmcli = |args: &[&str]| run("nmcli", args).unwrap_or_default();
+    let mut out = nmcli(&["-t", "-f", "RUNNING,STATE,CONNECTIVITY,WIFI-HW,WIFI", "general"]) + "\n";
+    out += &nmcli(&["-f", "DEVICE,TYPE,STATE", "device"]);
+    out.push('\n');
+    out += &nmcli(&["-f", "IN-USE,SIGNAL,FREQ,RATE,SECURITY", "dev", "wifi", "list", "--rescan", "no"]);
+    out.push('\n');
+    // Gespeicherte Netze: automatisch verbinden, Vorrang, zuletzt benutzt
+    for l in nmcli(&["-t", "-e", "no", "-f", "TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY,TIMESTAMP,NAME", "connection", "show"]).lines() {
+        let f: Vec<&str> = l.splitn(5, ':').collect();
+        if let ["802-11-wireless", auto, priority, time, name] = f[..] {
+            let n = ssids.iter().position(|s| s == name).map_or("?".into(), |i| (i + 1).to_string());
+            out += &format!("NETZ{n}: autoconnect={auto} priority={priority} timestamp={time}\n");
+        }
+    }
+    out += &run("lspci", &["-k", "-d", "::0280"]).unwrap_or_default();
+    out.push('\n');
+    out += &run("rfkill", &["--noheadings", "--output", "TYPE,SOFT,HARD"]).unwrap_or_default();
+    out
+}
+
+/// Namen aller gespeicherten und sichtbaren Netze, zum Unkenntlichmachen
+fn ssids() -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    let saved = run("nmcli", &["-t", "-e", "no", "-f", "TYPE,NAME", "connection", "show"]).unwrap_or_default();
+    v.extend(saved.lines().filter_map(|l| l.strip_prefix("802-11-wireless:")).map(str::to_string));
+    v.extend(
+        run("nmcli", &["-t", "-e", "no", "-f", "SSID", "dev", "wifi", "list", "--rescan", "no"])
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string),
+    );
+    let mut seen = std::collections::HashSet::new();
+    v.retain(|s| !s.is_empty() && seen.insert(s.clone()));
+    v
+}
+
 /// Kurzauskunft für die Einstellungen: {"ok", "graphics", "software"}
 pub fn status() -> Value {
     let stats = crate::ipc_timeout(&json!({"cmd": "stats"}), 3000).unwrap_or_default();
@@ -346,6 +458,10 @@ pub fn create() -> Result<PathBuf, String> {
         "_SYSTEMD_UNIT=systemd-logind.service",
         "+",
         "_SYSTEMD_UNIT=systemd-suspend.service",
+        "+",
+        "_SYSTEMD_UNIT=NetworkManager.service",
+        "+",
+        "_SYSTEMD_UNIT=wpa_supplicant.service",
     ];
     let kernel = run("journalctl", &j).filter(|t| t.lines().count() > 5).or_else(|| {
         let mut a = vec!["journalctl"];
@@ -354,11 +470,14 @@ pub fn create() -> Result<PathBuf, String> {
     });
     section(
         tr("Kernel (Grafik, USB, Eingabe, Bereitschaft)"),
-        match kernel {
-            Some(k) => kernel_lines(&k).join("\n"),
+        match &kernel {
+            Some(k) => kernel_lines(k).join("\n"),
             None => tr("nicht lesbar (Passwortabfrage abgebrochen?)").into(),
         },
     );
+    let names = ssids();
+    let log = kernel.map_or_else(|| tr("nicht lesbar (Passwortabfrage abgebrochen?)").into(), |k| wifi_lines(&k, &names).join("\n"));
+    section(tr("WLAN"), format!("{}\n\n{log}", wifi_state(&names).trim_end()));
     section(tr("Proton-Spiele (letzte 24 Stunden)"), games(&home()));
     let host = read("/etc/hostname");
     let text = anonymize(&t, &home().to_string_lossy(), host.trim());
@@ -409,6 +528,22 @@ mod tests {
         assert_eq!(t, "~/x NUTZER RECHNER XX:XX:XX:XX:XX:XX ä\n");
         let k = kernel_lines("usb 1-2: SerialNumber: ABC\nusb 1-2: USB disconnect\nwlan0: verbunden mit Heimnetz\nNVRM: Xid 79");
         assert_eq!(k, ["usb 1-2: USB disconnect", "NVRM: Xid 79"]);
+    }
+
+    #[test]
+    fn report_shows_wifi_trouble_without_names() {
+        let log =
+            "Dec 26 16:05:01.5 NetworkManager[7]: <info> device (wlp0s20f3): Activation: (wifi) access point 'Heim 5G' has security\n\
+                   Dec 26 16:05:02.1 wpa_supplicant[8]: wlp0s20f3: Trying to associate with SSID 'Max's Handy'\n\
+                   Dec 26 16:05:03.1 NetworkManager[7]: <info> dhcp4 (wlp0s20f3): state changed new lease, address=192.168.178.23\n\
+                   Dec 26 16:05:04.1 NetworkManager[7]: <info> policy: wifi auto-activating Heim, via fe80::1a2b.\n\
+                   Dec 26 16:05:05.1 NetworkManager[7]: wifi psk=geheim\nirgendwas";
+        let v = wifi_lines(log, &["Heim".into(), "Heim 5G".into()]);
+        assert_eq!(v.len(), 4, "{v:?}");
+        assert!(v[0].ends_with("access point 'NETZ2' has security") && v[0].starts_with("Dec 26 16:05:01.5"), "{v:?}");
+        assert!(v[1].ends_with("SSID 'NETZ'"), "{v:?}");
+        assert!(v[2].ends_with("address=IP"), "{v:?}");
+        assert!(v[3].ends_with("auto-activating NETZ1, via IP."), "{v:?}");
     }
 
     #[test]
