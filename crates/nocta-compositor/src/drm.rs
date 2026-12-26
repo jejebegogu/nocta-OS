@@ -215,6 +215,7 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
         let _w = crate::watchdog::enter(crate::watchdog::Stage::Input);
         crate::watchdog::input(&event);
         state.touchpad.device_event(&event);
+        state.leds.device_event(&event);
         state.process_input_event(event);
         kick_pointer(state);
     })?;
