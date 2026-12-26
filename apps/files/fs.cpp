@@ -2,6 +2,7 @@
 #include "fs.h"
 #include "openwith.h"
 #include <QProcess>
+#include <QSaveFile>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -40,6 +41,101 @@ QVariantList Fs::places() const {
     add(nocta::tr("Papierkorb"), QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/Trash/files", "trash");
     add(nocta::tr("Dateisystem"), "/", "drive");
     return out;
+}
+
+// ---- Angeheftete Ordner (D-164) ----------------------------------------------------------------
+// Eine Zeile je Lesezeichen: „file:///pfad Name“, der Name darf fehlen. Zeilen mit anderen Adressen
+// (sftp:// …) gehören GTK-Programmen und bleiben unangetastet.
+
+static QString bookmarkFile() {
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/gtk-3.0/bookmarks";
+}
+
+static QString bookmarkPath(const QByteArray &line) {
+    const QUrl u = QUrl::fromEncoded(line.split(' ').first());
+    return u.isLocalFile() ? QDir::cleanPath(u.toLocalFile()) : QString();
+}
+
+static QByteArray bookmarkLine(const QString &path) { return QUrl::fromLocalFile(path).toEncoded(); }
+
+static bool readBookmarks(QList<QByteArray> &lines) {
+    QFile f(bookmarkFile());
+    if (!f.exists()) return true;
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    for (const QByteArray &l : f.readAll().split('\n'))
+        if (!l.trimmed().isEmpty()) lines << l.trimmed();
+    return true;
+}
+
+static bool writeBookmarks(const QList<QByteArray> &lines) {
+    QDir().mkpath(QFileInfo(bookmarkFile()).path());
+    QSaveFile f(bookmarkFile());
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    for (const QByteArray &l : lines) f.write(l + '\n');
+    return f.commit();
+}
+
+QVariantList Fs::pins() const {
+    QList<QByteArray> lines;
+    readBookmarks(lines);
+    QVariantList out;
+    QStringList seen;
+    for (const QByteArray &l : lines) {
+        const QString p = bookmarkPath(l);
+        if (p.isEmpty() || seen.contains(p) || !QFileInfo(p).isDir()) continue;
+        seen << p;
+        const QString label = l.contains(' ') ? QString::fromUtf8(l.mid(l.indexOf(' ') + 1)).trimmed() : QString();
+        out.append(QVariantMap{{"name", label.isEmpty() ? nameOf(p) : label}, {"path", p}, {"glyph", "folder"}});
+    }
+    return out;
+}
+
+QStringList Fs::pinnable(const QStringList &paths) const {
+    QStringList taken, out;
+    for (const QVariantList &l : {places(), pins()})
+        for (const QVariant &v : l) taken << v.toMap()["path"].toString();
+    for (const QString &p : paths)
+        if (!taken.contains(p) && !out.contains(p) && QFileInfo(p).isDir()) out << p;
+    return out;
+}
+
+bool Fs::pin(const QStringList &paths, const QString &before) const {
+    QList<QByteArray> lines, moved;
+    if (paths.contains(before) || !readBookmarks(lines)) return false;
+    for (const QString &p : paths) {
+        QByteArray line = bookmarkLine(p);
+        for (int i = int(lines.size()) - 1; i >= 0; --i)
+            if (bookmarkPath(lines[i]) == p) line = lines.takeAt(i); // mit seinem Namen umziehen
+        moved << line;
+    }
+    int at = int(lines.size());
+    for (int i = 0; i < lines.size() && !before.isEmpty(); ++i)
+        if (bookmarkPath(lines[i]) == before) { at = i; break; }
+    for (const QByteArray &l : moved) lines.insert(at++, l);
+    return writeBookmarks(lines);
+}
+
+bool Fs::unpin(const QStringList &paths) const {
+    QList<QByteArray> lines, keep;
+    if (!readBookmarks(lines)) return false;
+    for (const QByteArray &l : lines)
+        if (!paths.contains(bookmarkPath(l))) keep << l;
+    return keep.size() == lines.size() || writeBookmarks(keep);
+}
+
+// Umbenannte und verschobene Ordner bleiben angeheftet, auch wenn ein Ordner darüber umzieht
+void Fs::pinsFollow(const QString &from, const QString &to) {
+    QList<QByteArray> lines;
+    if (!readBookmarks(lines)) return;
+    bool changed = false;
+    for (QByteArray &l : lines) {
+        const QString p = bookmarkPath(l);
+        if (p != from && !p.startsWith(from + "/")) continue;
+        const int label = int(l.indexOf(' '));
+        l = bookmarkLine(to + p.mid(from.size())) + (label < 0 ? QByteArray() : l.mid(label));
+        changed = true;
+    }
+    if (changed) writeBookmarks(lines);
 }
 
 // GPT-Typen, die niemand im Dateimanager sehen will: EFI, Microsoft reserviert, Windows-
@@ -235,7 +331,9 @@ QString Fs::rename(const QString &path, const QString &newName) const {
     const QString to = fi.absolutePath() + "/" + n;
     if (fi.fileName() == n) return path;
     if (QFileInfo::exists(to)) return {};
-    return QFile::rename(path, to) ? to : QString();
+    if (!QFile::rename(path, to)) return {};
+    pinsFollow(fi.absoluteFilePath(), to);
+    return to;
 }
 
 bool Fs::trash(const QStringList &paths) const {

@@ -3,6 +3,7 @@
 #pragma once
 #include <QMutex>
 #include <QObject>
+#include <QPair>
 #include <QStringList>
 #include <QThreadPool>
 #include <QTimer>
@@ -21,6 +22,7 @@ struct CopyJob {
     QString name() const { QMutexLocker l(&m_lock); return m_name; }
     // Ergebnis, gültig nach run()
     int ok = 0;
+    QList<QPair<QString, QString>> moved; // von → nach, angeheftete Ordner ziehen mit
     QString error; // erster Fehler, verständlich formuliert
 
     // Bei Namensgleichheit „Name (Kopie)“. Scheitert ein Objekt oder wird abgebrochen, bleibt davon

@@ -166,7 +166,7 @@ void CopyJob::run() {
             const QByteArray a = QFile::encodeName(p), b = QFile::encodeName(to);
             int r = ::renameat2(AT_FDCWD, a, AT_FDCWD, b, RENAME_NOREPLACE);
             if (r != 0 && errno == EINVAL) r = ::rename(a, b); // Dateisystem kennt NOREPLACE nicht; `to` ist frei (oben geprüft)
-            if (r == 0) { ++ok; continue; }
+            if (r == 0) { ++ok; moved.append({fi.absoluteFilePath(), to}); continue; }
             if (errno != EXDEV) { fail(errno); continue; }
         }
         if (!copyItem(p, to)) continue;
@@ -183,6 +183,7 @@ void CopyJob::run() {
             if (error.isEmpty()) error = nocta::tr("Kopiert, aber das Original ließ sich nicht löschen");
             continue;
         }
+        if (move) moved.append({fi.absoluteFilePath(), to});
         ++ok;
     }
 }
@@ -227,6 +228,7 @@ void Copier::next() {
         m_pool.start([this, j = m_job] {
             j->run();
             QMetaObject::invokeMethod(this, [this, j] {
+                for (const auto &m : j->moved) Fs::pinsFollow(m.first, m.second);
                 next();
                 emit finished(summary(*j), !j->cancel && j->ok == j->paths.size());
             }, Qt::QueuedConnection);

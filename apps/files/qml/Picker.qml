@@ -6,6 +6,7 @@ import QtQuick.Window
 import QtQuick.Layouts
 import Qt.labs.folderlistmodel
 import Nocta.Design
+import "Selection.js" as Selection
 
 Window {
     id: win
@@ -21,6 +22,7 @@ Window {
     property var back: []
     property var selected: ({})
     property int selCount: 0
+    property string anchorPath: ""    // Umschalt+Klick wählt von hier aus
     property int filter: pick.filterIndex
     property string confirmPath: ""   // Speichern: vorhandene Datei ersetzen?
     property string message: ""
@@ -33,9 +35,14 @@ Window {
     function select(p, add) {
         const s = add && pick.multiple ? Object.assign({}, selected) : ({})
         if (add && s[p]) delete s[p]; else s[p] = true
-        selected = s; selCount = Object.keys(s).length
+        selected = s; selCount = Object.keys(s).length; anchorPath = p
         // Speichern: angeklickte Datei übernimmt ihren Namen ins Namensfeld
         if (saving && !pick.isDir(p)) nameField.text = fs.nameOf(p)
+    }
+    function setSelection(s) {
+        const ps = Object.keys(s)
+        selected = s; selCount = ps.length
+        if (!s[anchorPath]) anchorPath = ps.length ? ps[0] : ""
     }
     function say(t) { message = t; msgTimer.restart() }
     Timer { id: msgTimer; interval: 3000; onTriggered: win.message = "" }
@@ -100,7 +107,7 @@ Window {
                     font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
                 }
                 Repeater {
-                    model: win.places.concat(win.drives.filter(d => d.mounted))
+                    model: win.places.concat(fs.pins(), win.drives.filter(d => d.mounted))
                     delegate: Rectangle {
                         required property var modelData
                         readonly property bool sel: win.dir === modelData.path
@@ -221,7 +228,13 @@ Window {
                 currentIndex: -1
                 Keys.onReturnPressed: win.accept()
                 Accessible.role: Accessible.List; Accessible.name: qsTr("Inhalt von ") + fs.nameOf(win.dir)
-                MouseArea { z: -1; anchors.fill: parent; onClicked: { win.clearSel(); grid.currentIndex = -1 } }
+                SelectionBand { // Klick ins Leere hebt die Auswahl auf, Ziehen markiert mehrere (wenn die App das will)
+                    id: band
+                    view: grid; files: model; selection: win.selected; marking: pick.multiple
+                    onPicked: (s) => win.setSelection(s)
+                    onClicked: (m) => { if (dragged || (pick.multiple && m.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) return; win.clearSel(); grid.currentIndex = -1 }
+                }
+                Connections { target: win; function onDirChanged() { band.cancel(); win.clearSel() } }
                 delegate: Item {
                     id: cell
                     required property string filePath
@@ -252,8 +265,13 @@ Window {
                         font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1; font.weight: cell.sel ? Font.DemiBold : Font.Medium
                     }
                     MouseArea {
-                        id: dm; anchors.fill: parent; hoverEnabled: true
-                        onClicked: (m) => { grid.forceActiveFocus(); win.select(cell.filePath, m.modifiers & Qt.ControlModifier); grid.currentIndex = cell.index }
+                        id: dm; anchors.fill: parent; anchors.margins: 4; hoverEnabled: true
+                        onClicked: (m) => {
+                            grid.forceActiveFocus()
+                            if (pick.multiple && m.modifiers & Qt.ShiftModifier) win.setSelection(Selection.range(model, win.anchorPath, cell.index, m.modifiers & Qt.ControlModifier ? win.selected : {}))
+                            else win.select(cell.filePath, m.modifiers & Qt.ControlModifier)
+                            grid.currentIndex = cell.index
+                        }
                         onDoubleClicked: { if (cell.fileIsDir) win.go(cell.filePath); else { win.select(cell.filePath, false); win.accept() } }
                     }
                 }

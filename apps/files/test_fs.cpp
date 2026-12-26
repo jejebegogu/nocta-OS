@@ -29,7 +29,10 @@ class FsTest : public QObject {
     }
 private slots:
     // Absichtlich ohne angelegtes XDG_DATA_HOME: Fs::trash muss den Papierkorb selbst anlegen
-    void initTestCase() { qputenv("XDG_DATA_HOME", (tmp.path() + "/data").toUtf8()); }
+    void initTestCase() {
+        qputenv("XDG_DATA_HOME", (tmp.path() + "/data").toUtf8());
+        qputenv("XDG_CONFIG_HOME", (tmp.path() + "/config").toUtf8());
+    }
     void newFolderGetsFreeNames() {
         const QString d = tmp.path();
         QCOMPARE(fs.makeFolder(d), d + "/Neuer Ordner");
@@ -156,6 +159,43 @@ private slots:
         QVERIFY(!Transfer::moves(Qt::NoModifier, {d + "/fehlt"}, d + "/ziel"));
         QVERIFY(!Transfer::moves(Qt::NoModifier, {"/proc/version"}, d + "/ziel"));
         QVERIFY(Transfer::moves(Qt::ShiftModifier, {"/proc/version"}, d + "/ziel"));
+    }
+    QStringList pinned() {
+        QStringList out;
+        for (const QVariant &v : fs.pins()) out << v.toMap()["name"].toString();
+        return out;
+    }
+    void pinsAreGtkBookmarks() {
+        const QString d = tmp.path() + "/pins", file = tmp.path() + "/config/gtk-3.0/bookmarks";
+        for (const char *n : {"/Größe 1", "/b/tief", "/c"}) QDir().mkpath(d + n);
+        touch(d + "/datei");
+        QCOMPARE(pinned(), QStringList());
+        QCOMPARE(fs.pinnable({d + "/c", d + "/datei", d + "/fehlt", QDir::homePath(), "/"}), QStringList(d + "/c"));
+        QVERIFY(fs.pin({d + "/Größe 1", d + "/b/tief"})); // legt Ordner und Datei an
+        QCOMPARE(pinned(), QStringList({"Größe 1", "tief"}));
+        QCOMPARE(fs.pinnable({d + "/b/tief"}), QStringList());
+        // Von GTK-Programmen: eigener Name, Server, gerade nicht vorhandener Ordner
+        QFile f(file); QVERIFY(f.open(QIODevice::Append));
+        f.write("file://" + d.toUtf8() + "/c Mein C\nsftp://server/x Server\nfile:///media/weg/Stick\n"); f.close();
+        QCOMPARE(pinned(), QStringList({"Größe 1", "tief", "Mein C"}));
+        // Umsortieren behält Namen und fremde Zeilen
+        QVERIFY(fs.pin({d + "/c"}, d + "/Größe 1"));
+        QCOMPARE(pinned(), QStringList({"Mein C", "Größe 1", "tief"}));
+        QVERIFY(fs.pin({d + "/c"}));
+        QCOMPARE(pinned(), QStringList({"Größe 1", "tief", "Mein C"}));
+        // Umbenennen und Verschieben nehmen das Angeheftete mit, auch von weiter oben
+        QCOMPARE(fs.rename(d + "/c", "c2"), d + "/c2");
+        Copier mover;
+        QSignalSpy movedThere(&mover, &Copier::finished);
+        mover.start({d + "/b"}, d + "/c2", true);
+        QTRY_COMPARE(movedThere.size(), 1);
+        QCOMPARE(fs.pins()[1].toMap()["path"].toString(), d + "/c2/b/tief");
+        QCOMPARE(pinned(), QStringList({"Größe 1", "tief", "Mein C"}));
+        QVERIFY(fs.unpin({d + "/Größe 1", d + "/c2"}));
+        QCOMPARE(pinned(), QStringList("tief"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray left = f.readAll();
+        QVERIFY(left.contains("sftp://server/x Server\n") && left.contains("file:///media/weg/Stick\n"));
     }
     void kindsAndSizes() {
         const QString d = tmp.path();

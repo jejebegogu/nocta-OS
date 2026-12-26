@@ -582,6 +582,15 @@ der Dateimanager nicht an. Ältere Flatpak-Apps ohne Dateiportal sehen nur Datei
 Windows-Programme nehmen noch nichts an (KI-PE-023). X11-Fenster, die Ablegen nur in Unterfenstern melden
 (sehr alte Toolkits), werden nicht erkannt.
 
+## KI-FILES-005 · Mehrere Dateien auswählen: Grenzen (D-163)
+Auf echter Hardware nicht geprüft. Mit dem Finger gibt es keinen Rahmen (Wischen blättert). Auf dem Schreibtisch gibt es
+nichts auszuwählen: Nocta zeigt dort keine Dateien aus dem Ordner „Schreibtisch“ an, nur Widgets.
+
+## KI-FILES-007 · Angeheftete Ordner: Grenzen (D-164)
+Auf echter Hardware nicht geprüft. Außerhalb von Dateien umbenannte oder verschobene Ordner verschwinden aus der
+Seitenleiste. Mit dem Finger geht Anheften und Lösen nur übers Menü (lange drücken), Umsortieren nur mit der Maus.
+Feste Orte lassen sich weder ausblenden noch umsortieren.
+
 ## KI-APPS-003 · Aufgabenverwaltung: erster Umfang
 Prozesse werden nicht nach Apps gruppiert und haben keine App-Icons; keine Datenträger-, Netz- oder
 GPU-Last; keine Prozessdetails (Befehlszeile, offene Dateien), kein Ändern der Priorität. Prozesse
@@ -1014,7 +1023,7 @@ Den Bildschirm schaltet Nocta beim Zuklappen selbst aus (D-159), geprüft headle
 Rechner am Gerät nicht in Bereitschaft geht, obwohl logind so eingestellt ist, ist offen. Der Abschnitt „Deckel und
 Bereitschaft“ im Fehlerbericht (Einstellungen → System) soll es zeigen. Beim Aufwachen wird nicht gesperrt.
 
-## KI-FILES-008 · Kopieren und Laufwerke im Hintergrund: Grenzen (2026-12-25)
+## KI-FILES-010 · Kopieren und Laufwerke im Hintergrund: Grenzen (2026-12-25)
 - Geprüft mit nachgestelltem `udisksctl` und headless, nicht mit echtem Stick, echter Windows-Platte oder polkitd.
 - Solange kopiert wird, lässt sich das Fenster nicht schließen (erst abbrechen). Abmelden mitten im Kopieren kann eine
   halbe Datei am Ziel zurücklassen.
