@@ -2601,7 +2601,7 @@ extern "win64" fn DestroyWindow(hwnd: usize) -> i32 {
     destroy(hwnd) as i32
 }
 extern "win64" fn IsWindow(hwnd: usize) -> i32 {
-    is_window(hwnd) as i32
+    (hwnd == DESKTOP || is_window(hwnd)) as i32
 }
 extern "win64" fn IsWindowVisible(hwnd: usize) -> i32 {
     ui(|u| u.wnds.get(&hwnd).map(|w| w.visible)).or_else(|| ipc::state(hwnd).map(|s| s.visible)).unwrap_or(false) as i32
@@ -3077,7 +3077,9 @@ extern "win64" fn EnableWindow(hwnd: usize, en: i32) -> i32 {
     }
 }
 extern "win64" fn IsWindowEnabled(hwnd: usize) -> i32 {
-    ui(|u| u.wnds.get(&hwnd).is_some_and(|w| w.style & controls_ws_disabled() == 0)) as i32
+    ui(|u| u.wnds.get(&hwnd).map(|w| w.style))
+        .or_else(|| ipc::state(hwnd).map(|s| s.style))
+        .is_some_and(|style| style & controls_ws_disabled() == 0) as i32
 }
 
 // ---- Ungültige Bereiche und Malen ----------------------------------------------------------------
@@ -3342,8 +3344,10 @@ extern "win64" fn GetAsyncKeyState(vk: i32) -> i16 {
 extern "win64" fn MessageBeep(_t: u32) -> i32 {
     1
 }
+/// Das Fenster hinter allen anderen
+const DESKTOP: usize = 0x10000;
 extern "win64" fn GetDesktopWindow() -> usize {
-    0x10000
+    DESKTOP
 }
 extern "win64" fn GetDoubleClickTime() -> u32 {
     500

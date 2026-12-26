@@ -3445,12 +3445,12 @@ fn winhttp_requests() {
     let out = run_net(&exe, &["hintergrund", &port], None, None);
     assert_eq!(
         out,
-        "los 1\n\
-             verbinde 127.0.0.1 10\n\
+        "verbinde 127.0.0.1 10\n\
              sende eins\n\
              gesendet 5 Paket, Antwort 1\n\
              Kopf 200\n\
              fertig [POST /echo HTTP/1.1|User-Agent=Netz/1|Paket]\n\
+             los 1\n\
              zu ja\n\
              sende zwei\n\
              gesendet 0 -, Antwort 1\n\
@@ -3548,8 +3548,8 @@ fn wininet_requests() {
     let out = run_net(&exe, &["hintergrund", &port], None, None);
     assert_eq!(
         out,
-        "offen 0 997\n\
-             weiter /echo?da=1\n\
+        "weiter /echo?da=1\n\
+             offen 0 997\n\
              Handle 1 0\n\
              fertig [GET /echo?da=1 HTTP/1.1|User-Agent=Internet/1|Accept=*/*|Cookie=keks=krumm|]\n\
              Ende 7\n\

@@ -239,8 +239,22 @@ pub(super) struct State {
     pub title: String,
 }
 
-/// Eigenschaften eines fremden Fensters; None bei eigenen und verschwundenen
+/// Eigenschaften eines fremden Fensters; None bei eigenen und verschwundenen. Der Schreibtisch gehört keinem Programm,
+/// ist aber ein gültiges Fenster: so groß wie der Hauptbildschirm, sichtbar, Klasse „#32769“.
 pub(super) fn state(hwnd: usize) -> Option<State> {
+    if hwnd == super::DESKTOP {
+        let (w, h) = super::screen_size();
+        return Some(State {
+            client: (w, h),
+            outer: (0, 0, w, h),
+            visible: true,
+            style: 0x9600_0000, // WS_POPUP | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN
+            exstyle: 0,
+            parent: 0,
+            class: "#32769".into(),
+            title: String::new(),
+        });
+    }
     let n = foreign_slot(hwnd)?;
     let r = call(n, W::default().u8(STATE).u64(hwnd as u64).0, Some(Duration::from_secs(2)))?;
     let mut rd = R(&r);
