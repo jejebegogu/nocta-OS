@@ -582,10 +582,10 @@ der Dateimanager nicht an. Ältere Flatpak-Apps ohne Dateiportal sehen nur Datei
 Windows-Programme nehmen noch nichts an (KI-PE-023). X11-Fenster, die Ablegen nur in Unterfenstern melden
 (sehr alte Toolkits), werden nicht erkannt.
 
-## KI-FILES-005 · Mehrere Dateien auswählen: Grenzen (D-163)
+## KI-FILES-005 · Mehrere Dateien auswählen: Grenzen (D-168)
 Auf echter Hardware nicht geprüft. Mit dem Finger gibt es keinen Rahmen (Wischen blättert).
 
-## KI-FILES-008 · Dateien auf dem Desktop: erster Umfang (D-167)
+## KI-FILES-009 · Dateien auf dem Desktop: erster Umfang (D-169)
 Auf echter Hardware nicht geprüft. Die Symbole liegen nur auf dem Hauptbildschirm; auf den anderen lassen sich Dateien
 ablegen, aber kein Rahmen ziehen. Keine Vorschaubilder und keine Sortierung per Menü. Die Art einer Datei folgt der
 Endung, nicht dem Inhalt. In den Papierkorb geht nur, was auf dem Laufwerk des persönlichen Ordners liegt. Beim

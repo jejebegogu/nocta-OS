@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Dateien ziehen, ablegen, kopieren und einfügen (D-138): der echte Dateimanager gegen GTK-Programme,
-nativ und über Xwayland, im headless-Compositor. Dazu mehrere Dateien auswählen (D-163) und Ordner anheften (D-164). Zeiger und Tasten kommen über IPC wie von echten Geräten.
+nativ und über Xwayland, im headless-Compositor. Dazu mehrere Dateien auswählen (D-168) und Ordner anheften (D-164). Zeiger und Tasten kommen über IPC wie von echten Geräten.
 
   tests/system/test_dnd.py [--bin target/debug] [--files build/files/nocta-files] [--shots DIR] [NAME …]
 
@@ -600,7 +600,7 @@ def dateiauswahl_einzeln(s):
 
 
 class Desk:
-    """Dateien auf dem Desktop (D-167): Raster ab (12, Leiste) in Zellen von 104 × 112"""
+    """Dateien auf dem Desktop (D-169): Raster ab (12, Leiste) in Zellen von 104 × 112"""
 
     def __init__(self, s, *files, folders=("Ordner",)):
         self.s, self.dir = s, s.home / "Schreibtisch"

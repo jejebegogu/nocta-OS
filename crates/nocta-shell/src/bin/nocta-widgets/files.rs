@@ -1,4 +1,4 @@
-//! Dateien auf dem Desktop (D-167): eine Fläche über dem Hauptbildschirm (Namensraum `nocta-files`,
+//! Dateien auf dem Desktop (D-169): eine Fläche über dem Hauptbildschirm (Namensraum `nocta-files`,
 //! Ebene „Background“, ohne Glas) mit den Symbolen aus dem Ordner „Schreibtisch“. Es gibt sie nur,
 //! wenn etwas anzuzeigen ist. Neu gezeichnet wird immer nur der Ausschnitt, der sich ändert.
 
