@@ -127,6 +127,57 @@ static void xml(void) {
     IStream_Release(s);
 }
 
+// Schreiben: Namensräume, Sonderzeichen, einen gelesenen Knoten übernehmen, UTF-16
+static void xml_write(void) {
+    HRESULT(WINAPI *create)(REFIID, void **, IMalloc *) = proc("xmllite.dll", "CreateXmlWriter");
+    HRESULT(WINAPI *create_reader)(REFIID, void **, IMalloc *) = proc("xmllite.dll", "CreateXmlReader");
+    HRESULT(WINAPI *output)(IUnknown *, IMalloc *, LPCWSTR, IUnknown **) = proc("xmllite.dll", "CreateXmlWriterOutputWithEncodingName");
+    IStream *s, *in = SHCreateMemStream((const BYTE *)"<r><n k='1'>a<m/></n><o/></r>", 29);
+    IXmlWriter *w = NULL;
+    IXmlReader *r = NULL;
+    IUnknown *wide = NULL;
+    HGLOBAL mem;
+    LONG_PTR compact = 7;
+    XmlNodeType t;
+    CreateStreamOnHGlobal(NULL, TRUE, &s);
+    HRESULT h = create(&IID_IXmlWriter, (void **)&w, NULL);
+    printf("schreiben=%lx", h);
+    printf(" %lx", IXmlWriter_WriteString(w, L"x"));
+    printf(" %lx", IXmlWriter_SetOutput(w, (IUnknown *)s));
+    IXmlWriter_GetProperty(w, 5 /* XmlWriterProperty_CompactEmptyElement, fehlt bei mingw */, &compact);
+    IXmlWriter_WriteStartDocument(w, XmlStandalone_Omit);
+    IXmlWriter_WriteStartElement(w, NULL, L"a", L"u");
+    printf(" %lx", IXmlWriter_WriteAttributeString(w, L"p", L"x", L"v", L"<\"\u00fc\""));
+    printf(" %lx", IXmlWriter_WriteAttributeString(w, L"p", L"x", L"v", L""));
+    IXmlWriter_WriteElementString(w, NULL, L"b", NULL, L"1 & 2");
+    create_reader(&IID_IXmlReader, (void **)&r, NULL);
+    IXmlReader_SetInput(r, (IUnknown *)in);
+    IXmlReader_Read(r, &t);
+    IXmlReader_Read(r, &t);
+    printf(" %lx", IXmlWriter_WriteNode(w, r, FALSE));
+    const wchar_t *name;
+    IXmlReader_GetLocalName(r, &name, NULL);
+    printf(" %lx danach=%ls %d\n", IXmlWriter_WriteEndDocument(w), name, (int)compact);
+    IXmlWriter_Flush(w);
+    GetHGlobalFromStream(s, &mem);
+    STATSTG st;
+    IStream_Stat(s, &st, STATFLAG_NONAME);
+    printf("[%.*s]\n", (int)st.cbSize.QuadPart, (char *)GlobalLock(mem));
+    IStream_Release(s);
+    CreateStreamOnHGlobal(NULL, TRUE, &s);
+    output((IUnknown *)s, NULL, L"utf-16", &wide);
+    IXmlWriter_SetOutput(w, wide);
+    IUnknown_Release(wide);
+    IXmlWriter_WriteStartElement(w, NULL, L"z", NULL);
+    ULONG left = IXmlWriter_Release(w); // schließt das Element und schreibt den Rest
+    GetHGlobalFromStream(s, &mem);
+    IStream_Stat(s, &st, STATFLAG_NONAME);
+    unsigned short *u = GlobalLock(mem);
+    printf("utf16=%x %.*ls", u[0], (int)st.cbSize.QuadPart / 2 - 1, (wchar_t *)u + 1);
+    printf(" frei=%lu %lu %lu\n", left, IXmlReader_Release(r), IStream_Release(s));
+    IStream_Release(in);
+}
+
 static void misc(void) {
     MEMORY_BASIC_INFORMATION m;
     char *at = 0;
@@ -156,6 +207,22 @@ static void misc(void) {
     size_t(__cdecl * len)(const char *) = proc("ucrtbase.dll", "_o_strlen");
     void *(__cdecl * get)(size_t) = proc("api-ms-win-crt-private-l1-1-0.dll", "_o_malloc");
     printf("laufzeit=%d %d\n", len ? (int)len("sechs!") : -1, get && get(16) != NULL);
+
+    ACCEL keys[2] = {{FVIRTKEY | FCONTROL, 'S', 7}, {FALT, 'x', 8}}, copy[2] = {0};
+    HACCEL table = CreateAcceleratorTableW(keys, 2);
+    HWND wnd = CreateWindowW(L"STATIC", L"", WS_POPUP, 0, 0, 10, 10, NULL, NULL, NULL, NULL);
+    POINT anchor = {100, 100};
+    SIZE extent = {50, 20};
+    RECT avoid = {100, 90, 120, 110}, place = {0};
+    int count = CopyAcceleratorTableW(table, NULL, 0);
+    int copied = CopyAcceleratorTableW(table, copy, 1);
+    printf("fenster=%d %d %d %d", IsGUIThread(FALSE), count, copied, copy[0].fVirt == keys[0].fVirt && copy[0].key == 'S' && copy[0].cmd == 7 && !copy[1].cmd);
+    ok = CalculatePopupWindowPosition(&anchor, &extent, TPM_VERTICAL, &avoid, &place);
+    printf(" %d %ld,%ld,%ld,%ld", ok, place.left, place.top, place.right, place.bottom);
+    ok = ShowWindowAsync(wnd, SW_SHOWNA);
+    printf(" %d %d\n", ok, ShowWindowAsync((HWND)4711, SW_SHOWNA));
+    DestroyWindow(wnd);
+    DestroyAcceleratorTable(table);
 
     void *(__cdecl * locale)(int, const char *) = proc("ucrtbase.dll", "_create_locale");
     int(__cdecl * same)(const wchar_t *, const wchar_t *, void *) = proc("ucrtbase.dll", "_wcsicmp_l");
@@ -318,6 +385,7 @@ int main(void) {
     context();
     names();
     xml();
+    xml_write();
     misc();
     builtin();
     return 0;

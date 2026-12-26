@@ -2352,7 +2352,10 @@ fn modern_runtime() {
         kontext=0 122 1 1 Modern.exe.MANIFEST 1\nbaugruppe=1 1 Modern.exe.MANIFEST\n\
         idn=23 xn--mnchen-3ya.example groesse=23 zurueck=16 1 falsch=0 123\nnormal=2 fc 1 0\n\
         xml=0 0 0 17:xml:0:0 1:a:0:0[1&2] 8::1:1 1:b:0:1 3::2:2 15:b:0:1 15:a:0:0 ende=1\nfrei=0 0\nkaputt=2 c00cee3b\n\
-        speicher=1 87\nwecker=1 0\nlaufzeit=6 1\nschema=1 1 0 2.5\nmehrfach=80012 1 80004002 1\nname=1 0\nsandkasten=1 0 paket=15700\n\
+        schreiben=0 8000ffff 0 0 c00cef04 0 0 danach=o 1\n\
+        [<?xml version=\"1.0\" encoding=\"UTF-8\"?><a xmlns=\"u\" xmlns:p=\"v\" p:x=\"&lt;&quot;ü&quot;\"><b>1 &amp; 2</b><n k=\"1\">a<m /></n></a>]\n\
+        utf16=feff <z /> frei=0 0 0\n\
+        speicher=1 87\nwecker=1 0\nlaufzeit=6 1\nfenster=1 2 1 1 1 100,110,150,130 0 0\nschema=1 1 0 2.5\nmehrfach=80012 1 80004002 1\nname=1 0\nsandkasten=1 0 paket=15700\n\
         wert=0 0 4 1 -300 -300 8002000a 7 0 -300 80004002\nname=Windows.Foundation.IReference`1<Int32> 3 1 0\n\
         komma=2 2.75 text=0 1 80028ca0 guid=0 1 feld=80004001 1\nschlange=0 0 1 nullzeichen=0 1\n\
          pakete=0 0 0 0 ende=8000000b einzeln=0 1 entfernen=80073cf1\n\
@@ -3722,6 +3725,132 @@ fn local_tls(name: &str) -> (PathBuf, TlsServer) {
     std::fs::write(d.join("daten"), "gut verpackt").unwrap();
     let s = TlsServer::start(&d, "eigen", "-WWW");
     (d, s)
+}
+
+/// SOAP-Dienst für `seife.c`; schreibt mit, was ankam
+fn soap_server() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use std::io::Read;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = log.clone();
+    let answer = move |s: std::net::TcpStream| {
+        let mut r = std::io::BufReader::new(s.try_clone().unwrap());
+        let mut w = s;
+        loop {
+            let (mut head, mut length) = (String::new(), 0);
+            while !head.ends_with("\r\n\r\n") {
+                let at = head.len();
+                if r.read_line(&mut head).unwrap_or(0) == 0 {
+                    return;
+                }
+                if let Some(v) = head[at..].to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = v.trim().parse().unwrap();
+                }
+            }
+            let mut body = vec![0; length];
+            r.read_exact(&mut body).unwrap();
+            let body = String::from_utf8(body).unwrap();
+            let wanted = |l: &&str| ["content-type", "soapaction", "x-extra"].iter().any(|n| l.to_ascii_lowercase().starts_with(n));
+            let mut lines = head.lines();
+            let first = lines.next().unwrap().to_string();
+            seen.lock().unwrap().push([&[&first[..]], &lines.filter(wanted).collect::<Vec<_>>()[..], &[&body[..]]].concat().join("\n"));
+            let number = |n: &str| -> i32 {
+                let at = body.find(&format!("<{n}>")).expect("Zahl fehlt") + n.len() + 2;
+                body[at..].split('<').next().unwrap().parse().unwrap()
+            };
+            let new = body.contains("http://www.w3.org/2003/05/soap-envelope");
+            let (soap, kind) = match new {
+                true => ("http://www.w3.org/2003/05/soap-envelope", "application/soap+xml; charset=utf-8"),
+                false => ("http://schemas.xmlsoap.org/soap/envelope/", "text/xml"),
+            };
+            let envelope =
+                |inner: String| format!("<?xml version=\"1.0\"?>\n<S:Envelope xmlns:S='{soap}'>\n <S:Body>{inner}</S:Body>\n</S:Envelope>");
+            let (status, kind, text) = match first.split(' ').nth(1).unwrap() {
+                "/rechner" => {
+                    let (a, b) = (number("a"), number("b"));
+                    let inner = format!(
+                        "<l:SummeAntwort xmlns:l='urn:laden'>\n<l:ergebnis> {} </l:ergebnis><l:teile><l:teil>{a}</l:teil><l:teil>{b}</l:teil></l:teile></l:SummeAntwort>",
+                        a + b
+                    );
+                    ("200 OK", kind, envelope(inner))
+                }
+                "/fehler" => {
+                    let inner = "<S:Fault><faultcode>S:Client</faultcode><faultstring>Das geht so nicht</faultstring><detail><Grund xmlns='urn:laden'>zu wenig Seife</Grund></detail></S:Fault>";
+                    ("500 Internal Server Error", kind, envelope(inner.into()))
+                }
+                "/verboten" => ("401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"x\"", "text/plain", "wer da".into()),
+                "/haengt" => {
+                    // Wartet, bis der Anrufer auflegt
+                    let _ = r.read(&mut [0]);
+                    return;
+                }
+                _ => ("404 Not Found", "text/plain", "gibt es nicht".into()),
+            };
+            let _ = write!(w, "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\r\n{text}", text.len());
+        }
+    };
+    std::thread::spawn(move || {
+        for s in listener.incoming().flatten() {
+            let answer = answer.clone();
+            std::thread::spawn(move || answer(s));
+        }
+    });
+    (port, log)
+}
+
+/// Windows Web Services: Strukturen als XML, SOAP-Dienst aufrufen, Fehler, Abbruch, einfaches HTTP
+#[test]
+fn web_services_soap() {
+    let Some(exe) = build("seife", "seife", &[]) else { return };
+    let (port, log) = soap_server();
+    let out = run_net(&exe, &[&port.to_string()], None, None);
+    let lines: Vec<&str> = out.lines().filter(|l| !l.ends_with(": 00000000")).collect();
+    let want = [
+        r#"<Bestellung nr="7" xmlns="urn:laden"><Name>Jürgen &amp; Co</Name><Preis>2.5</Preis><Waren><Ware>Äpfel</Ware><Ware>&lt;Nuß&gt;</Ware></Waren><Roh>YWJjZA==</Roh><bezahlt>true</bezahlt></Bestellung>"#,
+        "7 1 2.5 2 1 1 Notiz 0 Roh 4 abcd 1",
+        "falsche Zahl: 803d0000 ['x' is not a valid value of this type.]",
+        "42 aus 2: 30 12",
+        "Hintergrund 003d0000",
+        "Rueckruf 00000000 1 da",
+        "3",
+        "zu: 803d0003 [The service proxy is not open.]",
+        "1",
+        "Fehler 803d0013",
+        "Grund 00000000 zu wenig Seife",
+        "Text: 00000000 [The server returned a fault: Das geht so nicht]",
+        "verboten: 803d001c [The server returned HTTP status code '401' with text 'Unauthorized'.]",
+        "haengt 003d0000",
+        "Rueckruf 803d0004 1 Abbruch",
+        "abbrechen 00000000",
+        "abgebrochen: 803d0004 [The operation was aborted.]",
+        "404 text/plain [gibt es nicht]",
+        "Zustand 5",
+        "Schluss",
+    ];
+    assert_eq!(lines, want, "{out}");
+    let log = log.lock().unwrap();
+    let old = |path: &str, a: i32, b: i32| {
+        format!(
+            "POST /{path} HTTP/1.1\nContent-Type: text/xml; charset=utf-8\nSOAPAction: \"urn:laden/Summe\"\n\
+             <s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body><Summe xmlns=\"urn:laden\"><a>{a}</a><b>{b}</b></Summe></s:Body></s:Envelope>"
+        )
+    };
+    assert_eq!(log[0], old("rechner", 30, 12));
+    assert_eq!(log[1], old("rechner", 1, 2));
+    // SOAP 1.2 mit WS-Addressing; nur die Kennung der Nachricht ist jedes Mal anders
+    let (head, id) = log[2].split_once("urn:uuid:").expect("MessageID");
+    assert_eq!(
+        format!("{head}{}", &id[36..]),
+        format!(
+            "POST /rechner HTTP/1.1\nContent-Type: application/soap+xml; charset=utf-8; action=\"urn:laden/Summe\"\n\
+             <s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header>\
+             <a:MessageID></a:MessageID><a:Action s:mustUnderstand=\"1\">urn:laden/Summe</a:Action>\
+             <a:To s:mustUnderstand=\"1\">http://127.0.0.1:{port}/rechner</a:To></s:Header>\
+             <s:Body><Summe xmlns=\"urn:laden\"><a>-5</a><b>6</b></Summe></s:Body></s:Envelope>"
+        )
+    );
+    assert_eq!(log[6], "GET /roh HTTP/1.1\nX-Extra: eins\n");
 }
 
 #[test]

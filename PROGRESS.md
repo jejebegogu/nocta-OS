@@ -1207,3 +1207,17 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Dazu rund 60 kleinere Funktionen: Formate aufzählen, Text suchen, Bindungskontext, Warten in COM, Netzlaufwerke (Auskunft:
   keine, KI-PE-089) und WebDAV-Adressen (Test `formats_and_text_search`).
 - Eine Registry, mit der mehrere Programme gleichzeitig beginnen, verliert nichts mehr (Nachtrag zu D-179).
+
+### OneNote spricht mit Microsofts Servern (2026-12-26)
+- Sobald OneNote ins Netz kam, stürzte es ab, weil `webservices.dll` fehlte. Die Bibliothek ist jetzt gebaut: XML lesen und
+  schreiben, Daten eines Programms in XML und zurück, SOAP-Dienste aufrufen, auch im Hintergrund (KI-PE-090). Nachweis: Test
+  `web_services_soap` gegen einen kleinen Server in 64 und 32 Bit, Unit-Tests in `webservices/tests.rs`.
+- Beendet sich ein Programm wegen einer C++-Ausnahme, die niemand fangen darf, steht im Protokoll jetzt, welche es war.
+- Der XML-Schreiber von Windows (IXmlWriter), den OneNote nachlädt, ist gebaut. Nachweis: Test `modern_runtime` in 64 und
+  32 Bit, Unit-Tests in `xmllite/writer.rs`. Dazu kommen vier Fensterfunktionen (IsGUIThread, ShowWindowAsync,
+  CopyAcceleratorTable, CalculatePopupWindowPosition), geprüft im selben Test.
+- „Sign in“ erreicht jetzt den nächsten Schritt: OneNote legt ein Fenster mit der eingebetteten Browser-Komponente
+  (WebBrowser, Internet Explorer) an, und die fehlt in Nocta. „Sticky Notes“ beendet OneNote (KI-PE-075).
+- Zur Fehlersuche: `NOCTA_PE_CALLTRACE=ring` merkt sich je Thread nur die letzten 600 Aufrufe und gibt sie aus, wenn ein
+  Programm sich abbricht. Ausnahmen erscheinen sofort mit Aufrufkette. Der volle Mitschnitt bremst OneNote so, dass sich
+  Fehler verschieben; der Ring tut das kaum.

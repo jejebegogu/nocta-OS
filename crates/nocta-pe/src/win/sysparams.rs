@@ -271,6 +271,52 @@ unsafe extern "win64" fn MonitorFromRect(r: *const i32, flags: u32) -> usize {
     }
     monitor_at([0, 1, 2, 3].map(|k| r.add(k).read_unaligned()), flags)
 }
+/// Platz für ein Fenster der Größe `size` am Punkt `at`: ganz auf dem Bildschirm und, wenn es geht, neben `avoid`
+fn popup_place(at: [i32; 2], size: [i32; 2], flags: u32, avoid: Option<[i32; 4]>, screen: [i32; 4]) -> [i32; 4] {
+    const VERTICAL: u32 = 0x40;
+    // TPM_CENTERALIGN, TPM_RIGHTALIGN, TPM_VCENTERALIGN, TPM_BOTTOMALIGN
+    let shift = |n: i32, center: u32, far: u32| match flags {
+        f if f & center != 0 => n / 2,
+        f if f & far != 0 => n,
+        _ => 0,
+    };
+    let fit = |v: i32, axis: usize| v.min(screen[axis + 2] - size[axis]).max(screen[axis]);
+    let mut p = [fit(at[0] - shift(size[0], 4, 8), 0), fit(at[1] - shift(size[1], 0x10, 0x20), 1)];
+    let Some(a) = avoid else { return [p[0], p[1], p[0] + size[0], p[1] + size[1]] };
+    let hits = |p: [i32; 2]| p[0] < a[2] && p[0] + size[0] > a[0] && p[1] < a[3] && p[1] + size[1] > a[1];
+    if hits(p) {
+        // TPM_VERTICAL: zuerst über oder unter das Rechteck, sonst zuerst links oder rechts daneben
+        let axes = if flags & VERTICAL != 0 { [1, 0] } else { [0, 1] };
+        for axis in axes {
+            let (before, after) = (a[axis] - size[axis], a[axis + 2]);
+            let first = if p[axis] - before < after - p[axis] { [before, after] } else { [after, before] };
+            if let Some(v) = first.into_iter().find(|v| fit(*v, axis) == *v) {
+                p[axis] = v;
+                break;
+            }
+        }
+    }
+    [p[0], p[1], p[0] + size[0], p[1] + size[1]]
+}
+unsafe extern "win64" fn CalculatePopupWindowPosition(
+    at: *const i32,
+    size: *const i32,
+    flags: u32,
+    avoid: *const i32,
+    out: *mut u8,
+) -> Bool {
+    if at.is_null() || size.is_null() || out.is_null() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    let two = |p: *const i32| [p.read_unaligned(), p.add(1).read_unaligned()];
+    let (at, size) = (two(at), two(size));
+    let avoid = (!avoid.is_null()).then(|| [0, 1, 2, 3].map(|k| avoid.add(k).read_unaligned()));
+    let i = monitor_at([at[0], at[1], at[0].saturating_add(1), at[1].saturating_add(1)], 2) - HMONITOR;
+    let Some(screen) = screen_rects().get(i).copied() else { return FALSE };
+    put_rect(out, popup_place(at, size, flags, avoid, screen));
+    TRUE
+}
 /// MONITORINFO (40 Byte) bzw. MONITORINFOEXW (104 Byte, mit Gerätename)
 unsafe fn monitor_info(h: usize, mi: *mut u8, wide: bool) -> Bool {
     let i = h.wrapping_sub(HMONITOR);
@@ -309,6 +355,7 @@ pub fn exports() -> super::ExportTable {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
+        CalculatePopupWindowPosition,
         SystemParametersInfoW,
         SystemParametersInfoA,
         EnumDisplayMonitors,
@@ -318,4 +365,25 @@ pub fn exports() -> super::ExportTable {
         GetMonitorInfoW,
         GetMonitorInfoA,
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn popups_stay_on_screen_and_beside_their_owner() {
+        let place = |at, flags, avoid| popup_place(at, [100, 50], flags, avoid, [0, 0, 1000, 500]);
+        assert_eq!(place([10, 10], 0, None), [10, 10, 110, 60]);
+        assert_eq!(place([200, 100], 4 | 0x20, None), [150, 50, 250, 100]);
+        assert_eq!(place([990, 490], 0, None), [900, 450, 1000, 500]);
+        // Schaltfläche am unteren Rand: Das Fenster klappt nach oben auf
+        let button = [300, 460, 400, 480];
+        assert_eq!(place([300, 480], 0x40, Some(button)), [300, 410, 400, 460]);
+        // Links und rechts gleich weit: wie bei Menüs nach rechts; ohne Platz dort nach links
+        assert_eq!(place([300, 480], 0, Some(button)), [400, 450, 500, 500]);
+        assert_eq!(place([850, 480], 0, Some([850, 460, 950, 480])), [750, 450, 850, 500]);
+        // Größer als der Bildschirm: links oben beginnen
+        assert_eq!(popup_place([5, 5], [2000, 50], 0, None, [0, 0, 1000, 500])[0], 0);
+    }
 }

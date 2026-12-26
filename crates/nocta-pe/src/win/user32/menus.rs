@@ -1267,6 +1267,24 @@ unsafe extern "win64" fn CreateAcceleratorTableA(p: usize, n: i32) -> usize {
 unsafe extern "win64" fn CreateAcceleratorTableW(p: usize, n: i32) -> usize {
     CreateAcceleratorTableA(p, n)
 }
+/// Einträge in den Platz des Programms kopieren; ohne Platz die Zahl der Einträge
+unsafe extern "win64" fn CopyAcceleratorTableW(h: usize, out: usize, n: i32) -> i32 {
+    let Some(list) = ACCELS.lock().unwrap().iter().find(|e| e.0 == h).map(|e| e.1.clone()) else { return 0 };
+    if out == 0 {
+        return list.len() as i32;
+    }
+    let count = list.len().min(n.max(0) as usize);
+    for (i, a) in list[..count].iter().enumerate() {
+        let entry = (a.flags as u16).to_le_bytes().into_iter().chain(a.key.to_le_bytes()).chain(a.cmd.to_le_bytes());
+        for (k, b) in entry.enumerate() {
+            ((out + i * 6 + k) as *mut u8).write(b);
+        }
+    }
+    count as i32
+}
+unsafe extern "win64" fn CopyAcceleratorTableA(h: usize, out: usize, n: i32) -> i32 {
+    CopyAcceleratorTableW(h, out, n)
+}
 extern "win64" fn DestroyAcceleratorTable(h: usize) -> i32 {
     let mut a = ACCELS.lock().unwrap();
     let n = a.len();
@@ -1398,6 +1416,8 @@ pub(super) fn exports() -> ExportTable {
         LoadAcceleratorsW,
         CreateAcceleratorTableA,
         CreateAcceleratorTableW,
+        CopyAcceleratorTableA,
+        CopyAcceleratorTableW,
         DestroyAcceleratorTable,
         TranslateAcceleratorA,
         TranslateAcceleratorW,

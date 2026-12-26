@@ -216,6 +216,10 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016).
+- **KI-PE-090** · SOAP-Dienste (webservices.dll, seit 2026-12-26): nur als Aufrufer über HTTP und HTTPS. Eigene Dienste
+  anbieten, TCP, Named Pipes, binäres XML, Kerberos/NTLM, Client-Zertifikate, WS-Security in der Nachricht und das Laden
+  einer WSDL (WsReadMetadata) fehlen und melden WS_E_NOT_SUPPORTED, soweit es die Funktion gibt. Anmeldung am Server geht mit
+  Name und Passwort („Basic“). Fehlertexte sind englisch, unabhängig von der Sprache.
 - **KI-PE-089** · Netzlaufwerke (mpr.dll, seit 2026-12-26): Nocta verbindet keine Freigaben mit einem Laufwerksbuchstaben und
   kennt keine Netzwerkumgebung. Aufzählungen sind leer, Verbinden meldet, dass kein Netz den Pfad kennt. Freigaben, die
   Linux eingehängt hat, erreichen Programme über Laufwerk Z:.
@@ -277,13 +281,15 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Farbprofile, Metadateien, Druck und das Verknüpfen und Vergleichen von
   Geometrien. Schrift nur grau geglättet, nicht mit
   Farbkanten. Direct3D 11 und 12 fehlen ganz.
-- **KI-PE-076** · XML-Leser (xmllite, seit 2026-12-25): Schreiben (IXmlWriter) fehlt. Der Leser zerlegt den ganzen Strom
-  auf einmal, kennt keine Entitäten aus einem Dokumenttyp, keinen eigenen Auflöser (IXmlResolver) und fünf Kodierungen.
+- **KI-PE-076** · XML-Leser und -Schreiber (xmllite, seit 2026-12-25): Der Leser zerlegt den ganzen Strom auf einmal, kennt keine
+  Entitäten aus einem Dokumenttyp und keinen eigenen Auflöser (IXmlResolver). Beide kennen fünf Kodierungen. Der Schreiber
+  übernimmt Knoten nur vom eingebauten Leser, und die Marke am Anfang (BOM) schreibt er nur bei UTF-16.
 - **KI-PE-075** · OneNote (Microsoft 365) ist noch nicht alltagstauglich (seit 2026-12-25): Der Installer
   `OneNoteSetup.exe` läuft bis zum Ende. OneNote startet danach, öffnet ein vorhandenes Notizbuch, legt Seiten an, nimmt
   Text an und zeigt ihn nach einem Neustart wieder. Es meldet sich als nicht lizenziert und sperrt deshalb unter anderem
-  neue Notizbücher und die Optionen. Für die Anmeldung fragt OneNote zuerst Microsofts Einstellungsdienst; in der Testumgebung
-  ist er gesperrt, das Anmeldefenster und der Abgleich sind deshalb ungeprüft. MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
+  neue Notizbücher und die Optionen. „Sign in“ öffnet nichts Sichtbares: OneNote will die
+  Anmeldeseite in der eingebetteten Browser-Komponente von Windows (WebBrowser, CLSID 8856F961-…) zeigen, und die fehlt.
+  Der Abgleich ist deshalb ungeprüft. Ein Klick auf „Sticky Notes“ beendet OneNote (es bricht absichtlich ab, Grund offen). MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
   eine eigene Installationsoberfläche (MsiSetExternalUI) wird gemerkt, aber nie aufgerufen.
 - **KI-PE-074** · ChatGPT und MSIX-Pakete (seit 2026-12-24): Die Windows-Fassung von ChatGPT lässt sich installieren und
   startet bis zur Anmeldung. Die Rückleitung aus dem Browser und das Abholen der Zugangsdaten sind seit 2026-12-25

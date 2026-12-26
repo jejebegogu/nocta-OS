@@ -465,7 +465,7 @@ pub(crate) fn calltrace() -> bool {
     *T.get_or_init(|| std::env::var_os("NOCTA_PE_CALLTRACE").is_some())
 }
 /// NOCTA_PE_CALLTRACE_SKIP=Name1,Name2: diese Funktionen nicht protokollieren (häufige Schleifen)
-fn calltrace_skip(name: &str) -> bool {
+pub(crate) fn calltrace_skip(name: &str) -> bool {
     static S: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     let skip = S.get_or_init(|| {
         std::env::var("NOCTA_PE_CALLTRACE_SKIP").unwrap_or_default().split(',').filter(|x| !x.is_empty()).map(String::from).collect()
