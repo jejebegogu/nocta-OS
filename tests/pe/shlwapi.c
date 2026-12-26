@@ -51,6 +51,8 @@ int main(void) {
     PathRemoveFileSpecW(p);
     PRUEFE(PathIsDirectoryW(p));
     PRUEFE(PathAppendW(p, L"gibt-es-nicht.xyz") && !PathFileExistsW(p));
+    PRUEFE(PathGetDriveNumberW(L"\\\\?\\D:\\x") == 3 && PathGetDriveNumberW(L"\\\\?\\UNC\\a\\b") == -1);
+    PRUEFE(PathGetDriveNumberA("c:x") == 2 && PathGetDriveNumberW(L"\\\\a\\b") == -1);
     printf("dateisystem=%s\n", fehler ? "FEHLER" : "ok");
 
     PRUEFE(StrCmpIW(L"Hallo", L"hALLO") == 0);

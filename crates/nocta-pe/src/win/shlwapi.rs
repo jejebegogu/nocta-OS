@@ -774,8 +774,12 @@ unsafe extern "win64" fn PathIsNetworkPathW(p: *const u16) -> Bool {
 unsafe extern "win64" fn PathIsNetworkPathA(p: *const u8) -> Bool {
     is_unc(p)
 }
+/// Auch in der langen Schreibweise `\\?\C:\…`
 unsafe fn drive_number<T: Unit>(p: *const T) -> i32 {
-    let v = read(p);
+    let mut v = read(p);
+    if v.starts_with(&[c(b'\\'), c(b'\\'), c(b'?'), c(b'\\')]) {
+        v.drain(..4);
+    }
     if v.len() >= 2 && v[1] == c(b':') {
         let l = v[0].into();
         if (b'A' as u32..=b'Z' as u32).contains(&l) {

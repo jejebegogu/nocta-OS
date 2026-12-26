@@ -1130,3 +1130,4 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   immer das Ziel meldete. Jetzt melden die Abfragen die Verknüpfung selbst wie unter Windows (KI-PE-086). Nachweis: Test
   `system_folders_ini_and_shell_operations` in 64 und 32 Bit.
 - Dazu gebaut: JPEG und GIF in GDI+ (KI-PE-030), Zeitzonen, die ein Programm selbst mitbringt, und das Land des Benutzers.
+- Ein abgebrochener Installationsversuch lässt sich wiederholen: PathGetDriveNumber kennt jetzt die lange Schreibweise `\\?\C:\`.
