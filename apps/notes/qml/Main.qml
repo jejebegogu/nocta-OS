@@ -15,7 +15,7 @@ Window {
     readonly property var globs: ["*.pdf", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif", "*.bmp", "*.svg", "*.tif", "*.tiff"]
     readonly property var penKinds: ["gel", "fountain", "ballpoint", "fineliner", "highlighter"]
     readonly property var defaults: ({
-        tool: "gel", snap: true, stabilize: 0.45, gain: 1, straighten: true, palm: 1, finger: false, sound: 0.4, button: "wheel", recent: [],
+        tool: "gel", snap: true, stabilize: 0.45, gain: 1, straighten: true, palm: 1, finger: false, sound: 0.4, math: true, button: "wheel", recent: [],
         pens: {
             gel: { color: "#1f3a93", width: 0.6, colors: ["#1f3a93", "#1c2733", "#c0392b", "#2e8b57"], widths: [0.4, 0.6, 1.0] },
             fountain: { color: "#1c2733", width: 0.7, colors: ["#1c2733", "#1f3a93", "#5a2a82"], widths: [0.5, 0.7, 1.2] },

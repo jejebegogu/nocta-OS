@@ -41,10 +41,10 @@ void Modeler::begin(Pen pen, double width, double stabilize, double gain) {
     m_width = width;
     m_gain = gain;
     const double s = qBound(0.0, stabilize, 1.0);
-    m_window = 0.012 + 0.085 * s;
+    m_window = 0.010 + 0.035 * s + 0.052 * s * s;
     m_floor = 8 + 30 * s;
     m_ceil = m_floor * 1.1 + 110 * s;
-    m_mass = 11.0 / 32400 * (0.35 + 0.9 * s + 5.0 * s * s * s);
+    m_mass = 11.0 / 32400 * (0.30 + 0.25 * s + 5.7 * s * s * s * s);
     m_drag = 2 * 0.72 / std::sqrt(m_mass);
 }
 

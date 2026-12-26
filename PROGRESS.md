@@ -32,6 +32,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Nachweis: neun Fälle in `tests/system/test_dnd.py` im echten Compositor (headless), zehn Tests in `deskfiles`. Auf dem
   echten PC noch ungesehen. Offen: KI-FILES-009.
 
+### 2026-12-26 · Penumbra rechnet und würfelt (D-175)
+- „291×1=“ füllt sich aus, „<198-8=>“ wird ersetzt, Halten auf „=“ löst nach x auf, Würfelketten zeigen jeden Wurf und werfen
+  beim Antippen neu. Schild und Karte zum Ändern, was gelesen wurde; abschaltbar.
+- Nachweis: `notes-test` (Rechnen, Gleichverteilung der Würfel, Lesen, Ausfüllen mit Stiftereignissen, Rückgängig, Ablage).
+  Offen: KI-NOTES-002.
+
 ### 2026-12-26 · Penumbra, die Schreib-App (D-174)
 - Notizbücher und Ordner, Gelstift, Füller, Kuli, Fineliner, Textmarker, Radierer, Lasso, Lineal, Geodreieck, Laser,
   Waffenrad, verschiebbare Werkzeugplatte, 11 Papiere mit Abstand, Farbe und Struktur (Papier, Textil), Pipette, unendliche Seite, Umblättern,

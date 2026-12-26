@@ -249,6 +249,8 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   geschliffenen Fugen, die Markierung ist ein leuchtender Keil in Lagune, der auf dem kürzesten Weg gleitet, in der Mitte
   eine Glasperle mit ×, die unter dem Stift korallenrot wird. Glas über dem Blatt: `Glass.qml` (weichgezeichnetes Blatt,
   gebrochene Kante, Tönung, Lagune oben links, Koralle unten rechts, Lichtkante, Körnung).
+- **Würfel auf dem Blatt:** Summe in der Tinte der Rechnung, daneben je Würfel seine Form (W4 Dreieck, W6 Quadrat, W8 Raute, W10
+  Drachen, W12 Fünfeck, W20 Sechseck). Höchster Wurf in Lagune, Eins in Koralle, abgezogene Würfel gestrichelt.
 - **Stift:** Unter dem schwebenden Stift ein kleiner Glasring, beim Aufsetzen 20 % kleiner. Auf dem Papier von Penumbra sitzt
   in der Mitte ein Punkt in Farbe und Dicke des Stifts, beim Radierer ist der Ring so groß wie der Radierer. Die Pipette ist
   eine runde Lupe mit Hex-Wert darunter.

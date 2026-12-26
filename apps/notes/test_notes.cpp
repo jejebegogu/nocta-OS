@@ -1,7 +1,10 @@
 // Tests für die Schreib-App: Tinte, Ablage, Zeichenfläche (Stift, Finger, Handballen), Text, Export
 #include "canvas.h"
 #include "glass.h"
+#include "calc.h"
+#include "dice.h"
 #include "library.h"
+#include "recognize.h"
 #include "textbox.h"
 #include <QImage>
 #include <QPainter>
@@ -441,6 +444,109 @@ private slots:
         QCOMPARE(m_c->colorAt({-20, 300}), QString());
         m_c->setProperty("penWidth", 0.5);
         m_c->setProperty("penColor", QColor("#1c2733"));
+    }
+    void calculates() {
+        const auto one = [](const QString &s) { const calc::Result r = calc::evaluate(s); return r.ok ? calc::number(r.values[0], true) : "!" + r.error; };
+        QCOMPARE(one("291x1="), "291");
+        QCOMPARE(one("198-8"), "190");
+        QCOMPARE(one("2+3x4"), "14");
+        QCOMPARE(one("-3+(2-5)*2"), "-9");
+        QCOMPARE(one("10:4"), "2,5");
+        QCOMPARE(one("0,1+0,2"), "0,3");
+        QCOMPARE(one("1.250+1"), "1251");
+        QCOMPARE(one("1.5+1"), "2,5");
+        QCOMPARE(one("3-5"), "-2");
+        QVERIFY(one("5/0").startsWith("!Durch 0"));
+        QCOMPARE(one("5+"), "!");
+        QCOMPARE(one("2+?"), "!");
+        QCOMPARE(calc::evaluate("102+x=9").values, QVector<double>{-93});
+        QCOMPARE(calc::evaluate("2x+3=3x-4").values, QVector<double>{7});
+        QCOMPARE(calc::evaluate("xx=9").values, (QVector<double>{-3, 3}));
+        QVERIFY(!calc::evaluate("x+1=x").ok);
+        QVERIFY(!calc::evaluate("102+x=").ok);
+        QCOMPARE(calc::pretty("198-8"), QStringLiteral("198 − 8"));
+        QCOMPARE(calc::pretty("102+x=-9"), QStringLiteral("102 + x = −9"));
+    }
+    void rollsDice() {
+        const calc::Result r = calc::evaluate("2d6+3+1d8+1d4+15=");
+        QVERIFY(r.ok);
+        QCOMPARE(r.dice.size(), 3);
+        QCOMPARE(r.dice[0].rolls.size(), 2);
+        int sum = 18;
+        for (const calc::Dice &d : r.dice) for (int v : d.rolls) { QVERIFY(v >= 1 && v <= d.sides); sum += v; }
+        QCOMPARE(int(r.values[0]), sum);
+        QCOMPARE(calc::evaluate("20-2w6", [](int) { return 5; }).values[0], 10.0);
+        QVERIFY(!calc::evaluate("999d6").ok);
+        // Jede Seite ungefähr gleich oft: bei 60000 Würfen liegt Chi² mit 5 Freiheitsgraden praktisch nie über 35
+        int count[6] = {};
+        for (int i = 0; i < 60000; i++) count[calc::roll(6) - 1]++;
+        double chi = 0;
+        for (int n : count) chi += (n - 10000.) * (n - 10000.) / 10000;
+        QVERIFY2(chi < 35, qPrintable(QString::number(chi)));
+    }
+    void reads() { // geschrieben mit den eigenen Vorlagen
+        for (const QString &want : {QStringLiteral("198-8="), QStringLiteral("2+7=9"), QStringLiteral("3045+6"), QStringLiteral("102+x=9")}) {
+            QVector<recognize::Input> in;
+            for (const ink::Points &s : dice::written(want, {10, 10}, 8, 0.3)) {
+                recognize::Line l;
+                for (const ink::Point &p : s) l << p.pos();
+                in << recognize::Input{l, {}};
+            }
+            QCOMPARE(recognize::read(in, 8)[0].text(), want);
+        }
+    }
+    void fillsIn() {
+        m_c->openNotebook(book({{"kind", "blank"}}));
+        const double z = m_c->pxPerMm();
+        const auto hand = [&](const QString &t, double x, double y) {
+            const QRectF page = m_c->property("open").toBool() ? QRectF(450 - 105 * z, 12, 0, 0) : QRectF();
+            for (const ink::Points &s : dice::written(t, {x, y}, 8, 0.3)) {
+                near(true);
+                const auto at = [&](const ink::Point &p) { return page.topLeft() + p.pos() * z; };
+                tablet(QEvent::TabletPress, at(s[0]), Qt::LeftButton, Qt::LeftButton);
+                for (const ink::Point &p : s) tablet(QEvent::TabletMove, at(p), Qt::NoButton, Qt::LeftButton);
+                tablet(QEvent::TabletRelease, at(s.last()), Qt::LeftButton, Qt::NoButton);
+                near(false);
+            }
+        };
+        QSignalSpy done(m_c, &NoteCanvas::mathDone);
+        hand("198-8=", 20, 30);
+        const int before = int(items().size());
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 3000);
+        QCOMPARE(done[0][0].toString(), QStringLiteral("198 − 8 = 190"));
+        QVERIFY(items().size() > before);
+        QVERIFY(items().last()->bounds().left() > 20 + dice::writtenWidth("198-8=", 8));
+        m_c->undo();
+        QCOMPARE(items().size(), before);
+        hand("2+x=9", 20, 60); // mit x erst auf Nachfrage
+        QTest::qWait(900);
+        QCOMPARE(done.size(), 1);
+        QSignalSpy card(m_c, &NoteCanvas::mathCard);
+        const double sign = 20 + dice::writtenWidth("2+x", 8) + 0.14 * 8 + 0.28 * 8;
+        const QPointF on(450 + (sign - 105) * z, 12 + (60 + 0.53 * 8) * z);
+        stroke(on, on + QPointF(1, 0), false, 2, 600);
+        QTRY_COMPARE(card.size(), 1);
+        QCOMPARE(card[0][0].toString(), "2+x=9");
+        m_c->mathWrite("2+x=9", false);
+        QCOMPARE(done.last()[0].toString(), QStringLiteral("2 + x = 9  →  x = 7"));
+        // Würfel: Antippen wirft neu, einmal Rückgängig holt den alten Wurf
+        m_c->mathWrite("3d20+4", true);
+        const ElementPtr first = items().last();
+        QCOMPARE(first->rolls.size(), 3);
+        const QPointF c(450 + (first->center.x() - 105) * z, 12 + first->center.y() * z);
+        const int n = int(items().size());
+        stroke(c, c, false, 1);
+        QTRY_VERIFY(items().last() != first && !m_c->property("busy").toBool());
+        QTest::qWait(700);
+        QCOMPARE(items().size(), n);
+        m_c->undo();
+        QCOMPARE(items().last(), first);
+        const QString dir = m_c->book()->dir;
+        m_c->closeNotebook();
+        QVERIFY(Notebook::flush());
+        m_c->openNotebook(dir);
+        QCOMPARE(items().last()->rolls, first->rolls);
+        QCOMPARE(items().last()->dice, first->dice);
     }
     void vocabCards() {
         m_c->openNotebook(book({{"kind", "vocab"}, {"spacing", 14}}));
