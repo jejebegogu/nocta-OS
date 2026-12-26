@@ -153,6 +153,7 @@ mod vcrt;
 pub(crate) mod version;
 pub mod vulkan;
 mod waveout;
+mod webbrowser;
 mod webservices;
 mod websocket;
 mod weburl;

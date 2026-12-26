@@ -1227,3 +1227,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Zur Fehlersuche: `NOCTA_PE_CALLTRACE=ring` merkt sich je Thread nur die letzten 600 Aufrufe und gibt sie aus, wenn ein
   Programm sich abbricht. Ausnahmen erscheinen sofort mit Aufrufkette. Der volle Mitschnitt bremst OneNote so, dass sich
   Fehler verschieben; der Ring tut das kaum.
+
+### Webseiten in Windows-Programmen: OneNotes Anmeldefenster geht auf (2026-12-26)
+- OneNote zeigt die Anmeldung in der alten Browser-Komponente von Windows. Nocta hat sie jetzt: Das Windows-Programm sieht die
+  gewohnte Schnittstelle, die Seite lädt und zeichnet das Chromium des Systems ohne eigenes Fenster (D-184, KI-PE-091).
+- Nachweis: Test `web_browser_control` in 64 und 32 Bit mit eigenem Server (Laden, Ereignisse, `window.external`, Bild, Klicken und
+  Tippen, Formular, Umleitung, Hineinschreiben), dazu ein Unit-Test der Verbindung zu Chromium. Beide überspringen sich, wenn kein
+  Chromium installiert ist; `NOCTA_PE_CHROMIUM` nennt ein anderes.
+- Im echten OneNote geht nach „Sign in“ das Fenster auf und verlangt Microsofts Anmeldeseite. Die Testumgebung sperrt diesen
+  Server, die Seite selbst ist deshalb noch nicht gesehen.

@@ -142,6 +142,12 @@ fn built_in_classes(s: &mut Store) {
         ensure(s, &format!("Software\\Classes\\CLSID\\{clsid}")).values.insert(String::new(), text(name));
         ensure(s, &format!("Software\\Classes\\msinkaut.{name}\\CLSID")).values.insert(String::new(), text(&clsid));
     }
+    for (id, name) in super::webbrowser::CLASSES {
+        let text = |v: &str| (String::new(), REG_SZ, utf16(v));
+        let clsid = super::ole32::guid_string(id.as_ptr());
+        ensure(s, &format!("Software\\Classes\\CLSID\\{clsid}")).values.insert(String::new(), text("Microsoft Web Browser"));
+        ensure(s, &format!("Software\\Classes\\{name}\\CLSID")).values.insert(String::new(), text(&clsid));
+    }
     for (id, name) in super::msxml::CLASSES {
         let text = |v: &str| (String::new(), REG_SZ, utf16(v));
         let clsid = super::ole32::guid_string(id.as_ptr());

@@ -227,6 +227,9 @@ pub(super) unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, outer: us
         if super::ink::CLASSES.iter().any(|(c, _)| *c == class) {
             return super::ink::create(&class, iid as *const [u8; 16], out as *mut u8);
         }
+        if super::webbrowser::CLASSES.iter().any(|(c, _)| *c == class) {
+            return super::webbrowser::create(iid as *const [u8; 16], out as *mut u8);
+        }
         if super::msxml::CLASSES.iter().any(|(c, _)| *c == class) {
             return super::msxml::create(&class, iid as *const [u8; 16], out as *mut u8);
         }
@@ -249,7 +252,7 @@ pub(super) unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, outer: us
     let mut told = TOLD.lock().unwrap();
     if !told.contains(&name) {
         eprintln!(
-            "nocta-pe: COM-Klasse {name} ist nicht verfügbar (bisher ShellLink, FileOpenDialog, FileSaveDialog, MMDeviceEnumerator, WICImagingFactory, NetworkListManager, InkDisp)."
+            "nocta-pe: COM-Klasse {name} ist nicht verfügbar (bisher ShellLink, FileOpenDialog, FileSaveDialog, MMDeviceEnumerator, WICImagingFactory, NetworkListManager, InkDisp, WebBrowser)."
         );
         told.push(name);
     }
