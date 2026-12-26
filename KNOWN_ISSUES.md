@@ -85,8 +85,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Container; Hashes gibt es seit 2026-12-24, AES-Schlüssel seit 2026-12-26, aber kein RSA, RC4 oder DES. Speicher des Systems sind nur lesbar.
   Zertifikatsketten werden geprüft (D-066), Sperrungen auf Wunsch über Sperrlisten (D-075), nicht über
   OCSP: Ohne erreichbare Liste lautet das Ergebnis „unbekannt“. Es gibt nur die Richtlinien BASE und SSL. Private Schlüssel zu Zertifikaten,
-  signierte Nachrichten (CryptMsg*, CryptQueryObject), PFX-Dateien und
-  BCrypt-Verschlüsselung fehlen. Das eingebaute regsvr32 kennt /s
+  PFX-Dateien und BCrypt-Verschlüsselung fehlen. Signierte Nachrichten (CryptMsg*, CryptQueryObject) lassen sich seit
+  2026-12-26 lesen, aber nicht prüfen, erzeugen oder entschlüsseln; CryptDecodeObject kennt nur Unterzeichner, Merkmale,
+  Programmangaben, Zeiten, Zahlen und Bytefolgen, CryptQueryObject weder Sperr- noch Vertrauenslisten. Das eingebaute regsvr32 kennt /s
   und /u, nicht /i und /n.
 - **KI-PE-036** · Gerätekontexte (seit 2026-12-19): CreateDC/CreateIC gibt es nur für den
   Bildschirm („DISPLAY“, „\\.\DISPLAYn“) als Speicher-DC wie GetDC(0); Drucker-DCs gibt es
@@ -249,8 +250,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   auf einmal, kennt keine Entitäten aus einem Dokumenttyp, keinen eigenen Auflöser (IXmlResolver) und fünf Kodierungen.
 - **KI-PE-075** · OneNote (Microsoft 365) ist noch nicht alltagstauglich (seit 2026-12-25): Mit einer nachgebildeten
   Installation öffnet es Notizbuch, Abschnitt und Seite, nimmt Text an und zeigt ihn nach einem Neustart wieder. Es meldet
-  sich als nicht lizenziert. Der Installer braucht den Office-Dienst ClickToRunSvc über RPC; beides fehlt, `OfficeSetup.exe`
-  bricht deshalb ab. Für die Anmeldung fragt OneNote zuerst Microsofts Einstellungsdienst; in der Testumgebung ist er
+  sich als nicht lizenziert. Der Installer `OneNoteSetup.exe` zeigt sein Startbild und liest aus seiner Unterschrift, was er
+  einrichten soll, bricht danach aber ab: Ihm fehlen noch Funktionen, danach braucht er den Dienst ClickToRunSvc über RPC. Für die Anmeldung fragt OneNote zuerst Microsofts Einstellungsdienst; in der Testumgebung ist er
   gesperrt, das Anmeldefenster und der Abgleich sind deshalb ungeprüft. MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
   eine eigene Installationsoberfläche (MsiSetExternalUI) wird gemerkt, aber nie aufgerufen.
 - **KI-PE-074** · ChatGPT und MSIX-Pakete (seit 2026-12-24): Die Windows-Fassung von ChatGPT lässt sich installieren und
@@ -327,8 +328,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Umbruchwünsche eingebetteter Objekte (GetBreakConditions) werden übergangen.
 - **KI-PE-053** · Ehrlich abwesende Teile (seit 2026-12-24): Grafikkarten für Direct3D (nur das Software-Gerät für
   Direct3D 10 ist da, KI-PE-077), die WinRT-Klassen von Windows
-  selbst (eigene Klassen aus dem Manifest eines Programms gehen seit 2026-12-25; PropertyValue und DispatcherQueue
-  sind seit 2026-12-26 da, KI-PE-083),
+  selbst (eigene Klassen aus dem Manifest eines Programms gehen seit 2026-12-25; PropertyValue, DispatcherQueue
+  und PackageManager sind seit 2026-12-26 da, KI-PE-083; PackageManager findet nie ein Paket und richtet keins ein),
   UI Automation und MSAA (Vorleseprogramme) sowie Leistungszähler (pdh) melden Programmen, dass es sie
   nicht gibt; Farbprofile sind nie
   zugeordnet. PhotoCraft im CPU-Modus („Keep Using CPU“) verlangt unter Windows Direct3D 12 und startet

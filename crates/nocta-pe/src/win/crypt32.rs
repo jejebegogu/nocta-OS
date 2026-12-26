@@ -68,7 +68,7 @@ pub(super) fn b64_decode(s: &str) -> Option<Vec<u8>> {
 }
 
 /// Text zwischen „-----BEGIN …-----“ und „-----END …-----“
-fn strip_header(s: &str) -> Option<&str> {
+pub(super) fn strip_header(s: &str) -> Option<&str> {
     let b = s.find("-----BEGIN")?;
     // Ende der Kopfzeile: die nächsten fünf Striche nach „BEGIN …“
     let start = b + 10 + s[b + 10..].find("-----")? + 5;

@@ -89,6 +89,34 @@ static LONG CALLBACK veh(EXCEPTION_POINTERS *ep) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+/* Muster der C++-Laufzeit von MSVC: Anfang der Kette merken, abwickeln, den gemerkten Eintrag
+ * wieder vorhängen und dann im Catch-Block noch einmal werfen. Der gemerkte Eintrag muss dem
+ * System gehören, sonst zeigt der eigene Rahmen auf sich selbst. */
+static EXCEPTION_DISPOSITION __cdecl catcher(EXCEPTION_RECORD *rec, void *frame, CONTEXT *ctx, void *d) {
+    (void)ctx; (void)d;
+    if (rec->ExceptionFlags & (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND)) return ExceptionContinueSearch;
+    if (rec->ExceptionCode != 0xE0000003) {
+        printf("im fangenden Rahmen %08lX verschachtelt=%d\n", rec->ExceptionCode, (rec->ExceptionFlags & 0x10) != 0);
+        return ExceptionContinueSearch;
+    }
+    REG *saved, *head;
+    __asm__ volatile("movl %%fs:0, %0" : "=r"(saved));
+    printf("eigener Eintrag=%d\n", (void *)saved != frame && (void *)saved->next == frame);
+    RtlUnwind(frame, NULL, rec, NULL);
+    __asm__ volatile("movl %%fs:0, %0" : "=r"(head));
+    printf("abgewickelt=%d\n", (void *)head == frame);
+    saved->next = head;
+    __asm__ volatile("movl %0, %%fs:0" :: "r"(saved) : "memory");
+    RaiseException(0xE0000004, 0, 0, NULL);
+    return ExceptionContinueExecution;
+}
+static EXCEPTION_DISPOSITION __cdecl last(EXCEPTION_RECORD *rec, void *frame, CONTEXT *ctx, void *d) {
+    (void)frame; (void)ctx; (void)d;
+    if (rec->ExceptionFlags & (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND)) return ExceptionContinueSearch;
+    printf("aussen %08lX verschachtelt=%d\n", rec->ExceptionCode, (rec->ExceptionFlags & 0x10) != 0);
+    return ExceptionContinueExecution;
+}
+
 int main(void) {
     REG r1, r2, r3;
 
@@ -123,6 +151,14 @@ int main(void) {
     void *h = AddVectoredExceptionHandler(1, veh);
     RaiseException(0xE0000002, 0, 0, NULL);
     RemoveVectoredExceptionHandler(h);
+
+    PUSH_SEH(&r1, last);
+    PUSH_SEH(&r2, catcher);
+    RaiseException(0xE0000003, 0, 0, NULL);
+    __asm__ volatile("movl %%fs:0, %0" : "=r"(head));
+    printf("kette danach=%d\n", head == &r2 && r2.next == &r1);
+    POP_SEH(&r2);
+    POP_SEH(&r1);
     printf("fertig\n");
     return 3;
 }

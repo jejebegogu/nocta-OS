@@ -222,10 +222,61 @@ pub(crate) unsafe fn segments(ctx: usize) {
     wr(ctx, C_GS, 0);
 }
 
-/// Handler der Kette mit Record/Kontext aufrufen (cdecl, vier Argumente)
-fn call_handler(handler: u32, rec: usize, frame: u32, ctx: usize) -> u32 {
+// EXCEPTION_DISPOSITION: Antwort eines Handlers
+const CONTINUE_SEARCH: u32 = 1;
+const NESTED_EXCEPTION: u32 = 2;
+const COLLIDED_UNWIND: u32 = 3;
+/// Merkmal im Record: ein Handler weiter innen läuft noch
+const EXCEPTION_NESTED_CALL: u32 = 0x10;
+
+/// Eintrag, den der Verteiler während eines Handlers selbst in die Kette hängt. Die C++-Laufzeit
+/// von MSVC setzt ihn voraus: Sie merkt sich vor RtlUnwind den Anfang der Kette, hängt ihn danach
+/// wieder vor den fangenden Rahmen und nimmt ihn nach dem Catch-Block heraus. Ohne eigenen Eintrag
+/// zeigt der fangende Rahmen danach auf sich selbst.
+#[repr(C)]
+struct DispatchFrame {
+    next: u32,
+    handler: u32,
+    /// Rahmen, dessen Handler gerade läuft
+    running: u32,
+    unwinding: u32,
+}
+
+/// Behandlungsfunktion von [`DispatchFrame`] (cdecl): eine Ausnahme im Handler meldet sich als
+/// verschachtelt, ein zweites Abwickeln während des ersten als zusammengestoßen.
+unsafe extern "win64" fn dispatch_frame_handler(rec: usize, frame: usize, _ctx: usize, disp: usize) -> u32 {
+    let own = &*(frame as *const DispatchFrame);
+    let unwinding = rd(rec, 4) & (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND) != 0;
+    if unwinding != (own.unwinding != 0) {
+        return CONTINUE_SEARCH;
+    }
+    wr(disp, 0, own.running);
+    if unwinding {
+        COLLIDED_UNWIND
+    } else {
+        NESTED_EXCEPTION
+    }
+}
+
+/// Handler der Kette mit Record/Kontext aufrufen (cdecl, vier Argumente). Liefert die Antwort und
+/// den Rahmen aus dem DispatcherContext.
+unsafe fn call_handler(handler: u32, rec: usize, frame: u32, ctx: usize, unwinding: bool) -> (u32, u32) {
+    let teb = wow::thread().teb;
     let disp: u32 = 0;
-    wow::call32(handler, &[rec as u32, frame, ctx as u32, &disp as *const u32 as u32]) as u32
+    let own = DispatchFrame {
+        next: rd(teb, 0),
+        handler: wow::native_thunk_cdecl(dispatch_frame_handler as *const () as usize, b"wwww"),
+        running: frame,
+        unwinding: unwinding as u32,
+    };
+    let at = &own as *const DispatchFrame as usize;
+    wr(teb, 0, at as u32);
+    let r = wow::call32(handler, &[rec as u32, frame, ctx as u32, &disp as *const u32 as u32]) as u32;
+    // Hat der Handler selbst abgewickelt, gilt seine Kette
+    if rd(teb, 0) == at as u32 {
+        wr(teb, 0, rd(at, 0));
+    }
+    (r, rd(&disp as *const u32 as usize, 0))
 }
 
 pub(crate) fn debug() -> bool {
@@ -239,7 +290,7 @@ pub extern "sysv64" fn exception32(rec: usize, ctx: usize) -> ! {
     unsafe {
         let code = rd(rec, 0);
         if debug() {
-            eprintln!("nocta-pe/seh32: Ausnahme {code:08X} bei {:08X}", rd(rec, 12));
+            crate::calltrace64::line(&format!("nocta-pe/seh32: Ausnahme {code:08X} bei {:08X}", rd(rec, 12)));
             if code & 0xFFFF_0000 == 0xC06D_0000 && rd(rec, 16) >= 1 {
                 // Verzögertes Laden gescheitert: DelayLoadInfo {cb, pidd, ppfn, szDll, {byName, szProc}}
                 let info = rd(rec, 20) as usize;
@@ -251,7 +302,21 @@ pub extern "sysv64" fn exception32(rec: usize, ctx: usize) -> ! {
                 } else {
                     format!("#{p}")
                 };
-                eprintln!("nocta-pe/seh32: verzögertes Laden: {}!{what}", String::from_utf8_lossy(dll));
+                crate::calltrace64::line(&format!("nocta-pe/seh32: verzögertes Laden: {}!{what}", String::from_utf8_lossy(dll)));
+            }
+            if code == 0xE06D_7363 && rd(rec, 16) >= 3 {
+                // C++-Ausnahme von MSVC: Objekt und ThrowInfo (Offset 12 = Liste der fangbaren Typen)
+                let (obj, info) = (rd(rec, 24) as usize, rd(rec, 28) as usize);
+                let text = if info == 0 {
+                    "weitergeworfen".to_string()
+                } else {
+                    let list = rd(info, 12) as usize;
+                    let kind = rd(rd(list, 4) as usize, 4) as usize;
+                    let name = String::from_utf8_lossy(super::cstr_bytes((kind + 8) as *const u8)).into_owned();
+                    let words: Vec<String> = (0..6).map(|i| format!("{:08X}", rd(obj, 4 * i))).collect();
+                    format!("{name} {}", words.join(" "))
+                };
+                crate::calltrace64::line(&format!("nocta-pe/seh32: C++-Ausnahme {text}"));
             }
             if code == 0x0EED_FADE && rd(rec, 16) >= 2 {
                 // Delphi-Ausnahme: Parameter 1 = Objekt; Klassenname über VMT-56 (ShortString),
@@ -268,7 +333,7 @@ pub extern "sysv64" fn exception32(rec: usize, ctx: usize) -> ! {
                     let n = rd(m - 4, 0) as usize;
                     String::from_utf16_lossy(std::slice::from_raw_parts(m as *const u16, n.min(400)))
                 };
-                eprintln!("nocta-pe/seh32: Delphi-Ausnahme {name}: {msg}");
+                crate::calltrace64::line(&format!("nocta-pe/seh32: Delphi-Ausnahme {name}: {msg}"));
             }
         }
         // 1. Vektor-Handler (EXCEPTION_POINTERS)
@@ -280,18 +345,28 @@ pub extern "sysv64" fn exception32(rec: usize, ctx: usize) -> ! {
         let teb = wow::thread().teb;
         let (base, limit) = (rd(teb, 4), rd(teb, 8));
         let mut reg = rd(teb, 0);
+        let mut nested = 0;
         while reg != END_OF_CHAIN {
             if reg < limit || reg.saturating_add(8) > base || reg & 3 != 0 {
                 wr(rec, 4, rd(rec, 4) | EXCEPTION_STACK_INVALID);
                 break;
             }
             let handler = rd(reg as usize, 4);
-            let r = call_handler(handler, rec, reg, ctx);
+            let (r, inner) = call_handler(handler, rec, reg, ctx, false);
             if debug() {
-                eprintln!("nocta-pe/seh32: Rahmen {reg:08X} Handler {handler:08X} → {r}");
+                crate::calltrace64::line(&format!("nocta-pe/seh32: Rahmen {reg:08X} Handler {handler:08X} → {r}"));
+            }
+            if reg == nested {
+                wr(rec, 4, rd(rec, 4) & !EXCEPTION_NESTED_CALL);
+                nested = 0;
             }
             if r == 0 {
                 continue_with(rec, ctx); // ExceptionContinueExecution
+            }
+            if r == NESTED_EXCEPTION {
+                // Die Rahmen bis zu dem, dessen Handler noch läuft, sehen EXCEPTION_NESTED_CALL
+                wr(rec, 4, rd(rec, 4) | EXCEPTION_NESTED_CALL);
+                nested = nested.max(inner);
             }
             reg = rd(reg as usize, 0);
         }
@@ -380,7 +455,7 @@ unsafe extern "win64" fn RtlUnwind32(target: usize, ip: usize, rec: usize, retva
     let c = ctx.as_mut_ptr() as usize;
     caller_context(c, 4);
     if ip != 0 && ip as u32 != rd(c, C_EIP) && debug() {
-        eprintln!("nocta-pe/seh32: RtlUnwind mit eigenem Ziel {ip:08X} – kehrt zum Aufrufer zurück");
+        crate::calltrace64::line(&format!("nocta-pe/seh32: RtlUnwind mit eigenem Ziel {ip:08X} – kehrt zum Aufrufer zurück"));
     }
     global_unwind(target as u32, rec, c);
     retval
@@ -395,11 +470,12 @@ pub(crate) unsafe fn global_unwind(target: u32, rec: usize, ctx: usize) {
     let mut reg = rd(teb, 0);
     while reg != END_OF_CHAIN && reg != target {
         let handler = rd(reg as usize, 4);
-        let r = call_handler(handler, rec, reg, ctx);
+        let (r, inner) = call_handler(handler, rec, reg, ctx, true);
         if debug() {
-            eprintln!("nocta-pe/seh32: abwickeln Rahmen {reg:08X} → {r}");
+            crate::calltrace64::line(&format!("nocta-pe/seh32: abwickeln Rahmen {reg:08X} → {r}"));
         }
-        reg = rd(reg as usize, 0);
+        // Zusammengestoßen: hinter dem Rahmen weiter, den das erste Abwickeln schon bearbeitet
+        reg = rd(if r == COLLIDED_UNWIND { inner } else { reg } as usize, 0);
         wr(teb, 0, reg);
     }
 }
@@ -431,7 +507,6 @@ unsafe fn local_unwind3(frame: usize, stop: u32) {
 }
 
 pub(crate) unsafe extern "win64" fn _except_handler3(rec: usize, frame: usize, ctx: usize, _disp: usize) -> u32 {
-    const CONTINUE_SEARCH: u32 = 1;
     if rd(rec, 4) & (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND) != 0 {
         local_unwind3(frame, TRYLEVEL_NONE);
         return CONTINUE_SEARCH;
@@ -447,7 +522,7 @@ pub(crate) unsafe extern "win64" fn _except_handler3(rec: usize, frame: usize, c
         if filter != 0 {
             let r = wow::call_with_ebp(filter, ebp) as i32;
             if debug() {
-                eprintln!("nocta-pe/seh32: Filter {filter:08X} (Ebene {level}) → {r}");
+                crate::calltrace64::line(&format!("nocta-pe/seh32: Filter {filter:08X} (Ebene {level}) → {r}"));
             }
             if r < 0 {
                 return 0; // EXCEPTION_CONTINUE_EXECUTION
@@ -530,7 +605,6 @@ pub(crate) unsafe extern "win64" fn _except_handler4_common(
     ctx: usize,
     _disp: usize,
 ) -> u32 {
-    const CONTINUE_SEARCH: u32 = 1;
     if rd(rec, 4) & (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND) != 0 {
         local_unwind4(cookie, frame, TRYLEVEL_NONE4);
         return CONTINUE_SEARCH;
@@ -546,7 +620,7 @@ pub(crate) unsafe extern "win64" fn _except_handler4_common(
         if filter != 0 {
             let r = wow::call_with_ebp(filter, ebp) as i32;
             if debug() {
-                eprintln!("nocta-pe/seh32: EH4-Filter {filter:08X} (Ebene {level}) → {r}");
+                crate::calltrace64::line(&format!("nocta-pe/seh32: EH4-Filter {filter:08X} (Ebene {level}) → {r}"));
             }
             if r < 0 {
                 return 0;

@@ -1335,6 +1335,10 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   HTTP/1.1 mit TLS, Proxy, Weiterleitungen, Cookies, Basic-Anmeldung, gzip und deflate, synchron und asynchron, dazu
   WebSocket über WinHTTP. Die Funktionen für den Zwischenspeicher melden, dass nichts drin liegt; InternetErrorDlg
   zeigt kein Fenster. Grenzen: KI-PE-059.
+- **Unterschriften lesen (2026-12-26, Test `signed_messages`, 64/32 Bit):** **crypt32:** CertNameToStrA/W,
+  CryptDecodeObject, CryptDecodeObjectEx, CryptMsgClose, CryptMsgDuplicate, CryptMsgGetParam, CryptMsgOpenToDecode,
+  CryptMsgUpdate, CryptQueryObject (Zertifikate, PKCS #7 und die Unterschrift in Programmdateien). Grenzen: KI-PE-037.
+  **combase** (Test `modern_runtime`): RoGetActivationFactory liefert auch Windows.Management.Deployment.PackageManager.
 
 | Installer (von Hand, Wegwerf-Umgebung, 2026-12-24) | Art | Installieren | Entfernen |
 |---|---|---|---|

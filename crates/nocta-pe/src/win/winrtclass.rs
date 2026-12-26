@@ -14,10 +14,10 @@ use crate::wow;
 const E_OUTOFMEMORY: HResult = 0x8007_000E_u32 as i32;
 const TYPE_E_TYPEMISMATCH: HResult = 0x8002_8CA0_u32 as i32;
 const DISP_E_OVERFLOW: HResult = 0x8002_000A_u32 as i32;
-const IINSPECTABLE: Iid = guid(0xaf86_e2e0, 0xb12d, 0x4c6a, 0x9c5a_d7aa_6510_1e90);
+pub(super) const IINSPECTABLE: Iid = guid(0xaf86_e2e0, 0xb12d, 0x4c6a, 0x9c5a_d7aa_6510_1e90);
 /// Leere Schnittstelle: Das Objekt darf aus jedem Thread benutzt werden
-const IAGILE: Iid = guid(0x94ea_2b94, 0xe9cc, 0x49e0, 0xc0ff_ee64_ca8f_5b90);
-const IFACTORY: Iid = guid(0x35, 0, 0, 0xc000_0000_0000_0046);
+pub(super) const IAGILE: Iid = guid(0x94ea_2b94, 0xe9cc, 0x49e0, 0xc0ff_ee64_ca8f_5b90);
+pub(super) const IFACTORY: Iid = guid(0x35, 0, 0, 0xc000_0000_0000_0046);
 const ISTATICS: Iid = guid(0x629b_dbc8, 0xd932, 0x4ff4, 0x96b9_8d96_c5c1_e858);
 const IVALUE: Iid = guid(0x4bd6_82dd, 0x7554, 0x40e9, 0x9a9b_8265_4ede_7e62);
 const IQUEUES: Iid = guid(0xa96d_83d7, 0x9371, 0x4517, 0x9245_d082_4ac1_2c74);
@@ -27,13 +27,14 @@ pub unsafe fn factory(class: &str) -> Option<usize> {
     match class {
         "Windows.Foundation.PropertyValue" => Some(new(Values)),
         "Windows.System.DispatcherQueue" => Some(new(Queues)),
+        "Windows.Management.Deployment.PackageManager" => Some(new(super::winrtpackages::Managers)),
         _ => None,
     }
 }
 
 // ---- IInspectable ------------------------------------------------------------------------------------------
 
-unsafe extern "win64" fn iids(this: usize, n: *mut u32, out: *mut u8) -> HResult {
+pub(super) unsafe extern "win64" fn iids(this: usize, n: *mut u32, out: *mut u8) -> HResult {
     if n.is_null() || out.is_null() {
         return E_POINTER;
     }
@@ -48,7 +49,7 @@ unsafe extern "win64" fn iids(this: usize, n: *mut u32, out: *mut u8) -> HResult
     wow::put_ptr(out, p as usize);
     S_OK
 }
-unsafe extern "win64" fn trust(_: usize, out: *mut i32) -> HResult {
+pub(super) unsafe extern "win64" fn trust(_: usize, out: *mut i32) -> HResult {
     if out.is_null() {
         return E_POINTER;
     }

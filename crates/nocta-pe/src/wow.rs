@@ -571,6 +571,17 @@ pub fn thunk_for(dll: &str, name: &str, addr: usize) -> u32 {
 pub fn native_thunk(addr: usize, args: &'static [u8]) -> u32 {
     native_thunk_ret(addr, args, b'w')
 }
+/// Wie [`native_thunk`], aber cdecl: der Aufrufer räumt die Argumente ab
+pub fn native_thunk_cdecl(addr: usize, args: &'static [u8]) -> u32 {
+    let mut t = THUNKS.lock().unwrap();
+    if let Some(&s) = t.cache.get(&(addr, false)) {
+        return s;
+    }
+    let s = new_stub(&mut t, Target::Func { addr, args, ret: b'w', stdcall: false });
+    t.cache.insert((addr, false), s);
+    t.native.insert(s, addr);
+    s
+}
 fn native_thunk_ret(addr: usize, args: &'static [u8], ret: u8) -> u32 {
     let mut t = THUNKS.lock().unwrap();
     // Dieselbe Funktion darf in Methodentabellen mit verschiedenen Argumenten stehen (E_NOTIMPL-Methoden);
@@ -815,7 +826,20 @@ fn dispatch_inner(frame: *const u8, index: u32) -> Ret {
                             extra = format!(" → ({},{},{},{})", q[0], q[1], q[2], q[3]);
                         }
                     }
-                    eprintln!("nocta-pe/call {ret_at:08X} {name}({}) = {:#x}{extra}", a.join(", "), r as u32);
+                    // Texte von W-Funktionen mitschreiben: Pfade, Schlüssel, Namen
+                    if name.ends_with('W') {
+                        for x in v[..n].iter().filter(|x| **x as usize > 0x10000) {
+                            let mut b = [0u8; 200];
+                            if crate::win::seh::read_safe(*x as usize, &mut b).is_none() {
+                                continue;
+                            }
+                            let w: Vec<u16> = b.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+                            if w.len() > 1 && w.iter().all(|c| (0x20..0x250).contains(c)) {
+                                extra += &format!(" „{}“", String::from_utf16_lossy(&w));
+                            }
+                        }
+                    }
+                    crate::calltrace64::line(&format!("nocta-pe/call {ret_at:08X} {name}({}) = {:#x}{extra}", a.join(", "), r as u32));
                 }
             }
             let pop = if stdcall { s * 4 } else { 0 } as u64;
