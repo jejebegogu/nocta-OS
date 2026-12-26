@@ -23,7 +23,7 @@ qt_add_resources(nocta-settings "qml_boot" PREFIX "/" FILES qml/Boot.qml)
 # Umbra, der Browser (D-145)
 qt_add_resources(nocta-settings "qml_browser" PREFIX "/" FILES qml/BrowserPage.qml)
 # WLAN von Hand und Schulnetze, Bluetooth (D-148)
-qt_add_resources(nocta-settings "qml_funk" PREFIX "/" FILES qml/JoinForm.qml qml/Bluetooth.qml)
+qt_add_resources(nocta-settings "qml_funk" PREFIX "/" FILES qml/JoinForm.qml qml/WifiInfo.qml qml/Bluetooth.qml)
 # Touchpad: Scrollrichtung mit Abbildung und Testfeld
 qt_add_resources(nocta-settings "qml_touchpad" PREFIX "/" FILES qml/Touchpad.qml qml/ScrollSpeed.qml)
 # Übersetzungen (D-160)

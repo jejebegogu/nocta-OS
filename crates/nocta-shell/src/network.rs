@@ -176,6 +176,7 @@ pub fn state_json(scan: Scan) -> Value {
         "networks": list.iter().map(|n| json!({"ssid": n.ssid, "signal": n.signal, "security": n.security, "active": n.active, "known": n.known, "enterprise": enterprise(&n.security)})).collect::<Vec<_>>(),
         "wired": wired,
         "portal": portal(false),
+        "prefer": crate::wifi::prefer().id(),
     })
 }
 

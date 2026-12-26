@@ -10,6 +10,7 @@ ColumnLayout {
     property bool active: false
     property var wifi: null
     property string open: ""          // SSID, deren Passwortfeld offen ist
+    property string details: ""       // SSID, deren Angaben offen sind (WifiInfo.qml)
     property bool manual: false       // Formular „Anderes Netz“ offen
     property string manualError: ""
     property string busy: ""          // SSID, mit der gerade verbunden wird
@@ -32,13 +33,14 @@ ColumnLayout {
         if (rescan) scanning = true;
         ctl.runAsync(rescan ? "wifi-rescan" : "wifi", rescan ? ["wifi", "rescan"] : ["wifi"])
     }
-    // Eine neue Liste baut alle Zeilen neu. Solange jemand ein Passwort tippt, wartet sie
+    // Eine neue Liste baut alle Zeilen neu. Solange jemand ein Passwort tippt oder Angaben liest, wartet sie
     function show(r) {
-        if (open !== "") { pending = r; return }
+        if (open !== "" || details !== "") { pending = r; return }
         pending = null;
         if (JSON.stringify(r) !== JSON.stringify(wifi)) wifi = r;
     }
-    onOpenChanged: if (open === "" && pending) show(pending)
+    onOpenChanged: if (pending) show(pending)
+    onDetailsChanged: if (pending) show(pending)
     // Eine einzelne missglückte Abfrage wirft die Anzeige nicht weg, erst die zweite in Folge
     function take(r) {
         if (r.networks !== undefined) { misses = 0; problem = ""; show(r); return }
@@ -46,7 +48,7 @@ ColumnLayout {
         problem = r.error || qsTr("NetworkManager antwortet nicht");
         if (misses > 1) { pending = null; wifi = null }
     }
-    onActiveChanged: if (active && !scanning) start()
+    onActiveChanged: { if (active && !scanning) start(); if (!active) details = "" }
     Timer { interval: 8000; repeat: true; running: page.active && page.busy === "" && !page.scanning; onTriggered: page.refresh(false) }
     Connections {
         target: ctl
@@ -75,7 +77,7 @@ ColumnLayout {
         }
     }
     function connectTo(ssid, pw) {
-        busy = ssid;
+        busy = ssid; details = "";
         ctl.runAsync("wifi-connect:" + ssid, ["wifi", "connect", ssid], pw || "");
     }
     // Angaben aus JoinForm; das Passwort geht über die Standardeingabe
@@ -164,6 +166,7 @@ ColumnLayout {
                 spacing: 0
                 readonly property bool isOpen: page.open === modelData.ssid
                 readonly property bool isBusy: page.busy === modelData.ssid
+                readonly property bool showsDetails: page.details === modelData.ssid
                 NRow {
                     Layout.fillWidth: true
                     title: netRow.modelData.ssid
@@ -175,14 +178,14 @@ ColumnLayout {
                         NGlyph { visible: netRow.modelData.security !== ""; width: 14; height: 14; name: "lock"; color: Theme.colorTextTertiary }
                         Bars { level: page.bars(netRow.modelData.signal); height: 13 }
                         TextButton {
-                            visible: netRow.modelData.active
-                            text: qsTr("Trennen")
-                            onClicked: ctl.runAsync("wifi-disconnect", ["wifi", "disconnect"])
+                            visible: !netRow.isOpen
+                            text: netRow.showsDetails ? qsTr("Schließen") : qsTr("Infos")
+                            onClicked: page.details = netRow.showsDetails ? "" : netRow.modelData.ssid
                         }
                         TextButton {
-                            visible: !netRow.modelData.active && netRow.modelData.known
-                            text: qsTr("Vergessen")
-                            onClicked: ctl.runAsync("wifi-forget", ["wifi", "forget", netRow.modelData.ssid])
+                            visible: netRow.modelData.active
+                            text: qsTr("Trennen")
+                            onClicked: { page.details = ""; ctl.runAsync("wifi-disconnect", ["wifi", "disconnect"]) }
                         }
                         TextButton {
                             // Das Formular fürs Schulnetz hat eigene Knöpfe
@@ -193,9 +196,20 @@ ColumnLayout {
                             onClicked: {
                                 if (netRow.modelData.security === "" || netRow.modelData.known) page.connectTo(netRow.modelData.ssid, "")
                                 else if (netRow.isOpen) page.open = ""
-                                else { page.open = netRow.modelData.ssid; page.manual = false; if (!netRow.modelData.enterprise) { pw.forceActiveFocus(); page.reveal(pw.parent) } }
+                                else { page.details = ""; page.open = netRow.modelData.ssid; page.manual = false; if (!netRow.modelData.enterprise) { pw.forceActiveFocus(); page.reveal(pw.parent) } }
                             }
                         }
+                    }
+                }
+                Loader {
+                    active: netRow.showsDetails
+                    visible: active
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Theme.spacingLg
+                    onLoaded: page.reveal(this)
+                    sourceComponent: WifiInfo {
+                        ssid: netRow.modelData.ssid
+                        onForgot: { page.details = ""; ctl.runAsync("wifi-forget", ["wifi", "forget", netRow.modelData.ssid]) }
                     }
                 }
                 // Passwortfeld klappt unter dem Netz auf
@@ -234,6 +248,17 @@ ColumnLayout {
                         onCanceled: page.open = ""
                     }
                 }
+            }
+        }
+        // Welches bekannte Netz gewinnt beim automatischen Verbinden?
+        NRow {
+            visible: page.on
+            title: qsTr("Automatisch verbinden mit")
+            subtitle: qsTr("Gilt, wenn mehrere gespeicherte Netze in Reichweite sind. Einzelne Netze schaltest du unter „Infos“ ab.")
+            NSelect {
+                model: [{ value: "last", label: qsTr("Zuletzt benutztem Netz") }, { value: "best", label: qsTr("Bestem Netz (stärkstes Signal)") }]
+                current: page.wifi ? page.wifi.prefer : "last"
+                onPicked: (v) => ctl.runAsync("wifi-prefer", ["wifi", "prefer", v])
             }
         }
         NRow {

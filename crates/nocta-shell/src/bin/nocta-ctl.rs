@@ -4,6 +4,10 @@
 //! nocta-ctl wifi [now | rescan]         → WLAN-Netze, Zustand, Kabel (JSON); now = ohne Suche, sofort
 //! nocta-ctl wifi connect SSID           → verbinden; Passwort (falls nötig) als erste Zeile auf stdin
 //! nocta-ctl wifi disconnect | forget SSID
+//! nocta-ctl wifi info SSID | secret SSID → Adressen, Lease, Sicherheit | Passwort und QR-Code
+//! nocta-ctl wifi auto SSID on|off        → mit diesem Netz von selbst verbinden?
+//! nocta-ctl wifi prefer last|best        → welches Netz dabei gewinnt
+//! nocta-ctl wifi nat                     → NAT-Typ, fragt zwei öffentliche STUN-Server
 //! nocta-ctl audio                      → Ausgabe-/Eingabegeräte und App-Ströme mit Lautstärke (JSON)
 //! nocta-ctl set node_volume ID 0.0–1.5 | node_mute ID on|off|toggle | default ID (Mixer, Geräte)
 //! nocta-ctl media volume-up|volume-down|mute|mic-mute|play-pause|next|previous|brightness-up|
@@ -865,6 +869,29 @@ fn wifi(args: &[&str]) -> bool {
             println!("{}", json!({"ok": ok}));
             ok
         }
+        // Angaben zu einem Netz, Passwort mit QR-Code, NAT-Typ, automatisch verbinden (D-183)
+        ["info", ssid] => {
+            println!("{}", nocta_shell::wifi::info(ssid));
+            true
+        }
+        ["secret", ssid] => {
+            let v = nocta_shell::wifi::secret(ssid);
+            println!("{v}");
+            v["ok"] == true
+        }
+        ["nat"] => {
+            println!("{}", nocta_shell::wifi::nat());
+            true
+        }
+        ["auto", ssid, on @ ("on" | "off")] => {
+            let ok = nocta_shell::wifi::set_autoconnect(ssid, *on == "on");
+            println!("{}", json!({"ok": ok, "message": if ok { "" } else { tr("Keine Berechtigung, das Netzwerk zu ändern.") }}));
+            ok
+        }
+        ["prefer", which] => match nocta_shell::wifi::Prefer::parse(which) {
+            Some(p) => report(nocta_shell::wifi::set_prefer(p)),
+            None => false,
+        },
         ["forget", ssid] => {
             let ok = network::forget(ssid);
             println!("{}", json!({"ok": ok}));

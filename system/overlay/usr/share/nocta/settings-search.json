@@ -6,6 +6,7 @@
     { "page": "Bluetooth", "title": "Bluetooth", "words": "bt kopfhörer airpods lautsprecher box controller handy koppeln pairing funk headphones speaker phone pair device" },
     { "page": "Netzwerk", "title": "Netze in Reichweite", "words": "wlan wifi neu suchen scannen rescan aktualisieren available networks search scan refresh" },
     { "page": "Netzwerk", "title": "Anderes Netz", "words": "wlan wifi ssid versteckt verborgen hidden schulnetz schule uni eduroam enterprise radius 802.1x benutzername öffentlich hotspot other network school username public" },
+    { "page": "Netzwerk", "title": "Automatisch verbinden mit", "words": "wlan wifi autoconnect reconnect neu verbinden wiederverbinden bestes letztes netz stärkstes automatic best last network" },
     { "page": "Netzwerk", "title": "Firewall", "words": "sicherheit schutz ports blockieren security protection block" },
     { "page": "Ton", "words": "audio sound lautsprecher kopfhörer headset musik laut leise lautstärke volume mixer boxen speaker headphones music loud quiet boxes" },
     { "page": "Ton", "title": "Lautstärke", "words": "volume lauter leiser über 100 verstärken boost stumm mute louder quieter amplify" },
