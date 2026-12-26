@@ -26,7 +26,8 @@ using Roll = std::function<int(int sides)>;
 // Gleichverteilt 1…sides, aus dem Zufallsspeicher des Systems (getrandom)
 int roll(int sides);
 
-// Zeichen: 0-9 , . + - x * · : ÷ / ( ) d w =. Ein x zwischen zwei Zahlen ist mal, sonst die Unbekannte.
+// Zeichen: 0-9 , . + - x * · : ÷ / ( ) d w =, dazu √ ³√ ² ⁻¹ ^ und sin cos tan ln log (Winkel in Grad).
+// Ein x zwischen zwei Zahlen ist mal, sonst die Unbekannte.
 Result evaluate(const QString &line, const Roll &roll = calc::roll);
 bool hasUnknown(const QString &line);
 

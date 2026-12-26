@@ -2062,6 +2062,10 @@ Prüfsumme und Kette zu einer vertrauten Wurzel ist nichts gültig. KI-PE-037, K
 - **Ausfüllen:** 0,65 s nach dem „=“ steht das Ergebnis in der Tinte der Rechnung daneben. `<…=>` wird ganz ersetzt. Ein
   Schild sagt kurz, was gelesen wurde, und lässt es ändern. Jeder Schritt ist ein Rückgängig.
 - **Gleichungen:** nur auf Nachfrage, durch Halten auf dem „=“. Bis x².
+- **Brüche, Wurzeln, Hochzahlen** (`formula.cpp`): Bruchstrich und Wurzel erkennt die Form des Strichs, nicht das Netz. Was
+  darüber, darunter oder hochgestellt steht, wird für sich gelesen und kommt als ein Zeichen in die Zeile zurück. sin, cos,
+  tan, ln und log lernt das Netz als ganze Wörter, einzelne Buchstaben gäben Verwechslungen (s und 5, l und 1). Winkel in
+  Grad (Nutzer, 2026-12-26). Eine ganze Zahl direkt vor einem echten Bruch ist eine gemischte Zahl, 2¾ also 2 + 3/4.
 - **Würfel:** Zufall aus `getrandom`, Werte über dem letzten vollen Vielfachen werden verworfen, sonst kämen kleine Zahlen
   öfter. Der Wurf ist ein Element auf der Seite mit Summe und jedem Würfel; Antippen wirft neu.
 **Alternativen:** Tesseract oder fertige Mathe-Erkenner (verworfen: groß, lesen Bilder statt Striche); Dienst im Netz (verworfen:

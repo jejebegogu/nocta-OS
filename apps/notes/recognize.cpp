@@ -1,5 +1,6 @@
 #include "recognize.h"
 #include <QFile>
+#include <QHash>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -7,7 +8,12 @@
 namespace recognize {
 namespace {
 
-const QString kClasses = QStringLiteral("0123456789+-x*:÷/()=<>dw,?");
+const QString kClasses = QStringLiteral("0123456789+-x*:÷/()=<>dw,?SKTNL");
+// Ganze Wörter als ein Zeichen, so verwechselt sie niemand mit 5, 1 oder 0
+QString wordOf(QChar c) {
+    static const QHash<QChar, QString> words{{'S', "sin"}, {'K', "cos"}, {'T', "tan"}, {'N', "ln"}, {'L', "log"}};
+    return words.value(c);
+}
 constexpr int N = 28;
 constexpr float kBox = 20, kInk = 1.6f;
 constexpr double kNever = -30;
@@ -131,14 +137,18 @@ double fit(QChar c, const QRectF &b, double H, double mid) {
     if (c == ',') return h > 0.55 || w > 0.4 || y < 0.12 ? -7 : 0;
     if (c == ':') return h < 0.15 || w > 0.3 ? -5 : 0;
     if (QStringLiteral("+x*÷<>w").contains(c)) return h < 0.18 || std::max(w, h) < 0.25 ? -5 : 0;
+    if (!wordOf(c).isEmpty()) return h < 0.3 || w < 0.45 || w > 2.3 || w < h * (c == 'N' || c == 'L' ? 0.4 : 0.8) ? -8 : 0;
+    if (y < -0.27 && h < 0.8) return -4; // hochgestellt
     return h < 0.45 ? -7 : 0; // Ziffern, Klammern, /, d
 }
 
 // Was hintereinander keinen Sinn ergibt, war wohl anders gemeint: 110 statt //0, 634 statt (34
 double follows(const QString &before, const QString &now) {
     static const QString ops = QStringLiteral("+*:÷/"); // x kann auch die Unbekannte sein
-    if (before.isEmpty() || now.size() != 1) return 0;
+    if (before.isEmpty() || now.isEmpty()) return 0;
     const QChar a = before.back(), b = now[0];
+    if (a.isLetter() && a != 'd' && a != 'w' && a != 'x') return b.isDigit() ? -3 : b == '(' || b.unicode() > 0xff || b == QChar(0xb2) || b == QChar(0xb9) || b == QChar(0xb3) ? 0 : -6;
+    if (now.size() != 1) return 0;
     const bool open = ops.contains(a) || QStringLiteral("-(<").contains(a);
     if (open && (ops.contains(b) || QStringLiteral("=)").contains(b))) return -4;
     if (b == '(' && a.isDigit()) return -1.5;
@@ -175,7 +185,7 @@ bool pointed(const Line &l, int dir) {
     return all < 1.25 * (away(s, t) + away(t, e));
 }
 
-QVector<float> classify(const QVector<Line> &strokes) {
+static QVector<float> classifyNow(const QVector<Line> &strokes) {
     const Net &n = net();
     if (n.layers.isEmpty()) return QVector<float>(kClasses.size(), -std::log(float(kClasses.size())));
     QVector<float> x = raster(strokes);
@@ -190,6 +200,22 @@ QVector<float> classify(const QVector<Line> &strokes) {
     for (float &v : x) v = v - top - std::log(sum);
     return x;
 }
+
+// Dieselben Striche kommen in mehreren Lesarten vor. Gleiche Punkte liegen im selben Speicher, solange formula() läuft.
+QHash<QVector<quintptr>, QVector<float>> *&seen() {
+    static thread_local QHash<QVector<quintptr>, QVector<float>> *cache = nullptr;
+    return cache;
+}
+
+QVector<float> classify(const QVector<Line> &strokes) {
+    if (!seen()) return classifyNow(strokes);
+    QVector<quintptr> key;
+    for (const Line &l : strokes) key << quintptr(l.constData());
+    const auto it = seen()->constFind(key);
+    return it != seen()->cend() ? *it : *seen()->insert(key, classifyNow(strokes));
+}
+Memory::Memory() : before(seen()) { if (!before) seen() = &cache; }
+Memory::~Memory() { seen() = before; }
 
 QVector<Reading> read(const QVector<Input> &strokes, double H, int most) {
     const int n = int(strokes.size());
@@ -216,13 +242,15 @@ QVector<Reading> read(const QVector<Input> &strokes, double H, int most) {
         QRectF box;
         QVector<int> ids;
         double apart = 0;
-        for (int k = 1; k <= 4 && i + k <= n; k++) {
+        double loose = 0;
+        for (int k = 1; k <= 6 && i + k <= n; k++) { // mehr als vier Striche hat nur ein Wort
             const int id = order[i + k - 1];
             const Input &in = strokes[id];
             if (k > 1 && (!in.fixed.isEmpty() || !strokes[order[i]].fixed.isEmpty())) break;
             // Weit auseinander gehört nicht zusammen, und ein Zeichen aus getrennten Teilen ist selten
             const double gap = k > 1 ? boxes[id].left() - box.right() : 0;
-            if (gap > H * 0.35) break;
+            loose = std::max(loose, gap);
+            if (loose > H * 0.45) break;
             if (gap > H * 0.03) apart -= 1.2;
             // Ein kleiner Haken unten daneben ist ein Komma und kein Teil der Ziffer
             const auto small = [&](const QRectF &b) { return std::max(b.width(), b.height()) < H * 0.4 && b.center().y() > mid + H * 0.15; };
@@ -233,26 +261,42 @@ QVector<Reading> read(const QVector<Input> &strokes, double H, int most) {
             ids << id;
             QVector<Symbol> options;
             if (!in.fixed.isEmpty()) {
-                options << Symbol{in.fixed, box, ids, 0};
+                options << Symbol{in.fixed, box, ids, 0, in.built};
             } else if (k == 1 && std::max(box.width(), box.height()) < H * 0.16) { // Punkt: auf der Zeile Komma, in der Mitte mal
                 const double y = (box.center().y() - mid) / H;
                 options << Symbol{QStringLiteral("."), box, ids, y > 0.2 ? -0.05 : -4} << Symbol{QStringLiteral("*"), box, ids, y > 0.2 ? -4 : -0.05};
-            } else {
+            } else if (const bool wide = k > 1 && box.width() > H * 0.45; k <= 4 || wide) {
                 const QVector<float> p = classify(group);
                 QVector<int> best(p.size());
                 for (int c = 0; c < p.size(); c++) best[c] = c;
+                const double junk = std::log(std::max(0.05, 1 - std::exp(double(p[kClasses.indexOf('?')])))); // „log“ sieht auch aus wie 1, 0 und 9
+                const bool only = k > 4 || loose > H * 0.35;
                 std::partial_sort(best.begin(), best.begin() + 5, best.end(), [&](int a, int b) { return p[a] > p[b]; });
                 for (int c = 0; c < 5; c++) {
                     const QChar ch = kClasses[best[c]];
+                    if (const QString word = wordOf(ch); !word.isEmpty()) {
+                        options << Symbol{word, box, ids, std::max(kNever, p[best[c]] - junk + fit(ch, box, H, mid))};
+                        continue;
+                    }
+                    if (only) continue;
                     const double s = std::max(kNever, p[best[c]] + (ch == ':' ? 0 : apart) + (ch == '?' ? -1 : fit(ch, box, H, mid)));
                     options << Symbol{QString(ch), box, ids, s};
                 }
             }
-            for (const Reading &r : std::as_const(at[i]))
-                for (const Symbol &s : std::as_const(options)) {
+            // Nach sin und Co. kommt eine Klammer, auch wenn sie unten einen Bogen wie eine 6 hat
+            double opening = kNever;
+            if (k == 1 && in.fixed.isEmpty() && box.height() > H * 0.8 && box.width() < box.height() * 0.7) opening = classify(group)[kClasses.indexOf('(')];
+            for (const Reading &r : std::as_const(at[i])) {
+                const bool named = !r.symbols.isEmpty() && r.symbols.last().text.size() > 1 && r.symbols.last().text[0].isLetter();
+                QVector<Symbol> here = options;
+                if (named && opening > -9) {
+                    here.removeIf([](const Symbol &s) { return s.text == "("; });
+                    here << Symbol{QStringLiteral("("), box, ids, std::max(opening, -1.)};
+                }
+                for (const Symbol &s : std::as_const(here)) {
                     Reading next = r;
                     // Stehen zwei Zeichen übereinander, war es wohl nur eines: = ist nicht - und -, 8 nicht 0 und 0
-                    if (!r.symbols.isEmpty()) {
+                    if (!r.symbols.isEmpty() && !s.built && !r.symbols.last().built) {
                         const QRectF &a = r.symbols.last().box;
                         const double both = std::min(a.right(), s.box.right()) - std::max(a.left(), s.box.left());
                         const double part = both / std::max(H * 0.08, std::min(a.width(), s.box.width()));
@@ -267,14 +311,15 @@ QVector<Reading> read(const QVector<Input> &strokes, double H, int most) {
                     // Zwei gleich schräge Striche nebeneinander sind 11 und nicht 1/
                     if (!r.symbols.isEmpty() && ((r.symbols.last().text == "1" && s.text == "/") || (r.symbols.last().text == "/" && s.text == "1"))) {
                         const QRectF &a = r.symbols.last().box;
-                        if (std::abs(a.width() / a.height() - s.box.width() / s.box.height()) < 0.12) next.score -= 1.2;
+                        next.score -= 3.5 * std::max(0., 1 - std::abs(a.width() / a.height() - s.box.width() / s.box.height()) / 0.12);
                     }
                     next.symbols << s;
                     next.score += s.score * k; // je Strich, sonst gewänne immer die gröbere Trennung
                     at[i + k] << next;
                 }
+            }
         }
-        for (int k = 1; k <= 4 && i + k <= n; k++) {
+        for (int k = 1; k <= 6 && i + k <= n; k++) {
             auto &l = at[i + k];
             std::sort(l.begin(), l.end(), [](const Reading &a, const Reading &b) { return a.score > b.score; });
             if (l.size() > most) l.resize(most);

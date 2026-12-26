@@ -530,6 +530,16 @@ private slots:
         QCOMPARE(calc::evaluate("xx=9").values, (QVector<double>{-3, 3}));
         QVERIFY(!calc::evaluate("x+1=x").ok);
         QVERIFY(!calc::evaluate("102+x=").ok);
+        QCOMPARE(one("³√600/sin(6²)*116="), "1664,5227"); // Winkel in Grad
+        QCOMPARE(one("-3²"), "-9");
+        QCOMPARE(one("2^(-1)+√16"), "4,5");
+        QCOMPARE(one("sin(30)+cos60+tan(45)"), "2");
+        QCOMPARE(one("sin⁻¹(0,5)"), "30");
+        QCOMPARE(one("log(1000)-ln(1)"), "3");
+        QCOMPARE(one("³√(-8)"), "-2");
+        QVERIFY(one("√(-4)").size() > 1);
+        QVERIFY(one("tan(90)").size() > 1);
+        QCOMPARE(calc::evaluate("2x²+1=9").values, (QVector<double>{-2, 2}));
         QCOMPARE(calc::pretty("198-8"), QStringLiteral("198 − 8"));
         QCOMPARE(calc::pretty("102+x=-9"), QStringLiteral("102 + x = −9"));
     }
@@ -613,6 +623,79 @@ private slots:
         m_c->openNotebook(dir);
         QCOMPARE(items().last()->rolls, first->rolls);
         QCOMPARE(items().last()->dice, first->dice);
+    }
+    // Bruchstrich, Wurzel und „sin“ aus einfachen Zügen, Ziffern aus den eigenen Vorlagen. Ziffernhöhe 8, Bruchstrich auf y
+    static ink::Points drawn(std::initializer_list<QPointF> pts) {
+        ink::Points s;
+        for (const QPointF &p : pts) {
+            const QPointF from = s.isEmpty() ? p : s.last().pos();
+            for (int k = 1; k <= 8; k++) { const QPointF q = from + (p - from) * k / 8; s << ink::Point{float(q.x()), float(q.y()), 0.3f}; }
+        }
+        return s;
+    }
+    static QVector<ink::Points> bigFraction(double x, double y, bool whole) { // ³√600 / sin(6²) · 116 =
+        QVector<ink::Points> v;
+        const auto put = [&](const QString &t, double dx, double dy, double H) { v += dice::written(t, {x + dx, y + dy}, H, 0.3); };
+        const auto line = [&](std::initializer_list<QPointF> pts) { v << drawn(pts); for (auto &p : v.last()) { p.x += x; p.y += y; } };
+        put("3", 1, -12.5, 4);
+        line({{0, -6}, {4, -6}, {6, -1.2}, {7.4, -12}, {30, -12.6}});
+        put("600", 10, -9.8, 7.5);
+        line({{0, 0}, {38, .3}});
+        line({{12, 5}, {9.6, 4.6}, {8.8, 6}, {11.4, 7.4}, {11.2, 9}, {8.4, 9.2}}); // s
+        line({{13.8, 4.8}, {13.6, 9.2}});
+        line({{13.9, 2.2}, {14, 2.6}});
+        line({{15.6, 4.8}, {15.6, 9.2}, {15.8, 6}, {17.4, 4.8}, {18.8, 5.8}, {18.9, 9.2}}); // n
+        line({{23.4, 1.4}, {21.6, 3.6}, {21.2, 6}, {21.8, 8.4}, {23.6, 10.2}});
+        put("6", 24.6, 2, 7);
+        put("2", 29.6, 1.2, 4);
+        line({{33, 1.4}, {34.6, 3.8}, {34.8, 6.2}, {34.2, 8.4}, {32.6, 10.2}});
+        if (!whole) return v;
+        line({{42, 0}, {42.4, .2}});
+        put("116=", 45, -4, 8);
+        return v;
+    }
+    void readsFormulas() {
+        const auto read = [](const QVector<ink::Points> &v) {
+            QVector<recognize::Input> in;
+            for (const ink::Points &s : v) { recognize::Line l; for (const ink::Point &p : s) l << p.pos(); in << recognize::Input{l, {}}; }
+            const auto got = recognize::formula(in, 8);
+            return got.isEmpty() ? QString() : got[0].text();
+        };
+        QCOMPARE(read(bigFraction(0, 0, true)), QStringLiteral("³√600/sin(6²)*116="));
+        // Zwei Dreiviertel: die ganze Zahl davor zählt dazu
+        QVector<ink::Points> v = dice::written("2", {0, 0}, 8, 0.3);
+        v += dice::written("3", {8, -3.4}, 6, 0.3);
+        v += dice::written("4", {8, 5}, 6, 0.3);
+        v << drawn({{6.6, 4}, {13, 4}});
+        v += dice::written("+1=", {15, 0}, 8, 0.3);
+        QCOMPARE(read(v), QStringLiteral("(2+3/4)+1="));
+        QCOMPARE(read(dice::written("7", {0, 0}, 8, 0.3) + dice::written("2", {5.4, -2}, 4.4, 0.3) + dice::written("-5=", {9, 0}, 8, 0.3)), QStringLiteral("7²-5="));
+    }
+    void fractionOnPage() { // samt Zeile knapp darüber, die nicht dazugehört
+        m_c->openNotebook(book({{"kind", "blank"}}));
+        const double z = m_c->pxPerMm();
+        const auto draw = [&](const QVector<ink::Points> &v) {
+            const QPointF page(450 - 105 * z, 12);
+            for (const ink::Points &s : v) {
+                near(true);
+                tablet(QEvent::TabletPress, page + s[0].pos() * z, Qt::LeftButton, Qt::LeftButton);
+                for (const ink::Point &p : s) tablet(QEvent::TabletMove, page + p.pos() * z, Qt::NoButton, Qt::LeftButton);
+                tablet(QEvent::TabletRelease, page + s.last().pos() * z, Qt::LeftButton, Qt::NoButton);
+                near(false);
+            }
+        };
+        QSignalSpy done(m_c, &NoteCanvas::mathDone);
+        draw(dice::written("45", {40, 14}, 8, 0.3));
+        draw(bigFraction(30, 45, true));
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 3000);
+        QCOMPARE(done[0][0].toString(), QStringLiteral("³√600 / sin(6²) × 116 = 1664,5227"));
+        const QRectF b = items().last()->bounds();
+        QVERIFY2(b.left() > 90 && std::abs(b.center().y() - 45) < 5, qPrintable(QStringLiteral("%1 %2").arg(b.left()).arg(b.center().y())));
+        // Nur ein Bruch vor dem =
+        draw(bigFraction(30, 90, false));
+        draw(dice::written("=", {71, 86}, 8, 0.3));
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 2, 3000);
+        QCOMPARE(done[1][0].toString(), QStringLiteral("³√600 / sin(6²) = 14,3493"));
     }
     void lenientBrackets() {
         m_c->openNotebook(book({{"kind", "blank"}}));
