@@ -2140,6 +2140,15 @@ fn office_parts() {
     assert_eq!(stdout, "netz=ok\nobjekte=ok\ngdiplus=ok\nkleines=ok\nrichedit=ok\nende=ok\nfertig\n", "{stderr}");
 }
 
+/// GDI+: Abbildungen, Regionen, Verläufe, Muster, Stifte, Pfade und Bildfarben
+#[test]
+fn gdiplus_shapes() {
+    let Some(exe) = build("zeichnen", "zeichnen", &["-lgdiplus", "-lgdi32", "-luser32"]) else { return };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    assert_eq!(stdout.replace("\r\n", "\n"), "abbildungen=ok\nregionen=ok\npinsel=ok\nstifte=ok\nformen=ok\nbilder=ok\n", "{stderr}");
+}
+
 /// AES-Schlüssel der CryptoAPI und der leere Lizenzdienst
 #[test]
 fn keys_and_licenses() {
@@ -2293,7 +2302,10 @@ fn modern_runtime() {
         kontext=0 122 1 1 Modern.exe.MANIFEST 1\nbaugruppe=1 1 Modern.exe.MANIFEST\n\
         idn=23 xn--mnchen-3ya.example groesse=23 zurueck=16 1 falsch=0 123\nnormal=2 fc 1 0\n\
         xml=0 0 0 17:xml:0:0 1:a:0:0[1&2] 8::1:1 1:b:0:1 3::2:2 15:b:0:1 15:a:0:0 ende=1\nfrei=0 0\nkaputt=2 c00cee3b\n\
-        speicher=1 87\nwecker=1 0\nlaufzeit=6 1\nschema=1 1 0 2.5\nmehrfach=80012 1 80004002 1\nname=1 0\nsandkasten=1 0 paket=15700\n";
+        speicher=1 87\nwecker=1 0\nlaufzeit=6 1\nschema=1 1 0 2.5\nmehrfach=80012 1 80004002 1\nname=1 0\nsandkasten=1 0 paket=15700\n\
+        wert=0 0 4 1 -300 -300 8002000a 7 0 -300 80004002\nname=Windows.Foundation.IReference`1<Int32> 3 1 0\n\
+        komma=2 2.75 text=0 1 80028ca0 guid=0 1 feld=80004001 1\nschlange=0 0 1 nullzeichen=0 1\n\
+        zeile=0 1 4 nummern=5 ram=1 0 87\n";
     assert_eq!(stdout.replace("\r\n", "\n"), want, "{stderr}");
 }
 

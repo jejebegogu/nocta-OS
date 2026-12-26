@@ -6,13 +6,18 @@
 //! Objekte (Bilder, Grafikkontexte, Stifte, Pinsel, Pfade) sind Kennungen in einer Tabelle.
 //! Gezeichnet wird mit eigener Rasterung (Polygone, Kantenglättung mit 4×4 Abtastungen) in
 //! Gerätekontexte (über gdi32) oder in Bilder (ARGB, nicht vormultipliziert gespeichert).
-//! Umgesetzt ist, was WinMerge braucht: Bitmaps (Scan0, HBITMAP, PNG/BMP aus Datei oder
-//! IStream), Sperren der Pixel, Klonen, Zeichnen von Bildern (gestreckt, Ausschnitt), Linien,
-//! Bézierkurven, Pfade (Linien, Bögen, Bézier), Rechtecke, Volltonpinsel, Stifte; Speichern als
-//! PNG/BMP. Nicht umgesetzt (klarer Status statt Attrappe, KI-PE-030): JPEG/GIF/TIFF/EMF,
-//! Text, Transformationen, Clipping-Regionen, Farbverläufe, Strichmuster, Linienenden.
+//! Hier stehen Bilder, Pfade, Rasterung und das Zeichnen von Bildern; Matrizen, Regionen und Zustände in
+//! [`space`], Pinsel, Stifte und Farbänderungen in [`paint`]. Nicht umgesetzt (klarer Status statt Attrappe,
+//! KI-PE-030): JPEG/GIF/TIFF/EMF, Text, Verläufe entlang von Pfaden, eigene Linienenden.
 
+mod paint;
+mod space;
+
+use super::gfx::com::first_time;
+use super::gfx::d2d::path::Matrix;
 use crate::wow;
+use paint::*;
+use space::View;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -55,16 +60,15 @@ enum Target {
 
 struct Gfx {
     target: Target,
-    smoothing: i32,
-    interp: i32,
-    pixel_offset: i32,
-    copy: bool,
+    v: View,
+    /// Gemerkte Zustände mit ihrer Kennung (GdipSaveGraphics, Container)
+    saved: Vec<(u32, View)>,
     /// Gerätekontext, den das Programm gerade von GdipGetDC hat
     dc: Option<Lent>,
 }
 impl Gfx {
     fn new(target: Target) -> Gfx {
-        Gfx { target, smoothing: 0, interp: 0, pixel_offset: 0, copy: false, dc: None }
+        Gfx { target, v: View::new(), saved: Vec::new(), dc: None }
     }
 }
 
@@ -73,14 +77,6 @@ impl Gfx {
 struct Lent {
     hdc: usize,
     copy: Option<(usize, usize, Vec<u32>)>, // (Bitmap, vorher ausgewähltes Objekt, before)
-}
-
-/// Stift: Farbe, Breite in Pixeln und Linienenden (GpLineCap)
-#[derive(Clone, Copy)]
-struct Pen {
-    color: u32,
-    width: f32,
-    caps: [i32; 2],
 }
 
 #[derive(Clone)]
@@ -95,8 +91,11 @@ enum Obj {
     Image(Img),
     Graphics(Gfx),
     Pen(Pen),
-    Brush(u32),
+    Brush(Brush),
     Path(Path),
+    Matrix(Matrix),
+    Region(space::Region),
+    Attributes(Attributes),
 }
 
 struct Table {
@@ -802,10 +801,10 @@ extern "win64" fn GdipDeleteGraphics(g: usize) -> u32 {
     give_back(g, None);
     remove(g, |o| matches!(o, Obj::Graphics(_)))
 }
-fn gfx_set(g: usize, f: impl FnOnce(&mut Gfx)) -> u32 {
+fn gfx_set(g: usize, f: impl FnOnce(&mut View)) -> u32 {
     with(|t| match t.objs.get_mut(&g) {
         Some(Obj::Graphics(x)) => {
-            f(x);
+            f(&mut x.v);
             OK
         }
         _ => INVALID_PARAMETER,
@@ -824,9 +823,9 @@ extern "win64" fn GdipSetCompositingMode(g: usize, m: i32) -> u32 {
     gfx_set(g, |x| x.copy = m == 1)
 }
 
-unsafe fn gfx_get(g: usize, outp: *mut i32, f: impl FnOnce(&Gfx) -> i32) -> u32 {
+unsafe fn gfx_get(g: usize, outp: *mut i32, f: impl FnOnce(&View) -> i32) -> u32 {
     let v = with(|t| match t.objs.get(&g) {
-        Some(Obj::Graphics(x)) => Some(f(x)),
+        Some(Obj::Graphics(x)) => Some(f(&x.v)),
         _ => None,
     });
     match v {
@@ -888,7 +887,11 @@ unsafe extern "win64" fn GdipGetDC(g: usize, outp: *mut u8) -> u32 {
     };
     let Some(lent) = lent else { return GENERIC_ERROR };
     let hdc = lent.hdc;
-    gfx_set(g, |x| x.dc = Some(lent));
+    with(|t| {
+        if let Some(Obj::Graphics(x)) = t.objs.get_mut(&g) {
+            x.dc = Some(lent);
+        }
+    });
     out(outp, hdc)
 }
 /// Verliehenen Kontext zurücknehmen; `hdc` muss ihn nennen, `None` nimmt jeden
@@ -917,65 +920,6 @@ fn give_back(g: usize, hdc: Option<usize>) -> u32 {
 }
 extern "win64" fn GdipReleaseDC(g: usize, hdc: usize) -> u32 {
     give_back(g, Some(hdc))
-}
-
-/// GdipCreatePen1(ARGB, Breite, Einheit, Stift*): Einheiten außer Pixel/Welt nicht umgesetzt
-unsafe extern "win64" fn GdipCreatePen1(argb: u32, width: f32, unit: i32, outp: *mut u8) -> u32 {
-    if !matches!(unit, 0 | 2) {
-        eprintln!("nocta-pe: GDI+: Stift-Einheit {unit} wird als Pixel behandelt (KI-PE-030)");
-    }
-    out(outp, add(Obj::Pen(Pen { color: argb, width, caps: [0; 2] })))
-}
-/// Stift aus einem Pinsel; es gibt nur einfarbige
-unsafe extern "win64" fn GdipCreatePen2(brush: usize, width: f32, unit: i32, outp: *mut u8) -> u32 {
-    match brush_of(brush) {
-        Some(c) => GdipCreatePen1(c, width, unit, outp),
-        None => INVALID_PARAMETER,
-    }
-}
-fn set_cap(p: usize, ends: &[usize], cap: i32) -> u32 {
-    if cap > 3 {
-        eprintln!("nocta-pe: GDI+: Linienende {cap:#x} wird flach gezeichnet (KI-PE-030)");
-    }
-    with(|t| match t.objs.get_mut(&p) {
-        Some(Obj::Pen(x)) => {
-            ends.iter().for_each(|&e| x.caps[e] = cap);
-            OK
-        }
-        _ => INVALID_PARAMETER,
-    })
-}
-extern "win64" fn GdipSetPenStartCap(p: usize, cap: i32) -> u32 {
-    set_cap(p, &[0], cap)
-}
-extern "win64" fn GdipSetPenEndCap(p: usize, cap: i32) -> u32 {
-    set_cap(p, &[1], cap)
-}
-/// Das Ende einzelner Striche (`_dash`) spielt keine Rolle: Strichmuster gibt es nicht.
-extern "win64" fn GdipSetPenLineCap197819(p: usize, start: i32, end: i32, _dash: i32) -> u32 {
-    match set_cap(p, &[0], start) {
-        OK => set_cap(p, &[1], end),
-        e => e,
-    }
-}
-extern "win64" fn GdipDeletePen(p: usize) -> u32 {
-    remove(p, |o| matches!(o, Obj::Pen(..)))
-}
-unsafe extern "win64" fn GdipCreateSolidFill(argb: u32, outp: *mut u8) -> u32 {
-    out(outp, add(Obj::Brush(argb)))
-}
-unsafe extern "win64" fn GdipCloneBrush(b: usize, outp: *mut u8) -> u32 {
-    let c = with(|t| match t.objs.get(&b) {
-        Some(Obj::Brush(c)) => Some(*c),
-        _ => None,
-    });
-    match c {
-        Some(c) => out(outp, add(Obj::Brush(c))),
-        None => INVALID_PARAMETER,
-    }
-}
-extern "win64" fn GdipDeleteBrush(b: usize) -> u32 {
-    remove(b, |o| matches!(o, Obj::Brush(_)))
 }
 
 // ---- Pfade ---------------------------------------------------------------------------------
@@ -1175,28 +1119,61 @@ fn fill_polys(polys: &[Vec<(f32, f32)>], winding: bool, aa: bool, bounds: (i32, 
     }
 }
 
-/// Linienzug als Polygone (Rechteck je Strecke, Gelenke als Achtecke) – Füllen mit Winding.
+/// Linienzug als Polygone (Rechteck je Strecke, dazu die Gelenke) – Füllen mit Winding. `join` ist LineJoin:
+/// 0 spitz (bis zur Länge `miter`, in halben Strichbreiten, sonst abgeschnitten), 1 abgeschnitten, 2 rund, 3 spitz.
 /// Alle Polygone laufen gleich herum, sonst höben sie sich an den Überlappungen auf.
-fn stroke(pts: &[(f32, f32)], closed: bool, width: f32) -> Vec<Vec<(f32, f32)>> {
+fn stroke(pts: &[(f32, f32)], closed: bool, width: f32, join: i32, miter: f32) -> Vec<Vec<(f32, f32)>> {
     let r = width.max(1.0) / 2.0;
     let mut out = Vec::new();
-    let n = pts.len();
+    // Gleiche Nachbarn haben keine Richtung
+    let mut p: Vec<(f32, f32)> = Vec::with_capacity(pts.len());
+    for &q in pts {
+        if p.last().is_none_or(|l| (q.0 - l.0).hypot(q.1 - l.1) >= 1e-6) {
+            p.push(q);
+        }
+    }
+    while closed && p.len() > 1 && (p[0].0 - p[p.len() - 1].0).hypot(p[0].1 - p[p.len() - 1].1) < 1e-6 {
+        p.pop();
+    }
+    let n = p.len();
     if n == 1 {
-        out.push(octagon(pts[0], r));
+        out.push(octagon(p[0], r));
     }
     let segs = if closed && n > 2 { n } else { n.saturating_sub(1) };
+    // Senkrechte auf jede Strecke, halbe Strichbreite lang
+    let normal = |k: usize| {
+        let (a, b) = (p[k % n], p[(k + 1) % n]);
+        let len = (b.0 - a.0).hypot(b.1 - a.1);
+        (-(b.1 - a.1) / len * r, (b.0 - a.0) / len * r)
+    };
     for k in 0..segs {
-        let (a, b) = (pts[k], pts[(k + 1) % n]);
-        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-        let len = dx.hypot(dy);
-        if len < 1e-6 {
+        let (a, b, (nx, ny)) = (p[k], p[(k + 1) % n], normal(k));
+        out.push(vec![(a.0 + nx, a.1 + ny), (b.0 + nx, b.1 + ny), (b.0 - nx, b.1 - ny), (a.0 - nx, a.1 - ny)]);
+        if r <= 1.0 || (k + 1 == segs && !(closed && n > 2)) {
             continue;
         }
-        let (nx, ny) = (-dy / len * r, dx / len * r);
-        out.push(vec![(a.0 + nx, a.1 + ny), (b.0 + nx, b.1 + ny), (b.0 - nx, b.1 - ny), (a.0 - nx, a.1 - ny)]);
-        if r > 1.0 && (k + 1 < segs || closed) {
+        if join == 2 {
             out.push(octagon(b, r));
+            continue;
         }
+        let (mx, my) = normal(k + 1);
+        // Außen ist die Seite, von der weg die Linie knickt
+        let turn = nx * my - ny * mx;
+        let side = if turn > 0.0 { -1.0 } else { 1.0 };
+        let (from, to) = ((b.0 + side * nx, b.1 + side * ny), (b.0 + side * mx, b.1 + side * my));
+        let mut corner = vec![b, from, to];
+        // Spitze: auf der Winkelhalbierenden, r / cos(halber Knick) weit draußen
+        let (sx, sy) = (nx + mx, ny + my);
+        let half = sx.hypot(sy) / (2.0 * r);
+        if join != 1 && half > 1e-3 && 1.0 / half <= miter {
+            let far = side / (2.0 * half * half);
+            corner.insert(2, (b.0 + sx * far, b.1 + sy * far));
+        }
+        // gleicher Umlauf wie die Rechtecke
+        if side < 0.0 {
+            corner.reverse();
+        }
+        out.push(corner);
     }
     out
 }
@@ -1239,14 +1216,46 @@ fn octagon(c: (f32, f32), r: f32) -> Vec<(f32, f32)> {
 
 /// Ziel des Grafikkontexts ansteuern: `f(bounds, put(x, y, ARGB, Deckung))`
 fn render(g: usize, f: impl FnOnce((i32, i32, i32, i32), bool, &mut dyn FnMut(i32, i32, u32, f32))) -> u32 {
+    render_as(g, None, f)
+}
+/// Ausschneidebereich als Rechteck und, wenn er keines ist, eine Maske darin
+fn limit(area: (i32, i32, i32, i32), clip: &Option<Vec<super::gdi32::region::R>>) -> ((i32, i32, i32, i32), Option<Vec<bool>>) {
+    let Some(clip) = clip else { return (area, None) };
+    let seen = super::gdi32::region::intersect(clip, &[area]);
+    let Some(&first) = seen.first() else { return ((area.0, area.1, area.0, area.1), None) };
+    let b = seen.iter().fold(first, |b, r| (b.0.min(r.0), b.1.min(r.1), b.2.max(r.2), b.3.max(r.3)));
+    if seen.len() == 1 {
+        return (b, None);
+    }
+    let w = (b.2 - b.0) as usize;
+    let mut mask = vec![false; w * (b.3 - b.1) as usize];
+    for r in seen {
+        for y in r.1..r.3 {
+            let row = (y - b.1) as usize * w;
+            mask[row + (r.0 - b.0) as usize..row + (r.2 - b.0) as usize].fill(true);
+        }
+    }
+    (b, Some(mask))
+}
+/// Wie `render`; `copy` überschreibt, ob gemischt oder ersetzt wird
+fn render_as(g: usize, copy: Option<bool>, f: impl FnOnce((i32, i32, i32, i32), bool, &mut dyn FnMut(i32, i32, u32, f32))) -> u32 {
     let found = with(|t| match t.objs.get(&g) {
         Some(Obj::Graphics(x)) if x.dc.is_some() => Err(OBJECT_BUSY),
-        Some(Obj::Graphics(x)) => Ok((x.target, matches!(x.smoothing, 2 | 4 | 5), x.copy)),
+        Some(Obj::Graphics(x)) => Ok((x.target, matches!(x.v.smoothing, 2 | 4 | 5), copy.unwrap_or(x.v.copy), x.v.visible())),
         _ => Err(INVALID_PARAMETER),
     });
-    let (target, aa, copy) = match found {
+    let (target, aa, copy, clip) = match found {
         Ok(f) => f,
         Err(e) => return e,
+    };
+    let f = |area: (i32, i32, i32, i32), put: &mut dyn FnMut(i32, i32, u32, f32)| {
+        let (b, mask) = limit(area, &clip);
+        f(b, aa, &mut |x, y, c, cov| {
+            let inside = x >= b.0 && y >= b.1 && x < b.2 && y < b.3;
+            if inside && mask.as_ref().is_none_or(|m| m[((y - b.1) * (b.2 - b.0) + x - b.0) as usize]) {
+                put(x, y, c, cov);
+            }
+        })
     };
     match target {
         Target::Dc(hdc) => {
@@ -1259,7 +1268,7 @@ fn render(g: usize, f: impl FnOnce((i32, i32, i32, i32), bool, &mut dyn FnMut(i3
                         put(x, y, c & 0xFF_FFFF, a, false);
                     }
                 };
-                f(b, aa, &mut p)
+                f(b, &mut p)
             });
             if ok {
                 OK
@@ -1297,7 +1306,7 @@ fn render(g: usize, f: impl FnOnce((i32, i32, i32, i32), bool, &mut dyn FnMut(i3
                         *d |= 0xFF00_0000;
                     }
                 };
-                f((0, 0, w, hh), aa, &mut p);
+                f((0, 0, w, hh), &mut p);
             }
             img(h, |i| {
                 i.px = im;
@@ -1322,28 +1331,24 @@ fn over(d: u32, s: u32, sa: f32) -> u32 {
     ((oa * 255.0).round() as u32) << 24 | ch(16) | ch(8) | ch(0)
 }
 
-fn pen_of(p: usize) -> Option<Pen> {
-    with(|t| match t.objs.get(&p) {
-        Some(Obj::Pen(x)) => Some(*x),
-        _ => None,
-    })
-}
-fn brush_of(b: usize) -> Option<u32> {
-    with(|t| match t.objs.get(&b) {
-        Some(Obj::Brush(c)) => Some(*c),
-        _ => None,
-    })
-}
-
-/// Pixelmitten: ganzzahlige Koordinaten treffen Pixelmitten (+0,5), außer PixelOffsetMode Half
 fn draw_lines(g: usize, pen: usize, pts: Vec<(f32, f32)>, closed: bool) -> u32 {
-    let Some(Pen { color: c, width, caps }) = pen_of(pen) else { return INVALID_PARAMETER };
-    let pts: Vec<(f32, f32)> = pts.into_iter().map(|(x, y)| (x + 0.5, y + 0.5)).collect();
-    let mut polys = stroke(&pts, closed, width);
-    if !closed {
-        polys.extend(cap_polys(&pts, width, caps));
-    }
-    render(g, |b, aa, put| fill_polys(&polys, true, aa, b, &mut |x, y, cov| put(x, y, c, cov)))
+    let (Some(pen), Some(v)) = (pen_of(pen), space::view(g)) else { return INVALID_PARAMETER };
+    let (m, half) = (v.device(), v.centre());
+    let pts: Vec<(f32, f32)> = pts.into_iter().map(|p| m.map(p)).map(|(x, y)| (x + half, y + half)).collect();
+    // Ungleiche Streckung der Achsen verformt den Strich nicht, er wird im Mittel breiter (KI-PE-030)
+    let width = if pen.fixed { pen.width } else { pen.width * m.determinant().abs().sqrt() };
+    let polys = pen.outline(&pts, closed, width);
+    let paint = pen.brush.painter(&v);
+    render(g, |b, aa, put| fill_polys(&polys, true, aa, b, &mut |x, y, cov| put(x, y, paint(x, y), cov)))
+}
+/// Umrisse in Weltkoordinaten füllen; `centred`: ganze Koordinaten sind Pixelmitten (außer mit PixelOffsetMode Half)
+fn fill_figures(g: usize, brush: usize, figs: &[Vec<(f32, f32)>], winding: bool, centred: bool) -> u32 {
+    let (Some(brush), Some(v)) = (brush_of(brush), space::view(g)) else { return INVALID_PARAMETER };
+    let (m, half) = (v.device(), if centred { v.centre() } else { 0.0 });
+    let place = |&p: &(f32, f32)| m.map(p);
+    let figs: Vec<Vec<(f32, f32)>> = figs.iter().map(|f| f.iter().map(place).map(|(x, y)| (x + half, y + half)).collect()).collect();
+    let paint = brush.painter(&v);
+    render(g, |b, aa, put| fill_polys(&figs, winding, aa, b, &mut |x, y, cov| put(x, y, paint(x, y), cov)))
 }
 
 extern "win64" fn GdipDrawLineI(g: usize, pen: usize, x1: i32, y1: i32, x2: i32, y2: i32) -> u32 {
@@ -1368,12 +1373,10 @@ extern "win64" fn GdipFillRectangleI(g: usize, brush: usize, x: i32, y: i32, w: 
     GdipFillRectangle(g, brush, x as f32, y as f32, w as f32, h as f32)
 }
 extern "win64" fn GdipFillRectangle(g: usize, brush: usize, x: f32, y: f32, w: f32, h: f32) -> u32 {
-    let Some(c) = brush_of(brush) else { return INVALID_PARAMETER };
     if w <= 0.0 || h <= 0.0 {
-        return OK;
+        return brush_of(brush).map_or(INVALID_PARAMETER, |_| OK);
     }
-    let poly = [corners(x, y, w, h)];
-    render(g, |bd, aa, put| fill_polys(&poly, false, aa, bd, &mut |px, py, cov| put(px, py, c, cov)))
+    fill_figures(g, brush, &[corners(x, y, w, h)], false, false)
 }
 extern "win64" fn GdipDrawRectangle(g: usize, pen: usize, x: f32, y: f32, w: f32, h: f32) -> u32 {
     if w <= 0.0 || h <= 0.0 {
@@ -1385,12 +1388,10 @@ extern "win64" fn GdipDrawRectangleI(g: usize, pen: usize, x: i32, y: i32, w: i3
     GdipDrawRectangle(g, pen, x as f32, y as f32, w as f32, h as f32)
 }
 extern "win64" fn GdipFillPath(g: usize, brush: usize, p: usize) -> u32 {
-    let Some(c) = brush_of(brush) else { return INVALID_PARAMETER };
     let Some((figs, winding)) = path(p, |x| (x.figures.iter().map(|f| f.0.clone()).collect::<Vec<_>>(), x.winding)) else {
         return INVALID_PARAMETER;
     };
-    let figs: Vec<Vec<(f32, f32)>> = figs.into_iter().map(|f| f.into_iter().map(|(x, y)| (x + 0.5, y + 0.5)).collect()).collect();
-    render(g, |b, aa, put| fill_polys(&figs, winding, aa, b, &mut |x, y, cov| put(x, y, c, cov)))
+    fill_figures(g, brush, &figs, winding, true)
 }
 extern "win64" fn GdipDrawPath(g: usize, pen: usize, p: usize) -> u32 {
     let Some(figs) = path(p, |x| x.figures.clone()) else { return INVALID_PARAMETER };
@@ -1406,23 +1407,44 @@ extern "win64" fn GdipDrawPath(g: usize, pen: usize, p: usize) -> u32 {
 // ---- Bilder zeichnen -----------------------------------------------------------------------
 
 /// Ausschnitt (sx, sy, sw, sh) des Bildes nach (dx, dy, dw, dh) zeichnen
-fn draw_image(g: usize, im: usize, d: (f32, f32, f32, f32), s: (f32, f32, f32, f32)) -> u32 {
+fn draw_image(g: usize, im: usize, d: (f32, f32, f32, f32), s: (f32, f32, f32, f32), attrs: usize) -> u32 {
+    draw_image_onto(g, im, [[d.0, d.1], [d.0 + d.2, d.1], [d.0, d.1 + d.3]], s, attrs)
+}
+/// Ausschnitt auf ein Parallelogramm (Ecken links oben, rechts oben, links unten) in Weltkoordinaten legen
+fn draw_image_onto(g: usize, im: usize, d: [[f32; 2]; 3], s: (f32, f32, f32, f32), attrs: usize) -> u32 {
     let Some(src) = img(im, |i| {
         i.pull();
         (i.w, i.h, i.px.clone())
     }) else {
         return INVALID_PARAMETER;
     };
-    let nearest = with(|t| match t.objs.get(&g) {
-        Some(Obj::Graphics(x)) => x.interp == 5,
-        _ => false,
-    });
-    if d.2 == 0.0 || d.3 == 0.0 || s.2 <= 0.0 || s.3 <= 0.0 {
+    let (Some(v), attr) = (space::view(g), attributes(attrs)) else { return INVALID_PARAMETER };
+    if attrs != 0 && attr.is_none() {
+        return INVALID_PARAMETER;
+    }
+    if s.2 <= 0.0 || s.3 <= 0.0 {
         return OK;
     }
-    let (sw, sh, px) = src;
+    let nearest = v.interp == 5;
+    let d = d.map(|p| v.device().map((p[0], p[1]))).map(|p| [p.0, p.1]);
+    let Some(back) = space::onto((0.0, 0.0, 1.0, 1.0), d).invert() else { return OK };
+    let (sw, sh, mut px) = src;
+    if let Some(a) = &attr {
+        px.iter_mut().for_each(|c| *c = a.apply(*c));
+    }
+    let wrap = attr.map(|a| a.wrap);
+    let at = |x: i32, y: i32| -> u32 {
+        let inside = (0..sw).contains(&x) && (0..sh).contains(&y);
+        match wrap {
+            Some((kind, beyond)) if !inside => match (wrapped(x, sw, kind, 1), wrapped(y, sh, kind, 2)) {
+                (Some(x), Some(y)) => px[(y * sw + x) as usize],
+                _ if beyond != 0 => beyond,
+                _ => px[(y.clamp(0, sh - 1) * sw + x.clamp(0, sw - 1)) as usize],
+            },
+            _ => px[(y.clamp(0, sh - 1) * sw + x.clamp(0, sw - 1)) as usize],
+        }
+    };
     let sample = |u: f32, v: f32| -> u32 {
-        let at = |x: i32, y: i32| px[(y.clamp(0, sh - 1) * sw + x.clamp(0, sw - 1)) as usize];
         if nearest {
             return at(u.floor() as i32, v.floor() as i32);
         }
@@ -1435,13 +1457,17 @@ fn draw_image(g: usize, im: usize, d: (f32, f32, f32, f32), s: (f32, f32, f32, f
         let ch = |k: u32| (ps.iter().zip(ws).map(|(p, w)| ((p >> k) & 0xFF) as f32 * w).sum::<f32>().round() as u32).min(255) << k;
         unpremul(ch(24) | ch(16) | ch(8) | ch(0))
     };
+    let upright = d[0][1] == d[1][1] && d[0][0] == d[2][0];
+    let (dw, dh) = (d[1][0] - d[0][0], d[2][1] - d[0][1]);
+    let area = vec![(d[0][0], d[0][1]), (d[1][0], d[1][1]), (d[2][0], d[2][1]), (d[1][0] + d[2][0] - d[0][0], d[1][1] + d[2][1] - d[0][1])];
+    let area = space::bounds(&[area]).unwrap_or_default();
     render(g, |b, _aa, put| {
-        let (x0, x1) = (d.0.min(d.0 + d.2), d.0.max(d.0 + d.2));
-        let (y0, y1) = (d.1.min(d.1 + d.3), d.1.max(d.1 + d.3));
-        for y in (y0.floor() as i32).max(b.1)..(y1.ceil() as i32).min(b.3) {
-            for x in (x0.floor() as i32).max(b.0)..(x1.ceil() as i32).min(b.2) {
-                let u = s.0 + (x as f32 + 0.5 - d.0) / d.2 * s.2;
-                let v = s.1 + (y as f32 + 0.5 - d.1) / d.3 * s.3;
+        for y in (area.1.floor() as i32).max(b.1)..(area.3.ceil() as i32).min(b.3) {
+            for x in (area.0.floor() as i32).max(b.0)..(area.2.ceil() as i32).min(b.2) {
+                let p = (x as f32 + 0.5, y as f32 + 0.5);
+                // Ohne Drehung bleibt es bei der genauen Teilung, die Umkehrmatrix rundet
+                let (fx, fy) = if upright { ((p.0 - d[0][0]) / dw, (p.1 - d[0][1]) / dh) } else { back.map(p) };
+                let (u, v) = (s.0 + fx * s.2, s.1 + fy * s.3);
                 if u < s.0 || v < s.1 || u >= s.0 + s.2 || v >= s.1 + s.3 {
                     continue;
                 }
@@ -1456,14 +1482,14 @@ extern "win64" fn GdipDrawImageI(g: usize, im: usize, x: i32, y: i32) -> u32 {
 }
 extern "win64" fn GdipDrawImage(g: usize, im: usize, x: f32, y: f32) -> u32 {
     let Some((w, h)) = img(im, |i| (i.w as f32, i.h as f32)) else { return INVALID_PARAMETER };
-    draw_image(g, im, (x, y, w, h), (0.0, 0.0, w, h))
+    draw_image(g, im, (x, y, w, h), (0.0, 0.0, w, h), 0)
 }
 extern "win64" fn GdipDrawImageRectI(g: usize, im: usize, x: i32, y: i32, w: i32, h: i32) -> u32 {
     GdipDrawImageRect(g, im, x as f32, y as f32, w as f32, h as f32)
 }
 extern "win64" fn GdipDrawImageRect(g: usize, im: usize, x: f32, y: f32, w: f32, h: f32) -> u32 {
     let Some((iw, ih)) = img(im, |i| (i.w as f32, i.h as f32)) else { return INVALID_PARAMETER };
-    draw_image(g, im, (x, y, w, h), (0.0, 0.0, iw, ih))
+    draw_image(g, im, (x, y, w, h), (0.0, 0.0, iw, ih), 0)
 }
 /// …RectRectI(g, Bild, Ziel x/y/b/h, Quelle x/y/b/h, Einheit, ImageAttributes, Rückruf, Daten)
 #[allow(clippy::too_many_arguments)]
@@ -1483,20 +1509,216 @@ extern "win64" fn GdipDrawImageRectRectI(
     _cb: usize,
     _cbdata: usize,
 ) -> u32 {
+    let (d, s) = ([dx, dy, dw, dh].map(|v| v as f32), [sx, sy, sw, sh].map(|v| v as f32));
+    GdipDrawImageRectRect(g, im, d[0], d[1], d[2], d[3], s[0], s[1], s[2], s[3], unit, attrs, 0, 0)
+}
+/// Der Rückruf zum Abbrechen wird nicht gefragt: Ein Bild ist fertig, bevor es sich lohnte
+#[allow(clippy::too_many_arguments)]
+extern "win64" fn GdipDrawImageRectRect(
+    g: usize,
+    im: usize,
+    dx: f32,
+    dy: f32,
+    dw: f32,
+    dh: f32,
+    sx: f32,
+    sy: f32,
+    sw: f32,
+    sh: f32,
+    unit: i32,
+    attrs: usize,
+    _cb: usize,
+    _cbdata: usize,
+) -> u32 {
     if unit != 2 {
         return NOT_IMPLEMENTED; // nur UnitPixel
     }
-    if attrs != 0 {
-        eprintln!("nocta-pe: GDI+: ImageAttributes werden nicht ausgewertet (KI-PE-030)");
+    draw_image(g, im, (dx, dy, dw, dh), (sx, sy, sw, sh), attrs)
+}
+/// Drei Punkte: Ecken links oben, rechts oben, links unten. Andere Zahlen kennt Windows auch nicht.
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn GdipDrawImagePointsRect(
+    g: usize,
+    im: usize,
+    to: *const [[f32; 2]; 3],
+    n: i32,
+    sx: f32,
+    sy: f32,
+    sw: f32,
+    sh: f32,
+    unit: i32,
+    attrs: usize,
+    _cb: usize,
+    _cbdata: usize,
+) -> u32 {
+    if to.is_null() || n != 3 {
+        return INVALID_PARAMETER;
     }
-    draw_image(g, im, (dx as f32, dy as f32, dw as f32, dh as f32), (sx as f32, sy as f32, sw as f32, sh as f32))
+    if unit != 2 {
+        return NOT_IMPLEMENTED;
+    }
+    draw_image_onto(g, im, to.read_unaligned(), (sx, sy, sw, sh), attrs)
+}
+
+// ---- Weitere Bilder ------------------------------------------------------------------------
+
+unsafe fn give<T>(p: *mut T, v: Option<T>) -> u32 {
+    match v {
+        Some(v) if !p.is_null() => {
+            p.write_unaligned(v);
+            OK
+        }
+        _ => INVALID_PARAMETER,
+    }
+}
+fn pixel_at(i: &Img, x: i32, y: i32) -> Option<usize> {
+    ((0..i.w).contains(&x) && (0..i.h).contains(&y)).then_some((y * i.w + x) as usize)
+}
+unsafe extern "win64" fn GdipBitmapGetPixel(h: usize, x: i32, y: i32, to: *mut u32) -> u32 {
+    let c = img(h, |i| {
+        i.pull();
+        pixel_at(i, x, y).map(|k| i.px[k])
+    });
+    give(to, c.flatten())
+}
+extern "win64" fn GdipBitmapSetPixel(h: usize, x: i32, y: i32, argb: u32) -> u32 {
+    let done = img(h, |i| {
+        i.pull();
+        let k = pixel_at(i, x, y)?;
+        i.px[k] = if matches!(i.fmt, PF_32ARGB | PF_32PARGB) { argb } else { argb | 0xFF00_0000 };
+        i.push();
+        Some(())
+    });
+    done.flatten().map_or(INVALID_PARAMETER, |_| OK)
+}
+/// Neues Bild aus Pixeln
+unsafe fn give_pixels(found: Option<(i32, i32, Vec<u32>)>, fmt: u32, outp: *mut u8) -> u32 {
+    match found {
+        Some((w, h, px)) if !outp.is_null() => out(outp, add(Obj::Image(Img { w, h, fmt, px, ext: None, lock: None }))),
+        _ => INVALID_PARAMETER,
+    }
+}
+/// BITMAPINFO und Pixel an zwei Stellen. Höchstens 256 Farben, wie `decode_dib` sie kennt.
+unsafe extern "win64" fn GdipCreateBitmapFromGdiDib(info: *const u8, bits: *const u8, outp: *mut u8) -> u32 {
+    if info.is_null() || bits.is_null() {
+        return INVALID_PARAMETER;
+    }
+    let at = |o: usize| (info.add(o) as *const u32).read_unaligned();
+    let (size, w, h, bpp, comp, used) = (at(0) as usize, at(4) as i32, at(8) as i32, at(12) >> 16, at(16), at(32) as usize);
+    if size < 40 || w <= 0 || h == 0 || w > 16384 || h.abs() > 16384 {
+        return INVALID_PARAMETER;
+    }
+    let colors = match bpp {
+        1 | 4 | 8 if used == 0 => 1 << bpp,
+        _ if comp == 3 && size == 40 => 3,
+        _ => used.min(256),
+    };
+    let rows = (w as usize * bpp as usize).div_ceil(32) * 4 * h.unsigned_abs() as usize;
+    let mut dib = std::slice::from_raw_parts(info, size + colors * 4).to_vec();
+    dib.extend_from_slice(std::slice::from_raw_parts(bits, rows));
+    let px = super::gdi32::decode_dib(&dib).map(|(w, h, px)| (w, h, px.into_iter().map(|c| c | 0xFF00_0000).collect()));
+    give_pixels(px, PF_32RGB, outp)
+}
+unsafe extern "win64" fn GdipCreateBitmapFromHICON(icon: usize, outp: *mut u8) -> u32 {
+    let found = super::icons::size(icon).and_then(|(w, h)| Some((w, h, super::icons::pixels(icon, w, h)?)));
+    give_pixels(found, PF_32ARGB, outp)
+}
+/// Ressource vom Typ RT_BITMAP
+unsafe extern "win64" fn GdipCreateBitmapFromResource(module: usize, name: usize, outp: *mut u8) -> u32 {
+    use super::rsrc::{find, Id};
+    let found = find(module, &Id::Num(2), &Id::from_w(name), None);
+    let dib = found.map(|(at, n)| std::slice::from_raw_parts(at as *const u8, n as usize));
+    let px = dib.and_then(super::gdi32::decode_dib).map(|(w, h, px)| (w, h, px.into_iter().map(|c| c | 0xFF00_0000).collect()));
+    give_pixels(px, PF_32RGB, outp)
+}
+/// Leeres Bild, passend zu einem Grafikkontext
+unsafe extern "win64" fn GdipCreateBitmapFromGraphics(w: i32, h: i32, g: usize, outp: *mut u8) -> u32 {
+    if space::view(g).is_none() {
+        return INVALID_PARAMETER;
+    }
+    GdipCreateBitmapFromScan0(w, h, 0, PF_32PARGB, 0, outp)
+}
+unsafe extern "win64" fn GdipCloneBitmapArea(x: f32, y: f32, w: f32, h: f32, fmt: u32, src: usize, outp: *mut u8) -> u32 {
+    let [x, y, w, h] = [x, y, w, h].map(|v| v.round() as i32);
+    GdipCloneBitmapAreaI(x, y, w, h, fmt, src, outp)
+}
+/// Bilder sind immer Rasterbilder, Metadateien gibt es nicht
+unsafe extern "win64" fn GdipLoadImageFromFile(file: *const u16, outp: *mut u8) -> u32 {
+    GdipCreateBitmapFromFile(file, outp)
+}
+unsafe extern "win64" fn GdipLoadImageFromStream(stream: usize, outp: *mut u8) -> u32 {
+    GdipCreateBitmapFromStream(stream, outp)
+}
+unsafe extern "win64" fn GdipGetImageType(h: usize, to: *mut i32) -> u32 {
+    give(to, img(h, |_| 1)) // ImageTypeBitmap
+}
+unsafe extern "win64" fn GdipGetImageBounds(h: usize, r: *mut [f32; 4], unit: *mut i32) -> u32 {
+    let b = img(h, |i| [0.0, 0.0, i.w as f32, i.h as f32]);
+    match give(unit, b.map(|_| 2)) {
+        OK => give(r, b),
+        e => e,
+    }
+}
+unsafe extern "win64" fn GdipGetImageDimension(h: usize, w: *mut f32, hh: *mut f32) -> u32 {
+    match give(w, img(h, |i| i.w as f32)) {
+        OK => give(hh, img(h, |i| i.h as f32)),
+        e => e,
+    }
+}
+unsafe extern "win64" fn GdipGetImageHorizontalResolution(h: usize, to: *mut f32) -> u32 {
+    give(to, img(h, |_| 96.0))
+}
+unsafe extern "win64" fn GdipGetImageVerticalResolution(h: usize, to: *mut f32) -> u32 {
+    give(to, img(h, |_| 96.0))
+}
+/// RotateFlipType: Bits 0 und 1 Vierteldrehungen im Uhrzeigersinn, Bit 2 danach waagerecht spiegeln
+extern "win64" fn GdipImageRotateFlip(h: usize, kind: i32) -> u32 {
+    if !(0..8).contains(&kind) {
+        return INVALID_PARAMETER;
+    }
+    let r = img(h, |i| {
+        if i.ext.is_some() && kind & 1 != 0 {
+            return NOT_IMPLEMENTED; // Der Speicher des Programms passt nicht zu vertauschten Maßen
+        }
+        i.pull();
+        for _ in 0..kind & 3 {
+            let (w, hh) = (i.w, i.h);
+            i.px = (0..w).flat_map(|y| (0..hh).map(move |x| ((hh - 1 - x) * w + y) as usize)).map(|k| i.px[k]).collect();
+            (i.w, i.h) = (hh, w);
+        }
+        if kind & 4 != 0 {
+            i.px.chunks_mut(i.w as usize).for_each(|row| row.reverse());
+        }
+        i.push();
+        OK
+    });
+    r.unwrap_or(INVALID_PARAMETER)
+}
+unsafe extern "win64" fn GdipSaveImageToFile(h: usize, file: *const u16, clsid: *const [u8; 16], _params: usize) -> u32 {
+    let Some(name) = super::fs::str_w(file).filter(|_| !clsid.is_null()) else { return INVALID_PARAMETER };
+    let Ok(host) = super::paths::to_unix(&name) else { return GENERIC_ERROR };
+    let id = clsid.read_unaligned();
+    let Some(data) = img(h, |i| {
+        i.pull();
+        encode(i, &id)
+    }) else {
+        return INVALID_PARAMETER;
+    };
+    let Some(data) = data else {
+        eprintln!("nocta-pe: GDI+: Kodierer nicht vorhanden – nur PNG und BMP (KI-PE-030)");
+        return UNKNOWN_IMAGE_FORMAT;
+    };
+    match std::fs::write(super::paths::resolve_case(&host), data) {
+        Ok(()) => OK,
+        Err(_) => GENERIC_ERROR,
+    }
 }
 
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![
+    let mut all = t![
         GdiplusStartup,
         GdiplusShutdown,
         GdipAlloc,
@@ -1532,11 +1754,6 @@ pub fn exports() -> super::ExportTable {
         GdipGetCompositingMode,
         GdipGetDC,
         GdipReleaseDC,
-        GdipCreatePen1,
-        GdipCreatePen2,
-        GdipSetPenStartCap,
-        GdipSetPenEndCap,
-        GdipSetPenLineCap197819,
         GdipAddPathLine,
         GdipAddPathBezier,
         GdipAddPathArc,
@@ -1547,10 +1764,6 @@ pub fn exports() -> super::ExportTable {
         GdipDrawRectangleI,
         GdipDrawImage,
         GdipDrawImageRect,
-        GdipDeletePen,
-        GdipCreateSolidFill,
-        GdipCloneBrush,
-        GdipDeleteBrush,
         GdipCreatePath,
         GdipDeletePath,
         GdipAddPathLineI,
@@ -1568,7 +1781,28 @@ pub fn exports() -> super::ExportTable {
         GdipDrawImageI,
         GdipDrawImageRectI,
         GdipDrawImageRectRectI,
-    ]
+        GdipDrawImageRectRect,
+        GdipDrawImagePointsRect,
+        GdipBitmapGetPixel,
+        GdipBitmapSetPixel,
+        GdipCreateBitmapFromGdiDib,
+        GdipCreateBitmapFromHICON,
+        GdipCreateBitmapFromResource,
+        GdipCreateBitmapFromGraphics,
+        GdipCloneBitmapArea,
+        GdipLoadImageFromFile,
+        GdipLoadImageFromStream,
+        GdipGetImageType,
+        GdipGetImageBounds,
+        GdipGetImageDimension,
+        GdipGetImageHorizontalResolution,
+        GdipGetImageVerticalResolution,
+        GdipImageRotateFlip,
+        GdipSaveImageToFile,
+    ];
+    all.extend(paint::exports());
+    all.extend(space::exports());
+    all
 }
 
 #[cfg(test)]

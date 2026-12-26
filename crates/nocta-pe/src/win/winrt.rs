@@ -6,7 +6,7 @@
 //! Registry („Enhancing non-packaged desktop apps using Windows Runtime components“): Das Manifest
 //! nennt je DLL (`file`, wahlweise mit `loadFrom`) ihre Klassen (`activatableClass`).
 //!
-//! Die Klassen von Windows selbst (Windows.UI…, Windows.ApplicationModel…) gibt es nicht: Wer sie
+//! Von den Klassen von Windows selbst gibt es nur wenige ([`super::winrtclass`]). Wer eine andere
 //! verlangt, bekommt REGDB_E_CLASSNOTREG (KI-PE-053).
 
 use super::hstring;
@@ -67,6 +67,9 @@ fn dll_of(class: &str) -> Option<String> {
 unsafe fn factory(class: usize) -> Result<usize, i32> {
     let name = hstring::to_string(class);
     let Some(dll) = dll_of(&name) else {
+        if let Some(own) = super::winrtclass::factory(&name) {
+            return Ok(own);
+        }
         if std::env::var_os("NOCTA_PE_TRACE").is_some() {
             eprintln!("nocta-pe: WinRT-Klasse {name} ist nicht angemeldet");
         }

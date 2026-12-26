@@ -40,6 +40,12 @@ static void brushes(void) {
     FONTSIGNATURE sig;
     int set = GetTextCharsetInfo(dc, &sig, 0);
     if (GetTextCharset(dc) != set) printf("zeichensatz\n");
+    ABC abc[2];
+    INT advance[2];
+    GetCharWidth32W(dc, L'l', L'm', advance);
+    if (!GetCharABCWidthsW(dc, L'l', L'm', abc) || abc[0].abcB < 1 || abc[1].abcB <= abc[0].abcB) printf("abc\n");
+    for (int i = 0; i < 2; i++)
+        if (abc[i].abcA + (int)abc[i].abcB + abc[i].abcC != advance[i]) printf("abc-summe %d\n", i);
     printf("schrift=%d %d %ls richtung=%u %lu satz=%d %lx\n", need > 4, n, face, GetTextAlign(dc), GetLayout(dc), set, sig.fsCsb[0]);
 }
 static void urls(void) {

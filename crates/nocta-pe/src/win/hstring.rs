@@ -73,6 +73,18 @@ unsafe fn create(s: *const u16, len: u32, out: *mut u8) -> i32 {
     0
 }
 
+/// Text als neues HSTRING an den Aufrufer geben
+pub(super) unsafe fn give(s: &str, out: *mut u8) -> i32 {
+    let w: Vec<u16> = s.encode_utf16().collect();
+    create(w.as_ptr(), w.len() as u32, out)
+}
+pub(super) unsafe fn duplicate(h: usize, out: *mut u8) -> i32 {
+    WindowsDuplicateString(h, out)
+}
+pub(super) unsafe fn delete(h: usize) {
+    WindowsDeleteString(h);
+}
+
 unsafe extern "win64" fn WindowsCreateString(s: *const u16, len: u32, out: *mut u8) -> i32 {
     create(s, len, out)
 }
@@ -127,6 +139,15 @@ unsafe extern "win64" fn WindowsGetStringLen(h: usize) -> u32 {
 extern "win64" fn WindowsIsStringEmpty(h: usize) -> i32 {
     (h == 0) as i32
 }
+/// Steht mitten im Text ein Nullzeichen? Dann sähe eine C-Funktion nur den Anfang.
+unsafe extern "win64" fn WindowsStringHasEmbeddedNull(h: usize, out: *mut i32) -> i32 {
+    if out.is_null() {
+        return E_INVALIDARG;
+    }
+    let (s, n) = text(h);
+    out.write_unaligned((0..n as usize).any(|i| s.add(i).read_unaligned() == 0) as i32);
+    0
+}
 
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
@@ -140,6 +161,7 @@ pub fn exports() -> super::ExportTable {
         WindowsGetStringRawBuffer,
         WindowsGetStringLen,
         WindowsIsStringEmpty,
+        WindowsStringHasEmbeddedNull,
     ]
 }
 

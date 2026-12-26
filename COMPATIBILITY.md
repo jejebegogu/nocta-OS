@@ -1278,6 +1278,48 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   -SetVolume, -GetVolume, -GetID, -GetNumDevs, -GetDevCapsA/W, -GetErrorTextA/W; waveInGetNumDevs, waveInOpen,
   midiOutGetNumDevs, midiInGetNumDevs, mixerGetNumDevs, auxGetNumDevs (alle: kein Gerät); timeSetEvent,
   timeKillEvent, timeGetDevCaps. Grenzen: KI-PE-042, KI-PE-056.
+- **GDI+ mit Abbildungen, Bereichen und Mustern (2026-12-26, Test `gdiplus_shapes`, 64/32 Bit):** **gdiplus:**
+  GdipAddPathBeziers, GdipAddPathCurve3, GdipAddPathEllipse, GdipAddPathEllipseI, GdipAddPathLine2, GdipAddPathPath,
+  GdipAddPathPie, GdipAddPathPolygon, GdipAddPathRectangles, GdipBeginContainer, GdipBeginContainer2,
+  GdipBitmapGetPixel, GdipBitmapSetPixel, GdipCloneBitmapArea, GdipCloneImageAttributes, GdipCloneMatrix,
+  GdipClonePath, GdipClonePen, GdipCloneRegion, GdipClosePathFigures, GdipCombineRegionPath, GdipCombineRegionRect,
+  GdipCombineRegionRegion, GdipCreateBitmapFromGdiDib, GdipCreateBitmapFromGraphics, GdipCreateBitmapFromHICON,
+  GdipCreateBitmapFromResource, GdipCreateHatchBrush, GdipCreateImageAttributes, GdipCreateLineBrush,
+  GdipCreateLineBrushFromRect, GdipCreateLineBrushFromRectI, GdipCreateLineBrushFromRectWithAngle,
+  GdipCreateLineBrushFromRectWithAngleI, GdipCreateLineBrushI, GdipCreateMatrix, GdipCreateMatrix2, GdipCreateMatrix3,
+  GdipCreatePath2, GdipCreateRegion, GdipCreateRegionHrgn, GdipCreateRegionPath, GdipCreateRegionRect,
+  GdipCreateTexture, GdipCreateTextureIA, GdipCreateTextureIAI, GdipDeleteMatrix, GdipDeleteRegion,
+  GdipDisposeImageAttributes, GdipDrawArc, GdipDrawBeziers, GdipDrawCurve, GdipDrawEllipse, GdipDrawEllipseI,
+  GdipDrawImagePointsRect, GdipDrawImageRectRect, GdipDrawLines, GdipDrawPie, GdipDrawPolygon, GdipDrawPolygonI,
+  GdipEndContainer, GdipFillEllipse, GdipFillEllipseI, GdipFillPie, GdipFillPolygon, GdipFillPolygonI, GdipFillRegion,
+  GdipFlush, GdipGetBrushType, GdipGetClip, GdipGetDpiX, GdipGetDpiY, GdipGetImageBounds, GdipGetImageDimension,
+  GdipGetImageHorizontalResolution, GdipGetImageType, GdipGetImageVerticalResolution, GdipGetMatrixElements,
+  GdipGetPageScale, GdipGetPageUnit, GdipGetPathFillMode, GdipGetPathWorldBounds, GdipGetPathWorldBoundsI,
+  GdipGetPenBrushFill, GdipGetPenColor, GdipGetPenDashCap197819, GdipGetPenDashStyle, GdipGetPenEndCap,
+  GdipGetPenFillType, GdipGetPenLineJoin, GdipGetPenMiterLimit, GdipGetPenMode, GdipGetPenStartCap, GdipGetPenWidth,
+  GdipGetRegionBounds, GdipGetRegionHRgn, GdipGetSolidFillColor, GdipGetTextRenderingHint, GdipGetTextureTransform,
+  GdipGetTextureWrapMode, GdipGetVisibleClipBounds, GdipGetWorldTransform, GdipGraphicsClear, GdipImageRotateFlip,
+  GdipInvertMatrix, GdipIsMatrixIdentity, GdipIsOutlineVisiblePathPoint, GdipIsOutlineVisiblePathPointI,
+  GdipIsVisiblePathPoint, GdipIsVisiblePathPointI, GdipIsVisibleRegionRect, GdipLoadImageFromFile,
+  GdipLoadImageFromStream, GdipMultiplyLineTransform, GdipMultiplyMatrix, GdipMultiplyWorldTransform, GdipResetClip,
+  GdipResetPath, GdipResetWorldTransform, GdipRestoreGraphics, GdipRotateMatrix, GdipRotateWorldTransform,
+  GdipSaveGraphics, GdipSaveImageToFile, GdipScaleMatrix, GdipScaleWorldTransform, GdipSetClipHrgn, GdipSetClipPath,
+  GdipSetClipRect, GdipSetClipRectI, GdipSetClipRegion, GdipSetCompositingQuality, GdipSetEmpty,
+  GdipSetImageAttributesColorKeys, GdipSetImageAttributesColorMatrix, GdipSetImageAttributesGamma,
+  GdipSetImageAttributesNoOp, GdipSetImageAttributesRemapTable, GdipSetImageAttributesThreshold,
+  GdipSetImageAttributesWrapMode, GdipSetInfinite, GdipSetLineBlend, GdipSetLineGammaCorrection,
+  GdipSetLineLinearBlend, GdipSetLinePresetBlend, GdipSetLineTransform, GdipSetLineWrapMode, GdipSetMatrixElements,
+  GdipSetPageScale, GdipSetPageUnit, GdipSetPathFillMode, GdipSetPenBrushFill, GdipSetPenColor, GdipSetPenDashArray,
+  GdipSetPenDashCap197819, GdipSetPenDashOffset, GdipSetPenDashStyle, GdipSetPenLineJoin, GdipSetPenMiterLimit,
+  GdipSetPenMode, GdipSetPenWidth, GdipSetSolidFillColor, GdipSetTextRenderingHint, GdipSetTextureTransform,
+  GdipSetTextureWrapMode, GdipSetWorldTransform, GdipTransformMatrixPoints, GdipTransformMatrixPointsI,
+  GdipTransformPath, GdipTransformPoints, GdipTransformPointsI, GdipTransformRegion, GdipTranslateClip,
+  GdipTranslateMatrix, GdipTranslateRegion, GdipTranslateWorldTransform. Grenzen: KI-PE-030.
+- **OneNote schreibt (2026-12-26, Tests `modern_runtime` und `office_start`, 64/32 Bit):** **combase:**
+  WindowsStringHasEmbeddedNull; RoGetActivationFactory liefert auch Windows.Foundation.PropertyValue und
+  Windows.System.DispatcherQueue. **kernel32:** GetPhysicallyInstalledSystemMemory (aus den Speicherblöcken des
+  Kernels). **gdi32:** GetCharABCWidthsW. **d2d1:** Ordinalzahlen 2 bis 5. **ntdll:** NtQuerySystemInformation mit
+  Klasse 58 (Größe einer Cache-Zeile). Grenzen: KI-PE-075, KI-PE-083.
 
 | Installer (von Hand, Wegwerf-Umgebung, 2026-12-24) | Art | Installieren | Entfernen |
 |---|---|---|---|

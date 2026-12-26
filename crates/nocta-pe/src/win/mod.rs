@@ -139,6 +139,7 @@ mod winhttp;
 mod wininet;
 mod winmm;
 mod winrt;
+mod winrtclass;
 pub mod wl;
 mod wow32k;
 mod ws2_32;
@@ -205,7 +206,12 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         ("shell32", 190) => Some("ILCreateFromPathW"),
         ("shell32", 644) => Some("SHChangeNotification_Lock"),
         ("shell32", 645) => Some("SHChangeNotification_Unlock"),
+        // d2d1: Reihenfolge der Funktionen im Kopf d2d1.h, so stehen sie auch in den Importbibliotheken
         ("d2d1", 1) => Some("D2D1CreateFactory"),
+        ("d2d1", 2) => Some("D2D1MakeRotateMatrix"),
+        ("d2d1", 3) => Some("D2D1MakeSkewMatrix"),
+        ("d2d1", 4) => Some("D2D1IsMatrixInvertible"),
+        ("d2d1", 5) => Some("D2D1InvertMatrix"),
         ("oleaut32", 2) => Some("SysAllocString"),
         ("shell32", 680) => Some("IsUserAnAdmin"),
         ("shlwapi", 12) => Some("SHCreateMemStream"),

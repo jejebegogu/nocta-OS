@@ -116,6 +116,10 @@ pub fn new<T: Class>(data: T) -> usize {
 unsafe fn object<'a>(this: usize) -> &'a Object {
     &*(*(this as *const Face)).owner
 }
+/// Alle Kennungen, unter denen das Objekt zu haben ist
+pub unsafe fn iids_of(this: usize) -> Vec<Iid> {
+    object(this).interfaces.iter().flat_map(|i| i.iids).copied().collect()
+}
 /// Inhalt des Objekts, auf dessen Methode `this` gerufen wurde
 pub unsafe fn data<'a, T: Class>(this: usize) -> &'a T {
     object(this).data.downcast_ref::<T>().expect("Methodentabelle und Inhalt passen zusammen")

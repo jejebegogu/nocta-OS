@@ -593,6 +593,12 @@ unsafe fn reply(b: Buf, out: *mut u8, len: u32, ret: *mut u32) -> u32 {
 /// Klasse 8 (SystemProcessorPerformanceInformation): je Prozessor Leerlauf-, Kernel- (enthält
 /// den Leerlauf) und Benutzerzeit in 100 ns
 unsafe extern "win64" fn NtQuerySystemInformation(class: u32, out: *mut u8, len: u32, ret: *mut u32) -> u32 {
+    // Empfohlener Abstand für gemeinsam benutzte Daten: Größe einer Cache-Zeile (KeGetRecommendedSharedDataAlignment).
+    // CoreMessaging aus dem Windows App SDK gibt ohne diese Antwort auf.
+    if class == 58 {
+        let line = libc::sysconf(libc::_SC_LEVEL1_DCACHE_LINESIZE);
+        return reply(Buf(Vec::new()).u32(if line > 0 { line as u32 } else { 64 }), out, len, ret);
+    }
     if class != 8 {
         return STATUS_INVALID_INFO_CLASS;
     }

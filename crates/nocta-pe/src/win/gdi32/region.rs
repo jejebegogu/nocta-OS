@@ -111,7 +111,7 @@ fn new_key() -> usize {
 fn is_region(h: usize) -> bool {
     gdi(|g| g.objs.get(&h) == Some(&Obj::Region))
 }
-fn new_region(v: Vec<R>) -> usize {
+pub(crate) fn new_region(v: Vec<R>) -> usize {
     let h = gdi(|g| {
         let h = new_handle(g);
         g.objs.insert(h, Obj::Region);
