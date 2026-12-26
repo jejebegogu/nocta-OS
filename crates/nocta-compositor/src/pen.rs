@@ -88,6 +88,8 @@ impl Nocta {
         self.pen.near = true;
         self.touch.active = false;
         self.touch.direct = true;
+        self.osk_pen_near();
+        self.osk_motion(None, pos);
         let focus = match &self.pen.down {
             Some(f) => f.clone(),
             None => self.pen_focus(pos),
@@ -145,6 +147,7 @@ impl Nocta {
             self.pen_tip(tool, false, time);
         }
         self.pen.near = false;
+        self.osk_pen_gone();
         self.pen.over = None;
         self.pen.hidden = false;
         if let Some(h) = self.seat.tablet_seat().get_tool(tool) {

@@ -19,6 +19,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-26 · Tastaturknopf verschiebbar (D-178)
+- Der Knopf der Bildschirmtastatur lässt sich ziehen und merkt sich den Platz; die Hand beim Schreiben löst ihn nicht aus.
+- Nachweis: `keyboard_button_moves_and_ignores_the_palm`. Auf dem Framework Laptop 12 noch ungesehen.
+
 ### 2026-12-26 · Bildschirmfoto-Knopf im umgeklappten Laptop (D-177)
 - Leiste zeigt umgeklappt ein Symbol fürs Bildschirmfoto; die Auswahl geht mit Finger und Stift.
 - Nachweis: headless durchgespielt (Ausschnitt mit Finger und Stift, Fenster antippen, Fotos geprüft),
