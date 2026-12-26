@@ -38,8 +38,8 @@ if [[ "$MODE" == "--test" ]]; then
     image/make-dual-disk.sh --free "$FREE" "$FPARTS"
     image/make-dual-disk.sh --two-esp "$ESP2" "$EPARTS"
     # Platz 0–7 Bildschirmfotos, 8 Ergebnis des Live-Starts (Text), 9 Bildschirmfoto der Live-Sitzung,
-    # 10 Steam, 11 Claude, 12 Steam-Nachfrage, 13 ChatGPT, 14 Obsidian, 15 ArtCraft (nur mit NOCTA_STEAM_TEST=1)
-    truncate -s 256M "$XFER"
+    # 10 Steam, 11 Claude, 12 Steam-Nachfrage, 13 ChatGPT, 14 Obsidian, 15 ArtCraft (nur mit NOCTA_STEAM_TEST=1), 16 Penumbra
+    truncate -s 272M "$XFER"
     truncate -s 20G "$TARGET"
     # Ohne Fenster, aber mit virtueller GPU (virtio-gpu), damit der DRM-Pfad des Compositors geprüft wird
     # Steam-Probe (D-041) nur auf Wunsch: Netz, Download von Valve, Lizenz in der Wegwerf-VM
@@ -75,7 +75,7 @@ if [[ "$MODE" == "--test" ]]; then
             # Bildschirmfotos von der Transferplatte holen (Platz n bei n*16 MiB), Prüfsummen vergleichen
             SHOT_DIR="${NOCTA_SHOT_DIR:-build}"
             slot=0
-            for spec in drm-screenshot:drmshot greeter-screenshot:greetershot lock-screenshot:lockshot settings-screenshot:settingsshot session-screenshot:sessionshot files-screenshot:filesshot tasks-screenshot:tasksshot store-screenshot:storeshot live-result:- live-screenshot:liveshot steam-screenshot:steamshot apps-screenshot:appsshot steaminst-screenshot:- chatgpt-screenshot:chatgptshot obsidian-screenshot:obsidianshot artcraft-screenshot:artcraftshot; do
+            for spec in drm-screenshot:drmshot greeter-screenshot:greetershot lock-screenshot:lockshot settings-screenshot:settingsshot session-screenshot:sessionshot files-screenshot:filesshot tasks-screenshot:tasksshot store-screenshot:storeshot live-result:- live-screenshot:liveshot steam-screenshot:steamshot apps-screenshot:appsshot steaminst-screenshot:- chatgpt-screenshot:chatgptshot obsidian-screenshot:obsidianshot artcraft-screenshot:artcraftshot notes-screenshot:notesshot; do
                 name=${spec%%:*} flag=${spec##*:}
                 magic="" size="" sum=""
                 read -r magic size sum < <(dd if="$XFER" bs=1M skip=$((slot * 16)) count=1 status=none | head -c 512 | tr -d '\0' | head -n1) || true
