@@ -1959,3 +1959,13 @@ Wahl, werden aber nie von allein Standard, sonst liefe die Datei beim Doppelklic
 **Alternativen:** Beim Doppelklick fragen, ob ausgeführt werden soll (verworfen: ein Klick zu viel daneben, und fremder Code
 läuft); Java fest mitliefern (verworfen: groß, die meisten brauchen es nie).
 **Folgen:** KI-FILES-006.
+
+## D-170 · 2026-12-26 · angenommen · Direct2D und Direct3D 10 malt zuerst der Prozessor
+**Kontext:** OneNote und andere Office-Programme malen ihre Oberfläche mit Direct2D auf einem Direct3D-10.1-Gerät. Finden
+sie keine Grafikkarte, verlangen sie von selbst das Software-Gerät von Windows (WARP).
+**Entscheidung:** Nocta-pe meldet ehrlich keine Grafikkarte und stellt genau dieses Software-Gerät selbst: eigener
+Shader-Ausführer, eigener Dreiecksmaler, eigenes Direct2D mit Kantenglättung nach Flächendeckung. Striche rechnet
+`tiny-skia-path`, JPEG und GIF lesen `zune-jpeg` und `gif`. Grundlage sind Microsofts Dokumentation und Metadaten.
+**Alternativen:** Gleich über Vulkan malen (später: braucht dieselbe Schnittstelle, ist ohne Grafikkarte nicht prüfbar);
+Direct2D auf GDI+ aufsetzen (verworfen: keine Ebenen, keine Verläufe, falsche Kanten); Wine oder DXVK (ausgeschlossen).
+**Folgen:** Reicht für Oberflächen, nicht für Spiele. KI-PE-077, KI-PE-078.

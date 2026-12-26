@@ -19,6 +19,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-26 · Direct2D, Direct3D 10 und WIC in der Windows-Schicht (D-170)
+- Windows-Programme malen jetzt mit Direct2D und Direct3D 10 (vom Prozessor) und lesen Bilder über WIC. Dazu Musterpinsel,
+  Adressen zerlegen (WinHTTP, WinINet) und Klassen in Strömen.
+- OneNote öffnet damit in der Testumgebung sein erstes Fenster, noch ohne Inhalt. Offen: KI-PE-054, KI-PE-075, KI-PE-077,
+  KI-PE-078.
+- Nachweis: Tests `software_graphics` und `office_start` in 64 und 32 Bit. Auf dem echten PC noch ungesehen.
+
 ### 2026-12-26 · Ordner an die Seitenleiste anheften (D-164)
 - Dateien: Ordner per Ziehen oder Rechtsklick anheften, umsortieren, lösen; die Dateiauswahl zeigt sie auch.
 - Nachweis: `fs-test` (`pinsAreGtkBookmarks`) und vier neue Fälle in `tests/system/test_dnd.py` im echten Compositor

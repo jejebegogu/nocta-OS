@@ -83,10 +83,10 @@ impl Class for Buffer {
 device_of!(buffer_device, Buffer);
 child!(BUFFER, [IRESOURCE, IBUFFER], buffer_device, {
     buffer_type => b"ww",
-    bind => b"ww", // SetEvictionPriority: ohne Grafikspeicher ohne Wirkung
+    no_op => b"ww", // SetEvictionPriority: ohne Grafikspeicher ohne Wirkung
     buffer_eviction => b"w",
     buffer_map => b"wwww",
-    bind => b"w", // Unmap
+    no_op => b"w", // Unmap
     buffer_desc => b"ww",
 });
 pub unsafe extern "win64" fn create_buffer(this: usize, desc: *const [u32; 5], init: *const u8, out: *mut u8) -> HResult {

@@ -64,18 +64,18 @@ interface!(DEVICE, [IDEVICE, IDEVICE1], {
     draw_indexed_instanced => b"wwwwww",
     draw_instanced => b"wwwww",
     gs_set_constants => b"wwww",
-    bind => b"ww", // GSSetShader: solche Shader lassen sich nicht anlegen
+    no_op => b"ww", // GSSetShader: solche Shader lassen sich nicht anlegen
     set_topology => b"ww",
     vs_set_views => b"wwww",
     vs_set_samplers => b"wwww",
-    bind => b"www", // SetPredication: Bedingungen lassen sich nicht anlegen
+    no_op => b"www", // SetPredication: Bedingungen lassen sich nicht anlegen
     gs_set_views => b"wwww",
     gs_set_samplers => b"wwww",
     set_targets => b"wwww",
     set_blend => b"wwww",
     set_depth => b"www",
-    bind => b"wwww", // SOSetTargets
-    bind => b"w", // DrawAuto: setzt SOSetTargets voraus
+    no_op => b"wwww", // SOSetTargets
+    no_op => b"w", // DrawAuto: setzt SOSetTargets voraus
     set_raster => b"ww",
     set_viewports => b"www",
     set_scissors => b"www",
@@ -83,8 +83,8 @@ interface!(DEVICE, [IDEVICE, IDEVICE1], {
     copy_resource => b"www",
     update => b"wwwwwww",
     clear_target => b"www",
-    bind => b"wwwfw", // ClearDepthStencilView: solche Ansichten gibt es nicht
-    bind => b"ww", // GenerateMips: Texturen haben nur eine Ebene
+    no_op => b"wwwfw", // ClearDepthStencilView: solche Ansichten gibt es nicht
+    no_op => b"ww", // GenerateMips: Texturen haben nur eine Ebene
     resolve => b"wwwwww",
     vs_get_constants => b"wwww",
     ps_get_views => b"wwww",
@@ -117,7 +117,7 @@ interface!(DEVICE, [IDEVICE, IDEVICE1], {
     set_private_data => b"wwww",
     set_private_interface => b"www",
     clear_state => b"w",
-    bind => b"w", // Flush: alles ist sofort gezeichnet
+    no_op => b"w", // Flush: alles ist sofort gezeichnet
     create_buffer => b"wwww",
     no_texture => b"wwww", // CreateTexture1D
     create_texture => b"wwww",
@@ -191,7 +191,7 @@ unsafe fn create(warp: bool, flags: u32, level: u32, out: *mut u8) -> HResult {
     give(out, d)
 }
 
-extern "win64" fn bind(_this: usize) {}
+extern "win64" fn no_op(_this: usize) {}
 unsafe fn zero(out: *mut u8, n: usize) {
     if !out.is_null() {
         for i in 0..n {
@@ -333,7 +333,7 @@ interface!(TEXTURE, [ICHILD, IRESOURCE, ITEXTURE2D], {
     texture_set_eviction => b"ww",
     texture_eviction => b"w",
     texture_map => b"wwwww",
-    bind => b"ww", // Unmap
+    no_op => b"ww", // Unmap
     texture_desc => b"ww",
 });
 unsafe extern "win64" fn create_texture(this: usize, desc: *const [u32; 11], init: *const u8, out: *mut u8) -> HResult {
@@ -525,8 +525,8 @@ interface!(QUERY, [ICHILD, IASYNC, IQUERY], {
     get_private_data => b"wwww",
     set_private_data => b"wwww",
     set_private_interface => b"www",
-    bind => b"w", // Begin
-    bind => b"w", // End
+    no_op => b"w", // Begin
+    no_op => b"w", // End
     query_data => b"wwww",
     query_size => b"w",
     query_desc => b"ww",
@@ -572,8 +572,8 @@ unsafe extern "win64" fn query_desc(this: usize, out: *mut [u32; 2]) {
 
 interface!(MULTITHREAD, [IMULTITHREAD], {
     // Ein Aufruf des Geräts hält keinen Zustand über sein Ende hinaus, den ein anderer Thread stören könnte.
-    bind => b"w",
-    bind => b"w",
+    no_op => b"w",
+    no_op => b"w",
     set_protected => b"ww",
     get_protected => b"w",
 });

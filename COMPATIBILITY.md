@@ -1206,6 +1206,23 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   IsMouseInPointerEnabled (nein), EnableMouseInPointer (lehnt Einschalten ab). **imm32:** ImmDisableIME. **shlwapi:**
   PathIsFileSpecA/W. **vcruntime140:** __AdjustPointer, __C_specific_handler_noexcept. **ucrtbase,
   api-ms-win-crt-private:** alle Laufzeitfunktionen auch mit dem Vorsatz `_o_`. Grenzen: KI-PE-053, KI-PE-075.
+- **Grafik vom Prozessor (2026-12-26, D-170, Test `software_graphics`, 64/32 Bit):** **d3d10_1, d3d10:**
+  D3D10CreateDevice1, D3D10CreateDevice für D3D10_DRIVER_TYPE_WARP; Texturen, Puffer, Ansichten, Zustände, Shader der
+  Modelle 4.0 und 4.1, Dreiecke mit Mischung und Ausschnitt. Eine Grafikkarte melden sie nicht. **dxgi:** IDXGIDevice1,
+  IDXGIAdapter1, IDXGIFactory2, IDXGISurface1, IDXGISwapChain1, IDXGIResource. **d2d1:** D2D1CreateFactory (auch Ordinalzahl 1),
+  D2D1CreateDevice, D2D1CreateDeviceContext, D2D1MakeRotateMatrix, D2D1MakeSkewMatrix, D2D1IsMatrixInvertible,
+  D2D1InvertMatrix, D2D1ComputeMaximumScaleFactor, D2D1SinCos, D2D1Tan, D2D1Vec3Length; ID2D1Factory1, ID2D1Device,
+  ID2D1DeviceContext und Ziele für DXGI-Flächen, GDI, Fenster und WIC-Bilder; Rechteck-, Ellipsen-, Pfad-, Gruppen- und
+  bewegte Geometrien; Farb-, Verlaufs- und Bildpinsel, Stricharten, Ebenen, DrawGlyphRun. **windowscodecs:**
+  WICCreateImagingFactory_Proxy, WICConvertBitmapSource; IWICImagingFactory mit Bildern, Umrechnen, Skalieren,
+  Ausschneiden, Drehen, IWICStream und Lesern für PNG, JPEG, GIF und BMP. Grenzen: KI-PE-077, KI-PE-078.
+- **Zweiter Startbedarf von Office (2026-12-26, Test `office_start`, 64/32 Bit):** **gdi32:** CreatePatternBrush,
+  CreateDIBPatternBrushPt, GetTextAlign, GetLayout, GetTextFaceA/W, GetTextCharsetInfo. **wininet:** InternetCrackUrlA/W,
+  InternetOpenA/W, InternetCloseHandle, InternetSetStatusCallback(A/W); InternetConnectA/W und InternetOpenUrlA/W melden
+  einen Fehler. **winhttp:** WinHttpCrackUrl; WinHttpSetOption lehnt ab. **ole32:** CoRegisterActivationFilter, WriteClassStm,
+  ReadClassStm, OleSaveToStream, OleLoadFromStream, OleRun; OleLoad, OleCreateLinkEx und MkParseDisplayName(Ex) lehnen ab.
+  **user32:** GetAwarenessFromDpiAwarenessContext, IsWinEventHookInstalled, SystemParametersInfo mit SPI_GETANIMATION.
+  Grenzen: KI-PE-059, KI-PE-075.
 - **XML lesen (2026-12-25, Test `modern_runtime`, 64/32 Bit):** **xmllite:** CreateXmlReader (IXmlReader vollständig),
   CreateXmlReaderInputWithEncodingName, CreateXmlReaderInputWithEncodingCodePage (UTF-8, UTF-16, ASCII, ISO-8859-1,
   Windows-1252); CreateXmlWriter und CreateXmlWriterOutputWithEncodingName melden E_NOTIMPL. **ucrt:** _create_locale,
