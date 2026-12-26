@@ -8,6 +8,9 @@ runs:
       run: |
         echo "NOCTA_REQUIRE_MINGW=1" >> "$GITHUB_ENV"
         echo "CARGO_TERM_COLOR=always" >> "$GITHUB_ENV"
+        # Ubuntu erlaubt die Sandbox nur den Browsern aus Paketen. Das lose Chromium der GitHub-Rechner startet deshalb nicht,
+        # Chrome schon (D-184)
+        if [ -x /usr/bin/google-chrome ]; then echo "NOCTA_PE_CHROMIUM=/usr/bin/google-chrome" >> "$GITHUB_ENV"; fi
     - name: Abhängigkeiten
       shell: bash
       run: |

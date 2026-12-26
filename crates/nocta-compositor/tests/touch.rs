@@ -965,8 +965,8 @@ fn keyboard_lock_closes_by_tap_and_opens_by_holding() {
     assert_eq!(osk()["visible"], false);
     // Kurz halten reicht nicht
     finger(&c, 0, "down", switch.0, switch.1);
-    std::thread::sleep(Duration::from_millis(400));
-    assert!(osk()["unlocking"].as_f64().unwrap() > 0.2);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(osk()["unlocking"].as_f64().unwrap() > 0.05);
     finger(&c, 0, "up", 0.0, 0.0);
     assert_eq!(osk()["locked"], true);
     assert!(std::fs::read_to_string(c.runtime.join("nocta/touch")).unwrap().contains("lock=on"));

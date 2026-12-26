@@ -2197,7 +2197,22 @@ erfährt man nur über Server im Internet, deshalb fragt Nocta sie erst auf Knop
 bei stärkerem Netz umschalten (verworfen: jede Umschaltung unterbricht Anrufe und Downloads).
 **Folgen:** Neue Abhängigkeit `qrcodegen` (MIT, ohne weitere Abhängigkeiten).
 
-## D-184 · 2026-12-26 · angenommen · Schloss für die Bildschirmtastatur
+## D-184 · 2026-12-26 · angenommen · Eingebettete Webseiten in Windows-Programmen zeichnet das Chromium des Systems
+**Kontext:** OneNote zeigt seine Anmeldung in der Browser-Komponente von Windows (WebBrowser, früher Internet Explorer). Viele
+ältere Programme zeigen so ihre Hilfe oder ihren Anmeldedialog. Ein eigener Browser-Kern kommt für Nocta nicht in Frage.
+**Entscheidung:** Die Schnittstelle der Komponente ist ein eigener Bau in nocta-pe. Die Seite lädt und zeichnet das Chromium, das
+für Umbra schon im System steckt. Es läuft ohne eigenes Fenster und spricht mit nocta-pe über eine Leitung zwischen den beiden
+Prozessen (DevTools Protocol über `--remote-debugging-pipe`), nicht über einen Netzwerkanschluss. Sicherheitsupdates kommen
+damit von Debian, die Sandbox von Chromium bleibt an. `window.external`, über das eine Seite ihr Programm ruft, läuft über
+`prompt`, weil JavaScript nur dort auf eine Antwort wartet; ein Zufallswert je Sitzung verhindert, dass eine Seite das fälscht.
+Jedes Programm bekommt ein leeres Profil, das mit ihm verschwindet: Cookies und Anmeldungen aus Umbra sieht es nicht, und seine
+eigenen bleiben nicht liegen.
+**Alternativen:** WebKitGTK oder Qt WebEngine einbetten (weiterer Browser im System, GTK oder Qt im selben Prozess wie das
+Windows-Programm); die Seite in Umbra öffnen (das Programm bekäme die Antwort der Anmeldung nie).
+**Folgen:** Ohne Chromium meldet die Komponente einen Ladefehler. Seiten, die den alten Internet Explorer brauchen (ActiveX,
+VBScript, eigene Kompatibilitätsmodi), laufen nicht. Grenzen: KI-PE-091.
+
+## D-187 · 2026-12-26 · angenommen · Schloss für die Bildschirmtastatur
 **Kontext:** Der Nutzer will neben dem Tastaturknopf einen Schalter, der das Aufklappen verhindert, dann ausgegraut ist
 und ein Schloss zeigt. Entsperrt wird durch Halten, ein Kreis füllt sich dabei.
 **Entscheidung:** Runder Schalter neben dem Knopf, auf der Seite mit mehr Platz. Antippen sperrt sofort: Weder Textfeld

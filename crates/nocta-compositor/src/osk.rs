@@ -10,7 +10,7 @@
 //! oder Stift bedient wird. Er lässt sich an jede Stelle ziehen und achtet darauf, dass ihn beim
 //! Schreiben nicht der Handballen auslöst (D-178). Daneben sitzt ein
 //! Schloss: Antippen sperrt die Tastatur, sie klappt dann nicht mehr auf; Halten entsperrt sie
-//! wieder (D-184). Umschalt, Strg und AltGr gelten für die
+//! wieder (D-187). Umschalt, Strg und AltGr gelten für die
 //! nächste Taste; Umschalt zweimal antippen rastet ein.
 
 use crate::outputs::empty_buffer;
@@ -59,6 +59,8 @@ const BUTTON_MARGIN: i32 = 12;
 const DRAG: f64 = 12.0;
 /// So lange nach dem Stift gilt eine Berührung des Knopfs noch als Handballen
 const PEN_REST: Duration = Duration::from_secs(4);
+/// Ein Finger, der länger auf dem Tastaturknopf liegt, will nichts öffnen (aufgelegte Hand)
+const REST: Duration = Duration::from_millis(700);
 /// Abstand zwischen Tastaturknopf und Schloss
 const SWITCH_GAP: i32 = 10;
 /// So lange muss man das Schloss halten, bis es aufgeht (der Ring ist dann voll)
@@ -280,15 +282,11 @@ impl Nocta {
     fn osk_button_up(&mut self, h: Hold) {
         self.needs_redraw = true;
         let Some(to) = h.to else {
-            // Ein Finger, der liegen bleibt, will nichts öffnen (aufgelegte Hand)
-            let hold = Duration::from_millis(nocta_design::tokens().motion.hold as u64);
-            if h.slot.is_none() || h.since.elapsed() < hold {
-                if h.switch {
-                    // Aufgehen tut es nur durch Halten (osk_tick)
-                    self.osk_set_lock(true);
-                } else if !self.osk_locked() {
-                    self.osk_show(true);
-                }
+            if h.switch {
+                // Aufgehen tut es nur durch Halten (osk_tick)
+                self.osk_set_lock(true);
+            } else if !self.osk_locked() && (h.slot.is_none() || h.since.elapsed() < REST) {
+                self.osk_show(true);
             }
             return;
         };
@@ -310,7 +308,7 @@ impl Nocta {
         self.tablet.config.lock && !self.is_locked()
     }
 
-    /// Schloss neben dem Tastaturknopf (D-184)
+    /// Schloss neben dem Tastaturknopf (D-187)
     pub fn osk_switch_rect(&self) -> Option<Rectangle<i32, Logical>> {
         let b = self.osk_button_rect().filter(|_| !self.is_locked())?;
         let left = match &self.osk.hold {
