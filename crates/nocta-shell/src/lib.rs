@@ -19,6 +19,7 @@ pub mod canvas;
 pub mod clipboard;
 pub mod clipview;
 pub mod control;
+pub mod deskfiles;
 pub mod desktop;
 pub mod devices;
 pub mod dock;

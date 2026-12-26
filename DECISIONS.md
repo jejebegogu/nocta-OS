@@ -1912,6 +1912,19 @@ Crates `idna` und `icu_normalizer` (beide MIT/Apache mit Unicode-Daten, `idna` s
 selbst schreiben (verworfen: große Unicode-Tabellen, die gepflegt werden müssen).
 **Folgen:** Die Klassen von Windows selbst fehlen weiter (KI-PE-053).
 
+## D-171 · 2026-12-25 · angenommen · Eigene Zweige vor dem Einbauen auf dem PC testen
+**Kontext:** Der PC baute nur Updates von `main` (D-149). Die Tests davor warteten weiter auf GitHubs Maschinen; der
+Nutzer will den Zeitgewinn auch dort.
+**Entscheidung:** Der Job `pc` in `ci.yml` schickt jeden Push an den PC. Dort führt `pc-test.yml` den Commit mit `main`
+zusammen und testet ihn mit denselben Schritten wie GitHub (`.github/actions/testen`). Der Lauf zum Pull Request liest
+beim selben Commit nur mit. Ist der PC aus oder beschäftigt oder scheitert dort etwas, testet GitHub, und dessen
+Ergebnis zählt. Es laufen nur Commits, die auf einem Zweig von nocta-os selbst liegen, nie welche aus Forks: `ci.yml`
+schickt sie nicht, und `pc-test.yml` prüft es vor dem ersten Schritt aus dem Stand noch einmal. Der Signierschlüssel
+bleibt bei GitHub, seine Prüfung ist ein eigener Job.
+**Alternativen:** Runner direkt an nocta-os (verworfen: öffentlich, Forks könnten Code auf dem PC ausführen).
+**Folgen:** Wer auf Zweige von nocta-os pushen darf, führt Code in der VM aus. Es gibt einen Runner, Aufträge laufen
+nacheinander; Tests stellen sich nicht an, sondern weichen auf GitHub aus.
+
 ## D-162 · 2026-12-26 · angenommen · Widget „Nocta-Bau“ liest den Stand der Bau-VM ohne GitHub
 **Kontext:** Der Nutzer möchte sehen, woran die Bau-VM (D-151) gerade arbeitet, und sie dort pausieren. Das Repo
 `nocta-bau` ist privat, Zugangsdaten sollen nicht auf den PC.
@@ -1925,7 +1938,7 @@ bei GitHub angemeldet ist, weiß das Widget nicht.
 **Alternativen:** GitHub-API mit Token auf dem PC (verworfen: Zugangsdaten); Gast-Agent oder geteilter Ordner
 (verworfen: VM neu einrichten, weniger abgeschottet).
 
-## D-163 · 2026-12-25 · angenommen · Mehrere Dateien auswählen: Rahmen, Strg, Umschalt
+## D-168 · 2026-12-25 · angenommen · Mehrere Dateien auswählen: Rahmen, Strg, Umschalt
 **Kontext:** Im Dateimanager ließ sich immer nur eine Datei auswählen. Einen Auswahlrahmen und Umschalt+Klick gab es
 nicht, und Strg+Klick fiel gleich wieder auf eine Datei zurück: Das Setzen der aktuellen Kachel wählte sie allein aus.
 **Entscheidung:** `SelectionBand.qml` liegt im Inhalt des Rasters hinter den Kacheln und gilt für Dateien und die
@@ -1947,6 +1960,19 @@ verschobene Ordner bleiben angeheftet, nicht vorhandene (abgezogener Stick) sind
 **Alternativen:** Eigene Nocta-Datei (verworfen: die Dateidialoge von GTK-Programmen wüssten nichts davon).
 **Folgen:** Die Dateiauswahl für andere Apps zeigt die Ordner auch. KI-FILES-007.
 
+## D-165 · 2026-12-25 · angenommen · X11-Fokus nur setzen, wenn er fehlt; Fensterlage zweimal melden
+**Kontext:** In Java-Programmen (PokeRandoZX) klappten Auswahllisten auf, der angeklickte Eintrag wurde aber nicht
+übernommen. Zwei Ursachen, beide mit einem Swing-Programm nachgestellt: (1) Jeder Klick setzte den X-Eingabefokus neu, auch
+auf die Liste selbst. Java hält ihn in einem unsichtbaren Kindfenster, verlor ihn dadurch kurz und schloss die Liste. (2) Kam
+die erste Lagemeldung (ConfigureNotify) zusammen mit dem Umhängen in den Rahmen an, verwarf Java sie, hielt das Fenster für
+oben links und wertete Klicks in die Liste als Klicks daneben.
+**Entscheidung:** Der X-Fokus wird nur gesetzt, wenn er nicht schon im Fenster oder einem Kind davon liegt. Ein Klick auf ein
+Fenster mit override-redirect (Menü, Liste) lässt den Fokus beim Programm, ebenso das Schließen von Menüs und Tipps. Die Lage
+wird 150 ms und 1 s nach dem Abbilden noch einmal gemeldet.
+**Alternativen:** Als anderer Fenstermanager ausgeben, damit Java einen Sonderweg nimmt (verworfen: die Namen lösen in anderen
+Programmen eigene Sonderwege aus).
+**Folgen:** Vor dem Setzen des Fokus fragt der Compositor den X-Server ab und wartet kurz auf die Antwort.
+
 ## D-166 · 2026-12-26 · angenommen · „Öffnen mit“ und „Ausführen“ im Dateimanager
 **Kontext:** Dateien öffnete nur die Standard-App; ein anderes Programm ließ sich nicht wählen, und Skripte oder
 Java-Programme waren gar nicht zu starten.
@@ -1960,15 +1986,18 @@ Wahl, werden aber nie von allein Standard, sonst liefe die Datei beim Doppelklic
 läuft); Java fest mitliefern (verworfen: groß, die meisten brauchen es nie).
 **Folgen:** KI-FILES-006.
 
-## D-165 · 2026-12-25 · angenommen · Eigene Zweige vor dem Einbauen auf dem PC testen
-**Kontext:** Der PC baute nur Updates von `main` (D-149). Die Tests davor warteten weiter auf GitHubs Maschinen; der
-Nutzer will den Zeitgewinn auch dort.
-**Entscheidung:** Der Job `pc` in `ci.yml` schickt jeden Push an den PC. Dort führt `pc-test.yml` den Commit mit `main`
-zusammen und testet ihn mit denselben Schritten wie GitHub (`.github/actions/testen`). Der Lauf zum Pull Request liest
-beim selben Commit nur mit. Ist der PC aus oder beschäftigt oder scheitert dort etwas, testet GitHub, und dessen
-Ergebnis zählt. Es laufen nur Commits, die auf einem Zweig von nocta-os selbst liegen, nie welche aus Forks: `ci.yml`
-schickt sie nicht, und `pc-test.yml` prüft es vor dem ersten Schritt aus dem Stand noch einmal. Der Signierschlüssel
-bleibt bei GitHub, seine Prüfung ist ein eigener Job.
-**Alternativen:** Runner direkt an nocta-os (verworfen: öffentlich, Forks könnten Code auf dem PC ausführen).
-**Folgen:** Wer auf Zweige von nocta-os pushen darf, führt Code in der VM aus. Es gibt einen Runner, Aufträge laufen
-nacheinander; Tests stellen sich nicht an, sondern weichen auf GitHub aus.
+## D-169 · 2026-12-26 · angenommen · Dateien auf dem Desktop
+**Kontext:** Der Desktop zeigte nur Widgets. Der Nutzer will die Dateien aus dem Ordner „Schreibtisch“ dort sehen, mit
+Auswahlrahmen, Strg, Umschalt, Ziehen und Rechtsklick wie unter Windows.
+**Entscheidung:** `nocta-widgets` zeichnet sie (files.rs, Logik in `nocta_shell::deskfiles`), weil es schon den Rechtsklick
+auf den freien Desktop bedient. Eine Fläche `nocta-files` (Ebene „Background“, ohne Glas) liegt über dem Hauptbildschirm,
+aber nur, wenn es Dateien gibt; neu gezeichnet wird nur der geänderte Ausschnitt. Plätze stehen in
+`~/.config/nocta/desktop-icons`, neue Dateien füllen freie Zellen spaltenweise, unter Widgets liegt nichts. Ziehen auf dem
+Desktop ändert den Platz, auf einen Ordner verschiebt es, sonst gelten die Regeln aus D-138. Kopieren überschreibt nie,
+Löschen geht nur in den Papierkorb. Starter laufen nur mit Ausführrecht, sonst könnte ein Download sich als App tarnen.
+Beim Umbenennen hält die Fläche die Tastatur, das erlaubt der Compositor unter Fenstern nur ihr. Das Menü des freien
+Desktops beginnt mit den Dateien, die Widgets stehen eine Ebene tiefer. Geöffnet wird über `nocta-files --open`, also mit
+derselben Zuordnung wie im Dateimanager (D-166).
+**Alternativen:** Fenster von `nocta-files` (Qt) als Desktop (verworfen: LayerShellQt gibt es für das Qt der Bauumgebung
+nicht); eine Fläche je Symbol (verworfen: kein Auswahlrahmen darüber).
+**Folgen:** KI-FILES-009.

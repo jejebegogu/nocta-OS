@@ -1,6 +1,6 @@
 name: Nocta testen
 description: >-
-  Alle Tests vor dem Einbauen. Gemeinsame Schritte für GitHub (ci.yml) und den eigenen PC (pc-test.yml, D-165).
+  Alle Tests vor dem Einbauen. Gemeinsame Schritte für GitHub (ci.yml) und den eigenen PC (pc-test.yml, D-171).
 runs:
   using: composite
   steps:
@@ -87,13 +87,13 @@ runs:
         done
     # Eigener Compositor-Build mit Optimierung: Im Debug-Build braucht ein Bild fast eine Sekunde,
     # dann laufen Wartezeiten von Qt und GTK ab.
-    - name: Dateien auswählen, ziehen, kopieren und einfügen, nativ und über Xwayland (D-138, D-163, D-164)
+    - name: Dateien auswählen, ziehen, kopieren und einfügen, nativ und über Xwayland (D-138, D-168, D-164, D-169)
       shell: bash
       env:
         CARGO_PROFILE_DEV_OPT_LEVEL: "2"
       run: |
-        cargo build -p nocta-compositor --locked --target-dir target/dnd
-        timeout 300 python3 tests/system/test_dnd.py --bin target/dnd/debug
+        cargo build -p nocta-compositor -p nocta-shell --bin nocta-compositor --bin nocta-widgets --locked --target-dir target/dnd
+        timeout 500 python3 tests/system/test_dnd.py --bin target/dnd/debug
     - name: Passwortfenster im echten Compositor (Größe bestimmt unter Wayland der Compositor mit)
       shell: bash
       run: |

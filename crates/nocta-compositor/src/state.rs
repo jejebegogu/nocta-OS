@@ -718,6 +718,15 @@ impl Nocta {
     }
 
     pub fn focus_window(&mut self, window: &Window, serial: smithay::utils::Serial) {
+        // Klick in ein Menü oder eine Auswahlliste eines X11-Programms (override-redirect): Der Fokus
+        // bleibt beim Programmfenster, sonst schließt z. B. Java die Liste vor der Auswahl (D-165).
+        if window.x11_surface().is_some_and(|x| x.is_override_redirect())
+            && self.focused_window().is_some_and(|w| w.x11_surface().is_some())
+        {
+            self.space.raise_element(window, false);
+            self.needs_redraw = true;
+            return;
+        }
         // Offene Dialoge bleiben über ihrem Fenster und bekommen den Fokus: Ein Klick auf das
         // gesperrte Fenster (z. B. Claude mit offenem Dateidialog) holt den Dialog nach vorn,
         // statt ihn zu verdecken.

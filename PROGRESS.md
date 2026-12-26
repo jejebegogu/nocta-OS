@@ -19,17 +19,18 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
-### 2026-12-25 · Eigene Zweige vor dem Einbauen auf dem PC testen (D-165)
-- `ci.yml` schickt jeden Push zuerst an den PC, sonst testet GitHub; Forks nie. Ablauf: `packaging/pc-bau/README.md`.
-- Nachweis: `warten.sh` mit nachgestelltem GitHub in 22 Fällen (aus, beschäftigt, gescheitert, abgebrochen …). Erster Update-Bau auf dem PC grün, 26 statt 29 Minuten bei GitHub (Kompilieren 1:48 statt 6:20,
-  aber Pakete laden langsamer).
+### 2026-12-26 · Dateien auf dem Desktop (D-169)
+- Symbole aus dem Ordner „Schreibtisch“: auswählen (Rahmen, Strg, Umschalt, Pfeiltasten), umsetzen, in Ordner und
+  Fenster ziehen, umbenennen, kopieren, ausschneiden, einfügen, Papierkorb, neuer Ordner, ausblenden.
+- Nachweis: neun Fälle in `tests/system/test_dnd.py` im echten Compositor (headless), zehn Tests in `deskfiles`. Auf dem
+  echten PC noch ungesehen. Offen: KI-FILES-009.
 
 ### 2026-12-26 · Ordner an die Seitenleiste anheften (D-164)
 - Dateien: Ordner per Ziehen oder Rechtsklick anheften, umsortieren, lösen; die Dateiauswahl zeigt sie auch.
 - Nachweis: `fs-test` (`pinsAreGtkBookmarks`) und vier neue Fälle in `tests/system/test_dnd.py` im echten Compositor
   (headless). Bedienung mit dem Finger nicht geprüft, auf dem echten PC noch ungesehen. Offen: KI-FILES-007.
 
-### 2026-12-25 · Mehrere Dateien auswählen (D-163)
+### 2026-12-25 · Mehrere Dateien auswählen (D-168)
 - Dateien und Dateiauswahl: Auswahlrahmen mit der Maus, Strg+Klick, Umschalt+Klick, in Dateien auch Umschalt+Pfeil.
 - Nachweis: neun neue Fälle in `tests/system/test_dnd.py` im echten Compositor (headless). Auf dem echten PC noch
   ungesehen. Offen: KI-FILES-005.
@@ -59,6 +60,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Alt+P, der Knopf und das violette Suchfeld fehlten in 0.75: Die Erweiterung war geändert, aber nicht neu gepackt.
   Jetzt gepackt, `test_umbra.sh` vergleicht das künftig. Nachgestellt: altes Profil mit Fassung 1.0 übernimmt die neue
   samt Kürzel und Knopf beim nächsten Start.
+
+### 2026-12-25 · Eigene Zweige vor dem Einbauen auf dem PC testen (D-171)
+- `ci.yml` schickt jeden Push zuerst an den PC, sonst testet GitHub; Forks nie. Ablauf: `packaging/pc-bau/README.md`.
+- Nachweis: `warten.sh` mit nachgestelltem GitHub in 22 Fällen (aus, beschäftigt, gescheitert, abgebrochen …). Erster Update-Bau auf dem PC grün, 26 statt 29 Minuten bei GitHub (Kompilieren 1:48 statt 6:20,
+  aber Pakete laden langsamer).
 
 ### 2026-12-25 · Windows-Schicht auf Deutsch und Englisch (D-160)
 - Meldungsfenster, Datei- und Ordnerauswahl, Fenstermenü, MSI/MSIX/Squirrel-Installation und cmd.exe folgen der Sprache.
@@ -995,3 +1001,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Zuklappen schaltet den eingebauten Bildschirm sofort aus, auch wenn die Bereitschaft ausbleibt; mit externem Bildschirm
   ziehen die Fenster dorthin. Nachweis: drei Tests in `tests/headless.rs` (nachgestellter Schalter). Am Gerät ungeprüft
   (KI-POWER-001).
+
+### Auswahllisten in Java-Programmen (2026-12-25, D-165)
+- Der angeklickte Eintrag wird übernommen. Nachweis: `tests/x11_menus.rs` und ein Swing-Programm von Hand (Fenster und
+  Dialog, Liste innerhalb und außerhalb des Fensters, zwei Bildschirme, Zoom 125 %, mit Tipps). Mit PokeRandoZX am Haupt-PC ungeprüft.
