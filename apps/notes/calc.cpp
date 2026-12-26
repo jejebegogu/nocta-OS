@@ -17,10 +17,44 @@ const QString kRaised = QStringLiteral("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻"), kPl
 
 constexpr int kMaxDice = 100, kMaxSides = 1000;
 
-// a + b·x + c·x²
-struct Poly {
-    long double a = 0, b = 0, c = 0;
-    bool constant() const { return b == 0 && c == 0; }
+constexpr int kMaxDegree = 8; // so weit wird gerechnet, gelöst wird bis x²
+
+// Koeffizienten von x⁰ an, ohne Nullen am Ende
+using Poly = QVector<long double>;
+Poly plus(const Poly &p, const Poly &q, int sign = 1) {
+    Poly r(std::max(p.size(), q.size()));
+    for (int i = 0; i < r.size(); i++) {
+        const long double a = p.value(i), b = q.value(i);
+        r[i] = a + sign * b;
+        if (std::abs(r[i]) < 1e-16L * (std::abs(a) + std::abs(b))) r[i] = 0; // hebt sich auf
+    }
+    while (r.size() > 1 && r.last() == 0) r.removeLast();
+    return r;
+}
+Poly times(const Poly &p, const Poly &q) {
+    Poly r(p.size() + q.size() - 1);
+    for (int i = 0; i < p.size(); i++) for (int k = 0; k < q.size(); k++) r[i + k] += p[i] * q[k];
+    while (r.size() > 1 && r.last() == 0) r.removeLast();
+    return r;
+}
+long double at(const Poly &p, long double x) {
+    long double v = 0;
+    for (qsizetype i = p.size(); i-- > 0;) v = v * x + p[i];
+    return v;
+}
+
+// Ein Wert, in dem x vorkommen darf: Zähler durch Nenner. Ohne x im Nenner ist der Nenner 1
+struct Value {
+    Poly top{0}, under{1};
+    Value() = default;
+    Value(long double v) : top{v} {}
+    Value(const Poly &t, const Poly &u) : top(t), under(u) {
+        if (under.size() > 1 || under[0] == 0 || under[0] == 1) return;
+        for (long double &v : top) v /= under[0];
+        under = {1};
+    }
+    bool constant() const { return top.size() == 1 && under.size() == 1; }
+    long double a() const { return top[0]; }
 };
 
 struct Parser {
@@ -34,18 +68,18 @@ struct Parser {
 
     QChar peek() const { return i < s.size() ? s[i] : QChar(); }
     bool take(QChar c) { if (peek() != c) return false; i++; return true; }
-    Poly fail(const QString &why = {}) {
+    Value fail(const QString &why = {}) {
         if (ok) error = why;
         ok = false;
         return {};
     }
 
-    Poly sum() {
+    Value sum() {
         const bool outer = minus;
         bool neg = false;
         if (take('-')) neg = true;
         else take('+');
-        Poly r;
+        Value r;
         for (bool first = true; ok; first = false) {
             if (!first) {
                 if (take('+')) neg = false;
@@ -53,98 +87,97 @@ struct Parser {
                 else break;
             }
             minus = outer != neg;
-            const Poly t = product();
+            const Value t = product();
             const int k = neg ? -1 : 1;
-            r = {r.a + k * t.a, r.b + k * t.b, r.c + k * t.c};
+            r = std::equal(r.under.begin(), r.under.end(), t.under.begin(), t.under.end()) ? Value(plus(r.top, t.top, k), r.under) : checked({plus(calc::times(r.top, t.under), calc::times(t.top, r.under), k), calc::times(r.under, t.under)});
         }
         minus = outer;
         return r;
     }
 
-    Poly product() {
-        Poly r = factor();
+    Value product() {
+        Value r = factor();
         while (ok) {
             if (take('*')) r = times(r, factor());
             else if (peek() == 'x' || peek() == 'r' || kNames.contains(peek()) || (peek() == '(' && i && s[i - 1] != '(')) r = times(r, factor()); // 2x, 3(4+1), 2√9
             else if (take('/')) {
-                const Poly d = factor();
+                const Value d = factor();
                 if (!ok) break;
-                if (!d.constant()) return fail();
-                if (d.a == 0) return fail(Tr::tr("Durch 0 teilen geht nicht"));
-                r = {r.a / d.a, r.b / d.a, r.c / d.a};
+                if (d.top.size() == 1 && d.top[0] == 0) return fail(Tr::tr("Durch 0 teilen geht nicht"));
+                r = checked({calc::times(r.top, d.under), calc::times(r.under, d.top)});
             } else break;
         }
         return r;
     }
 
-    Poly times(const Poly &p, const Poly &q) {
-        if ((p.c != 0 && !q.constant()) || (q.c != 0 && !p.constant())) return fail(Tr::tr("Nur bis x²"));
-        return {p.a * q.a, p.a * q.b + p.b * q.a, p.a * q.c + p.b * q.b + p.c * q.a};
-    }
+    Value checked(const Value &v) { return v.top.size() > kMaxDegree + 1 || v.under.size() > kMaxDegree + 1 ? fail(Tr::tr("Nur bis x²")) : v; }
+    Value times(const Value &p, const Value &q) { return checked({calc::times(p.top, q.top), calc::times(p.under, q.under)}); }
+    static Value negative(const Value &v) { return {plus({0}, v.top, -1), v.under}; }
 
-    Poly factor() {
-        if (take('-')) { const Poly r = factor(); return {-r.a, -r.b, -r.c}; } // −3² ist −9
+    Value factor() {
+        if (take('-')) { return negative(factor()); } // −3² ist −9
         const QChar name = peek();
         if (kNames.contains(name)) {
             i++;
-            Poly up{1, 0, 0};
+            Value up(1);
             const bool raised = take('^'); // sin²(30)
             if (raised) up = factor();
-            const bool inverse = raised && up.constant() && up.a == -1 && QStringLiteral("SKT").contains(name);
-            const Poly v = factor();
+            const bool inverse = raised && up.constant() && up.a() == -1 && QStringLiteral("SKT").contains(name);
+            const Value v = factor();
             if (!ok) return {};
-            const Poly got = named(inverse ? kNames[kNames.indexOf(name) + 3] : name, v);
+            const Value got = named(inverse ? kNames[kNames.indexOf(name) + 3] : name, v);
             return ok && raised && !inverse ? power(got, up) : got;
         }
         if (take('r')) { // r(n) und dann, woraus
-            const Poly n = atom(), v = factor();
+            const Value n = atom(), v = factor();
             if (!ok) return {};
-            if (!n.constant() || !v.constant() || n.a < 1 || n.a != std::floor(n.a)) return fail();
-            const bool odd = std::fmod(n.a, 2) == 1;
-            if (v.a < 0 && !odd) return fail(Tr::tr("Aus einer negativen Zahl gibt es hier keine Wurzel"));
-            const long double got = n.a == 2 ? std::sqrt(v.a) : n.a == 3 ? std::cbrt(v.a) : std::copysign(std::pow(std::abs(v.a), 1 / n.a), v.a);
-            return {got, 0, 0};
+            if (!n.constant() || !v.constant() || n.a() < 1 || n.a() != std::floor(n.a())) return fail();
+            const bool odd = std::fmod(n.a(), 2) == 1;
+            if (v.a() < 0 && !odd) return fail(Tr::tr("Aus einer negativen Zahl gibt es hier keine Wurzel"));
+            return n.a() == 2 ? std::sqrt(v.a()) : n.a() == 3 ? std::cbrt(v.a()) : std::copysign(std::pow(std::abs(v.a()), 1 / n.a()), v.a());
         }
-        const Poly r = atom();
+        const Value r = atom();
         return ok && take('^') ? power(r, factor()) : r;
     }
 
-    Poly power(const Poly &p, const Poly &up) {
+    Value power(const Value &p, const Value &up) {
         if (!ok) return {};
         if (!up.constant()) return fail();
         if (!p.constant()) {
-            if (up.a == 2) return times(p, p);
-            return up.a == 1 ? p : fail(Tr::tr("Nur bis x²"));
+            if (up.a() != std::floor(up.a()) || std::abs(up.a()) > kMaxDegree) return fail(Tr::tr("Nur bis x²"));
+            Value r(1);
+            for (int k = 0; k < std::abs(int(up.a())) && ok; k++) r = times(r, p);
+            return up.a() < 0 ? Value(r.under, r.top) : r;
         }
-        if (p.a == 0 && up.a < 0) return fail(Tr::tr("Durch 0 teilen geht nicht"));
-        if (p.a < 0 && up.a != std::floor(up.a)) return fail(Tr::tr("Aus einer negativen Zahl gibt es hier keine Wurzel"));
-        return {std::pow(p.a, up.a), 0, 0};
+        if (p.a() == 0 && up.a() < 0) return fail(Tr::tr("Durch 0 teilen geht nicht"));
+        if (p.a() < 0 && up.a() != std::floor(up.a())) return fail(Tr::tr("Aus einer negativen Zahl gibt es hier keine Wurzel"));
+        return std::pow(p.a(), up.a());
     }
 
     // Winkel in Grad
-    Poly named(QChar name, const Poly &p) {
+    Value named(QChar name, const Value &p) {
         if (!p.constant()) return fail();
-        const long double deg = std::acos(-1.0L) / 180, v = p.a, turn = std::fmod(v, 360) * deg;
+        const long double deg = std::acos(-1.0L) / 180, v = p.a(), turn = std::fmod(v, 360) * deg;
         switch (name.unicode()) {
-        case 'S': return {std::sin(turn), 0, 0};
-        case 'K': return {std::cos(turn), 0, 0};
-        case 'T': return std::abs(std::cos(turn)) < 1e-12L ? fail(Tr::tr("Den Tangens gibt es dort nicht")) : Poly{std::tan(turn), 0, 0};
+        case 'S': return std::sin(turn);
+        case 'K': return std::cos(turn);
+        case 'T': return std::abs(std::cos(turn)) < 1e-12L ? fail(Tr::tr("Den Tangens gibt es dort nicht")) : Value(std::tan(turn));
         case 'A': case 'B':
             if (std::abs(v) > 1) return fail(Tr::tr("Diesen Winkel gibt es nicht"));
-            return {(name == 'A' ? std::asin(v) : std::acos(v)) / deg, 0, 0};
-        case 'C': return {std::atan(v) / deg, 0, 0};
+            return (name == 'A' ? std::asin(v) : std::acos(v)) / deg;
+        case 'C': return std::atan(v) / deg;
         default:
             if (v <= 0) return fail(Tr::tr("Den Logarithmus gibt es nur für Zahlen über 0"));
-            return {name == 'N' ? std::log(v) : std::log10(v), 0, 0};
+            return name == 'N' ? std::log(v) : std::log10(v);
         }
     }
 
-    Poly atom() {
+    Value atom() {
         if (take('(')) {
-            const Poly r = sum();
+            const Value r = sum();
             return take(')') ? r : fail();
         }
-        if (take('x')) return {0, 1, 0};
+        if (take('x')) return {{0, 1}, {1}};
         QString n;
         while (peek().isDigit() || peek() == '.') n += s[i++];
         if (peek() == 'd') {
@@ -159,12 +192,12 @@ struct Parser {
             long double total = 0;
             for (int k = 0; k < count; k++) { d.rolls << roll(sides); total += d.rolls.last(); }
             dice << d;
-            return {total, 0, 0};
+            return total;
         }
         bool good = false;
         const double v = n.toDouble(&good);
         good = good && n[0].isDigit() && n.back().isDigit(); // „60.“ ist ein verlesener Doppelpunkt
-        return good ? Poly{v, 0, 0} : fail();
+        return good ? Value(v) : fail();
     }
 };
 
@@ -236,7 +269,7 @@ Result evaluate(const QString &line, const Roll &roll) {
     if (sides.size() > 2 || s.isEmpty()) return r;
     const bool unknown = s.contains('x');
     if (unknown != (sides.size() == 2)) return r;
-    Poly p[2];
+    Value p[2];
     for (int k = 0; k < sides.size(); k++) {
         Parser q{sides[k], roll, {}, 0, false, true, {}};
         p[k] = q.sum();
@@ -245,28 +278,39 @@ Result evaluate(const QString &line, const Roll &roll) {
         r.dice += q.dice;
     }
     if (!unknown) {
-        if (!std::isfinite(double(p[0].a)) || std::abs(p[0].a) >= 1e15L) { r.error = Tr::tr("Das Ergebnis ist zu groß"); return r; }
-        r.values = {double(p[0].a)};
+        if (!std::isfinite(double(p[0].a())) || std::abs(p[0].a()) >= 1e15L) { r.error = Tr::tr("Das Ergebnis ist zu groß"); return r; }
+        r.values = {double(p[0].a())};
         r.ok = true;
         return r;
     }
     r.equation = true;
     if (!r.dice.isEmpty()) { r.dice.clear(); return r; }
-    const long double a = p[0].c - p[1].c, b = p[0].b - p[1].b, c = p[0].a - p[1].a;
+    // Über Kreuz malgenommen, dann alles auf eine Seite
+    const Poly all = plus(times(p[0].top, p[1].under), times(p[1].top, p[0].under), -1);
+    if (all.size() > 3) { r.error = Tr::tr("Nur bis x²"); return r; }
+    const long double a = all.value(2), b = all.value(1), c = all[0];
     if (a == 0 && b == 0) {
         r.error = c == 0 ? Tr::tr("Stimmt für jedes x") : Tr::tr("Dafür gibt es kein x");
         return r;
     }
+    QVector<long double> found;
     if (a == 0) {
-        r.values = {double(-c / b)};
-    } else {
-        const long double d = b * b - 4 * a * c;
-        if (d < 0) { r.error = Tr::tr("Dafür gibt es kein x"); return r; }
-        r.values = {double((-b - std::sqrt(d)) / (2 * a))};
-        if (d > 0) r.values << double((-b + std::sqrt(d)) / (2 * a));
-        std::sort(r.values.begin(), r.values.end());
+        found = {-c / b};
+    } else if (const long double d = b * b - 4 * a * c; d >= 0) {
+        found = {(-b - std::sqrt(d)) / (2 * a)};
+        if (d > 0) found << (-b + std::sqrt(d)) / (2 * a);
+        std::sort(found.begin(), found.end());
     }
-    r.ok = true;
+    for (const long double x : std::as_const(found)) {
+        const auto zero = [&](const Poly &q) { // stünde durch 0 geteilt da
+            long double size = 0;
+            for (int i = 0; i < q.size(); i++) size += std::abs(q[i]) * std::pow(std::abs(x), i);
+            return q.size() > 1 && std::abs(at(q, x)) <= 1e-12L * size;
+        };
+        if (!zero(p[0].under) && !zero(p[1].under)) r.values << double(x);
+    }
+    if (r.values.isEmpty()) r.error = Tr::tr("Dafür gibt es kein x");
+    else r.ok = true;
     return r;
 }
 

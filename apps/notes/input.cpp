@@ -12,6 +12,9 @@
 namespace {
 constexpr double kSlop = 9;       // so weit darf ein Finger wackeln (Pixel)
 constexpr int kHoldMs = 420;      // Strich halten = gerade
+constexpr int kEraserHoldMs = 180;   // Radiertaste so lange halten, dann bleibt der Radierer. Antippen löst nichts aus
+constexpr int kEraserSwapMs = 90;    // so schnell setzt niemand neu an
+constexpr int kEraserAwayMs = 5000;
 constexpr int kGrabMs = 190;      // Bild halten = greifen
 constexpr qint64 kPalmUndo = 450; // so lange vor dem Stift kann die Hand gelandet sein
 double len(QPointF p) { return std::hypot(p.x(), p.y()); }
@@ -101,14 +104,24 @@ bool NoteCanvas::eventFilter(QObject *o, QEvent *e) {
         showPointer(p, false);
         return false;
     }
-    if (m_eraserTip != eraser) { m_eraserTip = eraser; emit pointerChanged(); }
+    m_eraserGone.stop();
+    if (m_eraserTip != eraser) {
+        m_eraserTip = eraser;
+        if (eraser && !tip) m_eraserHold.start(kEraserHoldMs);
+        else m_eraserHold.stop();
+        emit pointerChanged();
+    }
     if (tip && !m_palm.down && !side) {
         if (m_down) pointerUp(ms, true); // Finger oder Maus war gerade dran
         if (m_touch != Touch::None) m_touch = Touch::Dead;
         forceActiveFocus();
         m_pen = true;
         m_palm.down = true;
-        pointerDown(p, t->pressure(), ms, eraser, true);
+        // Taste mitten im Radieren losgelassen: der Stift meldet sich kurz ab und als Schreibspitze wieder an
+        const bool still = m_clock.elapsed() - m_eraserUp < kEraserSwapMs && len(p - m_lastPos) < 30;
+        m_eraserHold.stop();
+        m_eraserStroke = eraser || m_eraserKept || still;
+        pointerDown(p, t->pressure(), ms, m_eraserStroke, true);
     }
     m_palm.down = tip;
     showPointer(p, true);
@@ -122,7 +135,9 @@ void NoteCanvas::penLeft() {
     m_palm.left = m_clock.elapsed();
     if (m_buttons) { m_buttons = 0; emit penButton(false, m_pointer); }
     // Radierspitze weg: der Stift von vorher gilt wieder
-    if (m_eraserTip) m_eraserTip = false;
+    m_eraserTip = false;
+    m_eraserHold.stop();
+    if (m_eraserKept) m_eraserGone.start(kEraserAwayMs); // beim Loslassen der Taste ist der Stift nur einen Augenblick weg
     showPointer(m_pointer, false);
     emit pointerChanged();
 }
@@ -141,12 +156,13 @@ void NoteCanvas::pointerShape() {
     if (cursor().shape() != s) setCursor(s);
 }
 
-bool NoteCanvas::erasing() const { return m_eraserTip || (m_down ? m_action == Action::Erase : m_tool == "eraser"); }
+bool NoteCanvas::erasing() const { return m_eraserTip || m_eraserKept || (m_down ? m_action == Action::Erase : m_tool == "eraser"); }
 
 void NoteCanvas::setTool(const QString &t) {
     if (t == m_tool) return;
     if (m_down) pointerUp(m_clock.elapsed(), true);
     m_tool = t;
+    m_eraserKept = false;
     if ((t == "text" || t == "note") && m_edit) {} // gleich weiterschreiben
     else if (t != "lasso" && t != "image") clearSelection();
     else finishEdit();
@@ -167,6 +183,7 @@ void NoteCanvas::setSoundVolume(double v) {
 void NoteCanvas::pointerDown(QPointF p, double pressure, qint64 ms, bool eraser, bool direct) {
     if (!m_book || m_turning.active) return;
     m_mathWait.stop();
+    m_solveWait.stop();
     while (m_roll.now) rollTick();
     m_fling = {};
     m_down = true;
@@ -433,6 +450,10 @@ void NoteCanvas::pointerUp(qint64, bool cancel) {
     }
     m_down = m_pen = false;
     m_action = Action::None;
+    if (std::exchange(m_eraserStroke, false)) { // abgehoben: der Stift schreibt wieder
+        m_eraserKept = false;
+        m_eraserUp = m_clock.elapsed();
+    }
     emit pointerChanged();
     if (selected()) emit selectionChanged();
 }

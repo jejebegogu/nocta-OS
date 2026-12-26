@@ -32,6 +32,12 @@ bool worthIt(const QString &t) {
 }
 int one(int) { return 1; }
 QString eitherOf(const QStringList &v) { return v.size() == 2 ? NoteCanvas::tr("%1 oder %2").arg(v[0], v[1]) : v[0]; }
+// „x = 8“ oder „x = −3 oder 3“
+QString solution(const calc::Result &r) {
+    QStringList v;
+    for (double x : r.values) v << calc::number(x, dice::comma()).replace('-', QChar(0x2212));
+    return QStringLiteral("x = ") + eitherOf(v);
+}
 } // namespace
 
 // `sign` umschließt das = (beim Schreiben auch das > danach)
@@ -264,17 +270,13 @@ void NoteCanvas::tryMath() {
         writeResult(m, m.text, m.replace);
         return;
     }
+    m_solveWait.start(500);
 }
 
-bool NoteCanvas::holdMath(QPointF p) {
-    if (!m_book || !m_math) return false;
-    const int page = pageUnder(p);
-    const QPointF q = toPage(page, p);
-    const Elements &items = m_book->page(page).items;
-    // Zwei flache Striche übereinander unter der Spitze (oder in einem Zug)
-    double near = std::max(4.0, 18 / m_zoom);
+// Zwei flache Striche übereinander (oder in einem Zug)
+QRectF NoteCanvas::signNear(int page, QPointF q, double near) const {
     Elements flat;
-    for (const ElementPtr &e : items) {
+    for (const ElementPtr &e : m_book->pages[page]->items) {
         if (e->kind != Element::Stroke || e->highlighter()) continue;
         const QRectF b = e->bounds();
         if (b.width() < 1.2 || b.height() > b.width() || len(b.center() - q) > near + b.width() / 2) continue;
@@ -292,6 +294,52 @@ bool NoteCanvas::holdMath(QPointF p) {
             near = d;
             sign = u;
         }
+    return sign;
+}
+
+// Nach „102+x=9“ ist kein = der letzte Strich. Hingeschrieben wird hier nichts von selbst: vielleicht kommt noch eine Ziffer
+void NoteCanvas::trySolve() {
+    if (!m_book || !m_math || m_down || m_strokePage < 0 || m_strokePage >= pageCount()) return;
+    const Elements &items = m_book->page(m_strokePage).items;
+    if (items.isEmpty() || items.last()->kind != Element::Stroke) return;
+    const ElementPtr last = items.last();
+    const QRectF b = last->bounds();
+    const double reach = std::max(12., std::max(b.width(), b.height()) * 8);
+    // Paare flacher Striche in der Nähe; das nächste, mit dem die Zeile eine Gleichung ist, gilt
+    Elements flat;
+    for (const ElementPtr &e : items) {
+        if (e->kind != Element::Stroke || e->highlighter()) continue;
+        const QRectF f = e->bounds();
+        if (f.width() > 1.2 && f.height() < f.width() * 0.5 && std::abs(f.center().x() - b.center().x()) < reach && std::abs(f.center().y() - b.center().y()) < reach / 2) flat << e;
+    }
+    QVector<std::pair<double, QRectF>> signs;
+    for (int i = 0; i < flat.size(); i++)
+        for (int k = i + 1; k < flat.size(); k++) {
+            const QRectF p = flat[i]->bounds(), q = flat[k]->bounds();
+            const double wide = std::min(p.width(), q.width());
+            if (wide < std::max(p.width(), q.width()) * 0.5 || std::min(p.right(), q.right()) - std::max(p.left(), q.left()) < wide * 0.6) continue;
+            if (std::abs(p.center().y() - q.center().y()) > std::max(p.width(), q.width())) continue;
+            if (recognize::classify({lineOf(*flat[i]), lineOf(*flat[k])})[recognize::classes().indexOf('=')] < -1.2) continue;
+            signs << std::pair{len(united(p, q).center() - b.center()), united(p, q)};
+        }
+    std::sort(signs.begin(), signs.end(), [](const auto &x, const auto &y) { return x.first < y.first; });
+    if (signs.size() > 3) signs.resize(3);
+    for (const auto &[away, sign] : std::as_const(signs)) {
+        MathLine m;
+        if (!readMath(m_strokePage, sign, true, &m) || !m.used.contains(last)) continue;
+        const calc::Result r = calc::evaluate(m.text, one);
+        if (!r.ok || !r.equation) continue;
+        m_mathLine = m;
+        emit mathOffer(m.text, solution(r), QRectF(toScreen(m.box.topLeft() + pageOrigin(m_strokePage)), m.box.size() * m_zoom));
+        return;
+    }
+}
+
+bool NoteCanvas::holdMath(QPointF p) {
+    if (!m_book || !m_math) return false;
+    const int page = pageUnder(p);
+    m_book->page(page);
+    const QRectF sign = signNear(page, toPage(page, p), std::max(4.0, 18 / m_zoom));
     if (sign.isNull()) return false;
     MathLine m;
     if (!readMath(page, sign, true, &m)) { emit message(tr("Diese Rechnung kann ich nicht lesen")); return true; }
@@ -303,9 +351,7 @@ bool NoteCanvas::holdMath(QPointF p) {
 QVariantMap NoteCanvas::mathPreview(const QString &line) const {
     const calc::Result r = calc::evaluate(line, one);
     if (!r.ok) return {{"ok", false}, {"text", QString()}, {"error", r.error.isEmpty() ? tr("Das ist noch keine Rechnung") : r.error}};
-    QStringList v;
-    for (double x : r.values) v << calc::number(x, dice::comma()).replace('-', QChar(0x2212));
-    const QString text = !r.dice.isEmpty() ? tr("Wird gewürfelt") : r.equation ? QStringLiteral("x = ") + eitherOf(v) : QStringLiteral("= ") + v[0];
+    const QString text = !r.dice.isEmpty() ? tr("Wird gewürfelt") : r.equation ? solution(r) : QStringLiteral("= ") + calc::number(r.values[0], dice::comma()).replace('-', QChar(0x2212));
     return {{"ok", true}, {"text", text}, {"error", QString()}};
 }
 

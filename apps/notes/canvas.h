@@ -30,7 +30,7 @@ class NoteCanvas : public QQuickItem {
     Q_PROPERTY(double pressureGain MEMBER m_pressureGain NOTIFY toolChanged)
     Q_PROPERTY(bool straighten MEMBER m_straighten NOTIFY toolChanged)
     Q_PROPERTY(double eraserSize MEMBER m_eraserSize NOTIFY toolChanged)
-    Q_PROPERTY(bool eraserWhole MEMBER m_eraserWhole NOTIFY toolChanged)
+    Q_PROPERTY(QString eraserMode MEMBER m_eraserMode NOTIFY toolChanged) // exact: nur unter dem Kreis, part: bis zur nächsten Kreuzung, whole
     Q_PROPERTY(bool eraserMarkerOnly MEMBER m_eraserMarkerOnly NOTIFY toolChanged)
     Q_PROPERTY(bool lassoRect MEMBER m_lassoRect NOTIFY toolChanged)
     Q_PROPERTY(bool laserTrail MEMBER m_laserTrail NOTIFY toolChanged)
@@ -217,6 +217,7 @@ signals:
     void message(const QString &text);
     void mathCard(const QString &line, const QRectF &box);
     void mathDone(const QString &text, const QRectF &box);
+    void mathOffer(const QString &line, const QString &text, const QRectF &box); // Gleichung gelöst, noch nicht hingeschrieben
     // obere Stifttaste
     void penButton(bool down, QPointF pos);
     void overlayPen(int phase, QPointF pos); // 0 schwebt, 1 aufgesetzt, 2 bewegt, 3 abgehoben
@@ -357,6 +358,8 @@ private:
     // `closing`: dieser Strich ist (vielleicht) das > von <…=>
     bool readMath(int page, const QRectF &sign, bool held, MathLine *out, const Element *closing = nullptr) const;
     void tryMath();                  // kurz nach dem letzten Strich
+    void trySolve();                 // steht dort eine Gleichung mit x: Lösung anbieten
+    QRectF signNear(int page, QPointF q, double near) const; // ein = um diese Stelle
     bool holdMath(QPointF p);        // auf ein = gedrückt gehalten
     void writeResult(const MathLine &m, const QString &line, bool replace);
     bool rollAgain(int page, const ElementPtr &e);
@@ -391,9 +394,9 @@ private:
     QString m_tool = "pen", m_penKind = "gel";
     QColor m_penColor{0x1c, 0x27, 0x33}, m_laserColor{255, 70, 60};
     double m_penWidth = 0.5, m_stabilize = 0.45, m_pressureGain = 1, m_eraserSize = 4, m_laserSeconds = 1.5, m_sound = 0;
-    bool m_straighten = true, m_eraserWhole = false, m_eraserMarkerOnly = false, m_lassoRect = false, m_laserTrail = true;
+    bool m_straighten = true, m_eraserMarkerOnly = false, m_lassoRect = false, m_laserTrail = true;
     bool m_math = true;
-    QTimer m_mathWait, m_rollTimer;
+    QTimer m_mathWait, m_solveWait, m_rollTimer;
     MathLine m_mathLine;
     struct { PagePtr page; Elements before; ElementPtr now; int ticks = 0; } m_roll;
     bool m_fingerDraw = false, m_penToOverlay = false;
@@ -404,7 +407,7 @@ private:
     Palm m_palm;
     QElapsedTimer m_clock;
     Action m_action = Action::None;
-    bool m_down = false, m_direct = false, m_pen = false, m_eraserTip = false, m_straight = false;
+    bool m_down = false, m_direct = false, m_pen = false, m_eraserTip = false, m_eraserStroke = false, m_straight = false;
     bool m_waiting = false; // gedrückt in der Auswahl: erst halten, dann greifen
     double m_waitPressure = 0;
     int m_strokePage = 0;
@@ -414,6 +417,11 @@ private:
     ink::Modeler m_ink;
     ink::Points m_shown; // so liegt der laufende Strich gerade auf dem Schirm
     QPolygonF m_lasso;
+    // Stifttaste zum Radieren: kurz gehalten bleibt der Radierer, bis der Stift nach dem Radieren abhebt
+    bool m_eraserKept = false;
+    QTimer m_eraserHold, m_eraserGone;
+    qint64 m_eraserUp = -1000;
+    QString m_eraserMode = QStringLiteral("exact");
     QHash<Page *, Elements> m_erased; // Stand vor dem Radieren
     struct Laser { ink::Points pts; qint64 end = 0; };
     QVector<Laser> m_laser;
