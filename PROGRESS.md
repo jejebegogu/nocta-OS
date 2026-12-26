@@ -26,6 +26,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   KI-PE-078.
 - Nachweis: Tests `software_graphics`, `text_layout` und `office_start` in 64 und 32 Bit. Auf dem echten PC noch ungesehen.
 
+### 2026-12-26 · Penumbra: `<…=>` gnädiger gelesen (D-175)
+- Aus der ersten Seite vom echten Stift: Das > wurde als 7 gelesen, die offene 9 als 5, schräge Einsen als /. Jetzt klärt der
+  Zusammenhang < und >, unsinnige Folgen (//0, 0(34) zählen weniger, das Netz kennt neue Formen von 4, 6, 7, 9, < und >.
+- Nachweis: Test `lenientBrackets`; 788 von 800 nachgestellten Zeilen richtig gerechnet, dazu die drei nachgezogenen Zeilen vom Gerät. Am Gerät noch ungesehen.
+
 ### 2026-12-26 · Mauszeiger bleibt neben dem Stift erhalten (Fehler aus D-174)
 - Zeigerwünsche von Maus und Stift waren im Compositor vertauscht: Blendete ein Programm das Bild am Stift aus (Penumbra), war
   der Mauszeiger überall weg, und Formen wie Hand oder Textmarke kamen nicht an. Bei Stift und Finger bleibt er verborgen,
