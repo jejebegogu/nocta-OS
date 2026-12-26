@@ -2184,3 +2184,15 @@ wird auf der offenen Netzwerkseite und auf Knopfdruck. Die Seite zeigt zuerst de
 Fehlerbericht enthält das WLAN (Karte, Zustand, Protokoll) ohne Netznamen, Adressen und Passwörter.
 **Folgen:** Den Namen des verbundenen Netzes kennt NetworkManager ohne Suche. Ob damit am Gerät jeder Aussetzer weg ist, ist offen
 (KI-NET-002).
+
+## D-183 · 2026-12-26 · angenommen · Nocta hält das WLAN verbunden, „bestes“ über Vorränge
+**Kontext:** Der Nutzer will, dass sich das WLAN von selbst wieder verbindet, wahlweise mit dem zuletzt benutzten oder dem besten
+Netz, je Netz abschaltbar. NetworkManager gibt nach vier Fehlversuchen für Minuten auf, nach einer abgelehnten Anmeldung ganz.
+**Entscheidung:** Die Leiste sieht alle 5 Sekunden nach. Steht die Karte 20 Sekunden ohne Verbindung da, verbindet sie neu, mit
+wachsenden Abständen bis 5 Minuten; nach „Trennen“ nicht. „Zuletzt benutzt“ ist das Verhalten von NetworkManager. Für „bestes“
+schreibt Nocta den Vorrang (1 bis 11) nach Signalstärke in die Profile, nur bei deutlichem Unterschied. Von Hand gesetzte
+Vorränge bleiben. Eine stehende Verbindung wird nie gewechselt. Passwort und QR-Code gibt es erst auf Knopfdruck. Den NAT-Typ
+erfährt man nur über Server im Internet, deshalb fragt Nocta sie erst auf Knopfdruck und nennt sie vorher (STUN, zwei Betreiber).
+**Alternativen:** `autoconnect-retries=0` (verworfen: versucht es ohne Pause und hilft nach einer abgelehnten Anmeldung nicht);
+bei stärkerem Netz umschalten (verworfen: jede Umschaltung unterbricht Anrufe und Downloads).
+**Folgen:** Neue Abhängigkeit `qrcodegen` (MIT, ohne weitere Abhängigkeiten).

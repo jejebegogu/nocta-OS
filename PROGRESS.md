@@ -1193,3 +1193,6 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Leiste, Kontrollzentrum und `nocta-ctl state` lösen keine WLAN-Suche mehr aus (D-182). Nachweis: Test
   `reading_the_state_never_scans`. Der Fehlerbericht enthält jetzt das WLAN ohne Netznamen (Test
   `report_shows_wifi_trouble_without_names`).
+- Neu verbinden, „zuletzt benutztes“ oder „bestes“ Netz, Schalter je Netz, WLAN-Infos (Signal, Sicherheit, Adressen, Lease, Kanal),
+  NAT-Typ auf Knopfdruck, Passwort und QR-Code (D-183). Nachweis: Tests in `wifi.rs` (auch NAT-Typ gegen zwei nachgestellte
+  STUN-Server), headless durchgeklickt, der QR-Code aus dem Bildschirmfoto ließ sich lesen. Boot-Test `wlankeep=ok`.
