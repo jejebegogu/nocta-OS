@@ -1,5 +1,6 @@
-// nocta-notes: Notizen mit dem Stift (Qt 6 / QML, D-170). Transparenter Fenstergrund, Glas vom Compositor.
+// nocta-notes: Notizen mit dem Stift (Qt 6 / QML, D-172). Transparenter Fenstergrund, Glas vom Compositor.
 #include "canvas.h"
+#include "glass.h"
 #include "i18n.h"
 #include "library.h"
 #include "motion.h"
@@ -9,7 +10,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 
-// Anzeigename: steht nur hier und in nocta-notes.desktop (Arbeitsname)
+// Anzeigename: steht nur hier und in nocta-notes.desktop 
 constexpr const char *kAppName = "Penumbra";
 
 int main(int argc, char *argv[]) {
@@ -23,6 +24,7 @@ int main(int argc, char *argv[]) {
     qmlRegisterType<PageThumb>("Nocta.Notes", 1, 0, "PageThumb");
     qmlRegisterType<RulerItem>("Nocta.Notes", 1, 0, "RulerItem");
     qmlRegisterType<PaperPreview>("Nocta.Notes", 1, 0, "PaperPreview");
+    qmlRegisterType<GlassItem>("Nocta.Notes", 1, 0, "GlassItem");
     QQmlApplicationEngine engine;
     if (QDir(NOCTA_SRC_QML_DIR "/Nocta/Design").exists()) engine.addImportPath(NOCTA_SRC_QML_DIR);
     engine.addImportPath(NOCTA_QML_DIR);

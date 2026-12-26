@@ -6,6 +6,7 @@ Flow {
     id: f
     property var model: []   // [{value, label, icon?}]
     property var current
+    property bool tight: false // untereinander, volle Breite
     signal picked(var value)
     spacing: 6
     Repeater {
@@ -14,7 +15,7 @@ Flow {
             id: c
             required property var modelData
             readonly property bool on: modelData.value === f.current
-            width: r.implicitWidth + 24; height: 34; radius: 17
+            width: f.tight ? f.width : r.implicitWidth + 24; height: 34; radius: 17
             color: on ? Theme.colorStateSelected : m.containsMouse ? Theme.colorStateHover : Qt.rgba(1, 1, 1, 0.05)
             border.width: 1; border.color: on ? Theme.colorAccent : Theme.colorEdgeLightSoft
             Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }

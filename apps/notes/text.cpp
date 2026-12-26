@@ -260,10 +260,10 @@ void NoteCanvas::formatDocument(QObject *o) {
 }
 
 void NoteCanvas::reveal(const QRectF &r) {
-    const double low = height() - 30;
+    const double low = height() - m_bottom - 30, high = m_top + 20;
     double dy = 0;
     if (r.bottom() > low) dy = r.bottom() - low;
-    else if (r.top() < 20) dy = r.top() - 20;
+    else if (r.top() < high) dy = r.top() - high;
     if (qFuzzyIsNull(dy)) return;
     m_off.ry() += dy / m_zoom;
     viewMoved();

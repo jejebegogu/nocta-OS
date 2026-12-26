@@ -34,9 +34,10 @@ Item {
     readonly property string shape: [st.family, st.pixel, st.bold, st.italic, st.aligned, st.fill, st.frame].join()
     onShapeChanged: if (canvas.editing) Qt.callLater(() => { if (t.canvas.editing) t.canvas.formatDocument(edit.textDocument) })
 
-    Rectangle {
-        width: tools.implicitWidth + 12; height: 48; radius: Theme.radiusLg; color: "#F41E2B35"; border.width: 1; border.color: Theme.colorEdgeLight
-        y: t.box.y > 76 ? -(t.st.pad || 0) * t.canvas.pxPerMm - 60 : t.height + (t.st.pad || 0) * t.canvas.pxPerMm + 12
+    Item {
+        width: tools.implicitWidth + 16; height: 48
+        Glass { canvas: t.canvas; radius: 24; at: Qt.point(t.x, t.y + parent.y) }
+        y: t.box.y > 76 + t.canvas.insets.y ? -(t.st.pad || 0) * t.canvas.pxPerMm - 60 : t.height + (t.st.pad || 0) * t.canvas.pxPerMm + 12
         Row {
         id: tools; anchors.centerIn: parent; spacing: 6
         TextButton { icon: "hand"; label: qsTr("Verschieben"); onClicked: t.canvas.finishEdit(true) }

@@ -707,7 +707,7 @@ QString NoteCanvas::insertFile(const QString &path, bool asPages, int pdfPage) {
 
 QImage NoteCanvas::pageImage(int i) const {
     const QSizeF s = m_book->pages[i]->style.size;
-    const double z = qMin(qMin((width() - 32) / s.width(), (height() - 32) / s.height()), 40.0);
+    const double z = qMin(qMin((freeWidth() - 32) / s.width(), (freeHeight() - 32) / s.height()), 40.0);
     return render::image(m_book->snap(i), QRectF(QPointF(0, 0), s), z * dpr());
 }
 

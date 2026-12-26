@@ -8,8 +8,6 @@ Item {
     property var app
     property string path: ""
     property alias canvas: canvas
-    readonly property string place: app.cfg.bar.position
-    readonly property bool upright: place === "left" || place === "right"
     signal closed()
 
     function open(p) {
@@ -72,33 +70,11 @@ Item {
             IconButton { icon: "gear"; tip: qsTr("Einstellungen"); onClicked: settings.open() }
         }
     }
-    Rectangle { // Glasplatte hinter den Werkzeugen
-        id: bars
-        readonly property real thick: e.upright ? 52 : 48
-        x: e.place === "right" ? parent.width - width : 0
-        y: e.place === "bottom" ? parent.height - height : top.height
-        width: e.upright ? thick : parent.width
-        height: e.upright ? parent.height - top.height : thick
-        color: Qt.rgba(0, 0, 0, 0.16)
-        ToolBar { id: toolbar; anchors.fill: parent; app: e.app; canvas: canvas; upright: e.upright }
-    }
-    Rectangle {
-        id: second
-        x: e.place === "left" ? bars.width : 0
-        width: e.upright ? parent.width - bars.width : parent.width; height: 48
-        y: e.place === "top" ? bars.y + bars.height : e.place === "bottom" ? bars.y - height : top.height
-        color: Qt.rgba(0, 0, 0, 0.10); z: 5
-        PenBar { id: penbar; anchors.fill: parent; app: e.app; colorSheet: colors; editStyle: canvas.editing || canvas.selectedText ? canvas.editStyle : ({}); onPickFont: fonts.start(); onToWheel: wheel.open(canvas.width / 2, canvas.height / 2, true) }
-        Rectangle { width: parent.width; height: 1; y: e.place === "bottom" ? 0 : parent.height - 1; color: Theme.colorDivider }
-    }
-
     NoteCanvas {
         clip: true
         id: canvas
-        x: e.place === "left" ? bars.width : 0
-        y: e.place === "bottom" ? top.height : second.y + second.height
-        width: e.upright ? parent.width - bars.width : parent.width
-        height: (e.place === "bottom" ? second.y : parent.height) - y
+        y: top.height; width: parent.width; height: parent.height - y
+        insets: panel.room
         readonly property var c: e.app.cfg
         tool: e.app.isPen(c.tool) ? "pen" : c.tool
         penKind: e.app.isPen(c.tool) ? c.tool : "gel"
@@ -115,7 +91,7 @@ Item {
             if (!open || editing || selected || e.covered || !k.text || k.text < " " || k.text === "\u007f" || (k.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) return
             e.app.choose("text"); typeText(k.text); k.accepted = true
         }
-        covers: [typing, strip, frame.tools, addPill, scroll]
+        covers: [typing, strip, frame.tools, addPill, scroll, panel, panel.penbar.menu]
         onMessage: (t) => e.app.say(t)
         property string before: ""
         onPenButton: (down, pos) => {
@@ -156,6 +132,11 @@ Item {
             x: (canvas.width - width) / 2; y: canvas.endY + 34
             icon: "plus"; label: qsTr("Seite anfügen"); onClicked: canvas.addPage(canvas.pageCount - 1)
         }
+        Panel {
+            id: panel
+            app: e.app; canvas: canvas; leftEdge: strip.shown ? strip.width + strip.x0 : 0
+            penbar { canvas: canvas; colorSheet: colors; editStyle: canvas.editing || canvas.selectedText ? canvas.editStyle : ({}); onPickFont: fonts.start(); onToWheel: wheel.open(canvas.width / 2, canvas.height / 2, true) }
+        }
         PageStrip { id: strip; canvas: canvas; onPaper: (p) => paper.start(p) }
 
         Item { // Schnellscroller am Rand
@@ -169,9 +150,11 @@ Item {
                 function go(m) { canvas.scrollToFraction(Math.max(0, Math.min(1, (m.y - scroll.grip / 2) / Math.max(1, scroll.height - scroll.grip))) * (1 - (canvas.horizontal ? 0 : canvas.scrollSize))) }
                 onPressed: (m) => go(m); onPositionChanged: (m) => { if (pressed) go(m) } }
         }
-        Rectangle { // Seitenzahl unten rechts
-            anchors { right: parent.right; bottom: parent.bottom; margins: 10 }
-            visible: canvas.open; width: pn.implicitWidth + 22; height: 28; radius: 14; color: "#D917222A"; border.width: 1; border.color: Theme.colorEdgeLightSoft
+        Item { // Seitenzahl unten rechts
+            Glass { canvas: canvas; radius: 14 }
+            readonly property bool pushed: panel.y + panel.height > parent.height - 48 && panel.x + panel.width > parent.width - width - 40 // Leiste liegt in der Ecke
+            x: parent.width - width - (pushed && panel.upright ? parent.width - panel.x + 10 : 24); y: parent.height - height - (pushed && !panel.upright ? parent.height - panel.y + 8 : 12)
+            visible: canvas.open; width: pn.implicitWidth + 24; height: 28
             Label { id: pn; anchors.centerIn: parent; text: canvas.infinite ? canvas.zoomPercent + " %" : (canvas.currentPage + 1) + "/" + canvas.pageCount; font.weight: Font.Medium }
         }
         Wheel { id: wheel; app: e.app; onPicked: (s) => e.app.useSlot(s) }

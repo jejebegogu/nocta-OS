@@ -168,13 +168,13 @@ QPair<int, int> NoteCanvas::visiblePages() const {
 double NoteCanvas::fitZoom() const {
     if (!m_book || infinite()) return kHundred;
     if (m_horizontal) return fitPageZoom();
-    return qBound(0.3, qMin(width() - 24, 1150.0) / qMax(20.0, m_docWidth), 40.0);
+    return qBound(0.3, qMin(freeWidth() - 24, 1150.0) / qMax(20.0, m_docWidth), 40.0);
 }
 
 double NoteCanvas::fitPageZoom() const {
     if (!m_book || infinite()) return kHundred;
     const QSizeF s = m_book->pages[m_current]->style.size;
-    return qBound(0.3, qMin((width() - 32) / s.width(), (height() - 32) / s.height()), 40.0);
+    return qBound(0.3, qMin((freeWidth() - 32) / s.width(), (freeHeight() - 32) / s.height()), 40.0);
 }
 
 void NoteCanvas::clampView() {
@@ -187,11 +187,11 @@ void NoteCanvas::clampView() {
         h = s.height();
         bottom = 0;
     }
-    const double pad = 12 / m_zoom;
-    if (w + 2 * pad <= vw) m_off.setX(-vw / 2);
-    else m_off.setX(qBound(-w / 2 - pad, m_off.x(), w / 2 + pad - vw));
-    if (h + 2 * pad + bottom <= vh) m_off.setY(m_horizontal ? (h - vh) / 2 : -pad);
-    else m_off.setY(qBound(-pad, m_off.y(), qMax(-pad, h + pad + bottom - vh)));
+    const double pad = 12 / m_zoom, l = m_left / m_zoom, r = m_right / m_zoom, t = m_top / m_zoom, u = m_bottom / m_zoom;
+    if (w + 2 * pad <= vw - l - r) m_off.setX(-(l + (vw - l - r) / 2));
+    else m_off.setX(qBound(-w / 2 - pad - l, m_off.x(), w / 2 + pad + r - vw));
+    if (h + 2 * pad + bottom <= vh - t - u) m_off.setY(m_horizontal ? h / 2 - (t + (vh - t - u) / 2) : qBound(-pad - t, m_off.y(), -pad));
+    else m_off.setY(qBound(-pad - t, m_off.y(), qMax(-pad - t, h + pad + bottom + u - vh)));
 }
 
 void NoteCanvas::viewMoved() {
@@ -247,7 +247,7 @@ void NoteCanvas::goToPage(int i, bool animate) {
         m_off = r.center() - QPointF(width(), height()) / 2 / m_zoom;
         viewMoved();
     } else {
-        m_off.setY(m_tops[i] - 12 / m_zoom);
+        m_off.setY(m_tops[i] - 12 / m_zoom); // die Leiste schwebt über dem oberen Rand, herunterziehen geht
         viewMoved();
         setCurrent(i); // letzte Seite kann höher stehen als oben
     }
@@ -327,7 +327,7 @@ void NoteCanvas::geometryChange(const QRectF &n, const QRectF &o) {
         goToPage(m_current);
     } else if (o.width() > 0 && !infinite()) {
         // Breite geändert (Seitenleiste, Drehen): Seite bleibt im gleichen Verhältnis
-        const double wasFit = qMin(o.width() - 24, 1150.0) / qMax(20.0, m_docWidth);
+        const double wasFit = qMin(o.width() - m_left - m_right - 24, 1150.0) / qMax(20.0, m_docWidth);
         if (std::abs(m_zoom - wasFit) < 0.02) {
             const double y = m_off.y();
             m_zoom = fitZoom();
@@ -337,6 +337,44 @@ void NoteCanvas::geometryChange(const QRectF &n, const QRectF &o) {
     viewMoved();
     m_settle.start();
     if (m_scale == 0) settle();
+}
+
+void NoteCanvas::setInsets(const QRectF &r) {
+    if (r == insets()) return;
+    const bool fits = m_book && !infinite() && std::abs(m_zoom - fitZoom()) < 0.02;
+    m_left = r.x();
+    m_top = r.y();
+    m_right = r.width();
+    m_bottom = r.height();
+    emit coversChanged();
+    if (!m_book || width() <= 0) return;
+    liveClear();
+    if (fits) m_zoom = fitZoom();
+    viewMoved();
+    settle();
+}
+
+QImage NoteCanvas::backdrop(const QRectF &area, double scale) const {
+    QImage img((area.size() * scale).toSize().expandedTo({1, 1}), QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::transparent);
+    if (!m_book || m_scale <= 0) return img;
+    QPainter p(&img);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    p.scale(scale, scale);
+    p.translate(-area.topLeft());
+    const auto [a, b] = visiblePages();
+    for (int i = a; i <= b; i++) {
+        const Page &page = *m_book->pages[i];
+        const QRectF r = pageRect(i);
+        p.fillRect(QRectF(toScreen(r.topLeft()), r.size() * m_zoom).intersected(area), QColor(page.style.paper));
+        for (auto it = m_tiles.cbegin(); it != m_tiles.cend(); ++it) {
+            if (it.key().page != &page || it->img.isNull()) continue;
+            const QRect px = tilePixels(page, it.key(), m_scale);
+            const QRectF to(toScreen(pageOrigin(i) + QPointF(px.topLeft()) / m_scale), QSizeF(px.size()) / m_scale * m_zoom);
+            if (to.intersects(area)) p.drawImage(to, it->img);
+        }
+    }
+    return img;
 }
 
 void NoteCanvas::itemChange(ItemChange c, const ItemChangeData &d) {
@@ -418,6 +456,7 @@ void NoteCanvas::tileDone(const Key &k, int gen, int epoch, const QImage &img) {
             it->img = img;
             it->imgRev++;
             it->have = epoch;
+            emit painted();
         }
         update();
     }
@@ -456,6 +495,7 @@ void NoteCanvas::appended(int page, const ElementPtr &e) {
     }
     m_oldTiles.clear();
     requestTiles();
+    emit painted();
 }
 
 // ---- Ebene für den laufenden Strich ----
@@ -627,9 +667,9 @@ QSGNode *NoteCanvas::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
         const int below = m_turning.dir > 0 ? m_turning.to : m_current;
         const auto place = [&](int i) {
             const QSizeF s = m_book->pages[i]->style.size;
-            const double z = qMin((width() - 32) / s.width(), (height() - 32) / s.height());
+            const double z = qMin((freeWidth() - 32) / s.width(), (freeHeight() - 32) / s.height());
             const QSizeF px = s * qMin(z, 40.0);
-            return QRectF(QPointF((width() - px.width()) / 2, (height() - px.height()) / 2), px);
+            return QRectF(QPointF(m_left + (freeWidth() - px.width()) / 2, m_top + (freeHeight() - px.height()) / 2), px);
         };
         const QString rev = QString::number(m_turning.rev);
         imageNode(texture("unten" + rev, m_turning.under, 0, true), place(below), false, scene);

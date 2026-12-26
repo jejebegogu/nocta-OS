@@ -27,12 +27,13 @@ Window {
         text: { family: "", size: 14, color: "#1c2733", colors: ["#1c2733", "#1f3a93", "#c0392b", "#2e8b57"], bold: false, italic: false, aligned: true, frame: true },
         note: { fill: "#ffe98a" },
         lasso: { rect: false }, laser: { trail: true, seconds: 1.5, color: "#ff463c" },
-        bar: { position: "top", order: ["gel", "fountain", "ballpoint", "fineliner", "highlighter", "eraser", "lasso", "text", "note", "image", "ruler", "geo", "laser", "hand"], hidden: [] },
+        bar: { position: "top", at: 0.5, order: ["gel", "fountain", "ballpoint", "fineliner", "highlighter", "eraser", "lasso", "text", "note", "image", "ruler", "geo", "laser", "hand"], hidden: [] },
         wheel: [{ tool: "gel", color: "#1f3a93", width: 0.6 }, { tool: "gel", color: "#c0392b", width: 0.6 }, { tool: "highlighter", color: "#ffe14d", width: 5 }, { tool: "eraser", width: 4 },
             { tool: "lasso" }, { tool: "fountain", color: "#1c2733", width: 0.8 }, { tool: "highlighter", color: "#7fe3ff", width: 5 }, { tool: "fineliner", color: "#1c2733", width: 0.4 }]
     })
     property var cfg: merge(defaults, library.loadSettings() || {})
     property string previous: ""
+    readonly property var sheet: editor.canvas // das Blatt, für das Glas darüber
     readonly property var noteColors: ["#ffe98a", "#ffc7d6", "#bfe6ff", "#cbf0b4", "#ffd2a1", "#dccbff", "#ffffff"]
     function merge(a, b) {
         const out = Object.assign({}, a)

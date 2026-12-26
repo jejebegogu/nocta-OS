@@ -37,16 +37,16 @@ Item {
         Rectangle { visible: !s.canvas.cropping; x: s.box.width / 2 - 9; y: -39; width: 18; height: 18; radius: 9; color: "#ffffff"; border.width: 2; border.color: Theme.colorGlowLagoon
             Icon { anchors.centerIn: parent; width: 11; height: 11; name: "rotate"; color: Theme.colorGlowLagoon } }
     }
-    Rectangle {
+    Item {
         id: tools
         visible: s.canvas.selected && !s.canvas.selectionGrabbed
-        width: row.implicitWidth + 12; height: 46; radius: Theme.radiusLg
-        color: "#F41E2B35"; border.width: 1; border.color: Theme.colorEdgeLight
+        width: row.implicitWidth + 12; height: 48
+        Glass { canvas: s.canvas; radius: 24 }
         // Diagonale zählt, damit gedrehte Bilder nichts verdecken
         readonly property real reach: Math.abs(s.canvas.selectionAngle % 90) < 1 && Math.abs(s.canvas.selectionAngle % 180) < 1 ? s.box.height / 2 : Math.hypot(s.box.width, s.box.height) / 2
         readonly property real mid: s.box.y + s.box.height / 2
-        x: Math.max(8, Math.min(s.width - width - 8, s.box.x + s.box.width / 2 - width / 2))
-        y: mid + reach + 14 + height < s.height ? mid + reach + 14 : Math.max(8, mid - reach - height - 48)
+        x: Math.max(8 + s.canvas.insets.x, Math.min(s.width - width - 8 - s.canvas.insets.width, s.box.x + s.box.width / 2 - width / 2))
+        y: mid + reach + 14 + height < s.height - s.canvas.insets.height ? mid + reach + 14 : Math.max(8 + s.canvas.insets.y, mid - reach - height - 48)
         Row {
             id: row; anchors.centerIn: parent
             TextButton { visible: s.canvas.cropping; label: qsTr("Fertig"); icon: "check"; main: true; onClicked: s.canvas.cropping ? s.canvas.setCropping(false) : 0 }

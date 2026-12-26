@@ -44,6 +44,9 @@ class NoteCanvas : public QQuickItem {
     Q_PROPERTY(bool penToOverlay MEMBER m_penToOverlay NOTIFY toolChanged)
     // Bedienelemente, die über der Fläche liegen: dort schreibt der Stift nicht
     Q_PROPERTY(QVariantList covers MEMBER m_covers NOTIFY coversChanged)
+    // Rand, den schwebende Leisten belegen (links, oben, rechts, unten): seitlich beginnt das
+    // Blatt daneben, oben und unten liegt sie darauf und es lässt sich darunter hervorziehen
+    Q_PROPERTY(QRectF insets READ insets WRITE setInsets NOTIFY coversChanged)
 
     Q_PROPERTY(bool open READ isOpen NOTIFY notebookChanged)
     Q_PROPERTY(int pageCount READ pageCount NOTIFY pagesChanged)
@@ -145,6 +148,10 @@ public:
     double scrollPosition() const;
     double scrollSize() const;
     double endY() const;
+    QRectF insets() const { return {m_left, m_top, m_right, m_bottom}; }
+    void setInsets(const QRectF &r);
+    // Verkleinertes Bild dessen, was in `area` (eigene Koordinaten) zu sehen ist; neben dem Blatt durchsichtig
+    QImage backdrop(const QRectF &area, double scale) const;
     bool canUndo() const { return !m_undo.isEmpty(); }
     bool canRedo() const { return !m_redo.isEmpty(); }
     bool canPaste() const;
@@ -183,6 +190,7 @@ public:
 signals:
     void toolChanged();
     void coversChanged();
+    void painted(); // Kacheln haben neuen Inhalt
     void layoutChanged();
     void notebookChanged();
     void pagesChanged();
@@ -238,6 +246,8 @@ private:
     void zoomAt(QPointF screen, double factor);
     double fitZoom() const;
     double fitPageZoom() const;
+    double freeWidth() const { return width() - m_left - m_right; }
+    double freeHeight() const { return height() - m_top - m_bottom; }
     void settle();
     double dpr() const;
     void fling(QPointF velocity);
@@ -349,6 +359,7 @@ private:
     bool m_straighten = true, m_eraserWhole = false, m_eraserMarkerOnly = false, m_lassoRect = false, m_laserTrail = true;
     bool m_fingerDraw = false, m_penToOverlay = false;
     QVariantList m_covers;
+    double m_left = 0, m_top = 0, m_right = 0, m_bottom = 0;
 
     // Eingabe
     Palm m_palm;

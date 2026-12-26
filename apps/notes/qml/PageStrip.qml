@@ -3,17 +3,18 @@ import QtQuick
 import Nocta.Design
 import Nocta.Notes
 
-Rectangle {
+Item {
     id: s
     property var canvas
     property bool shown: false
     property int menuFor: -1
     signal paper(int page)
-    width: 190; height: parent.height
-    x: shown ? 0 : -width - 4
-    visible: x > -width
+    readonly property real x0: 10 // schwebt wie die Werkzeuge
+    width: 190; y: 10; height: parent.height - 20
+    x: shown ? x0 : -width - 30
+    visible: x > -width - 28
     Behavior on x { NumberAnimation { duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
-    color: "#F01A252D"; border.width: 1; border.color: Theme.colorEdgeLightSoft
+    Glass { canvas: s.canvas; radius: Theme.radiusXl }
     onShownChanged: { menuFor = -1; if (shown) list.positionViewAtIndex(canvas.currentPage, ListView.Center) }
     MouseArea { anchors.fill: parent; onWheel: (w) => w.accepted = true }
     ListView {
