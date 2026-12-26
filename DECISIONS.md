@@ -2211,3 +2211,15 @@ eigenen bleiben nicht liegen.
 Windows-Programm); die Seite in Umbra öffnen (das Programm bekäme die Antwort der Anmeldung nie).
 **Folgen:** Ohne Chromium meldet die Komponente einen Ladefehler. Seiten, die den alten Internet Explorer brauchen (ActiveX,
 VBScript, eigene Kompatibilitätsmodi), laufen nicht. Grenzen: KI-PE-091.
+
+## D-185 · 2026-12-26 · angenommen · Deckel: der wirkliche Stand laut ACPI zählt, nicht die Meldung
+**Kontext:** Nach D-159 blieb der Bildschirm am Framework Laptop 12 bei „zu, ein Stück auf, wieder zu“ an. Im Code
+gefunden: Das VBlank-Ereignis eines kurz vor dem Ausschalten übergebenen Bildes zeichnete ein weiteres und schaltete den
+Bildschirm damit wieder ein. Dazu kann der Kernel bei schnellem Wechsel Meldungen auslassen, libinput erklärt den Deckel
+beim ersten Tastendruck für offen, und ein hängender Tablet-Schalter hob das Ausschalten auf.
+**Entscheidung:** Nach dem Ausschalten zeichnet auch VBlank nichts mehr; lehnt der Treiber das Ausschalten ab, wird es
+wiederholt. Ein eigener Faden liest zweimal je Sekunde `/proc/acpi/button/lid/*/state`; widerspricht das der letzten
+Meldung länger als 0,7 s, gilt ACPI. Einschalten gegen ACPI geht nur mit drei Tasten in 2 s oder, umgeklappt, mit einer
+Berührung. Der Tablet-Modus hebt den Deckel sonst nicht mehr auf.
+**Alternativen:** Nur den VBlank-Fehler beheben (verworfen: verlorene Meldungen blieben).
+**Folgen:** KI-POWER-001.

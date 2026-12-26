@@ -199,7 +199,10 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
                     s.presented += 1;
                 }
             }
-            render_crtc(state, crtc);
+            // Bild von kurz vor dem Ausschalten: ein weiteres würde den Bildschirm wieder einschalten
+            if !state.idle.screen_off {
+                render_crtc(state, crtc);
+            }
         }
         DrmEvent::Error(e) => tracing::error!("DRM-Fehler: {e}"),
     })?;
@@ -464,15 +467,22 @@ pub fn rescan_connectors(state: &mut Nocta) {
 }
 
 /// Leerlauf (idle.rs): alle Bildschirme aus (DPMS aus, Ebenen leer). Ohne DRM nichts zu tun.
+/// Lehnt der Treiber es ab, versucht es `idle_tick` erneut (`idle.off_failed`).
 pub fn screens_off(state: &mut Nocta) {
+    let mut failed = false;
     if let Backend::Drm(b) = &mut state.backend {
         for s in b.surfaces.iter_mut() {
             if let Err(e) = s.compositor.clear() {
-                tracing::warn!("Bildschirm ausschalten: {e}");
+                failed = true;
+                if !state.idle.off_failed {
+                    tracing::warn!("Bildschirm ausschalten, nächster Versuch folgt: {e}");
+                }
+            } else {
+                s.pending = None;
             }
-            s.pending = None;
         }
     }
+    state.idle.off_failed = failed;
 }
 
 /// Bildschirme wieder an: der nächste queue_frame schaltet sie ein, Zustand neu aufbauen.
