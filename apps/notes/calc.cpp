@@ -11,6 +11,10 @@ namespace {
 
 struct Tr { Q_DECLARE_TR_FUNCTIONS(calc) };
 
+// So stehen die Wörter in der zurechtgelegten Zeile: sin cos tan, ihre Umkehrungen, ln, log
+const QString kNames = QStringLiteral("SKTABCNL");
+const QString kRaised = QStringLiteral("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻"), kPlain = QStringLiteral("0123456789+-");
+
 constexpr int kMaxDice = 100, kMaxSides = 1000;
 
 // a + b·x + c·x²
@@ -61,7 +65,7 @@ struct Parser {
         Poly r = factor();
         while (ok) {
             if (take('*')) r = times(r, factor());
-            else if (peek() == 'x' || (peek() == '(' && i && s[i - 1] != '(')) r = times(r, factor()); // 2x, 3(4+1)
+            else if (peek() == 'x' || peek() == 'r' || kNames.contains(peek()) || (peek() == '(' && i && s[i - 1] != '(')) r = times(r, factor()); // 2x, 3(4+1), 2√9
             else if (take('/')) {
                 const Poly d = factor();
                 if (!ok) break;
@@ -79,12 +83,68 @@ struct Parser {
     }
 
     Poly factor() {
+        if (take('-')) { const Poly r = factor(); return {-r.a, -r.b, -r.c}; } // −3² ist −9
+        const QChar name = peek();
+        if (kNames.contains(name)) {
+            i++;
+            Poly up{1, 0, 0};
+            const bool raised = take('^'); // sin²(30)
+            if (raised) up = factor();
+            const bool inverse = raised && up.constant() && up.a == -1 && QStringLiteral("SKT").contains(name);
+            const Poly v = factor();
+            if (!ok) return {};
+            const Poly got = named(inverse ? kNames[kNames.indexOf(name) + 3] : name, v);
+            return ok && raised && !inverse ? power(got, up) : got;
+        }
+        if (take('r')) { // r(n) und dann, woraus
+            const Poly n = atom(), v = factor();
+            if (!ok) return {};
+            if (!n.constant() || !v.constant() || n.a < 1 || n.a != std::floor(n.a)) return fail();
+            const bool odd = std::fmod(n.a, 2) == 1;
+            if (v.a < 0 && !odd) return fail(Tr::tr("Aus einer negativen Zahl gibt es hier keine Wurzel"));
+            const long double got = n.a == 2 ? std::sqrt(v.a) : n.a == 3 ? std::cbrt(v.a) : std::copysign(std::pow(std::abs(v.a), 1 / n.a), v.a);
+            return {got, 0, 0};
+        }
+        const Poly r = atom();
+        return ok && take('^') ? power(r, factor()) : r;
+    }
+
+    Poly power(const Poly &p, const Poly &up) {
+        if (!ok) return {};
+        if (!up.constant()) return fail();
+        if (!p.constant()) {
+            if (up.a == 2) return times(p, p);
+            return up.a == 1 ? p : fail(Tr::tr("Nur bis x²"));
+        }
+        if (p.a == 0 && up.a < 0) return fail(Tr::tr("Durch 0 teilen geht nicht"));
+        if (p.a < 0 && up.a != std::floor(up.a)) return fail(Tr::tr("Aus einer negativen Zahl gibt es hier keine Wurzel"));
+        return {std::pow(p.a, up.a), 0, 0};
+    }
+
+    // Winkel in Grad
+    Poly named(QChar name, const Poly &p) {
+        if (!p.constant()) return fail();
+        const long double deg = std::acos(-1.0L) / 180, v = p.a, turn = std::fmod(v, 360) * deg;
+        switch (name.unicode()) {
+        case 'S': return {std::sin(turn), 0, 0};
+        case 'K': return {std::cos(turn), 0, 0};
+        case 'T': return std::abs(std::cos(turn)) < 1e-12L ? fail(Tr::tr("Den Tangens gibt es dort nicht")) : Poly{std::tan(turn), 0, 0};
+        case 'A': case 'B':
+            if (std::abs(v) > 1) return fail(Tr::tr("Diesen Winkel gibt es nicht"));
+            return {(name == 'A' ? std::asin(v) : std::acos(v)) / deg, 0, 0};
+        case 'C': return {std::atan(v) / deg, 0, 0};
+        default:
+            if (v <= 0) return fail(Tr::tr("Den Logarithmus gibt es nur für Zahlen über 0"));
+            return {name == 'N' ? std::log(v) : std::log10(v), 0, 0};
+        }
+    }
+
+    Poly atom() {
         if (take('(')) {
             const Poly r = sum();
             return take(')') ? r : fail();
         }
         if (take('x')) return {0, 1, 0};
-        if (take('-')) { const Poly r = factor(); return {-r.a, -r.b, -r.c}; }
         QString n;
         while (peek().isDigit() || peek() == '.') n += s[i++];
         if (peek() == 'd') {
@@ -117,9 +177,23 @@ QString plainNumber(QString n) {
 }
 
 QString normalized(const QString &line) {
-    QString t = line;
+    QString t = line.toLower();
     t.replace(QChar(0x2212), '-').replace(QChar(0x2013), '-').replace(QChar(0x00D7), 'x').replace(QChar(0x00B7), '*');
-    t.replace(QChar(0x00F7), '/').replace(':', '/').replace('w', 'd').replace('W', 'd').replace('D', 'd').replace('X', 'x').remove(' ');
+    t.replace(QChar(0x00F7), '/').replace(':', '/').replace('w', 'd').remove(' ').remove(QChar(0x00B0));
+    static const std::pair<const char *, char> words[] = {{"arcsin", 'A'}, {"arccos", 'B'}, {"arctan", 'C'}, {"asin", 'A'}, {"acos", 'B'}, {"atan", 'C'},
+                                                          {"sin", 'S'}, {"cos", 'K'}, {"tan", 'T'}, {"ln", 'N'}, {"log", 'L'}};
+    for (const auto &[word, sign] : words) t.replace(QLatin1String(word), QString(QLatin1Char(sign)));
+    // Hochgestelltes vor einer Wurzel ist ihr Exponent, sonst eine Potenz
+    for (int i = 0; i < t.size(); i++) {
+        int j = i;
+        QString up;
+        while (j < t.size() && kRaised.contains(t[j])) up += kPlain[kRaised.indexOf(t[j++])];
+        const bool root = j < t.size() && t[j] == QChar(0x221A);
+        if (!root && j == i) continue;
+        const QString to = root ? "r(" + (up.isEmpty() ? QStringLiteral("2") : up) + ")" : "^(" + up + ")";
+        t.replace(i, j - i + root, to);
+        i += int(to.size()) - 1;
+    }
     QString out;
     for (int i = 0; i < t.size();) {
         if (t[i].isDigit()) {
@@ -131,7 +205,7 @@ QString normalized(const QString &line) {
         }
         // mal oder unbekannt? Mal steht zwischen zwei fertigen Teilen
         if (t[i] == 'x' && i && i + 1 < t.size() && (t[i - 1].isDigit() || t[i - 1] == ')')
-            && (t[i + 1].isDigit() || t[i + 1] == '(' || t[i + 1] == 'x' || t[i + 1] == 'd')) out += '*';
+            && (t[i + 1].isDigit() || t[i + 1].isUpper() || QStringLiteral("(xdr").contains(t[i + 1]))) out += '*';
         else out += t[i];
         i++;
     }
@@ -210,7 +284,7 @@ QString pretty(const QString &line) {
     s.remove(' ');
     for (int i = 0; i < s.size(); i++) {
         const QChar c = s[i];
-        const bool binary = i && s[i - 1] != '(' && !QStringLiteral("+-*x:/÷=").contains(s[i - 1]);
+        const bool binary = i && s[i - 1] != '(' && !QStringLiteral("+-*x:/÷=^").contains(s[i - 1]);
         if (c == '-') out += binary ? QStringLiteral(" − ") : QStringLiteral("−");
         else if (c == '*' || (c == 'x' && !timesOnly)) out += QStringLiteral(" × ");
         else if (c == 'x' && binary && i + 1 < s.size() && s[i + 1].isDigit()) out += QStringLiteral(" × ");

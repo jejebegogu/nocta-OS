@@ -1105,7 +1105,9 @@ selbst OpenGL wählt, bekommt auf NVIDIA weiter die Meldung; das gilt auch für 
   kommt vor; das Schild am Ergebnis zeigt, was gelesen wurde.
 - Bei `<…=>` zählt nach dem = jeder Strich mit Spitze nach rechts als >, auch eine 7 ohne Querstrich. Wer dort das Ergebnis
   selbst hinschreiben will und mit so einer 7 anfängt, bekommt es ersetzt (Rückgängig holt es zurück).
-- Zusammengeschriebene Ziffern (ein Strich für „10“) werden nicht getrennt. Keine Brüche mit Querstrich, Wurzeln oder Potenzen.
+- Zusammengeschriebene Ziffern (ein Strich für „10“) werden nicht getrennt.
+- Brüche, Wurzeln, Hochzahlen, sin, cos, tan, ln und log gehen, Winkel nur in Grad. Nicht: x unter einer Wurzel oder in
+  sin(…), π, Logarithmus mit anderer Basis, das Ergebnis als Bruch.
 
 ## KI-FILES-010 · Kopieren und Laufwerke im Hintergrund: Grenzen (2026-12-25)
 - Geprüft mit nachgestelltem `udisksctl` und headless, nicht mit echtem Stick, echter Windows-Platte oder polkitd.

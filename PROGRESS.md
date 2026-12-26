@@ -36,6 +36,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   KI-PE-078.
 - Nachweis: Tests `software_graphics`, `text_layout` und `office_start` in 64 und 32 Bit. Auf dem echten PC noch ungesehen.
 
+### 2026-12-26 · Penumbra: Brüche, Wurzeln, Hochzahlen, sin
+- Vom Framework 12: ³√600 über sin(6²), mal 116, blieb ohne Ergebnis. Gestapelte Brüche, Wurzeln mit Exponent, Hochzahlen
+  und sin, cos, tan, ln, log werden jetzt gelesen und gerechnet, Winkel in Grad (D-175). Das Netz ist dafür neu gelernt.
+- Nachweis: `readsFormulas`, `fractionOnPage`, `calculates`; dazu 1170 nachgestellte Rechnungen und die Rechnung des Nutzers,
+  aus dem Bildschirmfoto nachgezogen und headless mit dem Stift geschrieben. Am Gerät noch ungesehen.
+
 ### 2026-12-26 · Penumbra hochkant
 - Hochkant (1200 × 1920 und mit Zoom 1,5) durchgesehen. Beim Drehen steht die Werkzeugleiste sofort am Platz, statt halb aus
   dem Bild zu fahren; in schmalen Fenstern passt ihre zweite Zeile ganz hinein. Vergrößert bleibt die Mitte in der Mitte.

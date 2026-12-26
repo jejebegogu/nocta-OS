@@ -27,7 +27,7 @@ QRectF united(const QRectF &a, const QRectF &b) { // auch für flache Kästen; Q
 // Eine Rechnung braucht mindestens ein Rechenzeichen zwischen zwei Teilen oder einen Würfel
 bool worthIt(const QString &t) {
     for (int i = 0; i < t.size(); i++)
-        if (t[i] == 'd' || t[i] == 'w' || (i && QStringLiteral("+-x*:÷/").contains(t[i]))) return true;
+        if (t[i] == 'd' || t[i] == 'w' || QStringLiteral("√^sctl").contains(t[i]) || (i && QStringLiteral("⁰¹²³⁴⁵⁶⁷⁸⁹⁻").contains(t[i])) || (i && QStringLiteral("+-x*:÷/").contains(t[i]))) return true;
     return false;
 }
 int one(int) { return 1; }
@@ -40,11 +40,14 @@ bool NoteCanvas::readMath(int page, const QRectF &sign, bool held, MathLine *out
     const double cy = sign.center().y();
     // Zeichenhöhe: die nächsten hohen Striche auf dieser Zeile
     QVector<std::pair<double, double>> near; // Abstand, Höhe
-    for (const ElementPtr &e : items) {
+    for (double reach : {0.35, 0.8})
+        for (const ElementPtr &e : items) {
+        if (reach > 0.5 && !near.isEmpty()) break;
         if (!readable(*e)) continue;
         const QRectF b = e->bounds();
         const double h = e->dice.isEmpty() ? b.height() : dice::heightOf(*e);
-        if (h < 1.5 || (b.width() > h * 3 && e->dice.isEmpty()) || cy < b.top() - h * 0.35 || cy > b.bottom() + h * 0.35) continue;
+        // Steht vor dem = nur ein Bruch, sind seine Ziffern über und unter der Zeile das nächste
+        if (h < 1.5 || (b.width() > h * 2 && e->dice.isEmpty()) || cy < b.top() - h * reach || cy > b.bottom() + h * reach) continue;
         const double away = std::max({0., sign.left() - b.right(), held ? b.left() - sign.right() : 0.});
         if (b.left() > sign.right() && !held) continue;
         if (away < h * 14) near << std::pair{away, h};
@@ -56,12 +59,13 @@ bool NoteCanvas::readMath(int page, const QRectF &sign, bool held, MathLine *out
     const double H = near[near.size() * 2 / 3].second;
 
     // Zeile einsammeln: vom Zeichen aus Strich für Strich, solange die Lücken klein bleiben
-    Elements line, rest;
+    Elements line, rest, far;
     for (const ElementPtr &e : items) {
         if (!readable(*e)) continue;
         const QRectF b = e->bounds();
         const double y = e->dice.isEmpty() ? b.center().y() : b.top() + dice::heightOf(*e) / 2;
-        if (std::abs(y - cy) < H * 0.8 && (b.height() < H * 2.2 || !e->dice.isEmpty())) rest << e;
+        if (std::abs(y - cy) < H * 0.8 && (b.height() < H * 4 || !e->dice.isEmpty())) rest << e;
+        else if (e->dice.isEmpty() && b.height() < H * 4) far << e;
     }
     double l = sign.left(), r = sign.right();
     for (bool more = true; more && line.size() < 60;) {
@@ -75,6 +79,38 @@ bool NoteCanvas::readMath(int page, const QRectF &sign, bool held, MathLine *out
             more = true;
         }
     }
+    // Was über und unter einem Bruchstrich steht, gehört dazu. Ein Minus hat dort nichts so nah.
+    const Elements base = line;
+    for (const ElementPtr &bar : base) {
+        const QRectF a = bar->bounds();
+        if (!bar->dice.isEmpty() || a.width() < H * 0.5 || a.height() > a.width() * 0.25 || sign.contains(a.center())) continue;
+        Elements got;
+        bool both = true;
+        for (int side : {-1, 1}) {
+            double edge = side < 0 ? a.top() : a.bottom();
+            double tallest = 0;
+            QRectF all;
+            const auto over = [&](const QRectF &b) { return b.center().x() > a.left() - H * 0.25 && b.center().x() < a.right() + H * 0.25 && (b.center().y() - a.center().y()) * side > 0; };
+            const auto add = [&](const QRectF &b) {
+                all = all.isNull() ? b : united(all, b);
+                edge = side < 0 ? std::min(edge, b.top()) : std::max(edge, b.bottom());
+                tallest = std::max(tallest, b.height());
+            };
+            for (const ElementPtr &e : base) if (e != bar && over(e->bounds())) add(e->bounds());
+            for (bool more = true; more;) {
+                more = false;
+                for (const ElementPtr &e : std::as_const(far)) {
+                    const QRectF b = e->bounds();
+                    if (got.contains(e) || line.contains(e) || !over(b) || (side < 0 ? edge - b.bottom() : b.top() - edge) > H * 0.6) continue;
+                    got << e;
+                    add(b);
+                    more = true;
+                }
+            }
+            both = both && tallest > H * 0.3 && all.left() > a.left() - H * 0.7 && all.right() < a.right() + H * 0.7;
+        }
+        if (both) line += got;
+    }
     if (!held) // rechts steht schon etwas: nichts darüberschreiben
         for (const ElementPtr &e : std::as_const(rest)) if (e->bounds().left() > sign.right() && e->bounds().left() < sign.right() + H * 2.5) return false;
 
@@ -85,6 +121,7 @@ bool NoteCanvas::readMath(int page, const QRectF &sign, bool held, MathLine *out
         in << recognize::Input{{b.topLeft(), b.topLeft() + QPointF(b.width(), dice::heightOf(*e))}, dice::total(*e).replace(QChar(0x2212), '-')};
     }
 
+    const recognize::Memory memory; // alle Lesarten unten teilen sich dieselben Striche
     // Ein Strich, der für sich steht: nichts anderes liegt darüber
     const auto alone = [&](int i) {
         const QRectF a = line[i]->bounds();
@@ -98,7 +135,7 @@ bool NoteCanvas::readMath(int page, const QRectF &sign, bool held, MathLine *out
     QVector<recognize::Reading> readings;
     bool sure = true; // das > ist auch für sich gelesen eines
     if (!closing) {
-        readings = recognize::read(in, H);
+        readings = recognize::formula(in, H);
     } else {
         // Steht am Ende ein >, muss vorn ein < stehen. Welcher Strich das ist, darf ruhig schlampig sein.
         int last = -1;
@@ -122,7 +159,7 @@ bool NoteCanvas::readMath(int page, const QRectF &sign, bool held, MathLine *out
             QVector<int> ids;
             for (int k = 0; k < in.size(); k++)
                 if (line[k]->bounds().center().x() >= x) { part << in[k]; ids << k; if (k == i) part.last().fixed = QStringLiteral("<"); }
-            for (recognize::Reading r : recognize::read(part, H)) {
+            for (recognize::Reading r : recognize::formula(part, H)) {
                 for (recognize::Symbol &c : r.symbols) for (int &k : c.strokes) k = ids[k];
                 r.score -= doubt + 2 * double(in.size() - part.size());
                 readings << r;
@@ -186,13 +223,16 @@ bool NoteCanvas::readMath(int page, const QRectF &sign, bool held, MathLine *out
             m.box = s[first].box;
             for (int i = first; i < end; i++) {
                 m.box = united(m.box, s[i].box);
-                if (s[i].text[0].isDigit()) { tops << s[i].box.top(); bottoms << s[i].box.bottom(); }
+                if (s[i].text[0].isDigit() && !s[i].built) { tops << s[i].box.top(); bottoms << s[i].box.bottom(); }
             }
             if (!tops.isEmpty()) {
                 std::sort(tops.begin(), tops.end());
                 std::sort(bottoms.begin(), bottoms.end());
                 m.box.setTop(tops[tops.size() / 2]);
                 m.box.setBottom(bottoms[bottoms.size() / 2]);
+            } else { // nur Brüche und Wurzeln: auf Höhe des =
+                m.box.setTop(cy - H / 2);
+                m.box.setBottom(cy + H / 2);
             }
             *out = m;
             break;
@@ -298,14 +338,15 @@ void NoteCanvas::writeResult(const MathLine &m, const QString &line, bool replac
     const QVector<int> rolls = dice::rollsOf(r);
     const double width = rolls.isEmpty() ? dice::writtenWidth(text, H) : dice::size(line, rolls, H).width();
     QPointF at(m.box.right() + H * (r.equation ? 0.9 : 0.35), m.box.top());
+    QRectF all = m.used.isEmpty() ? m.box : m.used[0]->bounds();
+    for (const ElementPtr &e : m.used) all = united(all, e->bounds());
     if (replace) {
-        QRectF all = m.used.isEmpty() ? m.box : m.used[0]->bounds();
-        for (const ElementPtr &e : m.used) all = united(all, e->bounds());
         at = QPointF(all.left(), m.box.top());
     }
     if (!m.page->style.infinite && at.x() + width > m.page->style.size.width() - 3) { // passt nicht mehr: eine Zeile tiefer
         at.setX(std::max(3.0, std::min(m.box.left(), m.page->style.size.width() - 3 - width)));
         if (!replace) at.ry() += std::max(H * 1.5, m.page->style.kind == "lined" || m.page->style.kind == "grid" ? std::ceil(H * 1.3 / m.page->style.spacing) * m.page->style.spacing : 0);
+        if (!replace) at.setY(std::max(at.y(), all.bottom() + H * 0.3)); // unter einen Bruch
     }
     Elements add;
     if (rolls.isEmpty()) {
