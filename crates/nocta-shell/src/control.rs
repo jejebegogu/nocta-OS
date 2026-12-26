@@ -76,6 +76,11 @@ pub struct State {
     pub battery: Option<Battery>,
 }
 
+/// Name des verbundenen Netzes. Ausdrücklich ohne Suche: Ohne `--rescan no` sucht nmcli neu, sobald die
+/// letzte Suche 30 Sekunden her ist, und wartet darauf. Die Leiste fragt alle 2 Sekunden, die Karte
+/// suchte also ständig, und alles, was [`read`] nutzt, stand so lange (D-182).
+const WIFI_NAMES: [&str; 8] = ["-t", "-f", "ACTIVE,SSID", "dev", "wifi", "list", "--rescan", "no"];
+
 /// `nmcli` über network.rs: englische Ausgabe, weil hier Zustände wie „enabled“ ausgewertet werden
 fn nmcli(args: &[&str]) -> Option<String> {
     let out = crate::network::nmcli().args(args).stderr(std::process::Stdio::null()).output().ok()?;
@@ -94,7 +99,7 @@ pub fn parse_wpctl(s: &str) -> Option<Volume> {
     Some(Volume { level: level.clamp(0.0, 1.5), muted: rest.contains("[MUTED]") })
 }
 
-/// `nmcli -t -f WIFI,CONNECTIVITY general` und `nmcli -t -f ACTIVE,SSID dev wifi`
+/// `nmcli -t -f WIFI,CONNECTIVITY general` und [`WIFI_NAMES`]
 pub fn parse_nmcli(radio: &str, list: &str) -> Wifi {
     let (radio, connectivity) = radio.trim().split_once(':').unwrap_or((radio.trim(), ""));
     let enabled = radio == "enabled";
@@ -165,7 +170,7 @@ pub fn read() -> State {
             .collect(),
         brightness: read_backlight(root),
         wifi: nmcli(&["-t", "-f", "WIFI,CONNECTIVITY", "general"]).map(|r| {
-            let mut w = parse_nmcli(&r, &nmcli(&["-t", "-f", "ACTIVE,SSID", "dev", "wifi"]).unwrap_or_default());
+            let mut w = parse_nmcli(&r, &nmcli(&WIFI_NAMES).unwrap_or_default());
             (w.wired, w.wifi_device) = parse_devices(&nmcli(&["-t", "-f", "TYPE,STATE", "device"]).unwrap_or_default());
             w
         }),

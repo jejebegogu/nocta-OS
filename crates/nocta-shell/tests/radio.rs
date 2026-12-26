@@ -186,6 +186,11 @@ fn setup(
 }
 
 impl Setup {
+    /// Ersatz-nmcli mit eigenem Verhalten
+    fn nmcli(&self, script: &str) {
+        std::fs::write(self.dir.join("nmcli"), format!("#!/bin/sh\n{script}\n")).unwrap();
+    }
+
     fn ctl(&self, args: &[&str]) -> Kill {
         let child = Command::new(env!("CARGO_BIN_EXE_nocta-ctl"))
             .args(args)
@@ -275,4 +280,34 @@ fn joins_a_school_network_with_a_user_name() {
     assert_eq!(<&str>::try_from(&sent[1]["802-1x"]["identity"]).unwrap(), "max");
     drop(sent);
     assert!(s.ask(&["wifi", "join"], "kein json")["message"].as_str().unwrap().contains("Sicherheit"));
+}
+
+#[test]
+fn wifi_state_comes_without_a_scan_and_names_the_real_problem() {
+    let Some(s) = setup("zustand", |b| b) else { return };
+    // Nur „--rescan no“ liefert ein Netz: `wifi now` darf nicht auf eine Suche warten
+    s.nmcli(r#"case "$*" in *"WIFI radio"*) echo enabled;; *"--rescan no") echo "*:Zuhause:88:WPA2";; esac"#);
+    let now = s.ask(&["wifi", "now"], "");
+    assert_eq!((&now["enabled"], &now["networks"][0]["ssid"]), (&json!(true), &json!("Zuhause")), "{now}");
+    assert_eq!(s.ask(&["wifi", "rescan"], "")["networks"], json!([]));
+
+    s.nmcli("echo 'Error: NetworkManager is not running.' >&2; exit 8");
+    assert_eq!(s.ask(&["wifi"], ""), json!({"ok": false, "error": "NetworkManager läuft nicht"}));
+    s.nmcli("echo 'Error: Zeit abgelaufen' >&2; exit 1");
+    assert_eq!(s.ask(&["wifi"], "")["error"], "NetworkManager antwortet nicht: Zeit abgelaufen");
+    std::fs::remove_file(s.dir.join("nmcli")).unwrap();
+    assert_eq!(s.ask(&["wifi"], "")["error"], "NetworkManager (nmcli) nicht gefunden");
+}
+
+#[test]
+fn reading_the_state_never_scans() {
+    let Some(s) = setup("leiste", |b| b) else { return };
+    // Wie das echte nmcli: Ohne „--rescan no“ wartet die Netzliste auf eine Suche
+    s.nmcli(
+        r#"case "$*" in *"WIFI,CONNECTIVITY general"*) echo enabled:full;; *"dev wifi list --rescan no") echo yes:Zuhause;;
+        *"dev wifi"*) /bin/sleep 20;; esac"#,
+    );
+    let start = std::time::Instant::now();
+    assert_eq!(s.ask(&["state"], "")["wifi"], json!({"enabled": true, "ssid": "Zuhause"}));
+    assert!(start.elapsed().as_secs() < 15, "nocta-ctl state wartet auf eine WLAN-Suche");
 }

@@ -362,6 +362,8 @@
 "Name ist vergeben oder ungültig": "Name is taken or invalid",
 "Nebel": "Fog",
 "NetworkManager antwortet nicht.": "NetworkManager is not responding.",
+"NetworkManager (nmcli) nicht gefunden": "NetworkManager (nmcli) not found",
+"NetworkManager läuft nicht": "NetworkManager isn't running",
 "Netz nicht gefunden oder Passwort falsch. Beim Namen zählt auch Groß- und Kleinschreibung.": "Network not found or wrong password. Upper and lower case matters in the name.",
 "Netzteil abgezogen": "Charger unplugged",
 "Netzteil angesteckt": "Charger plugged in",

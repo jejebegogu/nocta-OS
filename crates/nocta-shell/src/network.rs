@@ -119,11 +119,45 @@ pub fn portal(check: bool) -> bool {
     run(&args).is_some_and(|t| t.trim() == "portal")
 }
 
-/// Liste und Zustand als JSON (`nocta-ctl wifi`); `rescan` fragt neu ab (dauert ein paar Sekunden).
-pub fn state_json(rescan: bool) -> Value {
-    let Some(radio) = run(&["-t", "-f", "WIFI", "radio"]) else { return Value::Null };
+/// Warum NetworkManager nicht antwortet, für die Einstellungen. `out` ist ein fehlgeschlagener Aufruf.
+fn failure(out: std::io::Result<std::process::Output>) -> String {
+    match out {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => tr("NetworkManager (nmcli) nicht gefunden").into(),
+        Err(e) => tf!("NetworkManager antwortet nicht: {e}", "NetworkManager isn't responding: {e}"),
+        // 8 = „NetworkManager is not running“ (nmcli(1), EXIT STATUS)
+        Ok(o) if o.status.code() == Some(8) => tr("NetworkManager läuft nicht").into(),
+        Ok(o) => {
+            let text = String::from_utf8_lossy(&o.stderr);
+            let e = text.lines().next().unwrap_or_default().trim_start_matches("Error: ").to_string();
+            tf!("NetworkManager antwortet nicht: {e}", "NetworkManager isn't responding: {e}")
+        }
+    }
+}
+
+/// Wie die Netzliste entsteht (`--rescan` von nmcli)
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Scan {
+    /// Nur Bekanntes, antwortet sofort
+    No,
+    /// Neu suchen, wenn die letzte Suche älter als 30 Sekunden ist
+    Auto,
+    /// Immer neu suchen; dauert auf echten Karten bis zu 15 Sekunden
+    Yes,
+}
+
+/// Liste und Zustand als JSON (`nocta-ctl wifi`). Antwortet NetworkManager nicht: `{ok: false, error}`.
+pub fn state_json(scan: Scan) -> Value {
+    let radio = match nmcli().args(["-t", "-f", "WIFI", "radio"]).output() {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).into_owned(),
+        out => return json!({"ok": false, "error": failure(out)}),
+    };
+    let rescan = match scan {
+        Scan::No => "no",
+        Scan::Auto => "auto",
+        Scan::Yes => "yes",
+    };
     let known = run(&["-t", "-f", "NAME,TYPE", "connection", "show"]).map(|t| parse_known(&t)).unwrap_or_default();
-    let list = run(&["-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", if rescan { "yes" } else { "auto" }])
+    let list = run(&["-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", rescan])
         .map(|t| parse_wifi_list(&t, &known))
         .unwrap_or_default();
     // Kabel: Geräte vom Typ ethernet mit Zustand

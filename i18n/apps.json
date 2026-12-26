@@ -748,7 +748,7 @@
 "Neben dem Blatt": "Off the page",
 "Nehmen": "Use",
 "Nein": "No",
-"NetworkManager (nmcli) nicht gefunden": "NetworkManager (nmcli) not found",
+"NetworkManager antwortet nicht": "NetworkManager isn't responding",
 "Netze in Reichweite": "Networks in range",
 "Netzwerk": "Network",
 "Netzwerk- und USB-Drucker werden meist automatisch erkannt. Hier lassen sie sich hinzufügen und verwalten.": "Network and USB printers are usually detected automatically. Add and manage them here.",
