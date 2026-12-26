@@ -50,7 +50,8 @@ impl Cache {
         Cache(Arc::new(Mutex::new(Set { entries: Vec::new(), eager: true, rules: None })))
     }
 }
-both!(CACHE, CACHE86, [ICOLLECTION2, ICOLLECTION], {
+// Microsofts Installationsdienst verlangt die Sammlung unter der Kennung ihrer Klasse und verlässt sich darauf
+both!(CACHE, CACHE86, [ICOLLECTION2, ICOLLECTION, super::CLSID_SCHEMAS], {
     add_schema => b"www", add_schema86 => b"wwwwww"; get_node => b"www"; remove_schema => b"ww"; count => b"ww";
     uri_at => b"www"; add_collection => b"ww"; enumerate => b"ww"; check_all => b"w"; set_eager => b"ww"; eager => b"ww";
     get_schema => b"www"; get_declaration => b"www";

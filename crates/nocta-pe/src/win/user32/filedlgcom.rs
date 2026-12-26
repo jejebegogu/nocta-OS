@@ -290,7 +290,7 @@ unsafe extern "win64" fn SHCreateItemFromIDList(pidl: *const u8, iid: usize, out
         None => E_INVALIDARG,
     }
 }
-unsafe fn item_for(p: String, iid: usize, out: usize) -> i32 {
+pub(crate) unsafe fn item_for(p: String, iid: usize, out: usize) -> i32 {
     if unix_meta(&p).is_none() {
         return HR_FILE_NOT_FOUND;
     }

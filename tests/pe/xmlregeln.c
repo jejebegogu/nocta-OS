@@ -157,7 +157,12 @@ int main(void)
 
     /* Schemas, die sich aufeinander beziehen */
     hr = CLSIDFromProgID(L"Msxml2.XMLSchemaCache.6.0", &id);
-    hr |= CoCreateInstance(&id, NULL, CLSCTX_INPROC_SERVER, &COLLECTION2, (void **)&c);
+    hr |= CoCreateInstance(&id, NULL, CLSCTX_INPROC_SERVER, &id, (void **)&c); /* wie der Dienst von Office: Klasse als Schnittstelle */
+    {
+        IXMLDOMSchemaCollection2 *same = NULL;
+        hr |= IXMLDOMSchemaCollection2_QueryInterface(c, &COLLECTION2, (void **)&same);
+        IXMLDOMSchemaCollection2_Release(same);
+    }
     a = document(SCHEMA);
     z = document(TYPES);
     s = SysAllocString(L"u:a");

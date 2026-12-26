@@ -74,6 +74,7 @@ mod kernelmore;
 mod kernelx;
 pub mod keyboard;
 mod keymap;
+mod knownfolders;
 mod memstream;
 mod mf;
 mod mmdevapi;

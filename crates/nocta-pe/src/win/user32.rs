@@ -22,6 +22,7 @@ mod folderdlg;
 mod frame;
 pub use filedlg::comdlg32_exports;
 pub use filedlgcom::create as file_dialog_create;
+pub(crate) use filedlgcom::item_for as shell_item;
 pub use filedlgcom::shell32_exports as shellitem_exports;
 pub use folderdlg::shell32_exports as folderdlg_exports;
 pub use taskdlg::comctl32_exports as taskdlg_exports;
