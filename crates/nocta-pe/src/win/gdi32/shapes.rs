@@ -3,6 +3,7 @@
 //! Füllen, ExtTextOut.
 
 use super::advanced::AD_COUNTERCLOCKWISE;
+use super::brush::{CreateBrushIndirect, CreateDIBPatternBrushPt, CreateHatchBrush, CreatePatternBrush};
 use super::*;
 
 // ---- Ursprünge, Modi -------------------------------------------------------------------------
@@ -113,7 +114,7 @@ unsafe extern "win64" fn DPtoLP(hdc: usize, pts: *mut [i32; 2], n: i32) -> i32 {
     }
     1
 }
-/// Pinselursprung wird gespeichert; nocta-pe hat nur einfarbige Pinsel, er wirkt also nicht.
+/// Gerätepunkt, an dem die Kacheln der Muster- und Schraffurpinsel beginnen
 unsafe extern "win64" fn SetBrushOrgEx(hdc: usize, x: i32, y: i32, old: *mut [i32; 2]) -> i32 {
     match with_dc(hdc, |d| std::mem::replace(&mut d.brush_org, (x, y))) {
         Some(o) => {
@@ -166,30 +167,6 @@ unsafe extern "win64" fn GetCurrentPositionEx(hdc: usize, out: *mut [i32; 2]) ->
 
 // ---- Pinsel, Stifte, Sonstiges --------------------------------------------------------------
 
-/// LOGBRUSH: lbStyle, lbColor, lbHatch (ULONG_PTR). Nur BS_SOLID und BS_NULL.
-unsafe extern "win64" fn CreateBrushIndirect(lb: *const u32) -> usize {
-    if lb.is_null() {
-        return 0;
-    }
-    match *lb {
-        0 => CreateSolidBrush(*lb.add(1)),
-        1 => gdi(|g| {
-            let h = new_handle(g);
-            g.objs.insert(h, Obj::Brush(None));
-            h
-        }),
-        s => {
-            eprintln!("nocta-pe: CreateBrushIndirect mit Stil {s} (Schraffur/Muster) wird noch nicht unterstützt");
-            crate::teb::set_last_error(87);
-            0
-        }
-    }
-}
-extern "win64" fn CreateHatchBrush(style: i32, _c: u32) -> usize {
-    eprintln!("nocta-pe: CreateHatchBrush (Stil {style}) wird noch nicht unterstützt – nur einfarbige Pinsel");
-    crate::teb::set_last_error(87);
-    0
-}
 /// LOGPEN: lopnStyle, lopnWidth (POINT, nur x zählt), lopnColor
 unsafe extern "win64" fn CreatePenIndirect(lp: *const i32) -> usize {
     if lp.is_null() {
@@ -261,10 +238,11 @@ extern "win64" fn PatBlt(hdc: usize, x: i32, y: i32, w: i32, h: i32, rop: u32) -
     let (x0, x1) = if w < 0 { (x + w, x) } else { (x, x + w) };
     let (y0, y1) = if h < 0 { (y + h, y) } else { (y, y + h) };
     draw(hdc, |dc, objs, c| {
-        let p = brush_color(objs, dc, dc.brush).unwrap_or(0);
+        let ink = brush_color(objs, dc, dc.brush).unwrap_or(Ink::Color(0));
         for yy in y0..y1 {
             for xx in x0..x1 {
                 if let Some(d) = c.get(xx, yy) {
+                    let p = ink.at(xx + c.ox, yy + c.oy).unwrap_or(d);
                     c.set(xx, yy, rop3(code, p, 0, d));
                 }
             }
@@ -327,7 +305,8 @@ fn stroke(c: &mut Canvas, pts: &[(i32, i32)], closed: bool, w: i32, col: u32) {
         line(c, pts[pts.len() - 1], pts[0], w, col);
     }
 }
-fn fill_spans(c: &mut Canvas, spans: &[region::R], col: u32) {
+fn fill_spans(c: &mut Canvas, spans: &[region::R], ink: impl Into<Ink>) {
+    let col = ink.into();
     for r in spans {
         c.fill(r.0, r.1, r.2, r.3, col);
     }
@@ -525,7 +504,7 @@ extern "win64" fn ExtFloodFill(hdc: usize, x: i32, y: i32, color: u32, kind: u32
             Some(p) if kind == 1 => p == target,
             Some(p) => p != target,
         };
-        if !inside(c, x, y) || c.get(x, y) == Some(fill) {
+        if !inside(c, x, y) || matches!(fill, Ink::Color(f) if c.get(x, y) == Some(f)) {
             return false;
         }
         let mut stack = vec![(x, y)];
@@ -687,6 +666,8 @@ pub(super) fn exports() -> ExportTable {
         GetCurrentPositionEx,
         CreateBrushIndirect,
         CreateHatchBrush,
+        CreatePatternBrush,
+        CreateDIBPatternBrushPt,
         CreatePenIndirect,
         ExtCreatePen,
         GdiFlush,

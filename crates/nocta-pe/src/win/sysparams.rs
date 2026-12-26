@@ -100,6 +100,14 @@ unsafe extern "win64" fn SystemParametersInfoW(action: u32, uparam: u32, pv: *mu
             std::ptr::write_unaligned(pv.add(4) as *mut u32, 0x2); // HCF_AVAILABLE, nicht an
             wow::put_ptr(pv.add(8), 0);
         }
+        0x0048 => {
+            // SPI_GETANIMATION: ANIMATIONINFO {cbSize, iMinAnimate}; Nocta bewegt Fenster beim Verkleinern
+            if pv.is_null() || std::ptr::read_unaligned(pv as *const u32) != 8 {
+                teb::set_last_error(ERROR_INVALID_PARAMETER);
+                return FALSE;
+            }
+            std::ptr::write_unaligned(pv.add(4) as *mut u32, 1);
+        }
         0x0068 => put_u32(3),                          // SPI_GETWHEELSCROLLLINES
         0x006C => put_u32(3),                          // SPI_GETWHEELSCROLLCHARS
         0x0066 => put_u32(400),                        // SPI_GETMOUSEHOVERTIME
