@@ -47,3 +47,18 @@ private:
     QImage m_shadow;
     QString m_shadowKey;
 };
+
+// Lupe der Pipette: die Bildpunkte rund um `spot`, die mittlere ist eingerahmt
+class LensItem : public QQuickPaintedItem {
+    Q_OBJECT
+    Q_PROPERTY(NoteCanvas *canvas MEMBER m_canvas NOTIFY changed)
+    Q_PROPERTY(QPointF spot MEMBER m_spot NOTIFY changed)
+public:
+    explicit LensItem(QQuickItem *parent = nullptr) : QQuickPaintedItem(parent) { connect(this, &LensItem::changed, this, [this] { update(); }); }
+    void paint(QPainter *p) override;
+signals:
+    void changed();
+private:
+    NoteCanvas *m_canvas = nullptr;
+    QPointF m_spot;
+};

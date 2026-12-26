@@ -36,7 +36,7 @@ Item {
     Shortcut { sequence: "Ctrl+X"; enabled: canvas.selected && canvas.activeFocus; onActivated: canvas.cutSelection() }
     Shortcut { sequence: "Ctrl+D"; enabled: canvas.selected; onActivated: canvas.duplicateSelection() }
     Shortcut { sequences: ["Delete", "Backspace"]; enabled: canvas.selected && canvas.activeFocus; onActivated: canvas.deleteSelection() }
-    Shortcut { sequence: "Escape"; enabled: e.visible && !e.covered; onActivated: { if (wheel.visible) wheel.close(); else if (canvas.editing) canvas.finishEdit(); else if (canvas.selected) canvas.clearSelection(); else if (strip.shown) strip.shown = false } }
+    Shortcut { sequence: "Escape"; enabled: e.visible && !e.covered; onActivated: { if (pipette.visible) pipette.close(); else if (wheel.visible) wheel.close(); else if (canvas.editing) canvas.finishEdit(); else if (canvas.selected) canvas.clearSelection(); else if (strip.shown) strip.shown = false } }
     Shortcut { sequences: ["PgDown"]; enabled: e.visible && !e.covered; onActivated: canvas.horizontal ? canvas.turn(1) : canvas.goToPage(canvas.currentPage + 1) }
     Shortcut { sequences: ["PgUp"]; enabled: e.visible && !e.covered; onActivated: canvas.horizontal ? canvas.turn(-1) : canvas.goToPage(canvas.currentPage - 1) }
     Shortcut { sequence: "Ctrl+0"; enabled: e.visible; onActivated: canvas.fitPage() }
@@ -91,7 +91,7 @@ Item {
             if (!open || editing || selected || e.covered || !k.text || k.text < " " || k.text === "\u007f" || (k.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) return
             e.app.choose("text"); typeText(k.text); k.accepted = true
         }
-        covers: [typing, strip, frame.tools, addPill, scroll, panel, panel.penbar.menu]
+        covers: [colors, paper, settings, adding, exporting, fonts, vocab, pipette, typing, strip, frame.tools, addPill, scroll, panel, panel.penbar.menu]
         onMessage: (t) => e.app.say(t)
         property string before: ""
         onPenButton: (down, pos) => {
@@ -120,6 +120,17 @@ Item {
             x: canvas.pointerPos.x - d / 2; y: canvas.pointerPos.y - d / 2; width: d; height: d; radius: d / 2
             color: "#33ffffff"; border.width: 1.5; border.color: "#99505a60"
         }
+        Item { // Wo der schwebende Stift aufsetzt: Ring um einen Punkt in Farbe und Dicke des Stifts
+            id: aim
+            visible: canvas.penShown && !canvas.erasing && !canvas.laserDot && !canvas.busy
+            readonly property bool ink: canvas.tool === "pen"
+            readonly property real dot: ink ? Math.max(2.5, canvas.penWidth * canvas.pxPerMm) : 3
+            readonly property real ring: Math.max(17, dot + 11)
+            x: canvas.pointerPos.x; y: canvas.pointerPos.y
+            Rectangle { width: aim.ring + 3; height: width; radius: width / 2; x: -width / 2; y: -width / 2; color: "transparent"; border.width: 1.5; border.color: "#80041e22"; antialiasing: true }
+            Rectangle { width: aim.ring; height: width; radius: width / 2; x: -width / 2; y: -width / 2; color: "#1f5ee8d2"; border.width: 1.8; border.color: Theme.colorAccent; antialiasing: true }
+            Rectangle { width: aim.dot; height: width; radius: width / 2; x: -width / 2; y: -width / 2; color: aim.ink ? canvas.penColor : Theme.colorGlowLagoon; opacity: aim.ink && canvas.penKind === "highlighter" ? 0.6 : 1; antialiasing: true }
+        }
         Item { // Laserpunkt
             visible: canvas.laserDot; x: canvas.pointerPos.x; y: canvas.pointerPos.y
             Repeater { model: [[34, 0.16], [20, 0.4], [11, 0.95]]; delegate: Rectangle { required property var modelData; width: modelData[0]; height: width; radius: width / 2; x: -width / 2; y: -width / 2; color: e.app.cfg.laser.color; opacity: modelData[1] } }
@@ -135,7 +146,7 @@ Item {
         Panel {
             id: panel
             app: e.app; canvas: canvas; leftEdge: strip.shown ? strip.width + strip.x0 : 0
-            penbar { canvas: canvas; colorSheet: colors; editStyle: canvas.editing || canvas.selectedText ? canvas.editStyle : ({}); onPickFont: fonts.start(); onToWheel: wheel.open(canvas.width / 2, canvas.height / 2, true) }
+            penbar { canvas: canvas; colorSheet: colors; editStyle: canvas.editing || canvas.selectedText ? canvas.editStyle : ({}); onPickFont: fonts.start(); onSuck: (f) => pipette.start(f); onToWheel: wheel.open(canvas.width / 2, canvas.height / 2, true) }
         }
         PageStrip { id: strip; canvas: canvas; onPaper: (p) => paper.start(p) }
 
@@ -157,6 +168,7 @@ Item {
             visible: canvas.open; width: pn.implicitWidth + 24; height: 28
             Label { id: pn; anchors.centerIn: parent; text: canvas.infinite ? canvas.zoomPercent + " %" : (canvas.currentPage + 1) + "/" + canvas.pageCount; font.weight: Font.Medium }
         }
+        Pipette { id: pipette; canvas: canvas }
         Wheel { id: wheel; app: e.app; onPicked: (s) => e.app.useSlot(s) }
     }
     DropArea { // Dateien aus dem Dateimanager
@@ -169,7 +181,7 @@ Item {
         id: paper
         property int page: 0
         title: qsTr("Papier"); cardWidth: 556
-        function start(p) { page = p; form.value = Object.assign({ texture: false, textureStrength: 0.5, margin: false, infinite: false }, canvas.pageStyle(p)); open() }
+        function start(p) { page = p; form.value = Object.assign({ texture: false, fabric: false, textureStrength: 0.5, margin: false, infinite: false }, canvas.pageStyle(p)); open() }
         PaperForm { id: form; width: parent.width; colorSheet: colors; sizes: false }
         buttons: [
             TextButton { visible: canvas.pageCount > 1; label: qsTr("Für alle Seiten"); onClicked: { canvas.setPageStyle(paper.page, form.value, true); paper.close() } },

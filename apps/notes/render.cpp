@@ -162,6 +162,43 @@ QImage grain() {
     return img;
 }
 
+// Leinen: Fäden laufen abwechselnd über- und untereinander, jeder etwas anders dick und hell.
+// 60 × 60 mm, kachelbar
+QImage linen() {
+    static const QImage img = [] {
+        constexpr int n = 1024, threads = 100;
+        constexpr double pitch = double(n) / threads;
+        QRandomGenerator rnd(5);
+        QVector<double> tone[2], slub[2], phase[2];
+        for (int k = 0; k < 2; k++)
+            for (int i = 0; i < threads; i++) {
+                tone[k] << (rnd.generateDouble() - 0.5) * 0.9;
+                slub[k] << rnd.generateDouble() * 0.5;
+                phase[k] << rnd.generateDouble() * 2 * M_PI;
+            }
+        QImage out(n, n, QImage::Format_ARGB32_Premultiplied);
+        for (int y = 0; y < n; y++) {
+            QRgb *line = reinterpret_cast<QRgb *>(out.scanLine(y));
+            for (int x = 0; x < n; x++) {
+                const int i = int(x / pitch), j = int(y / pitch);
+                const double fx = x / pitch - i - 0.5, fy = y / pitch - j - 0.5;
+                const bool warp = (i + j) % 2 == 0; // senkrechter Faden liegt oben
+                const double across = warp ? fx : fy, along = warp ? fy : fx;
+                const int k = warp ? 0 : 1, id = qMin(threads - 1, warp ? i : j);
+                const double way = 2 * M_PI * (warp ? y : x) / n;
+                // Runder Faden, in der Mitte am höchsten, Licht von links oben
+                double f = std::cos(M_PI * across * 0.92) * (0.6 + 0.4 * std::cos(M_PI * along)) - 0.62 - across * 0.55;
+                f += tone[k][id] + slub[k][id] * std::sin(3 * way + phase[k][id]);
+                f += (rnd.generateDouble() - 0.5) * 0.5;
+                const int al = qBound(0, int(std::abs(f) * 52), 90);
+                line[x] = f < 0 ? qRgba(0, 0, 0, al) : qRgba(al, al, al, al);
+            }
+        }
+        return out;
+    }();
+    return img;
+}
+
 QColor lineColor(const PageStyle &s) {
     if (s.line) return QColor(s.line);
     if (s.kind == "legal") return QColor(118, 160, 205);
@@ -180,8 +217,9 @@ void paper(QPainter &p, const PageStyle &s, const QRectF &clip, double scale) {
         p.save();
         p.setOpacity(s.textureStrength * (s.dark() ? 0.9 : 1.0));
         p.setRenderHint(QPainter::SmoothPixmapTransform);
-        QBrush b(grain());
-        b.setTransform(QTransform::fromScale(100.0 / 1024, 100.0 / 1024));
+        QBrush b(s.fabric ? linen() : grain());
+        const double mm = (s.fabric ? 60.0 : 100.0) / 1024;
+        b.setTransform(QTransform::fromScale(mm, mm));
         p.fillRect(c, b);
         p.restore();
     }

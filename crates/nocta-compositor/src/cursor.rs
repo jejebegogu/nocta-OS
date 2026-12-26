@@ -104,6 +104,8 @@ pub enum Shape {
     Wait,
     Progress,
     Crosshair,
+    /// Glasring unter dem schwebenden Stift; kein Theme hat dafür ein Bild
+    Pen,
 }
 
 pub const ALL: [Shape; 12] = [
@@ -194,6 +196,7 @@ impl Shape {
             Shape::Wait => &["wait", "watch"],
             Shape::Progress => &["progress", "left_ptr_watch", "half-busy"],
             Shape::Crosshair => &["crosshair", "cross", "cell", "tcross"],
+            Shape::Pen => &[],
         }
     }
 }
@@ -328,6 +331,7 @@ fn parts(shape: Shape) -> Vec<Path> {
             pb.push_circle(16.0, 16.0, 1.6);
             v.extend(pb.finish());
         }
+        Shape::Pen => {} // draw_pen
     }
     v
 }
@@ -344,6 +348,29 @@ fn mix(a: Color, b: Color, k: f32) -> Color {
     Color { r: l(a.r, b.r), g: l(a.g, b.g), b: l(a.b, b.b), a: 255 }
 }
 
+/// Ring mit Punkt in der Mitte: außen ein dunkler Saum für helles Papier, der Ring selbst in der
+/// Akzentfarbe mit heller Innenkante für dunklen Grund.
+fn draw_pen(pm: &mut Pixmap, tf: Transform, accent: Color) {
+    let dark = Color { r: 4, g: 30, b: 34, a: 255 };
+    let white = Color { r: 255, g: 255, b: 255, a: 255 };
+    let mut circle = |r: f32, c: Color, a: f32, width: Option<f32>| {
+        let Some(p) = PathBuilder::from_circle(16.0, 16.0, r) else { return };
+        match width {
+            Some(width) => pm.stroke_path(&p, &paint(c, a), &Stroke { width, ..Default::default() }, tf, None),
+            None => pm.fill_path(&p, &paint(c, a), FillRule::Winding, tf, None),
+        }
+    };
+    for (r, a, w) in [(8.0, 0.10, 5.0), (8.0, 0.16, 3.4)] {
+        circle(r, dark, a, Some(w));
+    }
+    circle(7.0, accent, 0.16, None);
+    circle(8.2, dark, 0.62, Some(1.2));
+    circle(7.0, accent, 1.0, Some(1.8));
+    circle(5.8, white, 0.75, Some(0.7));
+    circle(2.0, dark, 0.62, None);
+    circle(1.3, accent, 1.0, None);
+}
+
 /// Form `shape` mit Faktor `k` (Gerätepixel je logischem Pixel × Vergrößerung) rastern.
 /// `phase` 0…1 dreht den Bogen der Warte-Formen.
 pub fn draw(shape: Shape, k: f32, phase: f32) -> Image {
@@ -352,6 +379,10 @@ pub fn draw(shape: Shape, k: f32, phase: f32) -> Image {
     let side = (CANVAS * k).ceil() as u32;
     let mut pm = Pixmap::new(side, side).unwrap();
     let tf = Transform::from_scale(k, k);
+    if shape == Shape::Pen {
+        draw_pen(&mut pm, tf, t.color("accent"));
+        return Image { pixels: crate::chrome::to_argb8888(&pm), size: (side as i32, side as i32) };
+    }
     let (ink, body_top, body_bottom, outline_w) = palette(t);
     let ps = parts(shape);
     let rule = if matches!(shape, Shape::NotAllowed | Shape::Wait) { FillRule::EvenOdd } else { FillRule::Winding };
@@ -636,6 +667,17 @@ mod tests {
                 assert!(near, "{s:?} bei {k}: Klickpunkt nicht auf der Form");
                 assert_eq!(img.pixels[3], 0, "{s:?}: Ecke oben links durchsichtig");
             }
+        }
+    }
+
+    #[test]
+    fn pen_ring_is_round_and_shows_what_lies_below() {
+        for k in [1.0, 2.0] {
+            let img = draw(Shape::Pen, k, 0.0);
+            for (x, y) in [(9.0, 16.0), (23.0, 16.0), (16.0, 9.0), (16.0, 23.0), (16.0, 16.0)] {
+                assert!(alpha(&img, x, y, k) > 150, "Ring oder Mitte fehlt bei {x},{y}");
+            }
+            assert!(alpha(&img, 19.0, 17.0, k) < 90, "zwischen Ring und Punkt muss man das Blatt sehen");
         }
     }
 

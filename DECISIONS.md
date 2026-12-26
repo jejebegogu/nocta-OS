@@ -2000,7 +2000,11 @@ Dateien. Am wichtigsten ist der Handballen-Schutz.
 - **Text:** Zeilenabstand und Grundlinie kommen vom Papier; unter dem Eingabefeld liegt dieselbe Satzberechnung wie im Blatt.
 - **Glas:** Leiste, Waffenrad und kleine Menüs schweben über dem Blatt. Das Glas des Compositors gilt nur für ganze Fenster,
   deshalb rechnet `GlassItem` den Grund verkleinert auf dem Prozessor weich. Das geht auch ohne Grafikchip.
-- **Stift im Compositor:** Über Programmen mit `tablet-v2` ist der Zeiger ein Kreuz, bis das Programm ein eigenes Bild nennt.
+- **Stift im Compositor:** Unter dem schwebenden Stift liegt überall ein Glasring statt des Pfeils. Programme mit `tablet-v2`
+  können ihn ausblenden; Penumbra zeichnet auf dem Blatt einen eigenen mit Farbe und Dicke des Stifts.
+- **Vokabelkarten:** Getrennt wird zwischen den Zeilen dort, wo am wenigsten Tinte liegt, nicht stur an der Linie. Die Karte
+  zeigt den Ausschnitt um das Wort.
+- **Pipette:** liest den gezeichneten Bildpunkt, also Tinte, Papier, Bilder und PDF gleichermaßen.
 **Alternativen:** Xournal++ oder Rnote anpassen (verworfen: andere Oberfläche, Waffenrad, Vokabelkarten und Text auf Linien
 hätten den Kern umgebaut); PDF als Speicherformat (verworfen: Striche ließen sich danach schlecht ändern).
 **Folgen:** Neue Abhängigkeit `libpoppler-qt6-3t64`. KI-NOTES-001.

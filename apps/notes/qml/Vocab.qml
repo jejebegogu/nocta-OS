@@ -74,7 +74,7 @@ Rectangle {
         color: c ? v.canvas.pageStyle(c.page).paper : "#ffffff"
         border.width: 1; border.color: Theme.colorEdgeLight
         PageThumb {
-            anchors.centerIn: parent; width: parent.width * 0.94; height: width * ratio
+            anchors.centerIn: parent; width: 2 * Math.round(parent.width * 0.47); height: 2 * Math.round(width * ratio / 2)
             canvas: v.canvas; page: parent.c ? parent.c.page : -1
             part: parent.c ? (rear !== !!v.turned[cardId] ? parent.c.back : parent.c.front) : Qt.rect(0, 0, 0, 0)
             readonly property bool rear: parent.rear

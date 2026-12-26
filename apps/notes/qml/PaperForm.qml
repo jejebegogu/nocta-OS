@@ -69,9 +69,12 @@ Column {
         IconButton { icon: "plus"; iconSize: 18; width: 32; tip: qsTr("Eigene Papierfarbe"); anchors.verticalCenter: parent.verticalCenter; onClicked: f.colorSheet.start(f.value.paper, (c) => f.put({ paper: c })) }
     }
     Row {
-        spacing: 12; height: 30
+        spacing: 12; height: 34
         Label { width: 92; text: qsTr("Papierstruktur"); anchors.verticalCenter: parent.verticalCenter }
-        NSwitch { checked: !!f.value.texture; onToggled: f.put({ texture: checked, textureStrength: f.value.textureStrength || 0.5 }); anchors.verticalCenter: parent.verticalCenter }
+        Chips { width: line + 1; anchors.verticalCenter: parent.verticalCenter
+            model: [{ value: "", label: qsTr("Aus") }, { value: "fibre", label: qsTr("Papier") }, { value: "fabric", label: qsTr("Textil") }]
+            current: !f.value.texture ? "" : f.value.fabric ? "fabric" : "fibre"
+            onPicked: (v) => f.put({ texture: v !== "", fabric: v === "fabric", textureStrength: f.value.textureStrength || 0.5 }) }
         NSlider { enabled: !!f.value.texture; opacity: enabled ? 1 : 0.4; width: 160; from: 0.1; to: 1; value: f.value.textureStrength || 0.5; onMoved: f.put({ textureStrength: value }); anchors.verticalCenter: parent.verticalCenter; Accessible.name: qsTr("Stärke der Papierstruktur") }
     }
     Row {

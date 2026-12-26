@@ -24,6 +24,7 @@ int main(int argc, char *argv[]) {
     qmlRegisterType<PageThumb>("Nocta.Notes", 1, 0, "PageThumb");
     qmlRegisterType<RulerItem>("Nocta.Notes", 1, 0, "RulerItem");
     qmlRegisterType<PaperPreview>("Nocta.Notes", 1, 0, "PaperPreview");
+    qmlRegisterType<LensItem>("Nocta.Notes", 1, 0, "LensItem");
     qmlRegisterType<GlassItem>("Nocta.Notes", 1, 0, "GlassItem");
     QQmlApplicationEngine engine;
     if (QDir(NOCTA_SRC_QML_DIR "/Nocta/Design").exists()) engine.addImportPath(NOCTA_SRC_QML_DIR);

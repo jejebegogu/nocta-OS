@@ -98,7 +98,7 @@ bool PageStyle::dark() const { return qGray(paper) < 110; }
 
 QJsonObject PageStyle::toJson() const {
     QJsonObject o{{"kind", kind}, {"spacing", spacing}, {"paper", QColor(paper).name()}, {"w", size.width()}, {"h", size.height()}};
-    if (texture) { o["texture"] = true; o["textureStrength"] = textureStrength; }
+    if (texture) { o["texture"] = true; o["textureStrength"] = textureStrength; if (fabric) o["fabric"] = true; }
     if (margin) o["margin"] = true;
     if (line) o["line"] = QColor(line).name();
     if (infinite) o["infinite"] = true;
@@ -113,6 +113,7 @@ PageStyle PageStyle::fromJson(const QJsonObject &o) {
     if (p.isValid()) s.paper = p.rgb();
     if (l.isValid()) s.line = l.rgb();
     s.texture = o.value("texture").toBool();
+    s.fabric = o.value("fabric").toBool();
     s.textureStrength = qBound(0.0, o.value("textureStrength").toDouble(0.5), 1.0);
     s.margin = o.value("margin").toBool();
     s.infinite = o.value("infinite").toBool();

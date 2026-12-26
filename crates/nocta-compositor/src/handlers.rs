@@ -727,7 +727,7 @@ impl SeatHandler for Nocta {
     }
 
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: smithay::input::pointer::CursorImageStatus) {
-        self.cursor_status = image;
+        self.pen.hidden = matches!(image, smithay::input::pointer::CursorImageStatus::Hidden);
         self.needs_redraw = true;
     }
 
@@ -810,7 +810,8 @@ delegate_dispatch!(Nocta: [ZwpTabletV2: TabletUserData] => TabletManagerState);
 
 // Cursor-Formen (wp_cursor_shape_v1): Apps nennen eine Form, Nocta zeichnet sie selbst
 impl smithay::wayland::tablet_manager::TabletSeatHandler for Nocta {
-    /// Zeigerbild für den Stift, z. B. keins, weil die App selbst den Radierer zeichnet
+    /// Zeigerbild für den Stift: Nocta zeichnet überall denselben Ring, außer das Programm will keinen,
+    /// weil es selbst zeigt, wo der Stift ist (Penumbra: Farbe und Dicke)
     fn tablet_tool_image(
         &mut self,
         _tool: &smithay::backend::input::TabletToolDescriptor,

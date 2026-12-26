@@ -257,3 +257,32 @@ void GlassItem::paint(QPainter *p) {
     p->strokePath(outline(0.7), QPen(QBrush(rim), 1.4));
     p->strokePath(outline(1.9), QPen(QColor(255, 255, 255, wedge ? 50 : 16), 1));
 }
+
+void LensItem::paint(QPainter *p) {
+    constexpr int kCells = 13;
+    if (!m_canvas || width() < 10) return;
+    const double cell = width() / kCells;
+    const QPointF from(std::floor(m_spot.x()) - kCells / 2, std::floor(m_spot.y()) - kCells / 2);
+    const QImage img = m_canvas->backdrop(QRectF(from, QSizeF(kCells, kCells)), 1);
+    p->setRenderHint(QPainter::Antialiasing);
+    QPainterPath round;
+    round.addEllipse(boundingRect().adjusted(1, 1, -1, -1));
+    p->fillPath(round, QColor(23, 34, 42));
+    QBrush b(img); // ohne Glätten: jeder Bildpunkt ein Kästchen
+    b.setTransform(QTransform::fromScale(cell, cell));
+    p->fillPath(round, b);
+    p->setPen(QPen(QColor(0, 0, 0, 26), 1));
+    p->save();
+    p->setClipPath(round);
+    for (int i = 1; i < kCells; i++) {
+        p->drawLine(QPointF(i * cell, 0), QPointF(i * cell, height()));
+        p->drawLine(QPointF(0, i * cell), QPointF(width(), i * cell));
+    }
+    p->restore();
+    const QRectF mid(kCells / 2 * cell, kCells / 2 * cell, cell, cell);
+    p->setBrush(Qt::NoBrush);
+    p->setPen(QPen(QColor(4, 30, 34), 3));
+    p->drawRect(mid);
+    p->setPen(QPen(Qt::white, 1.4));
+    p->drawRect(mid);
+}

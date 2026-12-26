@@ -129,7 +129,15 @@ void NoteCanvas::penLeft() {
 void NoteCanvas::showPointer(QPointF p, bool shown) {
     m_pointer = p;
     m_pointerShown = shown;
+    pointerShape();
     emit pointerChanged();
+}
+
+// Unter dem Stift zeichnet die App einen Ring in Farbe und Dicke, der Zeiger des Systems bleibt weg
+void NoteCanvas::pointerShape() {
+    const Qt::CursorShape s = penShown() || m_tool == "eraser" ? Qt::BlankCursor : m_tool == "hand" ? Qt::OpenHandCursor
+        : m_tool == "image" ? Qt::ArrowCursor : m_tool == "text" ? Qt::IBeamCursor : Qt::CrossCursor;
+    if (cursor().shape() != s) setCursor(s);
 }
 
 bool NoteCanvas::erasing() const { return m_eraserTip || (m_down ? m_action == Action::Erase : m_tool == "eraser"); }
@@ -141,7 +149,7 @@ void NoteCanvas::setTool(const QString &t) {
     if ((t == "text" || t == "note") && m_edit) {} // gleich weiterschreiben
     else if (t != "lasso" && t != "image") clearSelection();
     else finishEdit();
-    setCursor(t == "hand" ? Qt::OpenHandCursor : t == "eraser" ? Qt::BlankCursor : t == "image" ? Qt::ArrowCursor : t == "text" ? Qt::IBeamCursor : Qt::CrossCursor);
+    pointerShape();
     emit toolChanged();
     emit pointerChanged();
 }

@@ -764,6 +764,49 @@ void NoteCanvas::turn(int dir) {
 
 // ---- Vokabeln ----
 
+namespace {
+// Handschrift hält sich nicht an Kästchen: Wörter sitzen auf der Linie, Unterlängen ragen darunter.
+// Darum wird nahe jeder Linie dort getrennt, wo am wenigsten Tinte liegt. Alle Trennungen werden
+// zusammen gesucht und rücken möglichst gemeinsam, sonst landeten zwei Wörter auf einer Karte.
+// Bei Gleichstand lieber unter der Linie, weil man auf ihr schreibt.
+QVector<double> rowCuts(const Elements &items, double top, double step, int rows) {
+    constexpr double bin = 0.25; // mm
+    const int reach = int(0.45 * step / bin), options = 2 * reach + 1, bins = int((rows + 1) * step / bin) + 1;
+    const double y0 = top - step / 2;
+    QVector<double> ink(bins, 0);
+    for (const ElementPtr &e : items) {
+        if (e->kind != Element::Stroke) continue;
+        for (int i = 1; i < e->pts.size(); i++) {
+            const double a = std::min(e->pts[i - 1].y, e->pts[i].y), b = std::max(e->pts[i - 1].y, e->pts[i].y);
+            const double len = QLineF(e->pts[i - 1].pos(), e->pts[i].pos()).length();
+            const int from = int(std::floor((a - y0) / bin)), to = int(std::floor((b - y0) / bin));
+            for (int k = qMax(0, from); k <= qMin(bins - 1, to); k++) ink[k] += len / (to - from + 1);
+        }
+    }
+    const auto shift = [&](int o) { return (o - reach) * bin; };
+    QVector<QVector<double>> sum(rows + 1, QVector<double>(options));
+    QVector<QVector<int>> from(rows + 1, QVector<int>(options, 0));
+    for (int r = 0; r <= rows; r++)
+        for (int o = 0; o < options; o++) {
+            const double d = shift(o);
+            const int k = int(std::floor((top + r * step + d - y0) / bin));
+            double before = r ? 1e18 : 0;
+            for (int q = 0; r && q < options; q++) {
+                const double c = sum[r - 1][q] + 2 * std::abs(shift(q) - d);
+                if (c < before) { before = c; from[r][o] = q; }
+            }
+            sum[r][o] = before + (k >= 0 && k < bins ? ink[k] : 0) * 30 + (d < 0 ? -d * 1.4 : d);
+        }
+    QVector<double> cuts(rows + 1);
+    int o = int(std::min_element(sum[rows].begin(), sum[rows].end()) - sum[rows].begin());
+    for (int r = rows; r >= 0; r--) {
+        cuts[r] = top + r * step + shift(o);
+        o = from[r][o];
+    }
+    return cuts;
+}
+} // namespace
+
 QVariantList NoteCanvas::vocabCards() {
     QVariantList out;
     for (int i = 0; m_book && i < pageCount(); i++) {
@@ -771,25 +814,39 @@ QVariantList NoteCanvas::vocabCards() {
         if (s.kind != "vocab") continue;
         const double w = s.size.width(), top = 20;
         const int rows = int((s.size.height() - 4 - top) / s.spacing);
+        const Elements &items = m_book->page(i).items;
         QVector<bool> left(rows, false), right(rows, false);
-        for (const ElementPtr &e : std::as_const(m_book->page(i).items)) {
+        const QVector<double> cuts = rowCuts(items, top, s.spacing, rows);
+        QVector<bool> typed[2] = {QVector<bool>(rows, false), QVector<bool>(rows, false)};
+        QVector<QRectF> written[2] = {QVector<QRectF>(rows), QVector<QRectF>(rows)};
+        for (const ElementPtr &e : items) {
             const QPointF c = e->bounds().center();
             if (e->kind == Element::Text) { // getippt: ein Kasten kann mehrere Zeilen füllen
                 const double y = e->center.y() - e->size.height() / 2, h = textbox::height(e->text, e->size.width());
                 const int lines = qMax(1, qRound(h / s.spacing));
                 const int from = qRound((y - top) / s.spacing);
-                for (int k = qMax(0, from); k < qMin(rows, from + lines); k++) (c.x() < w / 2 ? left : right)[k] = true;
+                for (int k = qMax(0, from); k < qMin(rows, from + lines); k++) (c.x() < w / 2 ? left : right)[k] = typed[c.x() < w / 2 ? 0 : 1][k] = true;
                 continue;
             }
-            const int r = int(std::floor((c.y() - top) / s.spacing));
-            if (r >= 0 && r < rows) (c.x() < w / 2 ? left : right)[r] = true;
+            const int side = c.x() < w / 2 ? 0 : 1;
+            const int r = int(std::upper_bound(cuts.begin(), cuts.end(), c.y()) - cuts.begin()) - 1;
+            if (r < 0 || r >= rows) continue;
+            (side ? right : left)[r] = true;
+            written[side][r] |= e->bounds();
         }
         for (int r = 0; r < rows; r++) {
             if (!left[r] || !right[r]) continue;
             // Ober- und Unterlängen ragen über die Zeile
-            const double y = top + r * s.spacing + 0.4, h = s.spacing - 0.8;
+            // Ausschnitt um das Geschriebene, damit es groß in der Mitte der Karte steht
+            const auto face = [&](int side) {
+                const double x = side ? w / 2 + 1 : 8, wide = w / 2 - 9;
+                if (typed[side][r]) return QRectF(x, top + r * s.spacing + 0.4, wide, s.spacing - 0.8);
+                const QRectF ink = written[side][r].adjusted(-5, -1.5, 5, 1.5);
+                const double fw = qBound(qMin(45.0, wide), qMax(ink.width(), ink.height() * 2), wide);
+                return QRectF(ink.center().x() - fw / 2, ink.top(), fw, ink.height());
+            };
             out << QVariantMap{{"id", m_book->pages[i]->id + ":" + QString::number(r)}, {"page", i},
-                               {"front", QRectF(8, y, w / 2 - 9, h)}, {"back", QRectF(w / 2 + 1, y, w / 2 - 9, h)}};
+                               {"front", face(0)}, {"back", face(1)}};
         }
     }
     return out;
@@ -842,7 +899,15 @@ void PageThumb::start() {
     const int gen = ++*m_gen;
     if (!m_canvas || !m_canvas->book() || m_page < 0 || m_page >= m_canvas->pageCount() || width() < 2 || !window()) return;
     PageSnap snap = m_canvas->book()->snap(m_page);
-    if (!m_part.isEmpty()) { snap.style.kind = "blank"; snap.style.margin = false; } // Karte ohne angeschnittene Linien
+    if (!m_part.isEmpty()) { // Karte ohne angeschnittene Linien und ohne Reste der Nachbarzeilen
+        snap.style.kind = "blank";
+        snap.style.margin = false;
+        const double mid = snap.style.size.width() / 2;
+        snap.items.removeIf([&](const ElementPtr &e) {
+            const QPointF c = e->bounds().center();
+            return (c.x() < mid) != (m_part.center().x() < mid) || (e->kind == Element::Stroke && !m_part.contains(c));
+        });
+    }
     const QRectF part = m_part.isEmpty() ? render::contentRect(snap) : m_part;
     const double scale = width() * window()->effectiveDevicePixelRatio() / part.width();
     // canvas wartet beim Schließen auf seine Threads; das Ergebnis kommt nur, wenn es dieses Objekt noch gibt
@@ -873,6 +938,7 @@ QSGNode *PageThumb::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
         m_new = false;
     }
     const QSizeF s = QSizeF(m_img.size()).scaled(size(), Qt::KeepAspectRatio);
-    n->setRect(QRectF((width() - s.width()) / 2, (height() - s.height()) / 2, s.width(), s.height()));
+    // Auf ganze Bildpunkte, sonst bekommt das Bild dunkle Ränder
+    n->setRect(QRectF(QPointF((width() - s.width()) / 2, (height() - s.height()) / 2).toPoint(), s.toSize()));
     return n;
 }

@@ -377,6 +377,13 @@ QImage NoteCanvas::backdrop(const QRectF &area, double scale) const {
     return img;
 }
 
+QString NoteCanvas::colorAt(QPointF p) const {
+    const double d = dpr();
+    const QPointF px(std::floor(p.x() * d) / d, std::floor(p.y() * d) / d);
+    const QColor c = backdrop(QRectF(px, QSizeF(1 / d, 1 / d)), d).pixelColor(0, 0);
+    return c.alpha() == 255 ? c.name() : QString();
+}
+
 void NoteCanvas::itemChange(ItemChange c, const ItemChangeData &d) {
     if (c == ItemDevicePixelRatioHasChanged) m_settle.start();
     if (c == ItemVisibleHasChanged && !d.boolValue) pointerUp(m_clock.elapsed(), true);

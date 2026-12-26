@@ -62,6 +62,9 @@ Canvas {
         case "ruler":
             c.save(); c.translate(12, 12); c.rotate(-Math.PI / 4); c.beginPath(); c.roundedRect(-10.5, -4, 21, 8, 1.5, 1.5); c.stroke()
             for (let i = -3; i <= 3; i++) line(i * 2.6, -4, i * 2.6, i % 2 ? -1.8 : -0.4); c.restore(); break
+        case "pipette": c.save(); c.translate(12, 12); c.rotate(Math.PI / 4)
+            shape(-2.4, -3, 2.4, -3, 2.4, 7.4, 0, 11.4, -2.4, 7.4); tip(); c.stroke(); line(-4.6, -3, 4.6, -3)
+            c.beginPath(); c.arc(0, -7.4, 3.1, Math.PI * 0.82, Math.PI * 2.18); c.lineTo(2.4, -3); c.lineTo(-2.4, -3); c.closePath(); c.fill(); c.stroke(); c.restore(); break
         case "geo": shape(2, 18, 22, 18, 12, 7); c.stroke(); c.beginPath(); c.arc(12, 18, 4.6, Math.PI, 0); c.stroke(); break
         case "text": line(4.5, 7, 4.5, 4.5, 19.5, 4.5, 19.5, 7); line(12, 4.5, 12, 19.5); line(9, 19.5, 15, 19.5); break
         case "note": shape(4, 3.5, 20, 3.5, 20, 14.5, 14.5, 20.5, 4, 20.5); if (g.tint.a > 0) { c.fillStyle = g.tint; c.fill() } c.stroke(); line(20, 14.5, 14.5, 14.5, 14.5, 20.5); line(7.5, 8, 16.5, 8); line(7.5, 11.5, 13, 11.5); break

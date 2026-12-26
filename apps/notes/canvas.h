@@ -64,6 +64,8 @@ class NoteCanvas : public QQuickItem {
     Q_PROPERTY(bool erasing READ erasing NOTIFY pointerChanged)
     Q_PROPERTY(bool pointerShown READ pointerShown NOTIFY pointerChanged)
     Q_PROPERTY(QPointF pointerPos READ pointerPos NOTIFY pointerChanged)
+    // Stift schwebt oder schreibt: die App zeigt selbst, wo er ist
+    Q_PROPERTY(bool penShown READ penShown NOTIFY pointerChanged)
     Q_PROPERTY(bool laserDot READ laserDot NOTIFY pointerChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY pointerChanged)
 
@@ -152,12 +154,15 @@ public:
     void setInsets(const QRectF &r);
     // Verkleinertes Bild dessen, was in `area` (eigene Koordinaten) zu sehen ist; neben dem Blatt durchsichtig
     QImage backdrop(const QRectF &area, double scale) const;
+    // Sichtbare Farbe an dieser Stelle (Tinte, Papier, Bild, Zettel), leer neben dem Blatt
+    Q_INVOKABLE QString colorAt(QPointF p) const;
     bool canUndo() const { return !m_undo.isEmpty(); }
     bool canRedo() const { return !m_redo.isEmpty(); }
     bool canPaste() const;
     bool erasing() const;
     bool pointerShown() const { return m_pointerShown; }
     QPointF pointerPos() const { return m_pointer; }
+    bool penShown() const { return m_pointerShown && m_palm.near; }
     bool laserDot() const { return m_down && m_action == Action::Laser && !m_laserTrail; }
     bool busy() const { return m_down; }
     bool selected() const { return !m_sel.isEmpty(); }
@@ -293,6 +298,7 @@ private:
     bool rulerContains(QPointF screen) const;
     QVector<QLineF> rulerEdges() const;
     void showPointer(QPointF p, bool shown);
+    void pointerShape();
     void penLeft();
     bool coveredAt(QPointF p) const;
     bool tapAt(QPointF p);

@@ -68,6 +68,7 @@ struct PageStyle {
     double spacing = 8;      // mm
     QRgb paper = 0xffffffff;
     bool texture = false;
+    bool fabric = false;     // Struktur: Leinen statt Papierfasern
     double textureStrength = 0.5;
     bool margin = false;
     QRgb line = 0;           // 0 = passend zum Papier

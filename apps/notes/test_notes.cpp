@@ -428,6 +428,20 @@ private slots:
         m_c->setProperty("penWidth", 0.5);
         m_c->setProperty("penColor", QColor("#1c2733"));
     }
+    void pickColor() { // Pipette: Tinte, Papier, daneben nichts
+        m_c->openNotebook(book({{"kind", "blank"}, {"paper", "#fdf3dd"}, {"texture", true}, {"fabric", true}}));
+        QVERIFY(m_c->pageStyle(0).value("fabric").toBool());
+        m_c->setProperty("penWidth", 2.0);
+        m_c->setProperty("penColor", QColor("#c0392b"));
+        stroke({300, 300}, {500, 300});
+        QTRY_VERIFY(QColor(m_c->colorAt({400, 300})).green() < 80);
+        const QColor ink(m_c->colorAt({400, 300})), paper(m_c->colorAt({400, 400}));
+        QVERIFY2(ink.red() > 170 && ink.green() < 80, qPrintable(ink.name()));
+        QVERIFY2(paper.red() > 200 && paper.blue() > 170 && paper.blue() < paper.red(), qPrintable(paper.name()));
+        QCOMPARE(m_c->colorAt({-20, 300}), QString());
+        m_c->setProperty("penWidth", 0.5);
+        m_c->setProperty("penColor", QColor("#1c2733"));
+    }
     void vocabCards() {
         m_c->openNotebook(book({{"kind", "vocab"}, {"spacing", 14}}));
         const double z = m_c->pxPerMm();
@@ -435,6 +449,19 @@ private slots:
         for (int row : {0, 2}) { stroke(at(20, 28 + 14 * row), at(60, 28 + 14 * row)); stroke(at(120, 28 + 14 * row), at(160, 28 + 14 * row)); }
         stroke(at(20, 28 + 14), at(60, 28 + 14)); // nur eine Seite: noch keine Karte
         QCOMPARE(m_c->vocabCards().size(), 2);
+        // Auf der Linie geschrieben, Unterlänge ragt darunter: eine Karte mit dem ganzen Wort
+        for (double x : {20., 120.}) { stroke(at(x, 84), at(x + 30, 91.5)); stroke(at(x + 5, 87), at(x + 8, 94)); }
+        const QVariantList cards = m_c->vocabCards();
+        QCOMPARE(cards.size(), 3);
+        QVERIFY(cards.last().toMap().value("id").toString().endsWith(":4"));
+        QVERIFY(cards.last().toMap().value("front").toRectF().contains(QRectF(20, 84, 30, 10)));
+        // Alles mitten auf den Linien: trotzdem je Zeile genau eine Karte
+        m_c->openNotebook(book({{"kind", "vocab"}, {"spacing", 14}}));
+        for (int row = 1; row < 7; row++) for (double x : {20., 120.}) {
+            const double y = 20 + 14 * row;
+            stroke(at(x, y - 3), at(x + 20, y + 3)); stroke(at(x + 20, y - 4 + row % 3), at(x + 24, y + 3));
+        }
+        QCOMPARE(m_c->vocabCards().size(), 6);
         m_c->setVocabState({{"done", QStringList{"a"}}});
         const QString dir = m_c->book()->dir;
         m_c->closeNotebook();

@@ -10,6 +10,7 @@ Item {
     property var canvas
     signal toWheel()
     signal pickFont()
+    signal suck(var done) // Pipette; done bekommt die Farbe
     // Text: zeigt das bearbeitete oder ausgewählte Feld, sonst die Vorgabe
     property var editStyle: ({})
     readonly property bool typing: tool === "text" || tool === "note" || editStyle.size > 0
@@ -32,6 +33,7 @@ Item {
         v = app.cfg.snap ? Math.round(v * 10) / 10 : Math.round(v * 100) / 100
         if (isPen) app.setPen(tool, { width: v }); else app.setPart("eraser", { size: v })
     }
+    function addTextColor(c) { const l = app.cfg.text.colors; if (!l.includes(c)) app.setPart("text", { colors: l.concat([c]) }); app.setText({ color: c }); app.noteColor(c) }
     // Regler läuft unten feiner: dort liegen die Schreibdicken
     function toPos(v) { return Math.sqrt(Math.max(0, v - least) / (most - least)) }
     readonly property real pos: toPos(size)
@@ -92,6 +94,7 @@ Item {
                     }
                 }
                 IconButton { icon: "plus"; iconSize: 18; tip: qsTr("Farbe hinzufügen"); onClicked: { const t = bar.tool; bar.colorSheet.start(bar.pen.color, (c) => bar.app.addColor(t, c), true) } }
+                IconButton { icon: "pipette"; iconSize: 20; tip: qsTr("Pipette: Farbe von der Seite nehmen"); onClicked: { const t = bar.tool; bar.suck((c) => bar.app.addColor(t, c)) } }
             }
             Split { visible: bar.isPen }
             Set { // Dicken: Probe auf Papier, damit auch dunkle Tinte zu sehen ist
@@ -198,7 +201,8 @@ Item {
                     }
                 }
                 IconButton { icon: "plus"; iconSize: 18; tip: qsTr("Farbe hinzufügen")
-                    onClicked: bar.colorSheet.start(bar.text.color, (c) => { const l = bar.app.cfg.text.colors; if (!l.includes(c)) bar.app.setPart("text", { colors: l.concat([c]) }); bar.app.setText({ color: c }); bar.app.noteColor(c) }, true) }
+                    onClicked: bar.colorSheet.start(bar.text.color, bar.addTextColor, true) }
+                IconButton { icon: "pipette"; iconSize: 20; tip: qsTr("Pipette: Farbe von der Seite nehmen"); onClicked: bar.suck(bar.addTextColor) }
             }
             Set {
                 visible: bar.typing && !bar.onNote
