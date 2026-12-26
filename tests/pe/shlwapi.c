@@ -31,6 +31,10 @@ int main(void) {
     PRUEFE(lstrcmpW(p, L"b") == 0);
     PRUEFE(PathIsRelativeW(L"x\\y") && !PathIsRelativeW(L"C:\\x"));
     PRUEFE(PathIsUNCW(L"\\\\srv\\share") && !PathIsUNCW(L"C:\\"));
+    PRUEFE(PathIsRootW(L"C:\\") && PathIsRootW(L"\\") && PathIsRootW(L"\\\\srv\\share") && PathIsRootA("\\\\srv"));
+    PRUEFE(!PathIsRootW(L"C:") && !PathIsRootW(L"C:\\x") && !PathIsRootW(L"\\\\srv\\") && !PathIsRootA("..\\p"));
+    PRUEFE(PathIsURLW(L"http://www.microsoft.com") && PathIsURLA("onenote:x") && !PathIsURLW(L"microsoft.com"));
+    PRUEFE(!PathIsURLW(L"C:\\x"));
     lstrcpyW(p, L"C:\\mit leer\\a.exe");
     PathQuoteSpacesW(p);
     PRUEFE(lstrcmpW(p, L"\"C:\\mit leer\\a.exe\"") == 0);

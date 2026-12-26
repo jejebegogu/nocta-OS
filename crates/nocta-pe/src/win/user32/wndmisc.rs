@@ -78,6 +78,34 @@ unsafe extern "win64" fn IntersectRect(d: *mut Rect, a: *const Rect, b: *const R
     *d = r;
     1
 }
+/// Zieht nur ab, wo `b` das Rechteck `a` in einer Richtung ganz durchschneidet und ein Rechteck übrig bleibt
+unsafe extern "win64" fn SubtractRect(d: *mut Rect, a: *const Rect, b: *const Rect) -> i32 {
+    if d.is_null() || a.is_null() || b.is_null() {
+        return 0;
+    }
+    let (mut r, b) = (*a, *b);
+    if !empty(&r) && b.l < r.r && b.r > r.l && b.t < r.b && b.b > r.t {
+        if b.t <= r.t && b.b >= r.b {
+            if b.l <= r.l {
+                r.l = b.r;
+            } else if b.r >= r.r {
+                r.r = b.l;
+            }
+        } else if b.l <= r.l && b.r >= r.r {
+            if b.t <= r.t {
+                r.t = b.b;
+            } else if b.b >= r.b {
+                r.b = b.t;
+            }
+        }
+    }
+    if empty(&r) {
+        *d = Rect { l: 0, t: 0, r: 0, b: 0 };
+        return 0;
+    }
+    *d = r;
+    1
+}
 unsafe extern "win64" fn UnionRect(d: *mut Rect, a: *const Rect, b: *const Rect) -> i32 {
     if d.is_null() || a.is_null() || b.is_null() {
         return 0;
@@ -1078,6 +1106,7 @@ pub(super) fn exports() -> ExportTable {
         IsRectEmpty,
         EqualRect,
         IntersectRect,
+        SubtractRect,
         UnionRect,
         PtInRect,
         SetPropW,

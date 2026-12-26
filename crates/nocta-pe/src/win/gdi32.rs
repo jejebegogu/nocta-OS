@@ -115,6 +115,8 @@ struct Dc {
     rop2: i32,
     stretch: i32,
     poly_fill: i32,
+    /// LAYOUT_* aus SetLayout
+    layout: u32,
     /// Ausschneidebereich in Gerätekoordinaten: Schlüssel in region::REGIONS (0 = keiner)
     clip: usize,
     advanced: advanced::Advanced,
@@ -407,6 +409,7 @@ fn new_dc(g: &mut Gdi, target: Target) -> usize {
             rop2: 13,
             stretch: 1,
             poly_fill: 1,
+            layout: 0,
             clip: 0,
             advanced: Default::default(),
         },
@@ -818,6 +821,12 @@ extern "win64" fn GetNearestPaletteIndex(hpal: usize, c: u32) -> u32 {
 extern "win64" fn SetDCBrushColor(hdc: usize, c: u32) -> u32 {
     gdi(|g| g.dcs.get_mut(&hdc).map_or(0xFFFF_FFFF, |d| colorref(std::mem::replace(&mut d.dc_brush, px(c)))))
 }
+extern "win64" fn GetDCBrushColor(hdc: usize) -> u32 {
+    gdi(|g| g.dcs.get(&hdc).map_or(0xFFFF_FFFF, |d| colorref(d.dc_brush)))
+}
+extern "win64" fn GetDCPenColor(hdc: usize) -> u32 {
+    gdi(|g| g.dcs.get(&hdc).map_or(0xFFFF_FFFF, |d| colorref(d.dc_pen)))
+}
 extern "win64" fn SetDCPenColor(hdc: usize, c: u32) -> u32 {
     gdi(|g| g.dcs.get_mut(&hdc).map_or(0xFFFF_FFFF, |d| colorref(std::mem::replace(&mut d.dc_pen, px(c)))))
 }
@@ -841,9 +850,21 @@ extern "win64" fn SetBkMode(hdc: usize, mode: i32) -> i32 {
 extern "win64" fn GetTextAlign(hdc: usize) -> u32 {
     gdi(|g| g.dcs.get(&hdc).map_or(u32::MAX, |d| d.align)) // GDI_ERROR
 }
-/// Gespiegelte Gerätekontexte (LAYOUT_RTL) gibt es nicht.
+extern "win64" fn GetBkMode(hdc: usize) -> i32 {
+    gdi(|g| g.dcs.get(&hdc).map_or(0, |d| if d.opaque { 2 } else { 1 }))
+}
 extern "win64" fn GetLayout(hdc: usize) -> u32 {
-    gdi(|g| if g.dcs.contains_key(&hdc) { 0 } else { u32::MAX })
+    gdi(|g| g.dcs.get(&hdc).map_or(u32::MAX, |d| d.layout)) // GDI_ERROR
+}
+/// Gespiegelte Gerätekontexte (LAYOUT_RTL) gibt es nicht; das meldet der Aufruf als Fehler, statt
+/// falsch herum zu zeichnen.
+extern "win64" fn SetLayout(hdc: usize, layout: u32) -> u32 {
+    const LAYOUT_BITMAPORIENTATIONPRESERVED: u32 = 8;
+    if layout & !LAYOUT_BITMAPORIENTATIONPRESERVED != 0 {
+        crate::teb::set_last_error(87); // ERROR_INVALID_PARAMETER
+        return u32::MAX;
+    }
+    gdi(|g| g.dcs.get_mut(&hdc).map_or(u32::MAX, |d| std::mem::replace(&mut d.layout, layout)))
 }
 extern "win64" fn SetTextAlign(hdc: usize, a: u32) -> u32 {
     gdi(|g| g.dcs.get_mut(&hdc).map_or(0, |d| std::mem::replace(&mut d.align, a)))
@@ -1860,8 +1881,8 @@ unsafe fn get_object(h: usize, size: i32, out: *mut u8, wide: bool) -> i32 {
                 } else {
                     0
                 };
-                let h_signed = if f.bottom_up { f.h } else { -f.h };
-                for v in [40u32, f.w as u32, h_signed as u32] {
+                // Die Höhe ist hier immer positiv, auch wenn die oberste Zeile zuerst liegt (Microsoft, KB 186586)
+                for v in [40u32, f.w as u32, f.h as u32] {
                     b.extend_from_slice(&v.to_le_bytes());
                 }
                 b.extend_from_slice(&1u16.to_le_bytes());
@@ -2501,6 +2522,10 @@ pub fn exports() -> ExportTable {
         SetTextAlign,
         GetTextAlign,
         GetLayout,
+        SetLayout,
+        GetBkMode,
+        GetDCBrushColor,
+        GetDCPenColor,
         GetTextFaceW,
         GetTextFaceA,
         GetTextCharsetInfo,
@@ -2793,6 +2818,7 @@ pub(crate) mod api {
                 rop2: 13,
                 stretch: 1,
                 poly_fill: 1,
+                layout: 0,
                 clip: 0,
                 advanced: Default::default(),
             };
@@ -2840,16 +2866,23 @@ pub(crate) mod api {
         sys_color(i)
     }
     /// Eigene Rasterung (GDI+): `f` bekommt die logischen Grenzen (l, t, r, b) der Fläche und
-    /// eine Zeichenfunktion (x, y, Farbe 0xRRGGBB, Deckung 0…255, ersetzen statt mischen).
+    /// eine Zeichenfunktion (x, y, Farbe 0xRRGGBB, Deckung 0…255, ersetzen statt mischen). In einem Bild
+    /// führt sie anders als GDI die Deckkraft im obersten Byte mit, vormultipliziert: So malen Programme
+    /// den Inhalt durchscheinender Fenster (UpdateLayeredWindow) und mischen danach selbst weiter.
     pub fn raster(hdc: usize, f: impl FnOnce((i32, i32, i32, i32), &mut dyn FnMut(i32, i32, u32, u8, bool))) -> bool {
-        draw(hdc, |_, _, cv| {
+        draw(hdc, |dc, _, cv| {
             let b = (-cv.ox, -cv.oy, cv.w - cv.ox, cv.h - cv.oy);
-            let mut put = |x: i32, y: i32, c: u32, a: u8, copy: bool| {
-                if copy {
-                    cv.set(x, y, c)
-                } else {
-                    cv.blend(x, y, c, a)
+            let picture = matches!(dc.target, Target::Bitmap(_));
+            let mut put = |x: i32, y: i32, c: u32, a: u8, copy: bool| match (picture, copy) {
+                (true, _) => {
+                    let Some(d) = cv.get_raw(x, y) else { return };
+                    let (a, rest) = (a as u32, if copy { 0 } else { 255 - a as u32 });
+                    let c = c | 0xFF00_0000;
+                    let mix = |k: u32| (((c >> k & 0xFF) * a + (d >> k & 0xFF) * rest + 127) / 255) << k;
+                    cv.set_raw(x, y, mix(24) | mix(16) | mix(8) | mix(0));
                 }
+                (false, true) => cv.set(x, y, c),
+                (false, false) => cv.blend(x, y, c, a),
             };
             f(b, &mut put)
         })

@@ -31,6 +31,31 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return DefWindowProcW(h, m, w, l);
 }
 
+/* Rechtecke, Gerätekontext und Threadzustand */
+static int kleinteile(HWND h) {
+    RECT a = {10, 10, 100, 100}, ecke = {50, 50, 150, 150}, seite = {50, 10, 150, 150}, mitte = {20, 0, 30, 200}, r;
+    int ok = SubtractRect(&r, &a, &ecke) && EqualRect(&r, &a) && SubtractRect(&r, &a, &mitte) && EqualRect(&r, &a);
+    ok = ok && SubtractRect(&r, &a, &seite) && r.left == 10 && r.right == 50 && r.bottom == 100;
+    ok = ok && !SubtractRect(&r, &a, &a) && r.right == 0;
+    HDC dc = CreateCompatibleDC(NULL);
+    ok = ok && GetBkMode(dc) == OPAQUE && SetBkMode(dc, TRANSPARENT) == OPAQUE && GetBkMode(dc) == TRANSPARENT;
+    ok = ok && SetLayout(dc, LAYOUT_BITMAPORIENTATIONPRESERVED) == 0;
+    ok = ok && GetLayout(dc) == LAYOUT_BITMAPORIENTATIONPRESERVED && SetLayout(NULL, 0) == GDI_ERROR;
+    SetDCBrushColor(dc, RGB(1, 2, 3));
+    SetDCPenColor(dc, RGB(4, 5, 6));
+    ok = ok && GetDCBrushColor(dc) == RGB(1, 2, 3) && GetDCPenColor(dc) == RGB(4, 5, 6);
+    DeleteDC(dc);
+    XFORM doppelt = {2, 0, 0, 2, 0, 0}, weiter = {1, 0, 0, 1, 5, 7}, x;
+    ok = ok && CombineTransform(&x, &weiter, &doppelt) && x.eM11 == 2 && x.eDx == 10 && x.eDy == 14;
+    ok = ok && CombineTransform(&x, &doppelt, &weiter) && x.eM22 == 2 && x.eDx == 5 && !CombineTransform(NULL, &x, &x);
+    GUITHREADINFO t = {0};
+    ok = ok && !GetGUIThreadInfo(GetCurrentThreadId(), &t); /* cbSize fehlt */
+    t.cbSize = sizeof t;
+    ok = ok && GetGUIThreadInfo(GetCurrentThreadId(), &t) && t.hwndCaret == h && (t.flags & GUI_CARETBLINKING);
+    ok = ok && t.rcCaret.left == 50 && t.rcCaret.top == 40 && t.rcCaret.right == 54 && t.rcCaret.bottom == 60;
+    return ok && !GetGUIThreadInfo(0x7FFFFFF0, &t);
+}
+
 int main(void) {
     WNDCLASSW wc = {0};
     wc.lpfnWndProc = proc;
@@ -47,6 +72,7 @@ int main(void) {
     ok = ok && !ShowCaret((HWND)0x1234); /* fremdes Fenster */
     ok = ok && ShowCaret(h);
     ok = ok && GetCaretBlinkTime() > 0;
+    ok = ok && kleinteile(h);
     printf("api=%s\n", ok ? "ok" : "FEHLER");
     ShowWindow(h, SW_SHOW);
     UpdateWindow(h);

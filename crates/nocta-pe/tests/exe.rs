@@ -2190,7 +2190,11 @@ fn gdiplus_shapes() {
     let Some(exe) = build("zeichnen", "zeichnen", &["-lgdiplus", "-lgdi32", "-luser32"]) else { return };
     let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
     assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
-    assert_eq!(stdout.replace("\r\n", "\n"), "abbildungen=ok\nregionen=ok\npinsel=ok\nstifte=ok\nformen=ok\nbilder=ok\n", "{stderr}");
+    assert_eq!(
+        stdout.replace("\r\n", "\n"),
+        "abbildungen=ok\nregionen=ok\npinsel=ok\nstifte=ok\nformen=ok\nbilder=ok\nim_dc=ok\n",
+        "{stderr}"
+    );
 }
 
 /// AES-Schlüssel der CryptoAPI und der leere Lizenzdienst
@@ -2805,6 +2809,16 @@ fn native_calls() {
     assert!(out.status.success() && text.contains("alles in Ordnung"), "{text}{}", String::from_utf8_lossy(&out.stderr));
 }
 
+/// Formate aufzählen, Text in Text suchen, SignalObjectAndWait, seltenere Laufzeitfunktionen, Netzlaufwerke,
+/// Bindungskontext
+#[test]
+fn formats_and_text_search() {
+    let Some(exe) = build("aufzaehlen", "aufzaehlen", &["-lmpr", "-lshell32", "-lole32"]) else { return };
+    let out = Command::new(env!("CARGO_BIN_EXE_nocta-run")).arg(&exe).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && text.contains("alles in Ordnung"), "{text}{}", String::from_utf8_lossy(&out.stderr));
+}
+
 /// Programme aus einem Paket sehen dessen Ordner VFS über den Systemordnern (D-181)
 #[test]
 fn package_folders_over_system_folders() {
@@ -3373,6 +3387,7 @@ formen 0 rot gemischt halb kante kreis neben strich darunter gedreht beschnitten
 umriss 0 flaeche 78.5 drin 1 draussen 1 figuren 1 bis 12.0 12.0
 bild 0, gemalt 0 bogen ausserhalb verlauf kachel kachel links rechts ebene davor
 fehler 0x88990014 marken 7 100000009, danach 0
+netz 0 0 zweimal 1 zerlegt 0 0 gemalt 0 mitte rand ecke geglaettet abgelehnt 1
 frei 0
 gdi 0 0 blau 1 weiss 1
 schrift 0, balken 2, strich 1, darunter 1
@@ -3380,6 +3395,7 @@ wic 0, png 0 2x1 1 1, zu frueh 0x88982f0c, umgerechnet 0 0 ffff0000 80008000, zu
 gif 0 1 blau 1, jpeg 0 1 8x8 grau 1, unsinn 0x88982f50
 wic-ziel 0 0 rot gemischt halb kante kreis neben strich darunter gedreht beschnitten
 kette 0 0 0 gedreht 2x4, ffff0000 ffff0000
+eigenes geraet 1
 bild frei 0
 am Ende 0 0
 ";
@@ -3394,6 +3410,7 @@ fn software_effects() {
     let (code, out, err) = run(&exe, &[], &[]);
     let want = "fabrik 0, ziel 0, kontext 0
 fremdes bild 0 gelesen 1 geschrieben 1 offen 0 behalten gemalt leer
+umkehren 0 umgekehrt durchsichtig daneben
 eigenschaften 1 0 0 Color 16, gesetzt 0 0 1, falsch 0x80070057 0x88990029
 ausschnitt 0, rahmen 0 2 2 6 6 gefuellt bis daneben
 farben 0 blau rot, doppelt 0 rand rot rot blau ende, kacheln 0 rot blau

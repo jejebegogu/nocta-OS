@@ -330,6 +330,35 @@ static void bilder(void) {
     fertig("bilder");
 }
 
+/* Über einen Gerätekontext auf ein 32-Bit-Bild gemalt: GDI+ führt die Deckkraft mit, vormultipliziert */
+static void im_dc(void) {
+    BITMAPINFO bi = {{sizeof bi.bmiHeader, 8, -8, 1, 32, BI_RGB}};
+    DWORD *bits = NULL;
+    HDC dc = CreateCompatibleDC(NULL);
+    HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&bits, NULL, 0);
+    HGDIOBJ alt = SelectObject(dc, bmp);
+    DIBSECTION ds;
+    GpGraphics *h;
+    GpSolidFill *deckend, *halb;
+    /* Die Höhe meldet GetObject immer positiv, auch wenn die oberste Zeile zuerst liegt */
+    PRUEFE(GetObjectW(bmp, sizeof ds, &ds) == sizeof ds && ds.dsBmih.biHeight == 8 && ds.dsBm.bmHeight == 8 && ds.dsBm.bmBits == bits);
+    PRUEFE(GdipCreateFromHDC(dc, &h) == Ok);
+    GdipCreateSolidFill(0xFF102030, &deckend);
+    GdipCreateSolidFill(0x80FF0000, &halb);
+    PRUEFE(GdipFillRectangleI(h, deckend, 0, 0, 4, 4) == Ok && GdipFillRectangleI(h, halb, 2, 0, 4, 4) == Ok);
+    GdiFlush();
+    PRUEFE(bits[0] == 0xFF102030 && nah(bits[3], 0xFF871018) && nah(bits[5], 0x80800000) && bits[7] == 0);
+    PRUEFE(GdipSetCompositingMode(h, CompositingModeSourceCopy) == Ok && GdipFillRectangleI(h, halb, 0, 0, 1, 1) == Ok);
+    GdiFlush();
+    PRUEFE(nah(bits[0], 0x80800000) && bits[1] == 0xFF102030);
+    GdipDeleteBrush((GpBrush *)deckend);
+    GdipDeleteBrush((GpBrush *)halb);
+    GdipDeleteGraphics(h);
+    SelectObject(dc, alt);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+}
+
 int main(void) {
     GdiplusStartupInput in = {1, NULL, FALSE, FALSE};
     ULONG_PTR marke;
@@ -344,6 +373,8 @@ int main(void) {
     stifte();
     formen();
     bilder();
+    im_dc();
+    fertig("im_dc");
     GdipDeleteGraphics(g);
     GdiplusShutdown(marke);
     return 0;

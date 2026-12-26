@@ -865,6 +865,32 @@ pub(super) extern "win64" fn ReleaseMutex(h: usize) -> Bool {
     r.unwrap_or(FALSE)
 }
 
+/// Erst `signal` freigeben, dann auf `wait` warten
+unsafe extern "win64" fn SignalObjectAndWait(signal: usize, wait: usize, ms: u32, alertable: Bool) -> u32 {
+    const WAIT_FAILED: u32 = 0xFFFF_FFFF;
+    enum Kind {
+        Event,
+        Mutex,
+        Semaphore,
+    }
+    let kind = with_obj(signal, |o| match o {
+        Obj::Event { .. } => Some(Kind::Event),
+        Obj::Mutex { .. } => Some(Kind::Mutex),
+        Obj::Semaphore { .. } => Some(Kind::Semaphore),
+        _ => None,
+    });
+    let done = match kind {
+        Some(Kind::Event) => SetEvent(signal),
+        Some(Kind::Mutex) => ReleaseMutex(signal),
+        Some(Kind::Semaphore) => ReleaseSemaphore(signal, 1, std::ptr::null_mut()),
+        None => FALSE,
+    };
+    if done == FALSE {
+        return WAIT_FAILED;
+    }
+    WaitForSingleObjectEx(wait, ms, alertable)
+}
+
 unsafe extern "win64" fn CreateSemaphoreA(sa: usize, initial: i32, max: i32, name: *const u8) -> usize {
     if max <= 0 || initial < 0 || initial > max {
         teb::set_last_error(ERROR_INVALID_PARAMETER);
@@ -1400,6 +1426,7 @@ pub fn exports() -> ExportTable {
         CreateEventA,
         CreateEventW,
         SetEvent,
+        SignalObjectAndWait,
         PulseEvent,
         ResetEvent,
         CreateMutexA,

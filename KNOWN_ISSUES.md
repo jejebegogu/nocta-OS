@@ -216,6 +216,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016).
+- **KI-PE-089** · Netzlaufwerke (mpr.dll, seit 2026-12-26): Nocta verbindet keine Freigaben mit einem Laufwerksbuchstaben und
+  kennt keine Netzwerkumgebung. Aufzählungen sind leer, Verbinden meldet, dass kein Netz den Pfad kennt. Freigaben, die
+  Linux eingehängt hat, erreichen Programme über Laufwerk Z:.
 - **KI-PE-088** · Aufgabenplanung (schtasks, seit 2026-12-26, D-180): Alle Aufgaben laufen als angemeldeter Benutzer, auch
   wenn sie SYSTEM verlangen, und nur während der Sitzung. „Beim Start“ heißt deshalb „beim Anmelden“. Auslöser für
   Leerlauf, Ereignisse und Sperren starten nichts, `schtasks` warnt beim Anlegen; dasselbe gilt für Aktionen, die kein
@@ -271,18 +274,16 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-077** · Direct2D und Direct3D 10 (seit 2026-12-26): Alles malt der Prozessor (D-172), eine Grafikkarte wird nicht
   gemeldet. Von den eingebauten Effekten gibt es zwölf (Liste in COMPATIBILITY.md). Eigene Effekte von Programmen haben nur
   Pixelshader, keine Vertex- und Compute-Shader und keine eigenen Texturen. In Direct2D fehlen außerdem Befehlslisten,
-  Meshes, Farbprofile, Metadateien, Druck, der Mischmodus MASK_INVERT und das Verknüpfen, Vergleichen und Zerlegen von
+  Farbprofile, Metadateien, Druck und das Verknüpfen und Vergleichen von
   Geometrien. Schrift nur grau geglättet, nicht mit
   Farbkanten. Direct3D 11 und 12 fehlen ganz.
 - **KI-PE-076** · XML-Leser (xmllite, seit 2026-12-25): Schreiben (IXmlWriter) fehlt. Der Leser zerlegt den ganzen Strom
   auf einmal, kennt keine Entitäten aus einem Dokumenttyp, keinen eigenen Auflöser (IXmlResolver) und fünf Kodierungen.
-- **KI-PE-075** · OneNote (Microsoft 365) ist noch nicht alltagstauglich (seit 2026-12-25): Mit einer nachgebildeten
-  Installation öffnet es Notizbuch, Abschnitt und Seite, nimmt Text an und zeigt ihn nach einem Neustart wieder. Es meldet
-  sich als nicht lizenziert. Der Installer `OneNoteSetup.exe` lädt und prüft Microsofts Pakete, besteht seine Vorprüfungen,
-  legt den Dienst Click-to-Run ab und spricht mit ihm (KI-PE-085). Der Dienst lädt die rund 10.000 Teile von OneNote und
-  zeigt seinen Fortschritt; bis zum Ende gesehen ist eine Installation noch nicht. Für die Anmeldung fragt OneNote zuerst
-  Microsofts Einstellungsdienst; in der Testumgebung ist er
-  gesperrt, das Anmeldefenster und der Abgleich sind deshalb ungeprüft. MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
+- **KI-PE-075** · OneNote (Microsoft 365) ist noch nicht alltagstauglich (seit 2026-12-25): Der Installer
+  `OneNoteSetup.exe` läuft bis zum Ende. OneNote startet danach, öffnet ein vorhandenes Notizbuch, legt Seiten an, nimmt
+  Text an und zeigt ihn nach einem Neustart wieder. Es meldet sich als nicht lizenziert und sperrt deshalb unter anderem
+  neue Notizbücher und die Optionen. Für die Anmeldung fragt OneNote zuerst Microsofts Einstellungsdienst; in der Testumgebung
+  ist er gesperrt, das Anmeldefenster und der Abgleich sind deshalb ungeprüft. MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
   eine eigene Installationsoberfläche (MsiSetExternalUI) wird gemerkt, aber nie aufgerufen.
 - **KI-PE-074** · ChatGPT und MSIX-Pakete (seit 2026-12-24): Die Windows-Fassung von ChatGPT lässt sich installieren und
   startet bis zur Anmeldung. Die Rückleitung aus dem Browser und das Abholen der Zugangsdaten sind seit 2026-12-25

@@ -197,9 +197,48 @@ extern "win64" fn SetCaretBlinkTime(ms: u32) -> i32 {
     1
 }
 
+/// Zustand eines Threads mit Fenstern; 0 = der Thread mit dem aktiven Fenster. Menüs und das Ziehen
+/// am Rahmen führt der Compositor oder eine eigene Schleife, beides meldet Nocta hier nicht.
+unsafe extern "win64" fn GetGUIThreadInfo(thread: u32, info: *mut u8) -> i32 {
+    const GUI_CARETBLINKING: u32 = 1;
+    let p = crate::wow::ptr_size();
+    let size = 24 + 6 * p;
+    if info.is_null() || (info as *const u32).read_unaligned() as usize != size {
+        teb::set_last_error(87); // ERROR_INVALID_PARAMETER
+        return 0;
+    }
+    let found = ui(|u| {
+        let owner = |h: usize| u.wnds.get(&h).map(|w| w.tid);
+        let thread = if thread != 0 { thread } else { owner(u.active)? };
+        if !u.wnds.values().any(|w| w.tid == thread) {
+            return None;
+        }
+        let own = |h: usize| if owner(h) == Some(thread) { h } else { 0 };
+        Some((thread, own(u.active), own(u.focus), own(u.capture)))
+    });
+    let Some((thread, active, focus, capture)) = found else {
+        teb::set_last_error(87);
+        return 0;
+    };
+    let caret = carets(|m| m.get(&thread).cloned());
+    std::ptr::write_bytes(info.add(4), 0, size - 4);
+    let put = |i: usize, h: usize| crate::wow::put_ptr(info.add(8 + i * p), h);
+    put(0, active);
+    put(1, focus);
+    put(2, capture);
+    if let Some(c) = caret {
+        if c.hidden == 0 {
+            (info.add(4) as *mut u32).write_unaligned(GUI_CARETBLINKING);
+        }
+        put(5, c.hwnd);
+        (info.add(8 + 6 * p) as *mut [i32; 4]).write_unaligned([c.x, c.y, c.x + c.w, c.y + c.h]);
+    }
+    1
+}
+
 pub(super) fn exports() -> ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![CreateCaret, DestroyCaret, ShowCaret, HideCaret, SetCaretPos, GetCaretPos, GetCaretBlinkTime, SetCaretBlinkTime]
+    t![GetGUIThreadInfo, CreateCaret, DestroyCaret, ShowCaret, HideCaret, SetCaretPos, GetCaretPos, GetCaretBlinkTime, SetCaretBlinkTime]
 }

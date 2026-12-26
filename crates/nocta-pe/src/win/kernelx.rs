@@ -478,6 +478,11 @@ extern "win64" fn UnregisterApplicationRestart() -> u32 {
 extern "win64" fn RegisterApplicationRecoveryCallback(_callback: usize, _param: usize, _ping: u32, _flags: u32) -> u32 {
     E_NOTIMPL
 }
+/// Beide gelten nur innerhalb des Rückrufs, den hier niemand ruft
+unsafe extern "win64" fn ApplicationRecoveryInProgress(_cancelled: *mut i32) -> u32 {
+    0x8000_4005 // E_FAIL
+}
+extern "win64" fn ApplicationRecoveryFinished(_success: i32) {}
 extern "win64" fn UnregisterApplicationRecoveryCallback() -> u32 {
     E_NOTIMPL
 }
@@ -519,6 +524,8 @@ pub fn exports() -> super::ExportTable {
         DecodePointer,
         RegisterApplicationRestart,
         RegisterApplicationRecoveryCallback,
+        ApplicationRecoveryInProgress,
+        ApplicationRecoveryFinished,
         UnregisterApplicationRecoveryCallback,
         UnregisterApplicationRestart,
         GetApplicationRestartSettings,
