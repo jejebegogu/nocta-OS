@@ -284,7 +284,7 @@ void main() {
 /// `key`/`bar`: Rahmen- und Leistenfarbe des Themas, `heights`: Unterkante von Adressleiste und
 /// Lesezeichenleiste (Pixel), `opts`: Pixel je logischem Punkt, Klarheit (0 = deckend), schwebende
 /// Tabs an, `ring_a`…`ring_c`: Verlauf
-/// des Tabs, im Adressfeld endet er in `field_end`. Die vorletzte Zeile der Textur trägt das Ergebnis von `SCAN` und `FIELD`,
+/// für Tab und Adressfeld. Die vorletzte Zeile der Textur trägt das Ergebnis von `SCAN` und `FIELD`,
 /// die letzte das von `RUNS`: Lesezeichen bekommen eine kleinere, ruhigere Pille.
 /// Trägt das Fenster das Thema nicht (Ecke oben links hat eine andere Farbe), bleibt alles deckend.
 const STRIP: &str = r#"
@@ -296,7 +296,6 @@ uniform vec3 opts;
 uniform vec3 ring_a;
 uniform vec3 ring_b;
 uniform vec3 ring_c;
-uniform vec3 field_end;
 
 vec3 at(vec2 px) {
     return texture2D(tex, px / size).rgb;
@@ -365,8 +364,13 @@ void main() {
             float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 15.0 * s;
             float cover = clamp(0.5 - d, 0.0, 1.0);
             // Chromiums eigene Umrandung liegt nur am Rand, wo keine Schrift steht
-            if (p.y < 10.0 * s || p.y > 31.0 * s || p.x < l + 4.0 * s || p.x > r - 4.0 * s) c = bar;
-            c = mix(key, c, cover);
+            bool edge = p.y < 10.0 * s || p.y > 31.0 * s || p.x < l + 4.0 * s || p.x > r - 4.0 * s;
+            // Weg kommt nur der Tab selbst samt seinen Füßen unten (Viertelkreise mit Radius 12). Daneben
+            // liegen schon die Knöpfe mit ihrem Grund unter dem Zeiger.
+            float out_x = max(l - p.x, p.x - r) / s;
+            vec2 foot_at = vec2(out_x, p.y / s) - vec2(12.0, 28.0);
+            bool shape = out_x < 0.5 || (foot_at.x < 1.0 && foot_at.y > -1.0 && length(foot_at) > 11.0);
+            c = mix(shape ? key : c, edge ? bar : c, cover);
             if (grouped && p.y >= 38.0 * s) c = g;
             shadow = (1.0 - cover) * 0.34 * exp(-max(d, 0.0) / (3.0 * s)) * smoothstep(8.0, 34.0, p.y / s);
             shine = cover * 0.10 * (1.0 - smoothstep(5.0, 24.0, p.y / s));
@@ -375,6 +379,13 @@ void main() {
             vec3 first = grouped ? g : ring_a;
             ringc = t < 0.5 ? mix(first, ring_b, t * 2.0) : mix(ring_b, ring_c, t * 2.0 - 1.0);
         }
+    }
+
+    // Tabsuche ganz links: Chromium legt ihr ein Kästchen (6 bis 34) unter den Zeiger, alle anderen Knöpfe
+    // haben einen Kreis. Ein Tab an dieser Stelle wäre breiter.
+    if (opts.z > 0.5 && p.x < 35.0 * s && p.y > 4.0 * s && p.y < 36.0 * s
+        && !same(vec2(7.5, 20.0) * s, key) && same(vec2(35.5, 20.0) * s, key)) {
+        c = mix(c, key, clamp(length(p - vec2(20.0 * s)) - 14.0 * s + 0.5, 0.0, 1.0));
     }
 
     float field = 0.0;
@@ -399,7 +410,7 @@ void main() {
         mid = (l + r) * 0.5;
         float width = floor(1.5 * s + 0.5);
         float g = clamp((p.x - l) / (r - l), 0.0, 1.0);
-        vec3 rim = g < 0.5 ? mix(ring_a, ring_b, g * 2.0) : mix(ring_b, field_end, g * 2.0 - 1.0);
+        vec3 rim = g < 0.5 ? mix(ring_a, ring_b, g * 2.0) : mix(ring_b, ring_c, g * 2.0 - 1.0);
         // Dunkler Verlauf im Feld, zur Mitte hin die Grundfarbe
         float side = smoothstep(0.0, 1.0, abs(g * 2.0 - 1.0));
         vec3 tint = (rim * rim * mix(0.34, 0.27, g) - ground * 0.35) * side;
@@ -545,7 +556,6 @@ impl Programs {
                     UniformName::new("ring_a", UniformType::_3f),
                     UniformName::new("ring_b", UniformType::_3f),
                     UniformName::new("ring_c", UniformType::_3f),
-                    UniformName::new("field_end", UniformType::_3f),
                 ],
             )
             .map_err(|e| format!("Browser-Shader: {e}"))?;
@@ -692,8 +702,6 @@ pub struct Strip {
     /// Aktiver Tab als schwebende Pille, Farben des Verlaufs am Rand
     pub floating: bool,
     pub ring: [[f32; 3]; 3],
-    /// Adressfeld: Farbe, in die der Verlauf rechts übergeht
-    pub field_end: [f32; 3],
 }
 
 /// Zwischenspeicher des Streifens je Fenster: neu, wenn Inhalt oder Scheibe sich ändern
@@ -791,7 +799,6 @@ pub fn run_strip(
             rgb("ring_a", strip.ring[0]),
             rgb("ring_b", strip.ring[1]),
             rgb("ring_c", strip.ring[2]),
-            rgb("field_end", strip.field_end),
         ];
         frame.render_texture_from_to(&marked, whole, full, &[full], &[], Transform::Normal, 1.0, Some(&progs.strip), &uniforms).ok()?;
         let _ = frame.finish().ok()?;

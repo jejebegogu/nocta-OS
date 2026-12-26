@@ -62,6 +62,7 @@ mod textinput;
 mod touch;
 mod touch_fx;
 mod touchpad;
+mod video_area;
 mod watchdog;
 mod winit;
 mod xdnd;
