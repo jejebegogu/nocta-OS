@@ -41,6 +41,9 @@ struct Element {
     double angle = 0;        // Grad
     // Text: liegt wie ein Bild auf center, size, angle
     TextStyle text;
+    // Würfelwurf (kind Image ohne asset): die Zeile und jeder Wurf der Reihe nach, siehe dice.h
+    QString dice;
+    QVector<int> rolls;
 
     QRectF bounds() const;
     const QPainterPath &path() const; // Umriss, einmal berechnet
@@ -59,6 +62,7 @@ using Elements = QVector<ElementPtr>;
 
 ElementPtr makeStroke(ink::Pen pen, QRgb color, const ink::Points &pts);
 ElementPtr makeImage(const QString &asset, int pdfPage, QPointF center, QSizeF size, double angle = 0, QRectF crop = {0, 0, 1, 1});
+ElementPtr makeDice(const QString &line, const QVector<int> &rolls, QRgb color, QPointF center, QSizeF size, double angle = 0);
 ElementPtr makeText(const TextStyle &text, QRgb color, QPointF center, QSizeF size, double angle = 0);
 ElementPtr transformed(const Element &e, const QTransform &t);
 ElementPtr recolored(const Element &e, QRgb color);

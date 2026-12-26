@@ -1062,7 +1062,11 @@ selbst OpenGL wählt, bekommt auf NVIDIA weiter die Meldung; das gilt auch für 
 - Eingefügte PDF-Seiten stehen im exportierten PDF als Bild (220 dpi), ihr Text ist dort nicht mehr auswählbar. Die
   Papierstruktur kommt nicht mit ins PDF.
 - Getippter Text läuft nicht auf die nächste Seite weiter. Kein Export für Goodnotes, kein Abgleich zwischen Geräten.
-- Handgeschriebene Rechnungen und Würfel fehlen noch.
+
+## KI-NOTES-002 · Penumbra: Rechnen aus der Handschrift (2026-12-26)
+- Geprüft mit nachgestellter Schrift, noch nicht mit der Hand des Nutzers. Verlesen kommt vor; das Schild am Ergebnis zeigt,
+  was gelesen wurde.
+- Zusammengeschriebene Ziffern (ein Strich für „10“) werden nicht getrennt. Keine Brüche mit Querstrich, Wurzeln oder Potenzen.
 
 ## KI-FILES-010 · Kopieren und Laufwerke im Hintergrund: Grenzen (2026-12-25)
 - Geprüft mit nachgestelltem `udisksctl` und headless, nicht mit echtem Stick, echter Windows-Platte oder polkitd.

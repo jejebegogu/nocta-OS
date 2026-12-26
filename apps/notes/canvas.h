@@ -38,6 +38,7 @@ class NoteCanvas : public QQuickItem {
     Q_PROPERTY(QColor laserColor MEMBER m_laserColor NOTIFY toolChanged)
     Q_PROPERTY(int palmMode READ palmMode WRITE setPalmMode NOTIFY toolChanged)
     Q_PROPERTY(bool fingerDraw MEMBER m_fingerDraw NOTIFY toolChanged)
+    Q_PROPERTY(bool math MEMBER m_math NOTIFY toolChanged) // Rechnungen nach „=“ ausfüllen
     Q_PROPERTY(double soundVolume READ soundVolume WRITE setSoundVolume NOTIFY toolChanged)
     Q_PROPERTY(bool horizontal READ horizontal WRITE setHorizontal NOTIFY layoutChanged)
     // Das Waffenrad (oder ein anderes Feld über dem Blatt) bekommt den Stift
@@ -135,6 +136,11 @@ public:
     Q_INVOKABLE void formatDocument(QObject *quickTextDocument);
     Q_INVOKABLE void reveal(const QRectF &screen); // Schreibmarke im Blick behalten
 
+    // Rechnen (math.cpp). mathCard meldet eine gehaltene Rechnung; mathWrite schreibt das Ergebnis dazu oder ersetzt sie
+    Q_INVOKABLE QVariantMap mathPreview(const QString &line) const; // {ok, error, text}
+    Q_INVOKABLE void mathWrite(const QString &line, bool replace);
+    Q_INVOKABLE void mathCorrect(); // falsch gelesen: Ergebnis zurück, Karte auf
+
     // Vokabelseiten: alle ausgefüllten Zeilen als Karten {id, page, front, back} (Rechtecke in mm)
     Q_INVOKABLE QVariantList vocabCards();
     Q_INVOKABLE QVariantMap vocabState() const;
@@ -209,6 +215,8 @@ signals:
     void editChanged();
     void editStarted();
     void message(const QString &text);
+    void mathCard(const QString &line, const QRectF &box);
+    void mathDone(const QString &text, const QRectF &box);
     // obere Stifttaste
     void penButton(bool down, QPointF pos);
     void overlayPen(int phase, QPointF pos); // 0 schwebt, 1 aufgesetzt, 2 bewegt, 3 abgehoben
@@ -332,6 +340,23 @@ private:
         int currentBefore = 0, currentAfter = 0;
     };
     void push(Command c, bool apply = true);
+
+    // --- Rechnen
+    struct MathLine {
+        PagePtr page;
+        Elements used;      // was zur Rechnung gehört
+        QString text;       // ohne < > und das = am Ende
+        QRectF box;         // der Ziffern, mm
+        double H = 0;       // Zeichenhöhe
+        bool replace = false, closed = false; // <…=> / endet mit =
+        const Element *model = nullptr; // ein Strich, dessen Stift das Ergebnis bekommt
+    };
+    bool readMath(int page, const QRectF &sign, bool held, MathLine *out) const;
+    void tryMath();                  // kurz nach dem letzten Strich
+    bool holdMath(QPointF p);        // auf ein = gedrückt gehalten
+    void writeResult(const MathLine &m, const QString &line, bool replace);
+    bool rollAgain(int page, const ElementPtr &e);
+    void rollTick();
     void apply(const Command &c, bool forward);
     void setItems(const PagePtr &p, const Elements &items);
     int indexOf(const PagePtr &p) const { return int(m_book->pages.indexOf(p)); }
@@ -363,6 +388,10 @@ private:
     QColor m_penColor{0x1c, 0x27, 0x33}, m_laserColor{255, 70, 60};
     double m_penWidth = 0.5, m_stabilize = 0.45, m_pressureGain = 1, m_eraserSize = 4, m_laserSeconds = 1.5, m_sound = 0;
     bool m_straighten = true, m_eraserWhole = false, m_eraserMarkerOnly = false, m_lassoRect = false, m_laserTrail = true;
+    bool m_math = true;
+    QTimer m_mathWait, m_rollTimer;
+    MathLine m_mathLine;
+    struct { PagePtr page; Elements before; ElementPtr now; int ticks = 0; } m_roll;
     bool m_fingerDraw = false, m_penToOverlay = false;
     QVariantList m_covers;
     double m_left = 0, m_top = 0, m_right = 0, m_bottom = 0;

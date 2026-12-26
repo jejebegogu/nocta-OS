@@ -33,6 +33,10 @@ void NoteCanvas::eraseAt(QPointF from, QPointF to) {
         QRectF dirty;
         Elements next;
         for (const ElementPtr &e : std::as_const(page.items)) {
+            if (!e->dice.isEmpty() && !m_eraserMarkerOnly && e->corners().containsPoint(t, Qt::OddEvenFill)) { // Würfel gehen als Ganzes weg
+                dirty = dirty.united(e->bounds());
+                continue;
+            }
             const bool candidate = e->kind == Element::Stroke && (!m_eraserMarkerOnly || e->highlighter()) && e->bounds().intersects(spot);
             if (!candidate || !ink::hits(e->pts, f, t, radius)) { next << e; continue; }
             dirty = dirty.isNull() ? e->bounds() : dirty.united(e->bounds());
@@ -86,6 +90,7 @@ bool NoteCanvas::tapAt(QPointF p) {
         const ElementPtr &e = items[i];
         if (e->kind != Element::Stroke ? e->corners().containsPoint(q, Qt::OddEvenFill)
                                       : m_tool == "lasso" && ink::hits(e->pts, q, q, 6 / m_zoom)) {
+            if (!e->dice.isEmpty() && m_tool != "lasso") return rollAgain(page, e);
             if (m_sel.contains(e)) return true;
             clearSelection();
             select(page, e->kind == Element::Text ? withInk(page, e) : Elements{e});
@@ -323,7 +328,7 @@ void NoteCanvas::endTransform() {
 }
 
 void NoteCanvas::setCropping(bool on) {
-    if (on == m_cropping || !selectedImage()) return;
+    if (on == m_cropping || !selectedImage() || !m_sel[0]->dice.isEmpty()) return;
     if (on) {
         m_cropping = true;
         m_crop = m_sel[0]->crop;
@@ -400,7 +405,7 @@ void NoteCanvas::paste() {
         const QPointF d = at - b.center();
         Elements add;
         for (const ElementPtr &e : std::as_const(s_clip)) {
-            if (e->kind == Element::Image && from != m_book->dir && m_book->addAsset(from + "/anhang/" + e->asset).isEmpty()) continue;
+            if (e->kind == Element::Image && e->dice.isEmpty() && from != m_book->dir && m_book->addAsset(from + "/anhang/" + e->asset).isEmpty()) continue;
             add << transformed(*e, QTransform::fromTranslate(d.x(), d.y()));
         }
         Command c;
@@ -446,7 +451,7 @@ void NoteCanvas::recolorSelection(const QColor &color) {
     if (m_sel.isEmpty()) return;
     Elements items = m_book->page(m_selPage).items, now;
     for (const ElementPtr &e : std::as_const(m_sel)) {
-        const ElementPtr n = e->kind != Element::Image ? recolored(*e, color.rgb()) : e;
+        const ElementPtr n = e->kind != Element::Image || !e->dice.isEmpty() ? recolored(*e, color.rgb()) : e;
         if (const int i = items.indexOf(e); i >= 0) items[i] = n;
         now << n;
     }

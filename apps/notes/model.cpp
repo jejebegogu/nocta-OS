@@ -57,6 +57,18 @@ ElementPtr makeImage(const QString &asset, int pdfPage, QPointF center, QSizeF s
     return e;
 }
 
+ElementPtr makeDice(const QString &line, const QVector<int> &rolls, QRgb color, QPointF center, QSizeF size, double angle) {
+    auto e = std::make_shared<Element>();
+    e->kind = Element::Image;
+    e->dice = line;
+    e->rolls = rolls;
+    e->color = color;
+    e->center = center;
+    e->size = size;
+    e->angle = angle;
+    return e;
+}
+
 ElementPtr makeText(const TextStyle &text, QRgb color, QPointF center, QSizeF size, double angle) {
     auto e = std::make_shared<Element>();
     e->kind = Element::Text;
@@ -70,6 +82,7 @@ ElementPtr makeText(const TextStyle &text, QRgb color, QPointF center, QSizeF si
 
 ElementPtr transformed(const Element &e, const QTransform &t) {
     const double k = std::sqrt(std::abs(t.determinant()));
+    if (!e.dice.isEmpty()) return makeDice(e.dice, e.rolls, e.color, t.map(e.center), e.size * k, e.angle + std::atan2(t.m12(), t.m11()) * 180 / M_PI);
     if (e.kind == Element::Image)
         return makeImage(e.asset, e.pdfPage, t.map(e.center), e.size * k, e.angle + std::atan2(t.m12(), t.m11()) * 180 / M_PI, e.crop);
     if (e.kind == Element::Text) {
@@ -87,6 +100,7 @@ ElementPtr transformed(const Element &e, const QTransform &t) {
 }
 
 ElementPtr recolored(const Element &e, QRgb color) {
+    if (!e.dice.isEmpty()) return makeDice(e.dice, e.rolls, color, e.center, e.size, e.angle);
     if (e.kind == Element::Image) return makeImage(e.asset, e.pdfPage, e.center, e.size, e.angle, e.crop);
     if (e.kind == Element::Text) return makeText(e.text, color, e.center, e.size, e.angle);
     return makeStroke(e.pen, color, e.pts);
@@ -166,6 +180,13 @@ QByteArray Notebook::encode(const Elements &items) {
             m[QStringLiteral("o")] = (t.bold ? 1 : 0) | (t.italic ? 2 : 0) | (t.aligned ? 4 : 0) | (t.frame ? 8 : 0);
             if (t.fill) m[QStringLiteral("b")] = qint64(t.fill);
             m[QStringLiteral("g")] = QCborArray{e->center.x(), e->center.y(), e->size.width(), e->size.height(), e->angle};
+        } else if (!e->dice.isEmpty()) {
+            QCborArray rolls;
+            for (int r : e->rolls) rolls.append(r);
+            m[QStringLiteral("d")] = e->dice;
+            m[QStringLiteral("r")] = rolls;
+            m[QStringLiteral("c")] = qint64(e->color);
+            m[QStringLiteral("g")] = QCborArray{e->center.x(), e->center.y(), e->size.width(), e->size.height(), e->angle};
         } else {
             m[QStringLiteral("a")] = e->asset;
             if (e->pdfPage >= 0) m[QStringLiteral("n")] = e->pdfPage;
@@ -207,6 +228,12 @@ bool Notebook::decode(const QByteArray &data, Elements *out) {
             t.frame = o & 8;
             t.fill = QRgb(m.value(QStringLiteral("b")).toInteger());
             out->append(makeText(t, QRgb(m.value(QStringLiteral("c")).toInteger()), {g[0].toDouble(), g[1].toDouble()},
+                                 {qMax(1.0, g[2].toDouble()), qMax(1.0, g[3].toDouble())}, g[4].toDouble()));
+        } else if (m.contains(QStringLiteral("d"))) {
+            const QCborArray g = m.value(QStringLiteral("g")).toArray();
+            QVector<int> rolls;
+            for (const QCborValue &r : m.value(QStringLiteral("r")).toArray()) rolls << int(r.toInteger());
+            out->append(makeDice(m.value(QStringLiteral("d")).toString(), rolls, QRgb(m.value(QStringLiteral("c")).toInteger()), {g[0].toDouble(), g[1].toDouble()},
                                  {qMax(1.0, g[2].toDouble()), qMax(1.0, g[3].toDouble())}, g[4].toDouble()));
         } else if (m.contains(QStringLiteral("a"))) {
             const QCborArray g = m.value(QStringLiteral("g")).toArray(), k = m.value(QStringLiteral("k")).toArray();

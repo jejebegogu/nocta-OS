@@ -31,6 +31,8 @@ Sheet {
         NSlider { width: 220; from: 0.4; to: 2; value: s.app.cfg.gain; onMoved: s.app.set({ gain: value }) } }
     Line { title: qsTr("Strich halten macht ihn gerade")
         NSwitch { checked: s.app.cfg.straighten; onToggled: s.app.set({ straighten: checked }) } }
+    Line { title: qsTr("Rechnen und würfeln"); sub: qsTr("Nach = steht das Ergebnis da, <198-8=> wird ersetzt. Auf = halten löst nach x auf.")
+        NSwitch { checked: s.app.cfg.math; onToggled: s.app.set({ math: checked }) } }
     Line { title: qsTr("Schreibgeräusch"); sub: qsTr("Ändert sich mit Tempo und Druck. Ganz links ist es aus.")
         NSlider { width: 220; value: s.app.cfg.sound; onMoved: s.app.set({ sound: value < 0.02 ? 0 : value }) } }
     Line { title: qsTr("Obere Stifttaste"); sub: qsTr("Die untere Taste radiert, solange du sie hältst.")

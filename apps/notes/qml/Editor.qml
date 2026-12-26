@@ -19,6 +19,7 @@ Item {
     }
     function leave() {
         if (vocab.visible) vocab.close()
+        sums.close(); sums.pill.visible = false
         strip.shown = false; wheel.close(); canvas.ruler = 0
         const p = path
         canvas.closeNotebook()
@@ -83,7 +84,7 @@ Item {
         stabilize: c.stabilize; pressureGain: c.gain; straighten: c.straighten
         eraserSize: c.eraser.size; eraserWhole: c.eraser.whole; eraserMarkerOnly: c.eraser.markerOnly
         lassoRect: c.lasso.rect; laserTrail: c.laser.trail; laserSeconds: c.laser.seconds; laserColor: c.laser.color
-        palmMode: c.palm; fingerDraw: c.finger; soundVolume: c.sound
+        palmMode: c.palm; fingerDraw: c.finger; math: c.math; soundVolume: c.sound
         penToOverlay: wheel.visible
         textStyle: Object.assign({}, c.text, { fill: c.note.fill, family: c.text.family || Theme.fontFamily })
         onEditStarted: { e.app.choose(editStyle.note ? "note" : "text"); typing.begin() }
@@ -91,8 +92,10 @@ Item {
             if (!open || editing || selected || e.covered || !k.text || k.text < " " || k.text === "\u007f" || (k.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) return
             e.app.choose("text"); typeText(k.text); k.accepted = true
         }
-        covers: [colors, paper, settings, adding, exporting, fonts, vocab, pipette, typing, strip, frame.tools, addPill, scroll, panel, panel.penbar.menu]
+        covers: [colors, paper, settings, adding, exporting, fonts, vocab, pipette, sums.card, sums.pill, typing, strip, frame.tools, addPill, scroll, panel, panel.penbar.menu]
         onMessage: (t) => e.app.say(t)
+        onMathCard: (line, box) => sums.show(line, box)
+        onMathDone: (text, box) => sums.said(text, box)
         property string before: ""
         onPenButton: (down, pos) => {
             const what = e.app.cfg.button
@@ -168,6 +171,7 @@ Item {
             visible: canvas.open; width: pn.implicitWidth + 24; height: 28
             Label { id: pn; anchors.centerIn: parent; text: canvas.infinite ? canvas.zoomPercent + " %" : (canvas.currentPage + 1) + "/" + canvas.pageCount; font.weight: Font.Medium }
         }
+        MathCard { id: sums; canvas: canvas }
         Pipette { id: pipette; canvas: canvas }
         Wheel { id: wheel; app: e.app; onPicked: (s) => e.app.useSlot(s) }
     }

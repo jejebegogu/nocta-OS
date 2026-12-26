@@ -165,6 +165,8 @@ void NoteCanvas::setSoundVolume(double v) {
 
 void NoteCanvas::pointerDown(QPointF p, double pressure, qint64 ms, bool eraser, bool direct) {
     if (!m_book || m_turning.active) return;
+    m_mathWait.stop();
+    while (m_roll.now) rollTick();
     m_fling = {};
     m_down = true;
     m_direct = direct;
@@ -219,7 +221,7 @@ void NoteCanvas::startAction(Action a, QPointF p, double pressure, qint64 ms) {
         m_ink.add(toPage(m_strokePage, p), ms / 1000.0, pressure);
         m_shown = m_ink.display();
         liveDirty(inkDirtyRect(m_shown, 0));
-        if (m_straighten) m_hold.start(kHoldMs);
+        if (m_straighten || m_math) m_hold.start(kHoldMs);
         if (m_out && m_sound > 0) {
             m_quiet.stop();
             m_scratch.setPen(pen);
@@ -351,7 +353,12 @@ void NoteCanvas::holdReached() {
         select(m_strokePage, withInk(m_strokePage, e));
         return beginTransform(m_downPos, Handle::Move);
     }
-    if (!m_down || m_action != Action::Ink || m_straight || m_onEdge || !m_ink.looksStraight()) return;
+    if (m_touch == Touch::Pending) { // Finger ruht auf einem =
+        if (holdMath(m_downPos)) m_touch = Touch::Dead;
+        return;
+    }
+    if (m_down && m_action == Action::Ink && len(m_lastPos - m_downPos) < 5 && holdMath(m_downPos)) return pointerUp(0, true);
+    if (!m_straighten || !m_down || m_action != Action::Ink || m_straight || m_onEdge || !m_ink.looksStraight()) return;
     m_straight = true;
     liveDirty(inkDirtyRect(m_shown, 0));
     pointerMove(m_lastPos, m_ink.pressure(), 0);
@@ -376,6 +383,12 @@ void NoteCanvas::pointerUp(qint64, bool cancel) {
         m_down = false; // paintLive malt ihn dann nicht mehr
         m_shown.clear();
         liveDirty(box);
+        const QPointF tip = toPage(m_strokePage, m_downPos);
+        if (!cancel && len(m_lastPos - m_downPos) < 4) { // Würfel antippen wirft neu, statt einen Punkt zu setzen
+            const Elements &items = m_book->page(m_strokePage).items;
+            const auto hit = std::find_if(items.crbegin(), items.crend(), [&](const ElementPtr &e) { return !e->dice.isEmpty() && e->corners().containsPoint(tip, Qt::OddEvenFill); });
+            if (hit != items.crend()) { rollAgain(m_strokePage, *hit); break; }
+        }
         if (!cancel && !pts.isEmpty()) {
             const PagePtr p = m_book->pages[m_strokePage];
             m_book->page(m_strokePage);
@@ -386,6 +399,7 @@ void NoteCanvas::pointerUp(qint64, bool cancel) {
             m_book->changed(m_strokePage);
             appended(m_strokePage, e);
             push(c, false);
+            if (m_math && !e->highlighter()) m_mathWait.start(650);
         }
         break;
     }
@@ -575,6 +589,8 @@ void NoteCanvas::touchEvent(QTouchEvent *e) {
         } else if (selected() && handleAt(m_downPos, 28) != Handle::None) {
             m_waiting = true;
             m_hold.start(kGrabMs);
+        } else if (m_math) {
+            m_hold.start(kHoldMs);
         }
     }
     if (live.size() >= 2 && (m_touch == Touch::Pending || m_touch == Touch::Pan || m_touch == Touch::Draw)) {
