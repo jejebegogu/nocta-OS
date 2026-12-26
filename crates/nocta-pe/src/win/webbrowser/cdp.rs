@@ -154,7 +154,7 @@ impl Browser {
             .arg(format!("--user-data-dir={}", dir.display()))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
         // SAFETY: geteuid hat keine Bedingungen
         if unsafe { libc::geteuid() } == 0 {
             c.arg("--no-sandbox"); // Als root (nur in Testumgebungen) verweigert Chromium sonst den Start
@@ -174,6 +174,19 @@ impl Browser {
         }
         let mut child = c.arg("about:blank").spawn().map_err(text)?;
         drop((commands, answers));
+        // Startet Chromium nicht, steht der Grund nur hier; alles andere wird gelesen und verworfen
+        let (failure, reason) = mpsc::channel();
+        let errors = child.stderr.take().expect("mit piped() gestartet");
+        std::thread::spawn(move || {
+            let mut last = String::new();
+            for line in BufReader::new(errors).split(b'\n').map_while(Result::ok) {
+                let line = String::from_utf8_lossy(&line).trim().to_string();
+                if line.contains("FATAL") || (!line.is_empty() && !last.contains("FATAL")) {
+                    last = line;
+                }
+            }
+            let _ = failure.send(last);
+        });
         let me = Arc::new(Browser {
             tx: Mutex::new(Some(tx)),
             next: AtomicU64::new(1),
@@ -204,8 +217,10 @@ impl Browser {
             drop(rx);
             let _ = child.wait();
         });
-        me.prepare(size)?;
-        Ok(me)
+        match me.prepare(size) {
+            Ok(()) => Ok(me),
+            Err(e) => Err(format!("{e} ({}: {})", program.display(), reason.recv_timeout(Duration::from_secs(1)).unwrap_or_default())),
+        }
     }
 
     fn prepare(&self, size: (i32, i32)) -> Result<(), String> {
