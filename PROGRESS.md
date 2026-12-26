@@ -1228,5 +1228,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Nachweis: Test `web_browser_control` in 64 und 32 Bit mit eigenem Server (Laden, Ereignisse, `window.external`, Bild, Klicken und
   Tippen, Formular, Umleitung, Hineinschreiben), dazu ein Unit-Test der Verbindung zu Chromium. Beide überspringen sich, wenn kein
   Chromium installiert ist; `NOCTA_PE_CHROMIUM` nennt ein anderes.
-- Im echten OneNote geht nach „Sign in“ das Fenster auf und verlangt Microsofts Anmeldeseite. Die Testumgebung sperrt diesen
-  Server, die Seite selbst ist deshalb noch nicht gesehen.
+- Im echten OneNote erscheint nach „Sign in“ Microsofts Anmeldeseite mit dem Feld für die E-Mail-Adresse (vier von vier Läufen).
+  Angemeldet hat sich dort noch niemand.
+- Davor blieb das Fenster meist weiß: OneNote schaltet über einen Zeitgeber vom Wartebild zur Seite um, und Nocta nahm immer den
+  ersten fälligen Zeitgeber der Liste. Ein schneller davor ließ die anderen verhungern. Jetzt kommt der am längsten fällige dran,
+  Nachsehen ohne Abholen und Filter verbrauchen keinen mehr (Test `timers_take_turns`).

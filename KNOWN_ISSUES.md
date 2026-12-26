@@ -292,8 +292,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-075** · OneNote (Microsoft 365) ist noch nicht alltagstauglich (seit 2026-12-25): Der Installer
   `OneNoteSetup.exe` läuft bis zum Ende. OneNote startet danach, öffnet ein vorhandenes Notizbuch, legt Seiten an, nimmt
   Text an und zeigt ihn nach einem Neustart wieder. Es meldet sich als nicht lizenziert und sperrt deshalb unter anderem
-  neue Notizbücher und die Optionen. „Sign in“ öffnet das Anmeldefenster
-  (KI-PE-091). Die Seite darin kommt von odc.officeapps.live.com, den die Testumgebung bisher sperrt. Anmeldung und Abgleich sind deshalb ungeprüft. Ein Klick auf „Sticky Notes“ beendet OneNote (es bricht absichtlich ab, Grund offen). MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
+  neue Notizbücher und die Optionen. „Sign in“ öffnet Microsofts
+  Anmeldeseite (KI-PE-091); was nach der E-Mail-Adresse kommt, ist ungeprüft, der Abgleich ebenso. Ein Klick auf „Sticky Notes“ beendet OneNote (es bricht absichtlich ab, Grund offen). MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
   eine eigene Installationsoberfläche (MsiSetExternalUI) wird gemerkt, aber nie aufgerufen.
 - **KI-PE-074** · ChatGPT und MSIX-Pakete (seit 2026-12-24): Die Windows-Fassung von ChatGPT lässt sich installieren und
   startet bis zur Anmeldung. Die Rückleitung aus dem Browser und das Abholen der Zugangsdaten sind seit 2026-12-25
