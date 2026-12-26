@@ -92,6 +92,10 @@ impl Setup {
         v
     }
 
+    fn windows(&self) -> Vec<Value> {
+        self.ipc(json!({"cmd": "windows"}))["windows"].as_array().unwrap().clone()
+    }
+
     fn usable(&self, output: &str) -> Value {
         let r = self.ipc(json!({"cmd": "outputs"}));
         r["outputs"].as_array().unwrap().iter().find(|o| o["name"] == output).unwrap()["usable"].clone()
@@ -303,4 +307,108 @@ fn name_appears_under_the_pointer_and_leaves_with_it() {
     s.wait("Name des Papierkorbs", |s| tip(s).is_some_and(|t| t.0 > clock.0 && t.2 > clock.2));
     s.ipc(json!({"cmd": "pointer", "x": 400, "y": 200}));
     s.wait("Schild weg", |s| tip(s).is_none());
+}
+
+/// Programme, die der Test gestartet hat
+struct Apps(Vec<Child>);
+impl Drop for Apps {
+    fn drop(&mut self) {
+        for c in &mut self.0 {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+/// Fenstervorschau (D-184): zwei echte Fenster, eines davon minimiert, mit ihren Bildern in der
+/// Kachel; Klick holt das minimierte zurück, × schließt nur das andere.
+#[test]
+fn window_preview_shows_activates_and_closes_windows() {
+    if !Command::new("foot").arg("--version").output().is_ok_and(|o| o.status.success()) {
+        assert!(std::env::var_os("CI").is_none(), "foot fehlt");
+        eprintln!("übersprungen: foot fehlt");
+        return;
+    }
+    let Some(mut s) = Setup::new("preview") else { return };
+    s.wait("Dock da", |s| s.on(&[A]) && s.docks()[0].2 < 600);
+    let mut apps = Apps(Vec::new());
+    for (title, color) in [("rot", "cc0000"), ("blau", "0000cc")] {
+        let app = Command::new("foot")
+            .args(["-a", "probe", "-T", title, "-o", &format!("colors.background={color}"), "-o", "colors.alpha=1.0", "-W", "40x12"])
+            .args(["sleep", "120"])
+            .env("XDG_RUNTIME_DIR", &s.runtime)
+            .env("XDG_CONFIG_HOME", &s.runtime)
+            .env("WAYLAND_DISPLAY", "wl")
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("foot startet");
+        apps.0.push(app);
+        s.wait(title, |s| s.windows().iter().any(|w| w["title"] == title));
+    }
+    let id = |s: &Setup, title: &str| s.windows().iter().find(|w| w["title"] == title).map(|w| w["id"].as_u64().unwrap());
+    let state = |s: &Setup, title: &str, key: &str| s.windows().iter().find(|w| w["title"] == title).is_some_and(|w| w[key] == true);
+    let (red, blue) = (id(&s, "rot").unwrap(), id(&s, "blau").unwrap());
+    assert!(red < blue);
+    // Rot minimieren: nach vorn holen, dann Klick des Docks auf das aktive Fenster
+    s.ipc(json!({"cmd": "activate_window", "id": red}));
+    s.wait("rot vorn", |s| state(s, "rot", "focused"));
+    s.ipc(json!({"cmd": "activate_app", "app_id": "probe"}));
+    s.wait("rot minimiert", |s| state(s, "rot", "minimized"));
+
+    let preview = |s: &Setup| {
+        let r = s.ipc(json!({"cmd": "layers"}));
+        let l = r["layers"].as_array().unwrap().iter().find(|l| l["namespace"] == "nocta-dock-preview")?.clone();
+        let n = |k: &str| l[k].as_i64().unwrap();
+        (n("width") > 0).then(|| (n("x"), n("y"), n("width"), n("height")))
+    };
+    let go = |s: &Setup, x: i64, y: i64| s.ipc(json!({"cmd": "pointer", "x": x, "y": y}));
+    let click = |s: &Setup| {
+        s.ipc(json!({"cmd": "pointer", "button": "press"}));
+        s.ipc(json!({"cmd": "pointer", "button": "release"}));
+    };
+    // Laufende App steht ganz rechts im Dock
+    s.wait("App im Dock", |s| s.docks()[0].3 > 150);
+    let (_, x, y, w, h) = s.docks()[0].clone();
+    let tile = (x + w - 30, y + h / 2);
+    go(&s, tile.0, tile.1);
+    s.wait("Vorschau über dem Dock", |s| preview(s).is_some_and(|p| p.1 + p.3 <= y));
+    let (px, py, pw, ph) = preview(&s).unwrap();
+    // Links Rot (minimiert), rechts Blau: die Mitte jeder Hälfte zeigt das Fenster selbst
+    let shot = s.runtime.join("shot.png");
+    let color = |s: &Setup, x: i64, y: i64| {
+        s.ipc(json!({"cmd": "screenshot", "path": shot.to_str().unwrap()}));
+        let p = tiny_skia::Pixmap::load_png(&shot).unwrap().pixel(x as u32, y as u32).unwrap();
+        (p.red(), p.green(), p.blue())
+    };
+    let (left, right, mid) = (px + pw / 4, px + pw * 3 / 4, py + ph / 2 + 10);
+    s.wait("Bild des minimierten Fensters", |s| matches!(color(s, left, mid), (190..=215, 0..=15, 0..=15)));
+    s.wait("Bild des offenen Fensters", |s| matches!(color(s, right, mid), (0..=15, 0..=15, 190..=215)));
+
+    // Hinüber zur Vorschau, dort stehen bleiben: Sie bleibt offen
+    go(&s, tile.0, y - 4);
+    go(&s, left, mid);
+    std::thread::sleep(Duration::from_millis(900));
+    assert!(preview(&s).is_some(), "bleibt unter dem Zeiger");
+    click(&s);
+    s.wait("rot zurück und vorn", |s| state(s, "rot", "focused") && !state(s, "rot", "minimized"));
+    s.wait("Vorschau nach der Wahl zu", |s| preview(s).is_none());
+
+    // Nur Blau schließen: × rechts oben in seiner Zelle
+    go(&s, tile.0, tile.1);
+    s.wait("Vorschau wieder da", |s| preview(s).is_some());
+    let (px, py, pw, _) = preview(&s).unwrap();
+    go(&s, px + pw - 8 - 8 - 8, py + 8 + 15);
+    std::thread::sleep(Duration::from_millis(200));
+    click(&s);
+    s.wait("blau zu, rot noch da", |s| id(s, "blau").is_none() && id(s, "rot").is_some());
+    s.wait("nur noch ein Fenster in der Vorschau", |s| preview(s).is_some_and(|p| p.2 < pw * 2 / 3));
+    // Zeiger weg: Vorschau zu
+    go(&s, 20, 200);
+    s.wait("Vorschau zu", |s| preview(s).is_none());
+
+    // Auch ein minimiertes Fenster lässt sich schließen
+    s.ipc(json!({"cmd": "activate_app", "app_id": "probe"}));
+    s.wait("minimiert", |s| state(s, "rot", "minimized"));
+    assert_eq!(s.ipc(json!({"cmd": "close_window", "id": red}))["ok"], true);
+    s.wait("minimiertes geschlossen", |s| s.windows().is_empty());
 }

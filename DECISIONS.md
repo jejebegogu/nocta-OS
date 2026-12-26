@@ -2185,6 +2185,16 @@ Fehlerbericht enthält das WLAN (Karte, Zustand, Protokoll) ohne Netznamen, Adre
 **Folgen:** Den Namen des verbundenen Netzes kennt NetworkManager ohne Suche. Ob damit am Gerät jeder Aussetzer weg ist, ist offen
 (KI-NET-002).
 
+## D-184 · 2026-12-26 · angenommen · Fenstervorschau am Dock: Rahmen vom Dock, Bilder vom Compositor
+**Kontext:** Steht der Zeiger auf einer laufenden App, sollen ihre Fenster zu sehen sein. Das Dock ist ein eigener Prozess
+und kennt keine Fensterinhalte.
+**Entscheidung:** Das Dock zeichnet Kachel, Titel und × in eine eigene Fläche und behandelt den Zeiger. Per IPC
+`dock_preview` meldet es, welches Fenster in welches Feld gehört; der Compositor legt die Live-Bilder darüber. Fenster haben
+dafür eine Kennung (`id` in `windows`), `activate_window` und `close_window` nehmen sie an.
+**Alternativen:** Bilder über ext-image-copy-capture ins Dock holen (verworfen: jedes Bild würde kopiert, und das Dock sähe
+alle Fensterinhalte); alles im Compositor zeichnen wie Alt+Tab (verworfen: Lage und Verstecken des Docks kennt nur das Dock).
+**Folgen:** Runde Ecken haben die kleinen Bilder nicht. Bei Fingerbedienung gibt es keine Vorschau, ein Tipp öffnet die App.
+
 ## D-183 · 2026-12-26 · angenommen · Nocta hält das WLAN verbunden, „bestes“ über Vorränge
 **Kontext:** Der Nutzer will, dass sich das WLAN von selbst wieder verbindet, wahlweise mit dem zuletzt benutzten oder dem besten
 Netz, je Netz abschaltbar. NetworkManager gibt nach vier Fehlversuchen für Minuten auf, nach einer abgelehnten Anmeldung ganz.

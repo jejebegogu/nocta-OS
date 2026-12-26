@@ -66,6 +66,8 @@ pub fn visual_rect(window: &Window, loc: Point<i32, Logical>) -> Rectangle<f64, 
 
 /// Pro-Fenster-Daten von Nocta.
 pub struct WindowData {
+    /// Kennung für die Shell (IPC), je Sitzung einmalig
+    pub id: u64,
     /// Wayland-Fenster zeichnet seine Titelleiste selbst (xdg-decoration „clientseitig“,
     /// z. B. Electron-Apps ohne Systemrahmen): kein Nocta-Rahmen, nur Schatten und runde Ecken
     pub csd: Cell<bool>,
@@ -121,9 +123,12 @@ pub struct WindowData {
     pub video: crate::video_area::VideoArea,
 }
 
+static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 impl WindowData {
     pub fn get(window: &Window) -> &WindowData {
         window.user_data().insert_if_missing(|| WindowData {
+            id: NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             csd: Cell::new(false),
             windows_program: Cell::new(false),
             placed: Cell::new(false),

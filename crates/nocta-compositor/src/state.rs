@@ -63,6 +63,8 @@ pub struct Nocta {
     pub start_wait: u64,
     /// Laufender Alt+Tab-Wechsel (switcher.rs)
     pub switcher: Option<crate::switcher::Switcher>,
+    /// Fenstervorschau am Dock (dock_preview.rs)
+    pub dock_preview: Option<crate::dock_preview::DockPreview>,
     /// Bild-in-Bild (pip.rs)
     pub pip: Option<crate::pip::Pip>,
     /// Maustaste, deren Loslassen nach einem Klick in den Umschalter verschluckt wird
@@ -256,6 +258,7 @@ impl Nocta {
             start_keys: None,
             start_wait: 0,
             switcher: None,
+            dock_preview: None,
             switch_swallow_release: None,
             pip: None,
             switch_release: false,
@@ -572,6 +575,15 @@ impl Nocta {
     /// Fenster schließen lassen: Erst nimmt das nächste Bild ein Standbild für die
     /// Schließen-Animation auf (render.rs), dann geht `close` an den Client.
     pub fn request_close(&mut self, window: &Window) {
+        // Minimiert: Es kommt kein Bild mehr von ihm, also gleich bitten
+        if self.minimized.iter().any(|(w, _)| w == window) {
+            if let Some(t) = window.toplevel() {
+                t.send_close();
+            } else if let Some(x) = window.x11_surface() {
+                let _ = x.close();
+            }
+            return;
+        }
         crate::decorations::WindowData::get(window).close_pending.set(true);
         self.needs_redraw = true;
     }
