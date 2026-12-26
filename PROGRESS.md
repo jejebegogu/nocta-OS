@@ -41,6 +41,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   `screenshot_waits_with_rotation_and_hides_the_keyboard_button`, `screenshot_button_only_when_folded`. Auf dem Framework
   Laptop 12 noch ungesehen.
 
+### 2026-12-26 · Feststelltaste leuchtet
+- Nocta sagte der Tastatur nie, welche Lämpchen an sein sollen. Jetzt folgen Feststell-, Num- und Rollen-Licht den Tasten,
+  auch an später angesteckten Tastaturen.
+- Nachweis: `keyboard_layout_follows_file` prüft den Zustand im Compositor. Auf echter Tastatur noch ungesehen (KI-INPUT-009).
+
 ### 2026-12-26 · Direct2D, Textsatz, Direct3D 10 und WIC in der Windows-Schicht (D-172, D-173)
 - Windows-Programme malen jetzt mit Direct2D und Direct3D 10 (vom Prozessor) und lesen Bilder über WIC. Dazu Musterpinsel,
   Adressen zerlegen (WinHTTP, WinINet) und Klassen in Strömen. DirectWrite setzt Text: Umbruch, Kürzung, Schreibrichtung.

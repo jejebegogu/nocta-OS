@@ -168,6 +168,8 @@ pub struct Nocta {
     pub tablet: crate::tablet::TabletState,
     /// Laptopdeckel zu, laut Schalter (lid.rs)
     pub lid_closed: bool,
+    /// Lämpchen der Tastatur (leds.rs)
+    pub leds: crate::leds::Leds,
     /// Scrollrichtung am Touchpad (touchpad.rs)
     pub touchpad: crate::touchpad::TouchpadState,
     /// Laufende Touchpad-Geste (gestures.rs)
@@ -316,6 +318,7 @@ impl Nocta {
             pen: Default::default(),
             tablet: crate::tablet::TabletState::new(),
             lid_closed: false,
+            leds: Default::default(),
             touchpad: crate::touchpad::TouchpadState::new(),
             gestures: Default::default(),
             pointer_gestures_state,

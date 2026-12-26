@@ -14,6 +14,7 @@
 //! `{"cmd":"freeze","area":true,"pid":123}` (Standbild fürs Bildschirmfoto, freeze.rs),
 //! `{"cmd":"touchpad"}` (Scrollrichtung und -tempo lesen; mit `"natural_scroll"`, `"speed"`,
 //! `"gestures"`, `"tap"`: setzen),
+//! `{"cmd":"leds"}` (Lämpchen der Tastatur lesen),
 //! `{"cmd":"wallpaper"}` (Hintergrundbild neu lesen),
 //! `{"cmd":"freeze_windows"}` (Fenster darauf, oberstes zuerst),
 //! `{"cmd":"stats"}` (Zähler, z. B. Glas-Aufnahmen), `{"cmd":"quit"}`.
@@ -70,6 +71,11 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             Some(l) => json!({"ok": true, "layout": l.layout, "variant": l.variant, "model": l.model, "options": l.options}),
             None => json!({"ok": true, "layout": null}),
         },
+        Some("leds") => {
+            let l = state.leds.current;
+            let on = |v: Option<bool>| v.unwrap_or(false);
+            json!({"ok": true, "caps": on(l.caps), "num": on(l.num), "scroll": on(l.scroll)})
+        }
         Some("pointer_fx") => {
             // Ohne Felder: lesen; mit "shake"/"ripple" (bool): setzen und speichern
             let mut c = state.pointer_fx.config.clone();

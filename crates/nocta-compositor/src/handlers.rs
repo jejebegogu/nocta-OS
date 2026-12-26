@@ -726,6 +726,10 @@ impl SeatHandler for Nocta {
         &mut self.seat_state
     }
 
+    fn led_state_changed(&mut self, _seat: &Seat<Self>, leds: smithay::input::keyboard::LedState) {
+        self.set_leds(leds);
+    }
+
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: smithay::input::pointer::CursorImageStatus) {
         self.cursor_status = image;
         self.needs_redraw = true;
