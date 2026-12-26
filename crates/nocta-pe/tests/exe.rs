@@ -2196,7 +2196,7 @@ fn gdiplus_shapes() {
 /// AES-Schlüssel der CryptoAPI und der leere Lizenzdienst
 #[test]
 fn keys_and_licenses() {
-    let Some(exe) = build("schluessel", "schluessel", &["-ladvapi32"]) else { return };
+    let Some(exe) = build("schluessel", "schluessel", &["-ladvapi32", "-lcrypt32", "-lwintrust"]) else { return };
     let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
     assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
     let want = "erzeugt 1 rc4 0 0x80090008
@@ -2208,6 +2208,7 @@ halber block 0 0x80090004
 nist 7649abac8119b246cee98e9b12e9197d
 abgeleitet 1 gleich 1
 weg 1 0 0x6
+module 1 0 C:\\pruefer.dll 0 Ablegen ab 1 0 0x2 pruefweg 1 0 weg.dll 0 Urteil ab 1 2 -
 dokument 0xc004f011 falsch 0xc004f01f ablegen 0x0 finden 0x0 gleich 1 lesen 0x0 1 status 0xc004f015 weg 0x0 0xc004f011
 slc.dll 0x0 1 status 0xc004f015 0 1 recht 0xc004f015 liste 0xc004f012 zu 0x0
 sppc.dll 0x0 1 status 0xc004f015 0 1 recht 0xc004f015 liste 0xc004f012 zu 0x0

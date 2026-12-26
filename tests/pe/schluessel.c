@@ -2,6 +2,9 @@
 // Lizenzdienst, der in Nocta nie eine Lizenz kennt.
 #include <windows.h>
 #include <wincrypt.h>
+#include <mssip.h>
+#include <wintrust.h>
+#include <softpub.h>
 #include <stdio.h>
 
 static void hex(const char *what, const BYTE *b, DWORD n) {
@@ -133,8 +136,38 @@ static void dokument(void) {
     printf(" 0x%lx\n", drop(h, &a));
 }
 
+static void wert(const WCHAR *key, const WCHAR *name) {
+    WCHAR v[64] = L"-";
+    DWORD n = sizeof v;
+    LSTATUS e = RegGetValueW(HKEY_LOCAL_MACHINE, key, name, RRF_RT_REG_SZ, NULL, v, &n);
+    printf(" %ld %ls", e, e ? L"-" : v);
+}
+/* Eigene Prüfmodule an- und abmelden */
+static void module(void) {
+    static const WCHAR sip[] = L"SOFTWARE\\Microsoft\\Cryptography\\OID\\EncodingType 0\\CryptSIPDllPutSignedDataMsg\\{00000001-0002-0003-0400-000000000000}";
+    static const WCHAR step[] = L"SOFTWARE\\Microsoft\\Cryptography\\Providers\\Trust\\FinalPolicy\\{00000001-0002-0003-0400-000000000000}";
+    GUID id = {1, 2, 3, {4}};
+    SIP_ADD_NEWPROVIDER neu = {sizeof neu, &id, (WCHAR *)L"C:\\pruefer.dll", NULL, NULL, NULL, (WCHAR *)L"Ablegen"};
+    CRYPT_REGISTER_ACTIONID weg = {sizeof weg};
+    weg.sFinalPolicyProvider.cbStruct = sizeof weg.sFinalPolicyProvider;
+    weg.sFinalPolicyProvider.pwszDLLName = (WCHAR *)L"weg.dll";
+    weg.sFinalPolicyProvider.pwszFunctionName = (WCHAR *)L"Urteil";
+    printf("module %d", CryptSIPAddProvider(&neu));
+    wert(sip, L"Dll");
+    wert(sip, L"FuncName");
+    printf(" ab %d", CryptSIPRemoveProvider(&id));
+    fehler(" %d 0x%lx", CryptSIPRemoveProvider(&id));
+    printf(" pruefweg %d", WintrustAddActionID(&id, 0, &weg));
+    wert(step, L"$DLL");
+    wert(step, L"$Function");
+    printf(" ab %d", WintrustRemoveActionID(&id));
+    wert(step, L"$DLL");
+    printf("\n");
+}
+
 int main(void) {
     aes();
+    module();
     dokument();
     lizenz(L"slc.dll");
     lizenz(L"sppc.dll");

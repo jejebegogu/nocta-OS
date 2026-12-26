@@ -12,7 +12,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-022** · Signaturen und Neustart (seit 2026-12-19): WinVerifyTrust prüft seit 2026-12-24
   Programmdateien (D-077) und Installationspakete (D-078). Es fehlen Kataloge, CAB und Skripte (TRUST_E_SUBJECT_FORM_UNKNOWN)
   sowie Microsofts ältere Wurzeln (2010, 2011), mit denen es eigene Programme unterschreibt. SHA-1 allein gilt nicht. WTHelper* nennt nur den
-  Unterzeichner, keine Gegenzeichner. RegisterApplicationRestart meldet E_NOTIMPL, AssocQueryString
+  Unterzeichner, keine Gegenzeichner. Eigene Prüfmodule (CryptSIPAddProvider, WintrustAddActionID) werden
+  eingetragen, aber nicht aufgerufen. RegisterApplicationRestart meldet E_NOTIMPL, AssocQueryString
   HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION).
 - **KI-PE-023** · Ziehen und Ablegen (seit 2026-12-19): RegisterDragDrop/RevokeDragDrop
   registrieren Ziele echt (mit Referenzzählung), aber Ablegen aus anderen Wayland-Programmen wird

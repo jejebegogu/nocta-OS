@@ -1008,7 +1008,9 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   CryptImportKey, CryptExportKey, CryptDuplicateKey, CryptDestroyKey, CryptSetKeyParam, CryptGetKeyParam, CryptEncrypt und
   CryptDecrypt für AES-128/192/256 in CBC und ECB (KI-PE-037). **slc, sppc:** SLOpen, SLClose und die übrigen Funktionen des
   Lizenzdienstes. Er kennt nie eine gültige Lizenz und sagt das auch, Produktschlüssel und Aktivieren lehnt er ab.
-  SLInstallLicense, SLGetLicenseFileId, SLGetLicense und SLUninstallLicense legen Lizenzdokumente nur ab (KI-PE-082).
+  **crypt32, wintrust:** CryptSIPAddProvider, CryptSIPRemoveProvider, WintrustAddActionID, WintrustRemoveActionID tragen
+  Prüfmodule in die Registry ein; Nocta ruft sie nicht auf (KI-PE-022). **slc:** SLInstallLicense, SLGetLicenseFileId,
+  SLGetLicense und SLUninstallLicense legen Lizenzdokumente nur ab (KI-PE-082).
 - **Entfernte Aufrufe und Dateiströme (2026-12-26, Tests `remote_calls` und `client_parts` 64/32 Bit):**
   **rpcrt4 (D-177, KI-PE-085):** NdrClientCall2, NdrServerCall2, RpcBindingCopy, RpcBindingFree, RpcBindingFromStringBindingW,
   RpcBindingInqAuthClientW, RpcBindingSetAuthInfoW, RpcBindingSetAuthInfoExW, RpcBindingToStringBindingW,
