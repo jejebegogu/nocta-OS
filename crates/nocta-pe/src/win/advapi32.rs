@@ -147,6 +147,16 @@ fn hardware(s: &mut Store) {
     }
 }
 
+/// Anmeldung der Tinten-Klassen: Office sieht hier nach, bevor es sie anlegt
+fn ink_classes(s: &mut Store) {
+    for (id, name) in super::ink::CLASSES {
+        let text = |v: &str| (String::new(), REG_SZ, utf16(v));
+        let clsid = super::ole32::guid_string(id.as_ptr());
+        ensure(s, &format!("Software\\Classes\\CLSID\\{clsid}")).values.insert(String::new(), text(name));
+        ensure(s, &format!("Software\\Classes\\msinkaut.{name}\\CLSID")).values.insert(String::new(), text(&clsid));
+    }
+}
+
 /// Schlüssel samt Eltern anlegen
 fn ensure<'a>(s: &'a mut Store, path: &str) -> &'a mut Key {
     let path = norm(path);
@@ -193,7 +203,10 @@ fn load(h: Hive) -> Store {
         }
     }
     match h {
-        Hive::Machine => hardware(&mut s),
+        Hive::Machine => {
+            hardware(&mut s);
+            ink_classes(&mut s);
+        }
         Hive::User => {}
         // Taucht beim Aufzählen auf; Zugriffe darauf leitet `locate` nach HKEY_CURRENT_USER um
         Hive::Users => {

@@ -1051,3 +1051,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - TaskDialog und TaskDialogIndirect sind selbst gebaut, Texte auf Deutsch und Englisch. Nachweis: Test `task_dialogs` in 64
   und 32 Bit, Unit-Tests in taskdlg.rs. In OneNote selbst noch nicht gesehen: Nach mehreren Abstürzen beendet es sich
   beim Start, ohne ein Fragefenster anzufordern (KI-PE-075).
+
+### Tinte und Objektkennungen (2026-12-26)
+- InkDisp mit Strichen, Sammlungen, Stifteigenschaften, Treffertests und Verformungen, dazu CreateItemMoniker und VarR4FromStr.
+  Nachweis: Tests `ink` und `office_parts` in 64 und 32 Bit, Unit-Tests in ink/model.rs. OneNote zeigt damit in der
+  Wegwerf-Umgebung sein Hauptfenster ohne nachgeholfene Registry-Einträge und ohne Testhilfen (KI-PE-075). Speichern und
+  Laden von Tinte fehlen (KI-PE-081).

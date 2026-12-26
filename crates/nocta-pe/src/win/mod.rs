@@ -42,6 +42,7 @@ mod dbghelp;
 pub mod desktop;
 mod devices;
 mod dirwatch;
+mod dispatch;
 mod display;
 mod dpapi;
 mod dropfiles;
@@ -60,6 +61,7 @@ pub mod hashes;
 pub mod heap;
 mod hstring;
 pub mod icons;
+mod ink;
 mod iphlpapi;
 mod jobs;
 pub mod kernel32;
@@ -71,6 +73,7 @@ mod memstream;
 mod mf;
 mod mmdevapi;
 mod modhead;
+mod moniker;
 pub(crate) mod msi;
 mod msisign;
 mod msixsign;
@@ -238,6 +241,7 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         ("oleaut32", 25) => Some("SafeArrayGetElement"),
         ("oleaut32", 26) => Some("SafeArrayPutElement"),
         ("oleaut32", 27) => Some("SafeArrayCopy"),
+        ("oleaut32", 74) => Some("VarR4FromStr"),
         ("oleaut32", 77) => Some("SafeArrayGetVartype"),
         ("oleaut32", 148) => Some("SafeArrayPtrOfIndex"),
         ("oleaut32", 314) => Some("VarBstrCmp"),
@@ -368,6 +372,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(winrt::exports());
             t.extend(comrest::exports());
             t.extend(absent::ole_exports());
+            t.extend(moniker::exports());
             t.extend(rot::exports());
             Some(t)
         }
