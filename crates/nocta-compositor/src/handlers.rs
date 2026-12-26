@@ -727,7 +727,7 @@ impl SeatHandler for Nocta {
     }
 
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: smithay::input::pointer::CursorImageStatus) {
-        self.pen.hidden = matches!(image, smithay::input::pointer::CursorImageStatus::Hidden);
+        self.cursor_status = image;
         self.needs_redraw = true;
     }
 
@@ -817,7 +817,7 @@ impl smithay::wayland::tablet_manager::TabletSeatHandler for Nocta {
         _tool: &smithay::backend::input::TabletToolDescriptor,
         image: smithay::input::pointer::CursorImageStatus,
     ) {
-        self.cursor_status = image;
+        self.pen.hidden = matches!(image, smithay::input::pointer::CursorImageStatus::Hidden);
         self.needs_redraw = true;
     }
 }
