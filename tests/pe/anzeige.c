@@ -2,7 +2,7 @@
 #include <windows.h>
 #include <stdio.h>
 
-static int bilder;
+static int bilder, gemeldet;
 
 static void taste(const char *was, UINT vk, UINT scan) {
     BYTE st[256] = {0};
@@ -20,8 +20,9 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         BOOL ungueltig = GetUpdateRect(h, &r, FALSE);
         DefWindowProcW(h, m, wp, lp);
         /* wie winit: das nächste Bild erst nach DefWindowProc bestellen, ohne ungültigen Bereich */
-        if (++bilder < 5) RedrawWindow(h, NULL, 0, RDW_INTERNALPAINT);
-        else if (bilder == 5) { printf("bilder 5, zuletzt ungueltig %d\n", ungueltig); fflush(stdout); }
+        /* Meldet der Compositor gerade noch etwas (Fokus), ist auch das fünfte ungültig: dann zählt das nächste */
+        if (++bilder < 5 || (ungueltig && !gemeldet)) RedrawWindow(h, NULL, 0, RDW_INTERNALPAINT);
+        else if (!gemeldet) { gemeldet = 1; printf("bilder 5, zuletzt ungueltig %d\n", ungueltig); fflush(stdout); }
         return 0;
     }
     case WM_KEYDOWN:

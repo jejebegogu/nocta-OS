@@ -1877,6 +1877,18 @@ und den letzten Fehlschlag der Bereitschaft.
 **Alternativen:** Bereitschaft selbst auslösen (verworfen: zwei Stellen entscheiden, „Nichts tun“ würde übergangen).
 **Folgen:** KI-POWER-001.
 
+## D-163 · 2026-12-25 · angenommen · Bild-in-Bild beim Minimieren zeigt nur das Video
+**Kontext:** Rückmeldung mit Foto: Minimiert man YouTube, schwebt das ganze Browserfenster samt Leiste und Vorschlägen
+(D-056), das Video darin ist winzig.
+**Entscheidung:** Programme melden mit jedem Bild, welche Fläche sich geändert hat (Wayland-Damage). Läuft ein Video, ist
+das meist genau seine Fläche. `video_area.rs` zählt je Fenster mit, die häufigste Fläche gilt als Video und füllt das
+schwebende Bild. Fast ganzes Fenster geändert (Scrollen, neue Seite): Zählung beginnt neu. Wandert das Video in der
+Seite, zieht der Ausschnitt nach. Ohne eindeutige Fläche bleibt es beim ganzen Fenster (z. B. mpv, dort ist das
+richtig). Die Ecken sind jetzt auch im Bild rund (GPU).
+**Alternativen:** Umbra beim Minimieren selbst auf Chromiums Bild-in-Bild umschalten (verworfen: Chromium verlangt dafür
+einen Klick oder ein Kürzel des Nutzers, Videos aus eingebetteten Seiten blieben außen vor, Firefox auch).
+**Folgen:** KI-COMP-015.
+
 ## D-160 · 2026-12-25 · angenommen · Nocta auf Deutsch und Englisch
 **Kontext:** Der Nutzer will das ganze System auf Englisch. Die Spracheinstellung setzte nur `LANG` für fremde Programme,
 Noctas eigene Texte standen fest auf Deutsch im Quelltext.
