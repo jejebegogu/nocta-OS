@@ -1148,7 +1148,9 @@ Treiber voraussetzen, gelten als nicht unterstützt.
     midiOutPrepareHeader, midiOutUnprepareHeader, mixerOpen, mixerClose, mixerGetID, mixerGetDevCapsA,
     mixerGetLineInfoA, mixerGetLineControlsA, mixerGetControlDetailsA, mixerSetControlDetails.
   - **winspool.drv:** EnumPrintersW, OpenPrinterW, GetDefaultPrinterW, ClosePrinter, GetPrinterW,
-    GetPrinterDriverW, DeviceCapabilitiesW, DocumentPropertiesW.
+    GetPrinterDriverW, DeviceCapabilitiesW, DocumentPropertiesW. Einrichten lehnen ab: UploadPrinterDriverPackageW,
+    InstallPrinterDriverFromPackageW, AddPrinterW, DeletePrinter, DeletePrinterDriverExW,
+    XcvDataW.
 - **Melden einen Fehler, weil der Teil fehlt (KI-PE-022, KI-PE-053, KI-PE-057, KI-PE-067, KI-PE-072):**
   - **advapi32:** RegCreateKeyTransactedW, RegOpenKeyTransactedW. **comdlg32:** ChooseColorW.
     **ole32:** CoCreateFreeThreadedMarshaler.

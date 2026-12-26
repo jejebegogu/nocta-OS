@@ -16,6 +16,7 @@ const ERROR_FILE_NOT_FOUND: u32 = 2;
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_NOT_SUPPORTED: u32 = 50;
 const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_UNKNOWN_PRINTER_DRIVER: u32 = 1797;
 const ERROR_INVALID_PRINTER_NAME: u32 = 1801;
 const ERROR_EVT_CHANNEL_NOT_FOUND: u32 = 15007;
 
@@ -231,6 +232,54 @@ extern "win64" fn DocumentPropertiesW(_hwnd: usize, _h: usize, _name: usize, _ou
     fail(ERROR_INVALID_HANDLE);
     -1
 }
+// Druckertreiber für Windows kann Nocta nicht laden; Einrichten lehnt es deshalb ab
+const NO_DRIVERS: i32 = 0x8007_0032_u32 as i32; // HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)
+unsafe extern "win64" fn UploadPrinterDriverPackageW(
+    _server: usize,
+    _inf: usize,
+    _env: usize,
+    _flags: u32,
+    _hwnd: usize,
+    _dest: usize,
+    len: *mut u32,
+) -> i32 {
+    if !len.is_null() {
+        len.write_unaligned(0);
+    }
+    NO_DRIVERS
+}
+extern "win64" fn InstallPrinterDriverFromPackageW(_server: usize, _inf: usize, _name: usize, _env: usize, _flags: u32) -> i32 {
+    NO_DRIVERS
+}
+extern "win64" fn AddPrinterW(_server: usize, _level: u32, _printer: usize) -> usize {
+    fail(ERROR_NOT_SUPPORTED);
+    0
+}
+extern "win64" fn DeletePrinter(_h: usize) -> i32 {
+    fail(ERROR_INVALID_HANDLE)
+}
+/// Befehle an einen Druckeranschluss; ein Handle dafür gibt OpenPrinter nie heraus
+unsafe extern "win64" fn XcvDataW(
+    _h: usize,
+    _name: usize,
+    _in: usize,
+    _in_len: u32,
+    _out: usize,
+    _out_len: u32,
+    needed: *mut u32,
+    status: *mut u32,
+) -> i32 {
+    if !needed.is_null() {
+        needed.write_unaligned(0);
+    }
+    if !status.is_null() {
+        status.write_unaligned(ERROR_INVALID_HANDLE);
+    }
+    fail(ERROR_INVALID_HANDLE)
+}
+extern "win64" fn DeletePrinterDriverExW(_server: usize, _env: usize, _name: usize, _flags: u32, _version: u32) -> i32 {
+    fail(ERROR_UNKNOWN_PRINTER_DRIVER)
+}
 
 pub fn winspool_exports() -> super::ExportTable {
     macro_rules! t {
@@ -244,7 +293,13 @@ pub fn winspool_exports() -> super::ExportTable {
         GetPrinterW,
         GetPrinterDriverW,
         DeviceCapabilitiesW,
-        DocumentPropertiesW
+        DocumentPropertiesW,
+        UploadPrinterDriverPackageW,
+        InstallPrinterDriverFromPackageW,
+        AddPrinterW,
+        DeletePrinter,
+        DeletePrinterDriverExW,
+        XcvDataW,
     ]
 }
 
