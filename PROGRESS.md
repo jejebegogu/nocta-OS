@@ -24,6 +24,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Nachweis: `warten.sh` mit nachgestelltem GitHub in 22 Fällen (aus, beschäftigt, gescheitert, abgebrochen …). Erster Update-Bau auf dem PC grün, 26 statt 29 Minuten bei GitHub (Kompilieren 1:48 statt 6:20,
   aber Pakete laden langsamer).
 
+### 2026-12-26 · „Öffnen mit“ und „Ausführen“ im Dateimanager (D-166)
+- Rechtsklick → „Öffnen mit …“ mit Suche und „Immer damit öffnen“; „Ausführen“ für Skripte, .jar, .bat und Programme.
+- Nachweis: `fs-test` (Zuordnung, Befehlszeilen, was ausführbar ist) und `test_dnd.py oeffnen_mit_und_ausfuehren` (echtes
+  Fenster: wählen, merken, Doppelklick, Ausführen). Java-Installation und .bat aus dem Menü am echten PC noch ungeprüft.
+
 ### 2026-12-26 · Desktop-Widget „Nocta-Bau“ (D-162)
 - Zeigt, ob die Bau-VM läuft, welche Änderung sie baut, Schritt und Dauer, danach das Ergebnis. Pausieren, Weitermachen
   und der Lauf bei GitHub per Knopf. Starter in der App-Übersicht heißen jetzt auch englisch.

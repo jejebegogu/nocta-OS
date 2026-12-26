@@ -691,6 +691,11 @@ Flatpak-Apps nur per `flatpak uninstall`, Updates nur über den täglichen Timer
 Seite „Updates“), Fortschritt beim Installieren ist eine Schätzung (flatpak meldet ohne Terminal
 keine Prozente).
 
+## KI-FILES-006 · „Öffnen mit“ und „Ausführen“: erster Umfang (2026-12-26)
+Installierte Windows-Programme bekommen die Datei als `Z:\…` angehängt; ob ein Programm das annimmt, hängt von ihm ab.
+„Immer“ gilt je Dateiart, nicht je Endung, und fehlt bei Dateien, deren Art niemand erkennt. Ob eine .bat das Java
+von Linux findet, ist ungeprüft (sonst die .sh oder .jar nehmen).
+
 ## KI-FILES-004 · Laufwerke: erster Umfang (2026-12-23)
 Erkennung aus lsblk mit Testdaten wie auf dem PC des Auftraggebers geprüft (`fs-test`
 `drivesFromLsblk`), Einhängen/Lesen/Aushängen eines USB-Sticks per udisks im VM-Test (`usb=ok`).

@@ -1913,6 +1913,19 @@ bei GitHub angemeldet ist, weiß das Widget nicht.
 **Alternativen:** GitHub-API mit Token auf dem PC (verworfen: Zugangsdaten); Gast-Agent oder geteilter Ordner
 (verworfen: VM neu einrichten, weniger abgeschottet).
 
+## D-166 · 2026-12-26 · angenommen · „Öffnen mit“ und „Ausführen“ im Dateimanager
+**Kontext:** Dateien öffnete nur die Standard-App; ein anderes Programm ließ sich nicht wählen, und Skripte oder
+Java-Programme waren gar nicht zu starten.
+**Entscheidung:** Rechtsklick → „Öffnen mit …“ zeigt passende Programme zuerst, dann alle anderen, die Dateien annehmen
+(auch über nocta-run installierte Windows-Programme; sie bekommen einen Pfad auf Laufwerk Z:). „Immer damit öffnen“
+schreibt in `~/.config/mimeapps.list`. Der Doppelklick nutzt dieselbe Zuordnung statt xdg-open und fragt, wenn keine App
+passt. „Ausführen“ gibt es für Skripte, .jar, .bat/.cmd und Linux-Programme, nur im Menü: im Terminal, im Ordner der Datei
+(`/usr/lib/nocta/run-file`); fehlt Java, bietet es die Installation an. Einträge mit NoDisplay (Python, Java) stehen zur
+Wahl, werden aber nie von allein Standard, sonst liefe die Datei beim Doppelklick los.
+**Alternativen:** Beim Doppelklick fragen, ob ausgeführt werden soll (verworfen: ein Klick zu viel daneben, und fremder Code
+läuft); Java fest mitliefern (verworfen: groß, die meisten brauchen es nie).
+**Folgen:** KI-FILES-006.
+
 ## D-165 · 2026-12-25 · angenommen · Eigene Zweige vor dem Einbauen auf dem PC testen
 **Kontext:** Der PC baute nur Updates von `main` (D-149). Die Tests davor warteten weiter auf GitHubs Maschinen; der
 Nutzer will den Zeitgewinn auch dort.
