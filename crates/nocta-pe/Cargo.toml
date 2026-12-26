@@ -22,8 +22,18 @@ fontdue = "0.9"
 nocta-text = { path = "../nocta-text" }
 # DirectWrite: Namen, Maße und Zeichen der Schriftdateien (steckt schon in fontdue)
 ttf-parser = "0.25"
+# Textsatz von DirectWrite: Zeichen formen (steckt schon in cosmic-text), Schreibrichtung, Umbruch, Schriftsysteme
+rustybuzz = "0.20"
+unicode-bidi = "0.3"
+unicode-linebreak = "0.1"
+unicode-script = "0.5"
 serde_json = "1"
 png = "0.17"
+# WIC: JPEG und GIF lesen (stecken schon in resvg)
+zune-jpeg = "0.4"
+gif = "0.13"
+# Direct2D: Striche entlang von Kurven, samt Mustern (steckt schon in resvg)
+tiny-skia-path = "0.11"
 dlmalloc = "0.2"
 # bcrypt.dll: ECDSA P-256 (Inno-Setup-Signaturen), D-031
 p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }

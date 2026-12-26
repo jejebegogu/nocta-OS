@@ -191,11 +191,20 @@ unsafe extern "win64" fn StringFromIID(g: *const u8, out: *mut usize) -> i32 {
     StringFromCLSID(g, out)
 }
 
-unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, outer: usize, _ctx: u32, iid: *const u8, out: *mut usize) -> i32 {
+pub(super) unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, outer: usize, _ctx: u32, iid: *const u8, out: *mut usize) -> i32 {
     if out.is_null() {
         return E_POINTER;
     }
     crate::wow::put_ptr(out as *mut u8, 0);
+    let class;
+    let mut clsid = clsid;
+    if !clsid.is_null() {
+        class = match super::comrest::filtered((clsid as *const [u8; 16]).read_unaligned()) {
+            Ok(c) => c,
+            Err(e) => return e,
+        };
+        clsid = class.as_ptr();
+    }
     if !clsid.is_null() && std::slice::from_raw_parts(clsid, 16) == super::shelllink::CLSID_SHELLLINK {
         return super::shelllink::create(iid, out);
     }
@@ -206,6 +215,15 @@ unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, outer: usize, _ctx: 
     }
     if !clsid.is_null() && (clsid as *const [u8; 16]).read_unaligned() == super::mmdevapi::CLSID_ENUMERATOR {
         return super::mmdevapi::create(iid, out);
+    }
+    if !clsid.is_null() {
+        let class = (clsid as *const [u8; 16]).read_unaligned();
+        if super::wic::CLSIDS.contains(&class) {
+            return super::wic::create(iid, out as *mut u8);
+        }
+        if super::wic::is_decoder(&class) {
+            return super::wic::create_any_decoder(iid, out as *mut u8);
+        }
     }
     // Vom Programm selbst angemeldete Klasse: IClassFactory (Platz 3: CreateInstance)
     if !clsid.is_null() {
@@ -219,7 +237,7 @@ unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, outer: usize, _ctx: 
     let mut told = TOLD.lock().unwrap();
     if !told.contains(&name) {
         eprintln!(
-            "nocta-pe: COM-Klasse {name} ist nicht verfügbar (bisher ShellLink, FileOpenDialog, FileSaveDialog, MMDeviceEnumerator)."
+            "nocta-pe: COM-Klasse {name} ist nicht verfügbar (bisher ShellLink, FileOpenDialog, FileSaveDialog, MMDeviceEnumerator, WICImagingFactory)."
         );
         told.push(name);
     }

@@ -144,6 +144,41 @@ unsafe extern "win64" fn CoInternetCreateSecurityManager(_provider: usize, out: 
     E_NOTIMPL
 }
 
+// ---- Verbunddokumente und Monikernamen (KI-PE-073) ---------------------------------------------------------
+
+unsafe extern "win64" fn OleLoad(_storage: usize, _iid: usize, _site: usize, out: *mut u8) -> i32 {
+    null_out(out);
+    E_NOTIMPL
+}
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn OleCreateLinkEx(
+    _source: usize,
+    _iid: usize,
+    _flags: u32,
+    _render: u32,
+    _n: u32,
+    _advise: usize,
+    _formats: usize,
+    _sink: usize,
+    _connection: usize,
+    _site: usize,
+    _storage: usize,
+    out: *mut u8,
+) -> i32 {
+    null_out(out);
+    E_NOTIMPL
+}
+unsafe extern "win64" fn MkParseDisplayName(_context: usize, _name: *const u16, eaten: *mut u32, out: *mut u8) -> i32 {
+    if !eaten.is_null() {
+        eaten.write_unaligned(0);
+    }
+    null_out(out);
+    E_NOTIMPL
+}
+unsafe extern "win64" fn MkParseDisplayNameEx(context: usize, name: *const u16, eaten: *mut u32, out: *mut u8) -> i32 {
+    MkParseDisplayName(context, name, eaten, out)
+}
+
 // ---- Leistungszähler -----------------------------------------------------------------------------------
 
 unsafe extern "win64" fn PdhOpenQueryW(_source: usize, _user: usize, out: *mut u8) -> u32 {
@@ -270,7 +305,10 @@ pub fn oleacc_exports() -> super::ExportTable {
     t![CreateStdAccessibleObject, AccessibleObjectFromWindow, AccessibleChildren, WindowFromAccessibleObject, LresultFromObject]
 }
 pub fn urlmon_exports() -> super::ExportTable {
-    t![CoInternetCreateSecurityManager]
+    t![CoInternetCreateSecurityManager, MkParseDisplayNameEx]
+}
+pub fn ole_exports() -> super::ExportTable {
+    t![OleLoad, OleCreateLinkEx, MkParseDisplayName]
 }
 pub fn pdh_exports() -> super::ExportTable {
     t![

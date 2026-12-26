@@ -2045,3 +2045,22 @@ noch keine gibt.
 **Alternativen:** `rtprio` für alle erhöhen (verworfen: jedes Programm könnte das System blockieren); Azahar über Xwayland
 (verworfen: Umweg auch für Vulkan); `QT_OPENGL_NO_SANITY_CHECK=1` (verworfen: schaltet Qts Schutz vor Hängern auf NVIDIA ab).
 **Folgen:** KI-AUDIO-003.
+
+## D-172 · 2026-12-26 · angenommen · Direct2D und Direct3D 10 malt zuerst der Prozessor
+**Kontext:** OneNote und andere Office-Programme malen ihre Oberfläche mit Direct2D auf einem Direct3D-10.1-Gerät. Finden
+sie keine Grafikkarte, verlangen sie von selbst das Software-Gerät von Windows (WARP).
+**Entscheidung:** Nocta-pe meldet ehrlich keine Grafikkarte und stellt genau dieses Software-Gerät selbst: eigener
+Shader-Ausführer, eigener Dreiecksmaler, eigenes Direct2D mit Kantenglättung nach Flächendeckung. Striche rechnet
+`tiny-skia-path`, JPEG und GIF lesen `zune-jpeg` und `gif`. Grundlage sind Microsofts Dokumentation und Metadaten.
+**Alternativen:** Gleich über Vulkan malen (später: braucht dieselbe Schnittstelle, ist ohne Grafikkarte nicht prüfbar);
+Direct2D auf GDI+ aufsetzen (verworfen: keine Ebenen, keine Verläufe, falsche Kanten); Wine oder DXVK (ausgeschlossen).
+**Folgen:** Reicht für Oberflächen, nicht für Spiele. KI-PE-077, KI-PE-078.
+
+## D-173 · 2026-12-26 · angenommen · Textsatz von DirectWrite mit rustybuzz und eigenem Umbruch
+**Kontext:** Oberflächen auf Direct2D überlassen DirectWrite den ganzen Satz: Umbruch, Ausrichtung, Kürzung, Treffer.
+**Entscheidung:** Zeichen formt `rustybuzz` (steckt schon in Noctas eigener Textausgabe), Schreibrichtung und
+Umbruchstellen kommen aus `unicode-bidi` und `unicode-linebreak`, Zeilenbau, Ausrichtung, Kürzung und Trefferprüfung sind
+eigener Code nach Microsofts Dokumentation. Direct2D malt über denselben Weg wie ein Programm: einen IDWriteTextRenderer.
+**Alternativen:** `cosmic-text` (verworfen: kennt weder eingebettete Objekte noch die Einheiten und Maße, die
+DirectWrite herausgibt); GDI-Textausgabe (verworfen: ganze Bildpunkte, kein Formen).
+**Folgen:** KI-PE-054.

@@ -52,6 +52,7 @@ mod updown;
 pub use subclass::exports as subclass_exports;
 mod treeview;
 mod wndmisc;
+pub(crate) use wndmisc::IsIconic;
 mod wow32;
 pub(crate) use wow32::override32;
 

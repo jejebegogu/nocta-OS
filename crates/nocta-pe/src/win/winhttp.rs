@@ -7,10 +7,12 @@
 //! `no_proxy`, auch groß geschrieben). Abrufe über WinHTTP selbst und Proxy-Skripte (PAC/WPAD)
 //! gibt es noch nicht (KI-PE-059).
 
+use super::wininet::WinHttpCrackUrl;
 use crate::{teb, wow};
 
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_INVALID_HANDLE: u32 = 6;
+const ERROR_WINHTTP_INVALID_OPTION: u32 = 12009;
 const ERROR_WINHTTP_AUTODETECTION_FAILED: u32 = 12180;
 const WINHTTP_ACCESS_TYPE_NO_PROXY: u32 = 1;
 const WINHTTP_ACCESS_TYPE_NAMED_PROXY: u32 = 3;
@@ -139,6 +141,13 @@ extern "win64" fn WinHttpCloseHandle(session: usize) -> i32 {
 extern "win64" fn WinHttpSetTimeouts(session: usize, _resolve: i32, _connect: i32, _send: i32, _receive: i32) -> i32 {
     check(session)
 }
+/// Einstellungen betreffen nur Abrufe. Keine davon hat eine Wirkung, also meldet der Aufruf das auch.
+extern "win64" fn WinHttpSetOption(session: usize, _option: u32, _value: usize, _n: u32) -> i32 {
+    if check(session) != 0 {
+        teb::set_last_error(ERROR_WINHTTP_INVALID_OPTION);
+    }
+    0
+}
 /// Proxy-Skripte werden weder gesucht noch ausgeführt; Programme verbinden sich dann direkt.
 extern "win64" fn WinHttpGetProxyForUrl(session: usize, _url: usize, _options: usize, _info: usize) -> i32 {
     if check(session) != 0 {
@@ -155,6 +164,8 @@ pub fn exports() -> super::ExportTable {
         WinHttpGetIEProxyConfigForCurrentUser,
         WinHttpGetDefaultProxyConfiguration,
         WinHttpOpen,
+        WinHttpCrackUrl,
+        WinHttpSetOption,
         WinHttpCloseHandle,
         WinHttpSetTimeouts,
         WinHttpGetProxyForUrl,

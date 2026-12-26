@@ -360,7 +360,7 @@ extern "win64" fn IsChild(parent: usize, hwnd: usize) -> i32 {
         false
     }) as i32
 }
-extern "win64" fn IsIconic(hwnd: usize) -> i32 {
+pub(crate) extern "win64" fn IsIconic(hwnd: usize) -> i32 {
     ui(|u| u.wnds.get(&hwnd).is_some_and(|w| w.style & WS_MINIMIZE != 0)) as i32
 }
 extern "win64" fn IsZoomed(hwnd: usize) -> i32 {

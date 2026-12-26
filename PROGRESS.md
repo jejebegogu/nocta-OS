@@ -19,6 +19,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-26 · Direct2D, Textsatz, Direct3D 10 und WIC in der Windows-Schicht (D-172, D-173)
+- Windows-Programme malen jetzt mit Direct2D und Direct3D 10 (vom Prozessor) und lesen Bilder über WIC. Dazu Musterpinsel,
+  Adressen zerlegen (WinHTTP, WinINet) und Klassen in Strömen. DirectWrite setzt Text: Umbruch, Kürzung, Schreibrichtung.
+- OneNote öffnet damit in der Testumgebung sein erstes Fenster, ein Meldungsfenster, noch ohne sichtbaren Inhalt. Offen: KI-PE-054, KI-PE-075, KI-PE-077,
+  KI-PE-078.
+- Nachweis: Tests `software_graphics`, `text_layout` und `office_start` in 64 und 32 Bit. Auf dem echten PC noch ungesehen.
+
 ### 2026-12-26 · Dateien auf dem Desktop (D-169)
 - Symbole aus dem Ordner „Schreibtisch“: auswählen (Rahmen, Strg, Umschalt, Pfeiltasten), umsetzen, in Ordner und
   Fenster ziehen, umbenennen, kopieren, ausschneiden, einfügen, Papierkorb, neuer Ordner, ausblenden.

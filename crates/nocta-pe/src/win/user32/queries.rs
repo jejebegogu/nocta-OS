@@ -297,6 +297,10 @@ extern "win64" fn SetProcessWindowStation(_h: usize) -> i32 {
 extern "win64" fn SetWinEventHook(_min: u32, _max: u32, _module: usize, _f: usize, _pid: u32, _tid: u32, _flags: u32) -> usize {
     fail(ERROR_NOT_SUPPORTED) as usize
 }
+/// Es gibt keine Haken für Ereignisse (SetWinEventHook scheitert), also hört auch niemand zu.
+extern "win64" fn IsWinEventHookInstalled(_event: u32) -> i32 {
+    0
+}
 extern "win64" fn UnhookWinEvent(_h: usize) -> i32 {
     fail(ERROR_INVALID_HOOK_HANDLE)
 }
@@ -379,6 +383,7 @@ pub fn exports() -> crate::win::ExportTable {
         SetProcessWindowStation,
         SetWinEventHook,
         UnhookWinEvent,
+        IsWinEventHookInstalled,
         RegisterSuspendResumeNotification,
         UnregisterSuspendResumeNotification,
         RegisterPowerSettingNotification,

@@ -2121,15 +2121,55 @@ fn messages_in_english_and_german() {
     }
 }
 
+/// Textsatz: IDWriteTextFormat, IDWriteTextLayout, IDWriteTextAnalyzer, DrawText und DrawTextLayout
+#[test]
+fn text_layout() {
+    let Some(exe) = build("satz", "satz", &["-ldwrite", "-ld2d1", "-lole32", "-luuid", "-lwindowscodecs"]) else { return };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    let want = "fabrik 0x0 0x0
+format Segoe UI 8 de-de 400 0 5 20 tab 80, zu eng 0x8007007a, falsch 0x80070057 0x80070057, abstand 0
+umbruch 0x8007007a zeilen 2: 8/1 3/0, breite 1 mit rand 1 hoehe 1, einheiten 11 leer 1 umbruch 1 0, mindestens 1
+ohne umbruch 1, im wort 6: 2 2, breite 0: 9
+absaetze 3: 3/2 2/1 0/0 hoch 1
+fester abstand 150 ab -50, grundlinie 40.00, leer 1/0 hoch 1
+tabulator 1
+ausrichtung 1 1 1, blocksatz 1
+kuerzen 0x0 zeichen 1, gekuerzt 1 0x0 laeufe 2 objekte 1 passt 1 versteckt 1, schluss ab 18 passt 1
+bereiche 1 5+3, alles 0+ffffffff, laeufe 4 striche 1 1 breit 1 wirkung 1 sprache en-us
+objekt 1 bei 5 oben 1, text danach 1, hoch 1
+merkmale 1 1, ohne ligatur 3
+frei 0 0
+treffer 9, rechtslaeufig 1, ende 1, daneben 1 0, bereich 0x8007007a 3: 1+2 3+3 6+1 stufe 1 versatz 1
+laeufe 4 zeichen 9, von rechts 1 1, senkrecht 0x80004001
+schrift 0+3 3+3 6+2, richtung 0+3=0/0 3+2=0/1 5+3=0/0, umbruch 0:22,22,21_12,22,21_12,21,
+glyphen 0x8007007a 0x0 0x0 3 karte 012 gleich 1 anfang 1 breite 1, hebraeisch 2 1, ganze punkte 1, Latn 215, einfach 1 3, gesperrt 1 1
+frei 0
+gemalt 0x0 rechts 1 links 0, satz 0x0 rot 1 nur rot 1 schwarz 1 beschnitten 1
+am Ende 0
+";
+    assert_eq!(stdout.replace("\r\n", "\n"), want, "{stderr}");
+}
+
 /// Startbedarf von Office: Kind mit nur einem umgelenkten Strom, Gerätepfad, lconv, Fehlerdienst
 #[test]
 fn office_start() {
-    let Some(exe) = build("officestart", "officestart", &["-lpsapi"]) else {
+    let Some(exe) = build("officestart", "officestart", &["-lpsapi", "-lole32", "-luuid", "-lgdi32", "-lwininet"]) else {
         return;
     };
     let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
     assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
-    let want = "start=1 code=5 kind liest=0\nabbild=1 1 officestart.exe\nlconv=127 0 255\nfehlerdienst=80004001 80004001\n";
+    let want = "start=1 code=5 kind liest=0
+abbild=1 1 officestart.exe
+lconv=127 0 255
+fehlerdienst=80004001 80004001
+muster=1 ff0000 00ff00 0000ff ffffff schraffur=2
+schrift=1 4 Seg richtung=2 0 satz=0 1
+adresse=1 4 8080 beispiel.example /a%20b@29 ohne name 1 zu eng 122 7 falsch 0
+sitzung=1 1 0
+filter=0x80040154 0 0x800401f1 danach 0x20001 1
+strom=0 0x8003001e 0 1
+";
     assert_eq!(stdout.replace("\r\n", "\n"), want, "{stderr}");
 }
 
@@ -2820,6 +2860,33 @@ verweis 0 0, lokal 1, gross 1
 gleich 1, fett 700, schritt 1, A da 1, fest 0, farbig 0, paletten 0
 modus 0 5 1, schriftsatz 0x80004001
 ende
+";
+    assert_eq!((code, out.replace('\r', "").as_str()), (0, want), "{err}");
+}
+
+/// Direct3D 10 (Software-Gerät), Direct2D und WIC: gemalt wird wirklich, geprüft werden einzelne Punkte
+#[test]
+fn software_graphics() {
+    let Some(exe) = build("grafik", "grafik", &["-lole32", "-luuid", "-lgdi32", "-lwindowscodecs"]) else { return };
+    let (code, out, err) = run(&exe, &[], &[]);
+    let want = "karte 0x887a0004, prozessor 0 stufe a100
+ansichten 0 0, shader 0 0 0, kaputt abgelehnt 1
+dreiecke grund rot gruen blau weiss rand
+textur frei 0
+fabrik 0 geraet 0 kontext 0 ziel 0 32x32
+formen 0 rot gemischt halb kante kreis neben strich darunter gedreht beschnitten
+umriss 0 flaeche 78.5 drin 1 draussen 1 figuren 1 bis 12.0 12.0
+bild 0, gemalt 0 bogen ausserhalb verlauf kachel kachel links rechts ebene davor
+fehler 0x88990014 marken 7 100000009, danach 0
+frei 0
+gdi 0 0 blau 1 weiss 1
+schrift 0, balken 2, strich 1, darunter 1
+wic 0, png 0 2x1 1 1, zu frueh 0x88982f0c, umgerechnet 0 0 ffff0000 80008000, zu klein 0x88982f8c
+gif 0 1 blau 1, jpeg 0 1 8x8 grau 1, unsinn 0x88982f50
+wic-ziel 0 0 rot gemischt halb kante kreis neben strich darunter gedreht beschnitten
+kette 0 0 0 gedreht 2x4, ffff0000 ffff0000
+bild frei 0
+am Ende 0 0
 ";
     assert_eq!((code, out.replace('\r', "").as_str()), (0, want), "{err}");
 }

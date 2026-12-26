@@ -373,9 +373,6 @@ extern "win64" fn GetOutlineTextMetricsW(_a0: usize, _a1: u32, _a2: usize) -> u3
 extern "win64" fn GetRegionData(_a0: usize, _a1: u32, _a2: usize) -> u32 {
     no() as u32
 }
-extern "win64" fn GetTextFaceA(_a0: usize, _a1: i32, _a2: usize) -> i32 {
-    no()
-}
 extern "win64" fn PlayEnhMetaFile(_a0: usize, _a1: usize, _a2: usize) -> i32 {
     no()
 }
@@ -798,9 +795,6 @@ extern "win64" fn WinHttpAddRequestHeaders(_a0: usize, _a1: usize, _a2: u32, _a3
 extern "win64" fn WinHttpConnect(_a0: usize, _a1: usize, _a2: u16, _a3: u32) -> usize {
     no() as usize
 }
-extern "win64" fn WinHttpCrackUrl(_a0: usize, _a1: u32, _a2: u32, _a3: usize) -> i32 {
-    no()
-}
 extern "win64" fn WinHttpOpenRequest(_a0: usize, _a1: usize, _a2: usize, _a3: usize, _a4: usize, _a5: usize, _a6: u32) -> usize {
     no() as usize
 }
@@ -961,7 +955,6 @@ pub fn exports(dll: &str) -> super::ExportTable {
             GetEnhMetaFileHeader,
             GetOutlineTextMetricsW,
             GetRegionData,
-            GetTextFaceA,
             PlayEnhMetaFile,
             PlayEnhMetaFileRecord,
             SelectClipPath,
@@ -1080,7 +1073,6 @@ pub fn exports(dll: &str) -> super::ExportTable {
             WinHttpSetStatusCallback,
             WinHttpAddRequestHeaders,
             WinHttpConnect,
-            WinHttpCrackUrl,
             WinHttpOpenRequest,
             WinHttpQueryHeaders,
             WinHttpReadData,
