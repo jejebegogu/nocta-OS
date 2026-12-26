@@ -582,6 +582,15 @@ der Dateimanager nicht an. Ältere Flatpak-Apps ohne Dateiportal sehen nur Datei
 Windows-Programme nehmen noch nichts an (KI-PE-023). X11-Fenster, die Ablegen nur in Unterfenstern melden
 (sehr alte Toolkits), werden nicht erkannt.
 
+## KI-FILES-005 · Mehrere Dateien auswählen: Grenzen (D-163)
+Auf echter Hardware nicht geprüft. Mit dem Finger gibt es keinen Rahmen (Wischen blättert). Auf dem Schreibtisch gibt es
+nichts auszuwählen: Nocta zeigt dort keine Dateien aus dem Ordner „Schreibtisch“ an, nur Widgets.
+
+## KI-FILES-007 · Angeheftete Ordner: Grenzen (D-164)
+Auf echter Hardware nicht geprüft. Außerhalb von Dateien umbenannte oder verschobene Ordner verschwinden aus der
+Seitenleiste. Mit dem Finger geht Anheften und Lösen nur übers Menü (lange drücken), Umsortieren nur mit der Maus.
+Feste Orte lassen sich weder ausblenden noch umsortieren.
+
 ## KI-APPS-003 · Aufgabenverwaltung: erster Umfang
 Prozesse werden nicht nach Apps gruppiert und haben keine App-Icons; keine Datenträger-, Netz- oder
 GPU-Last; keine Prozessdetails (Befehlszeile, offene Dateien), kein Ändern der Priorität. Prozesse
