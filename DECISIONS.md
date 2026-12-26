@@ -1925,6 +1925,28 @@ bei GitHub angemeldet ist, weiß das Widget nicht.
 **Alternativen:** GitHub-API mit Token auf dem PC (verworfen: Zugangsdaten); Gast-Agent oder geteilter Ordner
 (verworfen: VM neu einrichten, weniger abgeschottet).
 
+## D-163 · 2026-12-25 · angenommen · Mehrere Dateien auswählen: Rahmen, Strg, Umschalt
+**Kontext:** Im Dateimanager ließ sich immer nur eine Datei auswählen. Einen Auswahlrahmen und Umschalt+Klick gab es
+nicht, und Strg+Klick fiel gleich wieder auf eine Datei zurück: Das Setzen der aktuellen Kachel wählte sie allein aus.
+**Entscheidung:** `SelectionBand.qml` liegt im Inhalt des Rasters hinter den Kacheln und gilt für Dateien und die
+Dateiauswahl (dort nur, wenn die App mehrere Dateien annimmt). Losziehen geht im Leeren und in den Fugen zwischen den
+Kacheln, auf einer Kachel heißt Ziehen weiter „Datei ziehen“. Strg kehrt getroffene Kacheln um, Umschalt nimmt sie dazu,
+Escape stellt die alte Auswahl wieder her, am Rand läuft die Ansicht mit. Umschalt+Klick und in Dateien auch
+Umschalt+Pfeil wählen den Bereich ab der zuletzt angeklickten Datei. Der Finger blättert weiter.
+**Alternativen:** Rahmen auch auf dem Symbol beginnen (verworfen: dort zieht man Dateien, D-138).
+**Folgen:** KI-FILES-005.
+
+## D-164 · 2026-12-26 · angenommen · Ordner an die Seitenleiste anheften, gespeichert als GTK-Lesezeichen
+**Kontext:** Die Seitenleiste von Dateien zeigte nur feste Orte und Laufwerke; eigene Ordner ließen sich nicht dazulegen.
+**Entscheidung:** Eigener Abschnitt „Angeheftet“ zwischen Orten und Laufwerken. Anheften per Ziehen in die Seitenleiste
+(solange ein Ordner gezogen wird, steht dort „Hier anheften“) oder im Rechtsklickmenü, auch für den offenen Ordner.
+Ablegen auf einer vorhandenen Zeile verschiebt weiter dorthin (D-138). Zeilen lassen sich mit der Maus umsortieren, neben
+der Leiste losgelassen oder per Rechtsklick werden sie gelöst; der Ordner selbst bleibt immer unberührt. Gespeichert wird
+in `~/.config/gtk-3.0/bookmarks`; Zeilen, die nicht auf lokale Ordner zeigen, bleiben stehen. In Dateien umbenannte und
+verschobene Ordner bleiben angeheftet, nicht vorhandene (abgezogener Stick) sind ausgeblendet und kommen von selbst wieder.
+**Alternativen:** Eigene Nocta-Datei (verworfen: die Dateidialoge von GTK-Programmen wüssten nichts davon).
+**Folgen:** Die Dateiauswahl für andere Apps zeigt die Ordner auch. KI-FILES-007.
+
 ## D-166 · 2026-12-26 · angenommen · „Öffnen mit“ und „Ausführen“ im Dateimanager
 **Kontext:** Dateien öffnete nur die Standard-App; ein anderes Programm ließ sich nicht wählen, und Skripte oder
 Java-Programme waren gar nicht zu starten.
