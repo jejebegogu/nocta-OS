@@ -1426,6 +1426,9 @@ unsafe extern "win64" fn GetTextCharsetInfo(hdc: usize, sig: *mut [u32; 6], _fla
     }
     0
 }
+unsafe extern "win64" fn GetTextCharset(hdc: usize) -> i32 {
+    GetTextCharsetInfo(hdc, std::ptr::null_mut(), 0)
+}
 
 pub(crate) const DT_CENTER: u32 = 1;
 pub(crate) const DT_RIGHT: u32 = 2;
@@ -2480,6 +2483,7 @@ pub fn exports() -> ExportTable {
         GetTextFaceW,
         GetTextFaceA,
         GetTextCharsetInfo,
+        GetTextCharset,
         Rectangle,
         Ellipse,
         MoveToEx,

@@ -68,6 +68,15 @@ static void products(const char *upgrade) {
     printf("stand=%d\n", MsiQueryProductStateA(code));
     MsiGetProductInfoA(code, INSTALLPROPERTY_VERSIONSTRING, s, &n);
     printf("version=%s\n", s);
+    // Besitzer: angemeldeter Benutzer; Firma und Seriennummer gibt es nicht
+    char owner[64] = "", firm[8] = "x", serial[8] = "x", me[64];
+    DWORD a = sizeof owner, b = sizeof firm, c = sizeof serial, m = sizeof me, one = 1;
+    GetUserNameA(me, &m);
+    USERINFOSTATE all = MsiGetUserInfoA(code, owner, &a, firm, &b, serial, &c);
+    printf("inhaber=%d %d %lu%lu", all, !strcmp(owner, me) && a == strlen(me), b, c);
+    USERINFOSTATE small = MsiGetUserInfoA(code, owner, &one, NULL, NULL, NULL, NULL);
+    printf(" klein=%d %d", small, one == a);
+    printf(" fremd=%d\n", MsiGetUserInfoA("{00000000-0000-0000-0000-000000000001}", owner, &a, NULL, NULL, NULL, NULL));
     printf("keins_mehr=%u\n", MsiEnumRelatedProductsA(upgrade, 0, 1, code));
 }
 

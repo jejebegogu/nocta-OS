@@ -1027,12 +1027,46 @@ fn recent_update(file: &Path, host: Option<&Path>) -> std::io::Result<()> {
     std::fs::rename(&tmp, file)
 }
 
+/// Ansichtseinstellungen des Explorers: Schalter im Ergebnis, Bit der Abfrage, Wert in der Registry, die Zahl,
+/// die „an“ bedeutet, und die Vorgabe von Windows, wenn dort nichts steht
+const SHELL_FLAGS: [(u32, u32, &str, u32, bool); 10] = [
+    (0, 0x1, "Hidden", 1, false),                 // fShowAllObjects
+    (1, 0x2, "HideFileExt", 0, false),            // fShowExtensions
+    (3, 0x20, "Hidden", 2, true),                 // fShowSysFiles: „nicht anzeigen“ ist gewählt
+    (4, 0x8, "ShowCompColor", 1, false),          // fShowCompColor
+    (5, 0x80, "", 1, true),                       // fDoubleClickInWebView: Nocta öffnet mit Doppelklick
+    (8, 0x800, "DontPrettyPath", 1, false),       // fDontPrettyPath
+    (11, 0x2000, "ShowInfoTip", 1, true),         // fShowInfoTip
+    (12, 0x4000, "HideIcons", 1, false),          // fHideIcons
+    (13, 0x80_0000, "AutoCheckSelect", 1, false), // fAutoCheckSelect
+    (14, 0x100_0000, "IconsOnly", 1, false),      // fIconsOnly
+];
+/// Schalter ohne Gegenstück in Nocta (Active Desktop, klassischer Stil, Netzlaufwerk-Knopf) bleiben aus.
+unsafe extern "win64" fn SHGetSettings(out: *mut u32, mask: u32) {
+    if out.is_null() {
+        return;
+    }
+    const KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
+    let flags = super::advapi32::edit(|reg| {
+        let mut flags = 0;
+        for (bit, asked, name, on, usual) in SHELL_FLAGS {
+            let stored = reg.get(false, KEY, name).and_then(|(_, d)| Some(u32::from_le_bytes(d.get(..4)?.try_into().ok()?)));
+            if mask & asked != 0 && stored.map_or(usual, |v| v == on) {
+                flags |= 1 << bit;
+            }
+        }
+        flags
+    });
+    out.write_unaligned(flags.unwrap_or(0));
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
     t![
         SHAddToRecentDocs,
+        SHGetSettings,
         SetCurrentProcessExplicitAppUserModelID,
         GetCurrentProcessExplicitAppUserModelID,
         SHGetKnownFolderPath,

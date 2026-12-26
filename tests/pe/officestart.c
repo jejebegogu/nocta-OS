@@ -39,6 +39,7 @@ static void brushes(void) {
     SetTextAlign(dc, TA_RIGHT);
     FONTSIGNATURE sig;
     int set = GetTextCharsetInfo(dc, &sig, 0);
+    if (GetTextCharset(dc) != set) printf("zeichensatz\n");
     printf("schrift=%d %d %ls richtung=%u %lu satz=%d %lx\n", need > 4, n, face, GetTextAlign(dc), GetLayout(dc), set, sig.fsCsb[0]);
 }
 static void urls(void) {

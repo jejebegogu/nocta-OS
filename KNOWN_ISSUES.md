@@ -244,8 +244,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-076** · XML-Leser (xmllite, seit 2026-12-25): Schreiben (IXmlWriter) fehlt. Der Leser zerlegt den ganzen Strom
   auf einmal, kennt keine Entitäten aus einem Dokumenttyp, keinen eigenen Auflöser (IXmlResolver) und fünf Kodierungen.
 - **KI-PE-075** · OneNote (Microsoft 365) läuft noch nicht (seit 2026-12-25): Mit einer nachgebildeten Installation geht
-  das Hauptfenster mit Menüband auf, der Inhalt bleibt bei „Loading…“, und OneNote meldet sich
-  als nicht lizenziert und zeigt den Lizenzvertrag. Was danach kommt, ist ungeprüft. Der Installer braucht den
+  das Hauptfenster mit Menüband auf, OneNote meldet sich als nicht lizenziert und zeigt Lizenzvertrag und
+  Datenschutzhinweise, danach ein leeres Notizbuch. Beim Anlegen eines Abschnitts bricht es ab: Dafür lädt es das Windows
+  App SDK, und dessen CoreMessagingXP.dll gibt in Nocta auf (Ausnahme 0xE0464645), Ursache offen. Der Installer braucht den
   Office-Dienst ClickToRunSvc über RPC; beides fehlt, `OfficeSetup.exe` bricht deshalb ab. Anmeldung und Abgleich sind
   ungeprüft. MsiProvideQualifiedComponent installiert Fehlendes nicht nach, eine eigene Installationsoberfläche (MsiSetExternalUI)
   wird gemerkt, aber nie aufgerufen. Nach mehreren gezählten Abstürzen (Registry-Werte ConsecutiveBootCrashes und

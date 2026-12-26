@@ -614,7 +614,8 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   (STIF_SUPPORT_HEX), StrTrimA/W, StrCpyW, StrCpyNW, StrCatW, StrCatBuffA/W, StrDupA/W,
   PathCompactPathA/W (Pixelbreite mit der Schrift des DC). **oleaut32:** SystemTimeToVariantTime,
   VariantTimeToSystemTime (auch Ordinalzahlen 184/185). **ole32:** CoLockObjectExternal.
-  **shell32:** SHAddToRecentDocs (→ `recently-used.xbel` des Linux-Desktops, KI-PE-034).
+  **shell32:** SHAddToRecentDocs (→ `recently-used.xbel` des Linux-Desktops, KI-PE-034), SHGetSettings (liest die
+  Ansichtseinstellungen des Explorers aus der Registry).
   **user32:** Fenster dürfen 0×0 Pixel Clientfläche haben (MFC CSplitterWnd rechnet sonst ohne
   Spalten-/Zeilentabelle); Kindfenster werden an der Clientfläche des Elternfensters
   abgeschnitten; maximierte MDI-Kinder mit Rahmen decken den MDI-Client ganz ab.
@@ -1192,7 +1193,7 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   MsiEnumFeaturesA/W, MsiEnumProductsA/W, MsiEnumProductsExA/W, MsiEnumRelatedProductsA/W,
   MsiEvaluateConditionA/W, MsiFormatRecordA/W, MsiGetActiveDatabase, MsiGetComponentPathA/W,
   MsiGetComponentStateA/W, MsiGetFeatureStateA/W, MsiGetLanguage, MsiGetLastErrorRecord, MsiGetMode,
-  MsiGetProductCodeA/W, MsiGetProductInfoA/W, MsiGetProductInfoExA/W, MsiGetPropertyA/W,
+  MsiGetUserInfoA/W, MsiGetProductCodeA/W, MsiGetProductInfoA/W, MsiGetProductInfoExA/W, MsiGetPropertyA/W,
   MsiGetSummaryInformationA/W, MsiGetTargetPathA/W, MsiInstallProductA/W, MsiLocateComponentA/W,
   MsiOpenDatabaseA/W, MsiProcessMessage, MsiQueryFeatureStateA/W, MsiQueryProductStateA/W,
   MsiRecordClearData, MsiRecordDataSize, MsiRecordGetFieldCount, MsiRecordGetInteger,
@@ -1237,7 +1238,7 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   IDWriteTextFormat2, IDWriteTextLayout bis IDWriteTextLayout3, IDWriteTypography und IDWriteTextAnalyzer bis
   IDWriteTextAnalyzer2. **d2d1:** DrawText, DrawTextLayout. Grenzen: KI-PE-054.
 - **Zweiter Startbedarf von Office (2026-12-26, Test `office_start`, 64/32 Bit):** **gdi32:** CreatePatternBrush,
-  CreateDIBPatternBrushPt, GetTextAlign, GetLayout, GetTextFaceA/W, GetTextCharsetInfo. **wininet:** InternetCrackUrlA/W,
+  CreateDIBPatternBrushPt, GetTextAlign, GetLayout, GetTextFaceA/W, GetTextCharset, GetTextCharsetInfo. **wininet:** InternetCrackUrlA/W,
   InternetOpenA/W, InternetCloseHandle, InternetSetStatusCallback(A/W); InternetConnectA/W und InternetOpenUrlA/W melden
   einen Fehler. **winhttp:** WinHttpCrackUrl; WinHttpSetOption lehnt ab. **ole32:** CoRegisterActivationFilter, WriteClassStm,
   ReadClassStm, OleSaveToStream, OleLoadFromStream, OleRun; OleLoad, OleCreateLinkEx und MkParseDisplayName(Ex) lehnen ab.

@@ -450,10 +450,30 @@ static int sonstiges(void) {
     return 0;
 }
 
+/* Ansichtseinstellungen: Vorgabe, dann über die Registry geändert; nicht Gefragtes bleibt aus */
+static int ansicht(void) {
+    SHELLFLAGSTATE s;
+    HKEY k;
+    DWORD show = 1, ext = 0;
+    memset(&s, 0xff, sizeof s);
+    SHGetSettings(&s, SSF_SHOWALLOBJECTS | SSF_SHOWEXTENSIONS | SSF_DOUBLECLICKINWEBVIEW);
+    if (s.fShowAllObjects || s.fShowExtensions || !s.fDoubleClickInWebView || s.fShowInfoTip) return printf("ansicht vorgabe\n");
+    RegCreateKeyW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", &k);
+    RegSetValueExW(k, L"Hidden", 0, REG_DWORD, (BYTE *)&show, 4);
+    RegSetValueExW(k, L"HideFileExt", 0, REG_DWORD, (BYTE *)&ext, 4);
+    SHGetSettings(&s, SSF_SHOWALLOBJECTS | SSF_SHOWEXTENSIONS | SSF_SHOWSYSFILES);
+    RegDeleteValueW(k, L"Hidden");
+    RegDeleteValueW(k, L"HideFileExt");
+    RegCloseKey(k);
+    if (!s.fShowAllObjects || !s.fShowExtensions || s.fShowSysFiles) return printf("ansicht registry\n");
+    printf("ansicht=ok\n");
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "socketkind")) return socketkind();
     CoInitialize(NULL);
-    if (netz() || socketdoppel() || krypto() || prozesse() || shell() || sonstiges()) return 1;
+    if (netz() || socketdoppel() || krypto() || prozesse() || shell() || ansicht() || sonstiges()) return 1;
     printf("fertig\n");
     return 0;
 }

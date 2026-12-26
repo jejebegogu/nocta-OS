@@ -2101,7 +2101,9 @@ fn netz_und_shell() {
     };
     let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
     assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
-    for want in ["netz=ok\n", "socketdoppel=ok\n", "krypto=ok\n", "prozesse=ok\n", "shell=ok\n", "sonstiges=ok\n", "fertig\n"] {
+    for want in
+        ["netz=ok\n", "socketdoppel=ok\n", "krypto=ok\n", "prozesse=ok\n", "shell=ok\n", "ansicht=ok\n", "sonstiges=ok\n", "fertig\n"]
+    {
         assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
     }
 }
