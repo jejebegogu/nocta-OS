@@ -14,6 +14,7 @@
 
 mod custom;
 mod draw;
+pub use draw::run_path;
 mod face;
 
 use super::{fs, heap, paths};

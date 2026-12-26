@@ -1953,6 +1953,7 @@ dependencies = [
  "cfb",
  "dlmalloc",
  "fontdue",
+ "gif",
  "icu_normalizer",
  "idna",
  "libc",
@@ -1972,9 +1973,11 @@ dependencies = [
  "sha1",
  "sha2",
  "smithay-client-toolkit",
+ "tiny-skia-path",
  "ttf-parser",
  "wayland-backend",
  "xkbcommon 0.7.0",
+ "zune-jpeg",
 ]
 
 [[package]]

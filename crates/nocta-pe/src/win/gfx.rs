@@ -6,6 +6,7 @@
 //! Grenzen: KI-PE-077.
 
 pub mod com;
+pub mod d2d;
 pub mod d3d10;
 pub mod dxgi;
 pub mod raster;

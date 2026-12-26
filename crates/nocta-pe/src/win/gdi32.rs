@@ -834,6 +834,13 @@ extern "win64" fn SetBkMode(hdc: usize, mode: i32) -> i32 {
     // TRANSPARENT = 1, OPAQUE = 2
     gdi(|g| g.dcs.get_mut(&hdc).map_or(0, |d| if std::mem::replace(&mut d.opaque, mode == 2) { 2 } else { 1 }))
 }
+extern "win64" fn GetTextAlign(hdc: usize) -> u32 {
+    gdi(|g| g.dcs.get(&hdc).map_or(u32::MAX, |d| d.align)) // GDI_ERROR
+}
+/// Gespiegelte Gerätekontexte (LAYOUT_RTL) gibt es nicht.
+extern "win64" fn GetLayout(hdc: usize) -> u32 {
+    gdi(|g| if g.dcs.contains_key(&hdc) { 0 } else { u32::MAX })
+}
 extern "win64" fn SetTextAlign(hdc: usize, a: u32) -> u32 {
     gdi(|g| g.dcs.get_mut(&hdc).map_or(0, |d| std::mem::replace(&mut d.align, a)))
 }
@@ -1370,6 +1377,52 @@ unsafe extern "win64" fn GetTextMetricsW(hdc: usize, tm: *mut u8) -> i32 {
     text_metrics(hdc, tm, true)
 }
 
+/// Name, unter dem GDI eine Schrift meldet
+fn face_name(mono: bool, own: Option<&'static privfonts::Face>) -> &'static str {
+    own.map_or(if mono { "Consolas" } else { "Segoe UI" }, |o| o.family.as_str())
+}
+fn dc_face(hdc: usize) -> Option<&'static str> {
+    gdi(|g| {
+        let f = dc_font(&g.objs, g.dcs.get(&hdc)?);
+        Some(face_name(f.mono, f.own))
+    })
+}
+/// Namen samt Null am Ende kopieren; ohne Puffer kommt die nötige Größe zurück.
+unsafe extern "win64" fn GetTextFaceW(hdc: usize, n: i32, out: *mut u16) -> i32 {
+    let Some(name) = dc_face(hdc) else { return 0 };
+    let w: Vec<u16> = name.encode_utf16().chain([0]).collect();
+    if out.is_null() {
+        return w.len() as i32;
+    }
+    let k = w.len().min(n.max(0) as usize);
+    for (i, c) in w[..k].iter().enumerate() {
+        out.add(i).write_unaligned(if i + 1 == k { 0 } else { *c });
+    }
+    k as i32
+}
+unsafe extern "win64" fn GetTextFaceA(hdc: usize, n: i32, out: *mut u8) -> i32 {
+    let Some(name) = dc_face(hdc) else { return 0 };
+    if out.is_null() {
+        return name.len() as i32 + 1;
+    }
+    let k = (name.len() + 1).min(n.max(0) as usize);
+    for (i, c) in name.bytes().chain([0]).take(k).enumerate() {
+        out.add(i).write(if i + 1 == k { 0 } else { c });
+    }
+    k as i32
+}
+/// Zeichensatz ANSI_CHARSET (0) wie in GetTextMetrics. FONTSIGNATURE { fsUsb[4], fsCsb[2] }: gesichert ist
+/// nur Lateinisch (Unicode-Bereich 0, Codepage 1252).
+unsafe extern "win64" fn GetTextCharsetInfo(hdc: usize, sig: *mut [u32; 6], _flags: u32) -> i32 {
+    if dc_face(hdc).is_none() {
+        return 1; // DEFAULT_CHARSET als Zeichen für einen Fehler
+    }
+    if !sig.is_null() {
+        sig.write_unaligned([1, 0, 0, 0, 1, 0]);
+    }
+    0
+}
+
 pub(crate) const DT_CENTER: u32 = 1;
 pub(crate) const DT_RIGHT: u32 = 2;
 pub(crate) const DT_VCENTER: u32 = 4;
@@ -1821,7 +1874,7 @@ unsafe fn get_object(h: usize, size: i32, out: *mut u8, wide: bool) -> i32 {
             b.extend_from_slice(&[0u8; 12]);
             b.extend_from_slice(&weight.to_le_bytes());
             b.extend_from_slice(&[0, 0, 0, 1, 0, 0, 5, if mono { 1 } else { 0 }]);
-            let face = own.map_or(if mono { "Consolas" } else { "Segoe UI" }, |o| o.family.as_str());
+            let face = face_name(mono, own);
             if wide {
                 let mut w: Vec<u16> = face.encode_utf16().take(31).collect();
                 w.resize(32, 0);
@@ -2090,7 +2143,7 @@ pub fn msimg32_exports() -> ExportTable {
         ("TransparentBlt", TransparentBlt as *const () as usize),
     ]
 }
-extern "win64" fn BitBlt(dst: usize, x: i32, y: i32, w: i32, h: i32, src: usize, sx: i32, sy: i32, rop: u32) -> i32 {
+pub(super) extern "win64" fn BitBlt(dst: usize, x: i32, y: i32, w: i32, h: i32, src: usize, sx: i32, sy: i32, rop: u32) -> i32 {
     StretchBlt(dst, x, y, w, h, src, sx, sy, w, h, rop)
 }
 
@@ -2417,6 +2470,11 @@ pub fn exports() -> ExportTable {
         GetBkColor,
         SetBkMode,
         SetTextAlign,
+        GetTextAlign,
+        GetLayout,
+        GetTextFaceW,
+        GetTextFaceA,
+        GetTextCharsetInfo,
         Rectangle,
         Ellipse,
         MoveToEx,

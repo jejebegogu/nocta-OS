@@ -337,7 +337,7 @@ pub fn shcore_exports() -> super::ExportTable {
 extern "win64" fn GetDpiForWindow(_hwnd: usize) -> u32 {
     DPI
 }
-extern "win64" fn GetDpiForSystem() -> u32 {
+pub(super) extern "win64" fn GetDpiForSystem() -> u32 {
     DPI
 }
 extern "win64" fn SetProcessDPIAware() -> Bool {
@@ -357,6 +357,15 @@ extern "win64" fn GetWindowDpiAwarenessContext(_hwnd: usize) -> usize {
 }
 extern "win64" fn AreDpiAwarenessContextsEqual(a: usize, b: usize) -> Bool {
     (a as u32 == b as u32) as Bool
+}
+/// DPI_AWARENESS: INVALID -1, UNAWARE 0, SYSTEM_AWARE 1, PER_MONITOR_AWARE 2
+extern "win64" fn GetAwarenessFromDpiAwarenessContext(c: usize) -> i32 {
+    match c as u32 as i32 {
+        -1 | -5 => 0, // DPI_AWARENESS_CONTEXT_UNAWARE und …_UNAWARE_GDISCALED
+        -2 => 1,
+        -3 | -4 => 2,
+        _ => -1,
+    }
 }
 extern "win64" fn SetProcessDpiAwarenessContext(_c: usize) -> Bool {
     teb::set_last_error(5);
@@ -532,6 +541,7 @@ pub fn user32_exports() -> super::ExportTable {
         GetThreadDpiAwarenessContext,
         GetWindowDpiAwarenessContext,
         AreDpiAwarenessContextsEqual,
+        GetAwarenessFromDpiAwarenessContext,
         SetProcessDpiAwarenessContext,
         PhysicalToLogicalPoint,
         LogicalToPhysicalPoint,

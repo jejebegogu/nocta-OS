@@ -61,8 +61,16 @@ struct Link {
 impl Surface {
     /// Leere (durchsichtig schwarze) Fläche; `None` bei fremdem Format oder unsinniger Größe
     pub fn new(w: u32, h: u32, format: u32) -> Option<Surface> {
+        if w > MAX_SIDE || h > MAX_SIDE {
+            return None;
+        }
+        Surface::unbounded(w, h, format)
+    }
+    /// Ohne die Obergrenze von Direct3D, für Bilder von WIC
+    pub fn unbounded(w: u32, h: u32, format: u32) -> Option<Surface> {
         let pitch = (w as usize * pixel_bytes(format)?).next_multiple_of(4);
-        if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE {
+        // Höchstens 2 GiB, damit auch 32-Bit-Programme jede Zeile erreichen
+        if w == 0 || h == 0 || pitch.checked_mul(h as usize)? > i32::MAX as usize {
             return None;
         }
         let words = pitch / 4 * h as usize;

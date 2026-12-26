@@ -10,6 +10,7 @@
 //! für senkrechten Satz (isSideways) melden E_NOTIMPL.
 
 use super::*;
+use crate::win::gfx::d2d::path::{Figure, Path, Segment};
 use ttf_parser::OutlineBuilder;
 
 const DWRITE_E_NOCOLOR: HResult = 0x8898_500C_u32 as i32;
@@ -187,6 +188,42 @@ unsafe fn outline(face: &Face, simulations: u32, run: &Run) -> Vec<Piece> {
         pen += if run.right_to_left { -advance } else { advance };
     }
     out
+}
+
+/// Umriss einer DWRITE_GLYPH_RUN zur Grundlinie, für Direct2D; `None` ohne eigene Schrift dahinter
+pub unsafe fn run_path(p: *const u8) -> Option<Path> {
+    let n = wow::ptr_size();
+    let word = |at: usize| (p.add(at) as *const u32).read_unaligned();
+    let ptr = |i: usize| wow::get_ptr(p.add(n + 8 + i * n));
+    let face = wow::get_ptr(p);
+    if ours(face).is_none() {
+        return None;
+    }
+    let f = parsed(face)?;
+    let (sideways, level) = (word(8 + 4 * n), word(12 + 4 * n));
+    if sideways != 0 {
+        missing();
+        return None;
+    }
+    let run = Run {
+        em: f32::from_bits(word(n)),
+        count: word(n + 4) as usize,
+        glyphs: ptr(0) as *const u16,
+        advances: ptr(1) as *const f32,
+        offsets: ptr(2) as *const [f32; 2],
+        right_to_left: level & 1 == 1,
+    };
+    let mut out = Path { winding: true, ..Path::default() };
+    for piece in outline(&f, face_simulations(face), &run) {
+        let last = out.figures.last_mut();
+        match (piece, last) {
+            (Piece::Move(a), _) => out.figures.push(Figure { closed: true, ..Figure::new(a) }),
+            (Piece::Line(a), Some(f)) => f.segments.push(Segment::Line(a)),
+            (Piece::Curve(a, b, c), Some(f)) => f.segments.push(Segment::Curve(a, b, c)),
+            _ => {}
+        }
+    }
+    Some(out)
 }
 
 /// IDWriteFontFace::GetGlyphRunOutline. Die Senke (ID2D1SimplifiedGeometrySink) hat hinter IUnknown:

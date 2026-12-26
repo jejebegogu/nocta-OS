@@ -216,6 +216,15 @@ pub(super) unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, outer: us
     if !clsid.is_null() && (clsid as *const [u8; 16]).read_unaligned() == super::mmdevapi::CLSID_ENUMERATOR {
         return super::mmdevapi::create(iid, out);
     }
+    if !clsid.is_null() {
+        let class = (clsid as *const [u8; 16]).read_unaligned();
+        if super::wic::CLSIDS.contains(&class) {
+            return super::wic::create(iid, out as *mut u8);
+        }
+        if super::wic::is_decoder(&class) {
+            return super::wic::create_any_decoder(iid, out as *mut u8);
+        }
+    }
     // Vom Programm selbst angemeldete Klasse: IClassFactory (Platz 3: CreateInstance)
     if !clsid.is_null() {
         if let Some(r) = super::comrest::create(clsid, outer, iid, out as *mut u8) {
@@ -228,7 +237,7 @@ pub(super) unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, outer: us
     let mut told = TOLD.lock().unwrap();
     if !told.contains(&name) {
         eprintln!(
-            "nocta-pe: COM-Klasse {name} ist nicht verfügbar (bisher ShellLink, FileOpenDialog, FileSaveDialog, MMDeviceEnumerator)."
+            "nocta-pe: COM-Klasse {name} ist nicht verfügbar (bisher ShellLink, FileOpenDialog, FileSaveDialog, MMDeviceEnumerator, WICImagingFactory)."
         );
         told.push(name);
     }

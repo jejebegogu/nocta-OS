@@ -127,7 +127,9 @@ mod vcrt;
 pub(crate) mod version;
 pub mod vulkan;
 mod waveout;
+mod wic;
 mod winhttp;
+mod wininet;
 mod winmm;
 mod winrt;
 pub mod wl;
@@ -196,6 +198,7 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         ("shell32", 190) => Some("ILCreateFromPathW"),
         ("shell32", 644) => Some("SHChangeNotification_Lock"),
         ("shell32", 645) => Some("SHChangeNotification_Unlock"),
+        ("d2d1", 1) => Some("D2D1CreateFactory"),
         ("oleaut32", 2) => Some("SysAllocString"),
         ("shell32", 680) => Some("IsUserAnAdmin"),
         ("shlwapi", 12) => Some("SHCreateMemStream"),
@@ -378,6 +381,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             Some(t)
         }
         "winhttp" => Some(winhttp::exports()),
+        "wininet" => Some(wininet::exports()),
         "rpcrt4" => Some(rpcrt4::exports()),
         "secur32" | "sspicli" => {
             let mut t = secur32::exports();
@@ -421,6 +425,8 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "dwmapi" => Some(desktop::dwmapi_exports()),
         "dxgi" => Some(absent::dxgi_exports()),
         "d3d11" => Some(absent::d3d11_exports()),
+        "d2d1" => Some(gfx::d2d::exports()),
+        "windowscodecs" => Some(wic::exports()),
         "d3d10" | "d3d10_1" => Some(gfx::d3d10::exports()),
         "oleacc" => Some(absent::oleacc_exports()),
         "urlmon" => Some(absent::urlmon_exports()),
