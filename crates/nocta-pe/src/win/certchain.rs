@@ -180,6 +180,8 @@ pub(super) struct ServerCheck {
     pub ignore_no_check: bool,
     /// Nicht erreichbare Sperrlisten hinnehmen
     pub ignore_offline: bool,
+    /// Fehler, die das Programm ausdrücklich übergeht (Zahlen wie bei [`policy_error`])
+    pub ignore: u32,
 }
 /// Fehler, mit dem Windows dieses Zertifikat ablehnt; 0: gültig für `name` (None: Name egal)
 pub(super) fn server_error(end: &[u8], others: &[Vec<u8>], name: Option<&str>, want: ServerCheck) -> u32 {
@@ -193,7 +195,7 @@ pub(super) fn server_error(end: &[u8], others: &[Vec<u8>], name: Option<&str>, w
     };
     let revocation = depth.map(|depth| Revocation { depth, cache_only: false });
     let (chain, status) = check(end, others, &certstore::system_roots(), super::fs::now_filetime(), &usage, revocation);
-    let mut error = policy_error(status, 0);
+    let mut error = policy_error(status, want.ignore);
     if error == CRYPT_E_REVOCATION_OFFLINE {
         let asked = if want.revocation_chain { chain.len().saturating_sub(1) } else { 1 };
         let no_list = chain.iter().take(asked).any(|c| crl::urls(c).is_empty());

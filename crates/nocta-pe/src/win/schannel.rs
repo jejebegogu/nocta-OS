@@ -32,11 +32,11 @@ pub const SEC_E_INVALID_TOKEN: u32 = 0x8009_0308;
 pub const SEC_E_MESSAGE_ALTERED: u32 = 0x8009_030F;
 pub const SEC_E_OUT_OF_SEQUENCE: u32 = 0x8009_0310;
 pub const SEC_E_INCOMPLETE_MESSAGE: u32 = 0x8009_0318;
-const SEC_E_WRONG_PRINCIPAL: u32 = 0x8009_0322;
-const SEC_E_UNTRUSTED_ROOT: u32 = 0x8009_0325;
+pub const SEC_E_WRONG_PRINCIPAL: u32 = 0x8009_0322;
+pub const SEC_E_UNTRUSTED_ROOT: u32 = 0x8009_0325;
 const SEC_E_ILLEGAL_MESSAGE: u32 = 0x8009_0326;
-const SEC_E_CERT_UNKNOWN: u32 = 0x8009_0327;
-const SEC_E_CERT_EXPIRED: u32 = 0x8009_0328;
+pub const SEC_E_CERT_UNKNOWN: u32 = 0x8009_0327;
+pub const SEC_E_CERT_EXPIRED: u32 = 0x8009_0328;
 pub const SEC_E_ENCRYPT_FAILURE: u32 = 0x8009_0329;
 const SEC_E_DECRYPT_FAILURE: u32 = 0x8009_0330;
 pub const SEC_E_ALGORITHM_MISMATCH: u32 = 0x8009_0331;
@@ -191,29 +191,35 @@ pub struct Session {
     closing: bool,
 }
 
+/// Client für `target`; der Windows-Fehler eines abgelehnten Zertifikats steht danach in der Zahl
+pub(super) fn client(cred: Credentials, target: Option<&str>, alpn: Vec<Vec<u8>>) -> Result<(ClientConnection, Arc<AtomicU32>), u32> {
+    // Veraltet gemeldet, weil ring keinen quantensicheren Schlüsselaustausch kennt. aws-lc-rs
+    // brächte ihn, aber auch eine zweite große C-Bibliothek (D-075).
+    #[allow(deprecated)]
+    let provider = Arc::new(ring::default_provider());
+    let error = Arc::new(AtomicU32::new(0));
+    let name = target.map(|t| t.trim_end_matches('.')).filter(|t| !t.is_empty());
+    let server = name.and_then(|n| ServerName::try_from(n.to_string()).ok());
+    let verifier = Verifier { cred, name: name.map(str::to_string), provider: provider.clone(), error: error.clone() };
+    let versions: Vec<_> = [(cred.tls13, &TLS13), (cred.tls12, &TLS12)].iter().filter(|v| v.0).map(|v| v.1).collect();
+    let config = ClientConfig::builder_with_provider(provider).with_protocol_versions(&versions);
+    let mut config = config
+        .map_err(|_| SEC_E_ALGORITHM_MISMATCH)?
+        .dangerous() // heißt so, weil hier ein eigener Prüfer steht; er ruft certchain auf
+        .with_custom_certificate_verifier(Arc::new(verifier))
+        .with_no_client_auth();
+    // Wiederaufnahme würde die Zertifikatsprüfung überspringen
+    config.resumption = Resumption::disabled();
+    config.enable_sni = server.is_some();
+    config.alpn_protocols = alpn;
+    let server = server.unwrap_or(ServerName::try_from("unbenannt.invalid").expect("gültiger Name"));
+    let conn = ClientConnection::new(Arc::new(config), server).map_err(|e| tls_error(&e))?;
+    Ok((conn, error))
+}
+
 impl Session {
     pub fn new(cred: Credentials, target: Option<&str>, alpn: Vec<Vec<u8>>) -> Result<Session, u32> {
-        // Veraltet gemeldet, weil ring keinen quantensicheren Schlüsselaustausch kennt. aws-lc-rs
-        // brächte ihn, aber auch eine zweite große C-Bibliothek (D-075).
-        #[allow(deprecated)]
-        let provider = Arc::new(ring::default_provider());
-        let error = Arc::new(AtomicU32::new(0));
-        let name = target.map(|t| t.trim_end_matches('.')).filter(|t| !t.is_empty());
-        let server = name.and_then(|n| ServerName::try_from(n.to_string()).ok());
-        let verifier = Verifier { cred, name: name.map(str::to_string), provider: provider.clone(), error: error.clone() };
-        let versions: Vec<_> = [(cred.tls13, &TLS13), (cred.tls12, &TLS12)].iter().filter(|v| v.0).map(|v| v.1).collect();
-        let config = ClientConfig::builder_with_provider(provider).with_protocol_versions(&versions);
-        let mut config = config
-            .map_err(|_| SEC_E_ALGORITHM_MISMATCH)?
-            .dangerous() // heißt so, weil hier ein eigener Prüfer steht; er ruft certchain auf
-            .with_custom_certificate_verifier(Arc::new(verifier))
-            .with_no_client_auth();
-        // Wiederaufnahme würde die Zertifikatsprüfung überspringen
-        config.resumption = Resumption::disabled();
-        config.enable_sni = server.is_some();
-        config.alpn_protocols = alpn;
-        let server = server.unwrap_or(ServerName::try_from("unbenannt.invalid").expect("gültiger Name"));
-        let conn = ClientConnection::new(Arc::new(config), server).map_err(|e| tls_error(&e))?;
+        let (conn, error) = client(cred, target, alpn)?;
         let mut s = Session { conn, error, out: Vec::new(), done: 0, closing: false };
         s.collect();
         Ok(s)

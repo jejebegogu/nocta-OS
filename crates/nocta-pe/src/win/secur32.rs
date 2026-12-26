@@ -269,6 +269,7 @@ unsafe fn read_credentials(auth: usize) -> Result<Credentials, u32> {
             revocation_chain: on(0x200 | 0x400),
             ignore_no_check: on(0x800),
             ignore_offline: on(0x1000),
+            ignore: 0,
         },
     })
 }

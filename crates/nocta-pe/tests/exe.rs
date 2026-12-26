@@ -2,6 +2,8 @@
 //! werden mit `nocta-run` ausgeführt. Ohne mingw-w64 werden die Tests mit Hinweis
 //! übersprungen; in der CI ist mingw-w64 installiert und `NOCTA_REQUIRE_MINGW=1` gesetzt.
 
+mod webserver;
+
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -3363,4 +3365,200 @@ fn language_runtimes() {
         unbehandelt e0005678\n";
     assert_eq!(text, want, "stderr: {}", String::from_utf8_lossy(&out.stderr));
     assert_eq!(out.status.code(), Some(42));
+}
+
+/// Netzprogramm ausführen; `proxy` steht für beide Protokolle in der Umgebung
+fn run_net(exe: &Path, args: &[&str], proxy: Option<&str>, roots: Option<&Path>) -> String {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_nocta-run"));
+    c.arg(exe).args(args);
+    for v in ["http_proxy", "https_proxy", "no_proxy"] {
+        c.env_remove(v).env_remove(v.to_uppercase());
+        if let Some(p) = proxy.filter(|_| v != "no_proxy") {
+            c.env(v, p);
+        }
+    }
+    if let Some(r) = roots {
+        c.env("SSL_CERT_FILE", r);
+    }
+    let o = c.output().unwrap();
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(0), "{}\n{err}", String::from_utf8_lossy(&o.stdout));
+    String::from_utf8_lossy(&o.stdout).replace('\r', "")
+}
+/// Selbst ausgestelltes Zertifikat für `localhost` und ein Server damit, der die Datei `daten` schickt
+fn local_tls(name: &str) -> (PathBuf, TlsServer) {
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let args = "req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout s.key -out eigen.pem -days 9 -subj /CN=localhost -addext subjectAltName=DNS:localhost";
+    let o = Command::new("openssl").args(args.split(' ')).current_dir(&d).output().expect("openssl");
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    std::fs::copy(d.join("eigen.pem"), d.join("zwischen.pem")).unwrap();
+    std::fs::write(d.join("daten"), "gut verpackt").unwrap();
+    let s = TlsServer::start(&d, "eigen", "-WWW");
+    (d, s)
+}
+
+#[test]
+fn winhttp_requests() {
+    let Some(exe) = build("netz", "netz", &["-lwinhttp", "-lcrypt32"]) else { return };
+    let web = webserver::WebServer::start();
+    let port = web.port.to_string();
+    let out = run_net(&exe, &["sofort", &port], None, None);
+    assert_eq!(out, "einfach: 200 text/plain [GET /echo?a%20b HTTP/1.1|User-Agent=Netz/1|]\n\
+             Stuecke: 200 text/plain [eins und zwei!]\n\
+             bis Schluss: 200 text/plain [bis zum Ende]\n\
+             Umleitung: 200 text/plain [GET /echo?da=1 HTTP/1.1|User-Agent=Netz/1|Cookie=keks=krumm|]\n\
+             Kreis: Fehler 12156\n\
+             Cookie: 200 text/plain [GET /echo HTTP/1.1|User-Agent=Netz/1|Cookie=keks=krumm|]\n\
+             Felder 1 1 0 12155\n\
+             gesendet 1 1 4\n\
+             Post: 200 text/plain [POST /echo HTTP/1.1|User-Agent=Netz/1|Accept=text/a, text/b|Referer=http://her/|Cookie=keks=krumm|X-Eins=neu|X-Zwei=2|X-Drei=3|Anfang Ende]\n\
+             vorher 0 12019\n\
+             Laenge 0 122 10\n\
+             Mehr 1 eins 8\n\
+             Mehr 2 zwei 8\n\
+             dann 12150\n\
+             Datum 1 1994-11-06 08:49:37 Tag 0\n\
+             Sun, 06 Nov 1994 08:49:37 GMT 1\n\
+             Text Alles gut 18, HTTP/1.1\n\
+             URL 1 ja\n\
+             Art 3 4\n\
+             Passport 1\n\
+             Anmeldestufe 2\n\
+             Entpacken 1\n\
+             je Anfrage 1\n\
+             gzip: 200 text/plain [klein klein klein klein klein ]\n\
+             roh: 200 text/plain [ungepackt]\n\
+             ohne Umleitung: 302 text/plain [dort]\n\
+             ohne Anmeldung: 401 text/plain [wer da]\n\
+             Verfahren 1 1 1 0\n\
+             mit Anmeldung: 200 text/plain [herein]\n\
+             Frist: Fehler 12002\n\
+             kaputt: Fehler 12152\n\
+             abgerissen: Daten 12030\n\
+             zu 0 6\n\
+             falsch 0 12018\n\
+             Name: Senden 12007\n\
+             Port: Senden 12029\n", "{out}");
+    assert!(web.connections.load(std::sync::atomic::Ordering::SeqCst) <= 10, "Verbindungen werden wiederverwendet");
+    let out = run_net(&exe, &["hintergrund", &port], None, None);
+    assert_eq!(
+        out,
+        "los 1\n\
+             verbinde 127.0.0.1 10\n\
+             sende eins\n\
+             gesendet 5 Paket, Antwort 1\n\
+             Kopf 200\n\
+             fertig [POST /echo HTTP/1.1|User-Agent=Netz/1|Paket]\n\
+             zu ja\n\
+             sende zwei\n\
+             gesendet 0 -, Antwort 1\n\
+             weiter nach /echo?da=1\n\
+             sende zwei\n\
+             Kopf 200\n\
+             fertig [GET /echo?da=1 HTTP/1.1|User-Agent=Netz/1|Cookie=keks=krumm|]\n\
+             zu ja\n\
+             sende drei\n\
+             gesendet 0 -, Antwort 1\n\
+             Fehler 12017 bei 1\n\
+             zu ja\n",
+        "{out}"
+    );
+    let out = run_net(&exe, &["websocket", &port], None, None);
+    assert_eq!(
+        out,
+        "Umstieg 1\n\
+             Antwort 1\n\
+             offen 1\n\
+             gesendet 0 0\n\
+             Teil 0 3 [Hallo We]\n\
+             Teil 0 2 [lt]\n\
+             gross 0 70000 0 0\n\
+             Schluss 0 0 1000 [Tschuess]\n\
+             danach 4317\n",
+        "{out}"
+    );
+}
+
+/// Zertifikate: gültig, unbekannte Wurzel, falscher Name, ausdrücklich hingenommen, und durch einen Proxy
+#[test]
+fn winhttp_and_wininet_tls() {
+    let Some(exe) = build("netz", "netz-tls", &["-lwinhttp", "-lcrypt32"]) else { return };
+    let Some(inet) = build("internet", "internet-tls", &["-lwininet"]) else { return };
+    let (d, server) = local_tls("netz-tls");
+    let own = d.join("eigen.pem");
+    let good = "sicher: 200 text/plain [gut verpackt]\nFlaggen 0x20000001, Zertifikat ja\n";
+    let get = |host: &str, ignore: &str, protocols: &str, roots, proxy| {
+        run_net(&exe, &["tls", &server.port, host, ignore, protocols], proxy, roots)
+    };
+    assert_eq!(get("localhost", "0", "0", Some(&own), None), good);
+    assert_eq!(get("localhost", "0", "0x800", Some(&own), None), good);
+    assert_eq!(get("localhost", "0", "0", None, None), "abgelehnt 12175 0x8\n");
+    assert_eq!(get("127.0.0.1", "0", "0", Some(&own), None), "abgelehnt 12175 0x10\n");
+    // Die unbekannte Wurzel hinzunehmen heißt nicht, auch den falschen Namen hinzunehmen
+    assert_eq!(get("127.0.0.1", "0x100", "0", None, None), "abgelehnt 12175 0x10\n");
+    assert_eq!(get("127.0.0.1", "0x1100", "0", None, None), good.replace("0x20000001", "0x20001101"));
+    let web = webserver::WebServer::start();
+    let proxy = format!("http://127.0.0.1:{}", web.port);
+    assert_eq!(get("localhost", "0", "0", Some(&own), Some(&proxy)), good);
+    assert_eq!(web.connections.load(std::sync::atomic::Ordering::SeqCst), 1, "durch den Proxy");
+
+    let url = |host: &str| format!("https://{host}:{}/daten", server.port);
+    let open = |host: &str, flags: &str, roots| run_net(&inet, &["tls", "0", &url(host), flags], None, roots);
+    assert_eq!(open("localhost", "0", Some(&own)), "sicher: 200 [gut verpackt]\n");
+    assert_eq!(open("localhost", "0", None), "abgelehnt 12045\n");
+    assert_eq!(open("127.0.0.1", "0", Some(&own)), "abgelehnt 12038\n");
+    assert_eq!(open("127.0.0.1", "0x1000", Some(&own)), "sicher: 200 [gut verpackt]\n");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn wininet_requests() {
+    let Some(exe) = build("internet", "internet", &["-lwininet"]) else { return };
+    let web = webserver::WebServer::start();
+    let port = web.port.to_string();
+    let out = run_net(&exe, &["sofort", &port], None, None);
+    assert_eq!(
+        out,
+        "einfach: 200 [GET /echo?x=1 HTTP/1.1|User-Agent=Internet/1|Accept=*/*|X-Eins=1|]\n\
+             Umleitung: 200 [GET /echo?da=1 HTTP/1.1|User-Agent=Internet/1|Accept=*/*|Cookie=keks=krumm|X-Eins=1|]\n\
+             Stuecke: 200 [eins und zwei!]\n\
+             abgerissen: Lesen 12030\n\
+             Senden 1\n\
+             Post: 200 [POST /echo HTTP/1.1|User-Agent=Internet/1|Content-Type=text/x|Cookie=keks=krumm|a=1&b=2]\n\
+             URL 1 ja 1\n\
+             Beginn 1 1 5 1 4 1\n\
+             Put: 200 [PUT /echo HTTP/1.1|User-Agent=Internet/1|eins zwei]\n\
+             Mehr eins 4\n\
+             Mehr zwei 4\n\
+             dann 12150\n\
+             knapp 0 122 20\n\
+             Datum 1 Sun, 06 Nov 1994 08:49:37 GMT\n\
+             Cookie 1 [keks=krumm] 10\n\
+             eigen 1 1 11 1 [eigen=wert] 0 259\n\
+             http://a.b/e?f%20g 18\n\
+             http://a.b/f#g\n\
+             1 https://rechner:444/pfad?frage 30\n\
+             knapp 0 122 31\n\
+             zu 0 6\n\
+             Verbindung 1 0 12029\n",
+        "{out}"
+    );
+    let out = run_net(&exe, &["hintergrund", &port], None, None);
+    assert_eq!(
+        out,
+        "offen 0 997\n\
+             weiter /echo?da=1\n\
+             Handle 1 0\n\
+             fertig [GET /echo?da=1 HTTP/1.1|User-Agent=Internet/1|Accept=*/*|Cookie=keks=krumm|]\n\
+             Ende 7\n\
+             Fehler 0 12029\n\
+             Ende 8\n",
+        "{out}"
+    );
+    // Unverschlüsselt fragt man den Proxy nach der ganzen Adresse
+    let proxy = format!("http://ich:ge%20heim@127.0.0.1:{port}");
+    let out = run_net(&exe, &["tls", "0", "http://fern.example/echo", "0"], Some(&proxy), None);
+    assert_eq!(out, "sicher: 200 [GET http://fern.example/echo HTTP/1.1|User-Agent=Internet/1|Accept=*/*|Proxy-Authorization=Basic aWNoOmdlIGhlaW0=|]\n", "{out}");
 }

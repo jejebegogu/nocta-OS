@@ -765,7 +765,7 @@ extern "win64" fn DeleteProfileW(_a0: usize, _a1: usize, _a2: usize) -> i32 {
     no()
 }
 
-// ---- winhttp: Abrufe über WinHTTP ---------------------------------------------------------------
+// ---- winhttp: Proxy-Skripte ---------------------------------------------------------------------
 
 extern "win64" fn WinHttpCreateProxyResolver(_a0: usize, _a1: usize) -> u32 {
     NOT_SUPPORTED
@@ -776,34 +776,6 @@ extern "win64" fn WinHttpGetProxyForUrlEx(_a0: usize, _a1: usize, _a2: usize, _a
 }
 extern "win64" fn WinHttpGetProxyResult(_a0: usize, _a1: usize) -> u32 {
     NOT_SUPPORTED
-}
-extern "win64" fn WinHttpSetStatusCallback(_a0: usize, _a1: usize, _a2: u32, _a3: usize) -> usize {
-    no();
-    usize::MAX // WINHTTP_INVALID_STATUS_CALLBACK
-}
-extern "win64" fn WinHttpAddRequestHeaders(_a0: usize, _a1: usize, _a2: u32, _a3: u32) -> i32 {
-    no()
-}
-extern "win64" fn WinHttpConnect(_a0: usize, _a1: usize, _a2: u16, _a3: u32) -> usize {
-    no() as usize
-}
-extern "win64" fn WinHttpOpenRequest(_a0: usize, _a1: usize, _a2: usize, _a3: usize, _a4: usize, _a5: usize, _a6: u32) -> usize {
-    no() as usize
-}
-extern "win64" fn WinHttpQueryHeaders(_a0: usize, _a1: u32, _a2: usize, _a3: usize, _a4: usize, _a5: usize) -> i32 {
-    no()
-}
-extern "win64" fn WinHttpReadData(_a0: usize, _a1: usize, _a2: u32, _a3: usize) -> i32 {
-    no()
-}
-extern "win64" fn WinHttpReceiveResponse(_a0: usize, _a1: usize) -> i32 {
-    no()
-}
-extern "win64" fn WinHttpSendRequest(_a0: usize, _a1: usize, _a2: u32, _a3: usize, _a4: u32, _a5: u32, _a6: usize) -> i32 {
-    no()
-}
-extern "win64" fn WinHttpWriteData(_a0: usize, _a1: usize, _a2: u32, _a3: usize) -> i32 {
-    no()
 }
 
 // ---- wininet: Zwischenspeicher des Internet Explorers -------------------------------------------
@@ -1055,21 +1027,7 @@ pub fn exports(dll: &str) -> super::ExportTable {
             DdeUninitialize
         ],
         "userenv" => t![DeriveAppContainerSidFromAppContainerName, DeleteProfileW],
-        "winhttp" => t![
-            WinHttpCreateProxyResolver,
-            WinHttpFreeProxyResult,
-            WinHttpGetProxyForUrlEx,
-            WinHttpGetProxyResult,
-            WinHttpSetStatusCallback,
-            WinHttpAddRequestHeaders,
-            WinHttpConnect,
-            WinHttpOpenRequest,
-            WinHttpQueryHeaders,
-            WinHttpReadData,
-            WinHttpReceiveResponse,
-            WinHttpSendRequest,
-            WinHttpWriteData
-        ],
+        "winhttp" => t![WinHttpCreateProxyResolver, WinHttpFreeProxyResult, WinHttpGetProxyForUrlEx, WinHttpGetProxyResult],
         "wininet" => t![GetUrlCacheEntryInfoExW],
         "wintrust" => t![CryptCATAdminAcquireContext, CryptCATAdminCalcHashFromFileHandle],
         "winusb" => t![WinUsb_ControlTransfer, WinUsb_GetOverlappedResult, WinUsb_ResetPipe, WinUsb_SetCurrentAlternateSetting],

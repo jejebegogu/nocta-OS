@@ -102,7 +102,7 @@ fn nets() -> Vec<Net> {
         .filter(|n| n.connectivity != 0)
         .collect()
 }
-fn overall() -> u32 {
+pub(super) fn overall() -> u32 {
     nets().iter().fold(0, |c, n| c | n.connectivity)
 }
 

@@ -1067,10 +1067,8 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   - **user32:** DdeClientTransaction, DdeConnect, DdeCreateStringHandleW, DdeDisconnect,
     DdeFreeStringHandle, DdeGetLastError, DdeInitializeW, DdeUninitialize.
   - **userenv:** DeleteProfileW, DeriveAppContainerSidFromAppContainerName.
-  - **winhttp:** WinHttpAddRequestHeaders, WinHttpConnect, WinHttpCrackUrl, WinHttpCreateProxyResolver,
-    WinHttpFreeProxyResult, WinHttpGetProxyForUrlEx, WinHttpGetProxyResult, WinHttpOpenRequest,
-    WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
-    WinHttpSetStatusCallback, WinHttpWriteData.
+  - **winhttp:** WinHttpCreateProxyResolver, WinHttpFreeProxyResult, WinHttpGetProxyForUrlEx,
+    WinHttpGetProxyResult.
   - **wininet:** GetUrlCacheEntryInfoExW.
   - **wintrust:** CryptCATAdminAcquireContext, CryptCATAdminCalcHashFromFileHandle.
   - **winusb:** WinUsb_ControlTransfer, WinUsb_GetOverlappedResult, WinUsb_ResetPipe,
@@ -1239,8 +1237,8 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   IDWriteTextAnalyzer2. **d2d1:** DrawText, DrawTextLayout. Grenzen: KI-PE-054.
 - **Zweiter Startbedarf von Office (2026-12-26, Test `office_start`, 64/32 Bit):** **gdi32:** CreatePatternBrush,
   CreateDIBPatternBrushPt, GetTextAlign, GetLayout, GetTextFaceA/W, GetTextCharset, GetTextCharsetInfo. **wininet:** InternetCrackUrlA/W,
-  InternetOpenA/W, InternetCloseHandle, InternetSetStatusCallback(A/W); InternetConnectA/W und InternetOpenUrlA/W melden
-  einen Fehler. **winhttp:** WinHttpCrackUrl; WinHttpSetOption lehnt ab. **ole32:** CoRegisterActivationFilter, WriteClassStm,
+  InternetOpenA/W, InternetCloseHandle, InternetSetStatusCallback(A/W). **winhttp:** WinHttpCrackUrl.
+  **ole32:** CoRegisterActivationFilter, WriteClassStm,
   ReadClassStm, OleSaveToStream, OleLoadFromStream, OleRun; OleLoad, OleCreateLinkEx und MkParseDisplayName(Ex) lehnen ab.
   **user32:** GetAwarenessFromDpiAwarenessContext, IsWinEventHookInstalled, SystemParametersInfo mit SPI_GETANIMATION.
   Grenzen: KI-PE-059, KI-PE-075.
@@ -1320,6 +1318,23 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   Windows.System.DispatcherQueue. **kernel32:** GetPhysicallyInstalledSystemMemory (aus den Speicherblöcken des
   Kernels). **gdi32:** GetCharABCWidthsW. **d2d1:** Ordinalzahlen 2 bis 5. **ntdll:** NtQuerySystemInformation mit
   Klasse 58 (Größe einer Cache-Zeile). Grenzen: KI-PE-075, KI-PE-083.
+- **Netzabrufe (2026-12-26, Tests `winhttp_requests`, `winhttp_and_wininet_tls` und `wininet_requests`, 64/32 Bit):**
+  **winhttp:** WinHttpAddRequestHeaders, WinHttpCheckPlatform, WinHttpConnect, WinHttpCreateUrl, WinHttpOpenRequest,
+  WinHttpQueryAuthSchemes, WinHttpQueryDataAvailable, WinHttpQueryHeaders, WinHttpQueryOption, WinHttpReadData,
+  WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetCredentials, WinHttpSetOption, WinHttpSetStatusCallback,
+  WinHttpTimeFromSystemTime, WinHttpTimeToSystemTime, WinHttpWebSocketClose, WinHttpWebSocketCompleteUpgrade,
+  WinHttpWebSocketQueryCloseStatus, WinHttpWebSocketReceive, WinHttpWebSocketSend, WinHttpWebSocketShutdown,
+  WinHttpWriteData. **wininet:** DeleteUrlCacheEntryA/W, FindFirstUrlCacheEntryA/W, GetUrlCacheEntryInfoA/W,
+  HttpAddRequestHeadersA/W, HttpEndRequestA/W, HttpOpenRequestA/W, HttpQueryInfoA/W, HttpSendRequestA/W,
+  HttpSendRequestExA/W, InternetAttemptConnect, InternetCanonicalizeUrlA/W, InternetCheckConnectionA/W,
+  InternetCombineUrlA/W, InternetConnectA/W, InternetCreateUrlA/W, InternetErrorDlg, InternetGetConnectedState,
+  InternetGetConnectedStateExA/W, InternetGetCookieA/W, InternetGetCookieExA/W, InternetGetLastResponseInfoA/W,
+  InternetOpenUrlA/W, InternetQueryDataAvailable, InternetQueryOptionA/W, InternetReadFile, InternetReadFileExA/W,
+  InternetSetCookieA/W, InternetSetCookieExA/W, InternetSetFilePointer, InternetSetOptionA/W,
+  InternetTimeFromSystemTimeA/W, InternetTimeToSystemTimeA/W, InternetWriteFile, RetrieveUrlCacheEntryFileA/W.
+  HTTP/1.1 mit TLS, Proxy, Weiterleitungen, Cookies, Basic-Anmeldung, gzip und deflate, synchron und asynchron, dazu
+  WebSocket über WinHTTP. Die Funktionen für den Zwischenspeicher melden, dass nichts drin liegt; InternetErrorDlg
+  zeigt kein Fenster. Grenzen: KI-PE-059.
 
 | Installer (von Hand, Wegwerf-Umgebung, 2026-12-24) | Art | Installieren | Entfernen |
 |---|---|---|---|

@@ -902,7 +902,7 @@ pub(super) fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-fn ft_to_st(ft: u64) -> Option<[u16; 8]> {
+pub(super) fn ft_to_st(ft: u64) -> Option<[u16; 8]> {
     if ft >> 63 != 0 {
         return None;
     }
@@ -918,7 +918,7 @@ fn ft_to_st(ft: u64) -> Option<[u16; 8]> {
     let wd = (days + 4).rem_euclid(7); // 1970-01-01 war Donnerstag
     Some([y as u16, m as u16, wd as u16, d as u16, (sod / 3600) as u16, (sod / 60 % 60) as u16, (sod % 60) as u16, ms as u16])
 }
-fn st_to_ft(st: &[u16; 8]) -> Option<u64> {
+pub(super) fn st_to_ft(st: &[u16; 8]) -> Option<u64> {
     let [y, m, _, d, h, mi, s, ms] = *st;
     let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
     let mdays = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
