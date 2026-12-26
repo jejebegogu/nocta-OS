@@ -1986,6 +1986,29 @@ dieses Fenster darf sich ohne Eingabe nach vorn holen. Den Anlass formuliert der
 Passwort für interne Platten abschaffen (nicht Teil davon, Entscheidung des Nutzers).
 **Folgen:** KI-FILES-010.
 
+## D-174 · 2026-12-26 · angenommen · Penumbra: Schreib-App mit eigener Tinte
+**Kontext:** Der Nutzer will auf dem Framework Laptop 12 mit Stift schreiben wie in Goodnotes, im Nocta-Look und mit lokalen
+Dateien. Am wichtigsten ist der Handballen-Schutz.
+**Entscheidung:** Eigene App `nocta-notes` (Qt/QML, `apps/notes`), angezeigter Name „Penumbra“.
+- **Ablage:** Ein Notizbuch ist ein Ordner `*.nocta-notiz` unter Dokumente/Notizen mit einer CBOR-Datei je Seite und den eingefügten
+  Bildern und PDFs. Ordner in der App sind Ordner auf der Platte. Geschrieben wird erst daneben, dann umbenannt.
+- **Tinte:** Striche sind Punkte mit Druck in Millimetern, der Umriss entsteht beim Zeichnen je nach Stift. Fertige Seiten
+  liegen als Kacheln bereit und werden in Nebenfäden gerechnet, nur der laufende Strich kommt je Bild neu.
+- **Handballen:** Solange der Stift in der Nähe ist und kurz danach zählt kein Finger. Kam die Hand vor dem Stift, wird ihr
+  Schubser zurückgenommen. Drei Berührungen auf einmal sind eine Hand, keine Geste.
+- **Stift:** Radierende bzw. untere Taste radiert, solange sie gilt; die obere (BTN_STYLUS) öffnet das Waffenrad.
+- **Text:** Zeilenabstand und Grundlinie kommen vom Papier; unter dem Eingabefeld liegt dieselbe Satzberechnung wie im Blatt.
+- **Glas:** Leiste, Waffenrad und kleine Menüs schweben über dem Blatt. Das Glas des Compositors gilt nur für ganze Fenster,
+  deshalb rechnet `GlassItem` den Grund verkleinert auf dem Prozessor weich. Das geht auch ohne Grafikchip.
+- **Stift im Compositor:** Unter dem schwebenden Stift liegt überall ein Glasring statt des Pfeils. Programme mit `tablet-v2`
+  können ihn ausblenden; Penumbra zeichnet auf dem Blatt einen eigenen mit Farbe und Dicke des Stifts.
+- **Vokabelkarten:** Getrennt wird zwischen den Zeilen dort, wo am wenigsten Tinte liegt, nicht stur an der Linie. Die Karte
+  zeigt den Ausschnitt um das Wort.
+- **Pipette:** liest den gezeichneten Bildpunkt, also Tinte, Papier, Bilder und PDF gleichermaßen.
+**Alternativen:** Xournal++ oder Rnote anpassen (verworfen: andere Oberfläche, Waffenrad, Vokabelkarten und Text auf Linien
+hätten den Kern umgebaut); PDF als Speicherformat (verworfen: Striche ließen sich danach schlecht ändern).
+**Folgen:** Neue Abhängigkeit `libpoppler-qt6-3t64`. KI-NOTES-001.
+
 ## D-166 · 2026-12-26 · angenommen · „Öffnen mit“ und „Ausführen“ im Dateimanager
 **Kontext:** Dateien öffnete nur die Standard-App; ein anderes Programm ließ sich nicht wählen, und Skripte oder
 Java-Programme waren gar nicht zu starten.

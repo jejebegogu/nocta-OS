@@ -92,6 +92,7 @@ pub fn default_pins(apps: &[App], dock: &[String]) -> Vec<String> {
         "umbra",
         "firefox-esr",
         "nocta-files",
+        "nocta-notes",
         "nocta-store",
         "nocta-settings",
         "nocta-terminal",

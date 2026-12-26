@@ -32,7 +32,7 @@ runs:
         sudo apt-get install -y mmdebstrap uidmap e2fsprogs dosfstools mtools ntfs-3g apt-utils fdisk qemu-system-x86 qemu-utils ovmf \
           pkg-config libwayland-dev libxkbcommon-dev libpixman-1-dev libegl-dev libgles-dev libudev-dev \
           libinput-dev libgbm-dev libseat-dev libpipewire-0.3-dev libclang-dev debian-archive-keyring \
-          libpam0g-dev cmake qt6-base-dev qt6-declarative-dev libpolkit-agent-1-dev gcc-mingw-w64-x86-64 \
+          libpam0g-dev cmake qt6-base-dev qt6-declarative-dev libpolkit-agent-1-dev libpoppler-qt6-dev gcc-mingw-w64-x86-64 \
           squashfs-tools xorriso python3-pip
         # Unprivilegierte User-Namespaces für mmdebstrap --mode=unshare erlauben (nur auf dem CI-Runner)
         sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -57,7 +57,7 @@ runs:
       shell: bash
       run: |
         packaging/pc-bau/melden.sh 3
-        for app in settings files tasks store polkit-agent installer; do
+        for app in settings files tasks store notes polkit-agent installer; do
           cmake -S apps/$app -B build/$app -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=/usr -DNOCTA_QML_DIR=/usr/lib/nocta/qml
           cmake --build build/$app -j"$(nproc)"

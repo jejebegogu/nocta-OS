@@ -1,0 +1,546 @@
+// Tests für die Schreib-App: Tinte, Ablage, Zeichenfläche (Stift, Finger, Handballen), Text, Export
+#include "canvas.h"
+#include "glass.h"
+#include "library.h"
+#include "textbox.h"
+#include <QImage>
+#include <QPainter>
+#include <QPointingDevice>
+#include <QDir>
+#include <QGuiApplication>
+#include <QQuickWindow>
+#include <QSignalSpy>
+#include <QTabletEvent>
+#include <QTemporaryDir>
+#include <QTest>
+#include <cmath>
+#include <poppler-qt6.h>
+
+namespace {
+ink::Points wave(double x, double y, int n = 60) {
+    ink::Modeler m;
+    m.begin(ink::Gel, 0.6, 0.45, 1);
+    for (int i = 0; i < n; i++) m.add({x + i * 0.4, y + 3 * std::sin(i * 0.15)}, i * 0.007, 0.5);
+    return m.finish();
+}
+} // namespace
+
+class NotesTest : public QObject {
+    Q_OBJECT
+    QTemporaryDir m_home;
+    std::unique_ptr<QQuickWindow> m_win;
+    NoteCanvas *m_c = nullptr;
+    QPointingDevice *m_touch = nullptr;
+    QPointingDevice m_pen{"Stift", 1, QInputDevice::DeviceType::Stylus, QPointingDevice::PointerType::Pen, QInputDevice::Capability::Pressure, 1, 2};
+    QPointingDevice m_rubber{"Radierer", 2, QInputDevice::DeviceType::Stylus, QPointingDevice::PointerType::Eraser, QInputDevice::Capability::Pressure, 1, 0};
+    quint64 m_ms = 1000;
+
+    void tablet(QEvent::Type t, QPointF p, Qt::MouseButton b, Qt::MouseButtons bs, bool eraser = false) {
+        QTabletEvent e(t, eraser ? &m_rubber : &m_pen, p, p, bs & Qt::LeftButton ? 0.5 : 0, 0, 0, 0, 0, 0, Qt::NoModifier, b, bs);
+        e.setTimestamp(m_ms += 6);
+        QCoreApplication::sendEvent(m_win.get(), &e);
+    }
+    void near(bool in) {
+        QEvent e(in ? QEvent::TabletEnterProximity : QEvent::TabletLeaveProximity);
+        QCoreApplication::sendEvent(qApp, &e);
+    }
+    void stroke(QPointF a, QPointF b, bool eraser = false, int steps = 30, int holdMs = 0) {
+        near(true);
+        tablet(QEvent::TabletPress, a, Qt::LeftButton, Qt::LeftButton, eraser);
+        for (int i = 1; i <= steps; i++) tablet(QEvent::TabletMove, a + (b - a) * i / steps, Qt::NoButton, Qt::LeftButton, eraser);
+        if (holdMs) QTest::qWait(holdMs);
+        tablet(QEvent::TabletRelease, b, Qt::LeftButton, Qt::NoButton, eraser);
+        near(false);
+    }
+    QString book(const QVariantMap &style = {{"kind", "lined"}, {"spacing", 8}}, const QString &name = "Test") {
+        Library l;
+        const QVariantMap r = l.createNotebook(l.root(), name, style, "#2a9d8f");
+        return r.value("path").toString();
+    }
+    const Elements &items(int page = 0) { return m_c->book()->page(page).items; }
+
+private slots:
+    void initTestCase() {
+        QVERIFY(m_home.isValid());
+        qputenv("HOME", m_home.path().toUtf8());
+        qputenv("XDG_CONFIG_HOME", (m_home.path() + "/conf").toUtf8());
+        m_touch = QTest::createTouchDevice();
+        m_win = std::make_unique<QQuickWindow>();
+        m_win->resize(900, 700);
+        m_c = new NoteCanvas(m_win->contentItem());
+        m_c->setSize({900, 700});
+        m_c->setSoundVolume(0);
+        m_win->show();
+        QVERIFY(QTest::qWaitForWindowExposed(m_win.get()));
+    }
+    void init() {
+        m_c->closeNotebook();
+        m_c->setTool("pen");
+        m_c->setProperty("fingerDraw", false);
+        m_c->setHorizontal(false);
+        m_c->setPalmMode(1);
+        QDir(Library().root()).removeRecursively();
+        QTest::qWait(1); // Handballen-Uhr
+    }
+    void cleanupTestCase() { m_win.reset(); }
+
+    // ---- Tinte
+
+    void inkFollowsPenAndSmooths() {
+        // Langsam gezogene Gerade mit Zittern: danach deutlich ruhiger, Enden bleiben am Ort
+        ink::Modeler m;
+        m.begin(ink::Fineliner, 0.4, 0.6, 1);
+        const int n = 200;
+        double raw = 0;
+        for (int i = 0; i < n; i++) {
+            const double j = (i % 2 ? 0.12 : -0.12);
+            raw = qMax(raw, std::abs(j));
+            m.add({i * 0.05, 10 + (i && i < n - 1 ? j : 0)}, i * 0.007, 0.5);
+        }
+        const ink::Points p = m.finish();
+        double off = 0;
+        for (const ink::Point &q : p) if (q.x > 1 && q.x < 9) off = qMax(off, std::abs(double(q.y) - 10));
+        QVERIFY2(off < raw * 0.35, qPrintable(QString::number(off)));
+        QVERIFY(std::abs(p.first().x) < 0.3 && std::abs(p.last().x - (n - 1) * 0.05) < 0.3);
+    }
+    void gelPenReactsToPressure() {
+        const auto width = [](double pressure) {
+            ink::Modeler m;
+            m.begin(ink::Gel, 1, 0.4, 1);
+            for (int i = 0; i < 60; i++) m.add({i * 0.3, 0}, i * 0.007, pressure);
+            const ink::Points p = m.display();
+            return p[p.size() / 2].r;
+        };
+        QVERIFY(width(0.9) > width(0.15) * 1.25);
+    }
+    void eraserCutsInTwo() {
+        const ink::Points p = wave(0, 0);
+        QVERIFY(ink::hits(p, {12, -10}, {12, 10}, 1));
+        QVERIFY(!ink::hits(p, {12, 20}, {12, 30}, 1));
+        QCOMPARE(ink::cut(p, {12, -10}, {12, 10}, 1).size(), 2);
+    }
+
+    // ---- Ablage
+
+    void pageRoundTrip() {
+        TextStyle t;
+        t.text = "Grüße\nzweite Zeile";
+        t.family = "Inter";
+        t.bold = t.frame = true;
+        t.pitch = 8;
+        TextStyle n = t;
+        n.frame = n.aligned = false;
+        n.fill = 0xffffe98a;
+        const Elements in{makeStroke(ink::Gel, 0xff112233, wave(5, 5)), makeImage("a.png", 3, {40, 50}, {30, 20}, 15, {0.1, 0.2, 0.5, 0.6}),
+                          makeText(t, 0xffc0392b, {60, 60}, {80, 20}), makeText(n, 0xff000000, {90, 90}, {60, 60}, 5)};
+        Elements out;
+        QVERIFY(Notebook::decode(Notebook::encode(in), &out));
+        QCOMPARE(out.size(), 4);
+        QCOMPARE(out[0]->pts.size(), in[0]->pts.size());
+        QCOMPARE(out[0]->color, in[0]->color);
+        QCOMPARE(out[1]->crop, in[1]->crop);
+        QCOMPARE(out[1]->pdfPage, 3);
+        QCOMPARE(out[2]->text.text, t.text);
+        QVERIFY(out[2]->text.bold && out[2]->text.frame && out[2]->text.aligned && !out[2]->note());
+        QVERIFY(out[3]->note() && !out[3]->text.aligned);
+        QCOMPARE(out[3]->angle, 5.0);
+        Elements junk;
+        QVERIFY(!Notebook::decode("kaputt", &junk));
+    }
+    void folders() {
+        Library l;
+        QCOMPARE(l.createFolder(l.root(), "Schule"), QString());
+        QVERIFY(!l.createFolder(l.root(), "Schule").isEmpty());
+        const QString b = book();
+        QCOMPARE(l.list(l.root()).size(), 2);
+        QCOMPARE(l.move(b, l.root() + "/Schule"), QString());
+        QCOMPARE(l.list(l.root()).size(), 1);
+        QCOMPARE(l.search("tes").size(), 1);
+        const QString now = l.root() + "/Schule/Test.nocta-notiz";
+        QCOMPARE(l.duplicate(now), QString());
+        QCOMPARE(l.rename(now, "Bio"), QString());
+        QCOMPARE(l.list(l.root() + "/Schule").size(), 2);
+        l.saveSettings(QVariantMap{{"tool", "gel"}});
+        QCOMPARE(l.loadSettings().toMap().value("tool").toString(), QString("gel"));
+    }
+
+    // ---- Schreiben
+
+    void penWritesAndSaves() {
+        const QString b = book();
+        QCOMPARE(m_c->openNotebook(b), QString());
+        stroke({200, 300}, {500, 320});
+        stroke({200, 400}, {500, 420});
+        QCOMPARE(items().size(), 2);
+        m_c->undo();
+        QCOMPARE(items().size(), 1);
+        m_c->redo();
+        QCOMPARE(items().size(), 2);
+        m_c->closeNotebook();
+        QVERIFY(Notebook::flush());
+        QCOMPARE(m_c->openNotebook(b), QString());
+        QCOMPARE(items().size(), 2);
+    }
+    void eraserTipErasesAndPenComesBack() {
+        m_c->openNotebook(book());
+        stroke({200, 300}, {500, 300});
+        stroke({350, 200}, {350, 400}, true); // untere Stifttaste: Radierende
+        QCOMPARE(items().size(), 2);
+        QVERIFY(!m_c->erasing());
+        stroke({200, 500}, {500, 500});
+        QCOMPARE(items().size(), 3);
+        // „Nur Textmarker radieren“ lässt Tinte stehen
+        m_c->setProperty("eraserMarkerOnly", true);
+        stroke({250, 200}, {250, 400}, true);
+        QCOMPARE(items().size(), 3);
+        m_c->setProperty("eraserMarkerOnly", false);
+    }
+    void holdMakesStraight() {
+        m_c->openNotebook(book());
+        near(true);
+        tablet(QEvent::TabletPress, {200, 300}, Qt::LeftButton, Qt::LeftButton);
+        for (int i = 1; i <= 40; i++) tablet(QEvent::TabletMove, {200.0 + i * 6, 300 + 7 * std::sin(i * 0.16)}, Qt::NoButton, Qt::LeftButton);
+        QTest::qWait(600);
+        tablet(QEvent::TabletMove, {450, 420}, Qt::NoButton, Qt::LeftButton); // noch ziehbar
+        tablet(QEvent::TabletRelease, {450, 420}, Qt::LeftButton, Qt::NoButton);
+        near(false);
+        const ink::Points &p = items()[0]->pts;
+        for (const ink::Point &q : p) QVERIFY(ink::segmentDistance(q.pos(), p.first().pos(), p.last().pos()) < 0.02);
+        QVERIFY(p.last().y - p.first().y > 10);
+    }
+    void fingerMovesPalmDoesNot() {
+        m_c->openNotebook(book());
+        const auto swipe = [&](int id, QPointF a, double dy, bool release = true) {
+            QTest::touchEvent(m_win.get(), m_touch).press(id, a.toPoint());
+            for (int i = 1; i <= 8; i++) { QTest::touchEvent(m_win.get(), m_touch).move(id, (a + QPointF(0, dy * i / 8)).toPoint()); QTest::qWait(4); }
+            if (release) QTest::touchEvent(m_win.get(), m_touch).release(id, (a + QPointF(0, dy)).toPoint());
+        };
+        const auto pos = [&] { return m_c->scrollPosition(); };
+        m_c->setPalmMode(0); // die Uhr des vorigen Tests zählt hier nicht
+        const double start = pos();
+        swipe(1, {450, 500}, -200, false);
+        QVERIFY(pos() > start + 0.05); // ein Finger schiebt das Blatt
+        QTest::qWait(120);
+        QTest::touchEvent(m_win.get(), m_touch).release(1, QPoint(450, 300));
+        QCOMPARE(items().size(), 0);   // und schreibt nicht
+        QTest::qWait(1500);
+        m_c->setPalmMode(1);
+
+        // Hand landet knapp vor dem Stift und rutscht: wird zurückgenommen
+        const double was = pos();
+        swipe(2, {600, 500}, -60, false);
+        QVERIFY(std::abs(pos() - was) > 1e-4);
+        near(true);
+        QVERIFY(std::abs(pos() - was) < 1e-6);
+        QTest::touchEvent(m_win.get(), m_touch).release(2, QPoint(600, 440));
+        near(false);
+        // Gleich nach dem Schreiben zählt die Hand nicht
+        stroke({300, 300}, {500, 300});
+        swipe(3, {520, 420}, -120);
+        QVERIFY(std::abs(pos() - was) < 1e-6);
+        QCOMPARE(items().size(), 1);
+        // Drei Berührungen sind eine Hand
+        QTest::qWait(1500);
+        QTest::touchEvent(m_win.get(), m_touch).press(4, QPoint(300, 500)).press(5, QPoint(360, 500)).press(6, QPoint(420, 520));
+        for (int i = 1; i < 8; i++) QTest::touchEvent(m_win.get(), m_touch).move(4, QPoint(300, 500 - i * 12)).move(5, QPoint(360, 500 - i * 12)).move(6, QPoint(420, 520 - i * 12));
+        QTest::touchEvent(m_win.get(), m_touch).release(4, QPoint(300, 416)).release(5, QPoint(360, 416)).release(6, QPoint(420, 436));
+        QVERIFY(std::abs(pos() - was) < 1e-6);
+    }
+    void twoFingersZoom() {
+        m_c->openNotebook(book());
+        QTest::qWait(1500);
+        const int before = m_c->zoomPercent();
+        QTest::touchEvent(m_win.get(), m_touch).press(1, QPoint(400, 350)).press(2, QPoint(500, 350));
+        for (int i = 1; i <= 10; i++) { QTest::touchEvent(m_win.get(), m_touch).move(1, QPoint(400 - i * 10, 350)).move(2, QPoint(500 + i * 10, 350)); QTest::qWait(3); }
+        QTest::touchEvent(m_win.get(), m_touch).release(1, QPoint(300, 350)).release(2, QPoint(600, 350));
+        QVERIFY(m_c->zoomPercent() > before * 2);
+        QCOMPARE(items().size(), 0);
+    }
+    void upperButtonReported() {
+        m_c->openNotebook(book());
+        QSignalSpy spy(m_c, &NoteCanvas::penButton);
+        near(true);
+        tablet(QEvent::TabletMove, {400, 400}, Qt::NoButton, Qt::NoButton);
+        tablet(QEvent::TabletPress, {400, 400}, Qt::RightButton, Qt::RightButton);
+        tablet(QEvent::TabletRelease, {400, 400}, Qt::RightButton, Qt::NoButton);
+        near(false);
+        QCOMPARE(spy.size(), 2);
+        QCOMPARE(spy[0][0].toBool(), true);
+        QCOMPARE(spy[1][0].toBool(), false);
+        QCOMPARE(items().size(), 0);
+    }
+
+    // ---- Bilder
+
+    void imageNeedsTapThenHold() {
+        m_c->openNotebook(book());
+        QImage img(400, 300, QImage::Format_RGB32);
+        img.fill(Qt::red);
+        const QString f = m_home.path() + "/bild.png";
+        QVERIFY(img.save(f));
+        QCOMPARE(m_c->insertFile(f, false), QString());
+        m_c->setTool("image");
+        m_c->clearSelection();
+        const QPointF was = items()[0]->center;
+        stroke({450, 350}, {550, 350}); // nicht ausgewählt: Ziehen bewegt es nicht
+        QCOMPARE(items()[0]->center, was);
+        QRectF box;
+        near(true); // Tipp wählt aus
+        for (const QPointF p : {QPointF(450, 330)}) { tablet(QEvent::TabletPress, p, Qt::LeftButton, Qt::LeftButton); tablet(QEvent::TabletRelease, p, Qt::LeftButton, Qt::NoButton); }
+        QVERIFY(m_c->selectedImage());
+        const QPointF mid = m_c->selectionBox().center();
+        tablet(QEvent::TabletPress, mid, Qt::LeftButton, Qt::LeftButton);
+        QTest::qWait(300);
+        QVERIFY(m_c->selectionGrabbed());
+        for (int i = 1; i <= 10; i++) tablet(QEvent::TabletMove, mid + QPointF(5 * i, 0), Qt::NoButton, Qt::LeftButton);
+        tablet(QEvent::TabletRelease, mid + QPointF(50, 0), Qt::LeftButton, Qt::NoButton);
+        near(false);
+        QVERIFY(std::abs((items()[0]->center.x() - was.x()) * m_c->pxPerMm() - 50) < 1);
+    }
+
+    // ---- Text
+
+    void textSitsOnLines_data() {
+        QTest::addColumn<QString>("kind");
+        QTest::addColumn<double>("spacing");
+        QTest::newRow("liniert") << "lined" << 8.0;
+        QTest::newRow("kariert") << "grid" << 5.0;
+        QTest::newRow("US") << "college" << 7.1;
+    }
+    void textSitsOnLines() {
+        QFETCH(QString, kind);
+        QFETCH(double, spacing);
+        m_c->openNotebook(book({{"kind", kind}, {"spacing", spacing}}));
+        m_c->setTool("text");
+        near(true);
+        tablet(QEvent::TabletPress, {300, 400}, Qt::LeftButton, Qt::LeftButton);
+        tablet(QEvent::TabletRelease, {300, 400}, Qt::LeftButton, Qt::NoButton);
+        near(false);
+        QVERIFY(m_c->editing());
+        m_c->setEditText("eins\nzwei\ndrei");
+        m_c->finishEdit();
+        QCOMPARE(items().size(), 1);
+        const auto base = [&] { return items()[0]->center.y() - items()[0]->size.height() / 2 + textbox::baseline(items()[0]->text); };
+        const auto toLine = [&] {
+            const PageStyle &s = m_c->book()->pages[0]->style;
+            const textbox::Ruling r = textbox::ruling(s);
+            return std::abs(std::remainder(base() - r.first, r.step));
+        };
+        QVERIFY2(toLine() < 0.8, qPrintable(QString::number(toLine())));
+        QCOMPARE(std::remainder(items()[0]->text.pitch, spacing), 0.0);
+        // Anderes Papier: der Text zieht mit um; Rückgängig bringt beides zurück
+        const double pitch = items()[0]->text.pitch;
+        m_c->setPageStyle(0, {{"kind", "lined"}, {"spacing", 11}}, false);
+        QVERIFY(toLine() < 0.8);
+        QCOMPARE(items()[0]->text.pitch, 11.0);
+        m_c->undo();
+        QCOMPARE(items()[0]->text.pitch, pitch);
+        // Leerer freier Text verschwindet
+        m_c->undo();
+        QCOMPARE(items().size(), 0);
+        m_c->typeText("");
+        m_c->finishEdit();
+        QCOMPARE(items().size(), 0);
+    }
+    void fieldStaysAndTakesInk() {
+        m_c->openNotebook(book());
+        m_c->setProperty("textStyle", QVariantMap{{"size", 14}, {"frame", true}});
+        m_c->setTool("text");
+        stroke({200, 300}, {500, 380});
+        QVERIFY(m_c->editing());
+        m_c->finishEdit(); // auch leer: ein Feld zum späteren Ausfüllen
+        QCOMPARE(items().size(), 1);
+        QVERIFY(items()[0]->text.frame);
+        m_c->setTool("pen");
+        stroke({220, 330}, {480, 330}); // drübermalen
+        QCOMPARE(items().size(), 2);
+        QCOMPARE(items()[1]->kind, Element::Stroke);
+    }
+    void noteTakesItsInkAlong() {
+        m_c->openNotebook(book());
+        m_c->setTool("note");
+        near(true);
+        tablet(QEvent::TabletPress, {400, 300}, Qt::LeftButton, Qt::LeftButton);
+        tablet(QEvent::TabletRelease, {400, 300}, Qt::LeftButton, Qt::NoButton);
+        near(false);
+        m_c->setEditText("Milch");
+        m_c->finishEdit();
+        QVERIFY(items()[0]->note());
+        m_c->setTool("pen");
+        stroke({380, 400}, {460, 400});
+        m_c->setTool("lasso");
+        near(true);
+        tablet(QEvent::TabletPress, {400, 300}, Qt::LeftButton, Qt::LeftButton);
+        tablet(QEvent::TabletRelease, {400, 300}, Qt::LeftButton, Qt::NoButton);
+        near(false);
+        QVERIFY(m_c->selectedText());
+        m_c->deleteSelection();
+        QCOMPARE(items().size(), 0);
+    }
+
+    // ---- Seiten, Vokabeln, Export
+
+    void glassShowsTheSheetBelow() {
+        m_c->openNotebook(book());
+        QTRY_COMPARE(m_c->backdrop({400, 300, 60, 60}, 0.5).pixelColor(15, 15).lightness(), 255);
+        QCOMPARE(m_c->backdrop({0, 300, 8, 60}, 0.5).pixelColor(1, 15).alpha(), 0); // neben dem Blatt scheint das Fenster durch
+        // Leiste oben: Blatt beginnt darunter versteckt, lässt sich aber hervorziehen
+        const double zoom = m_c->pxPerMm();
+        m_c->setInsets({0, 120, 0, 0});
+        QCOMPARE(m_c->pxPerMm(), zoom);
+        QCOMPARE(m_c->backdrop({400, 0, 20, 10}, 1).pixelColor(5, 5).alpha(), 0);
+        QVERIFY(m_c->backdrop({400, 20, 20, 10}, 1).pixelColor(5, 5).alpha() == 255);
+        m_c->scrollToFraction(-1);
+        QCOMPARE(m_c->backdrop({400, 100, 20, 10}, 1).pixelColor(5, 5).alpha(), 0);
+        // An der Seite wird das Blatt schmaler und liegt daneben
+        m_c->setInsets({180, 0, 0, 0});
+        QVERIFY(m_c->pxPerMm() < zoom);
+        QCOMPARE(m_c->backdrop({150, 300, 20, 10}, 1).pixelColor(5, 5).alpha(), 0);
+        QVERIFY(m_c->backdrop({200, 300, 20, 10}, 1).pixelColor(5, 5).alpha() == 255);
+        m_c->setInsets({});
+        // Ein dicker roter Strich darunter färbt das Glas
+        m_c->setProperty("penColor", QColor(255, 0, 0));
+        m_c->setProperty("penWidth", 5.0);
+        auto *g = new GlassItem(m_c);
+        g->setCanvas(m_c);
+        g->setPosition({300, 300});
+        g->setSize({300, 200});
+        QTest::qWait(80);
+        const QColor before = m_win->grabWindow().pixelColor(450, 400);
+        for (int i = -3; i <= 3; i++) stroke({250, 400.0 + i * 12}, {650, 400.0 + i * 12});
+        QTest::qWait(150);
+        const QColor after = m_win->grabWindow().pixelColor(450, 400);
+        QVERIFY2(after.red() - after.green() > before.red() - before.green() + 15, qPrintable(before.name() + " " + after.name()));
+        if (qEnvironmentVariableIsSet("NOTES_TIME")) {
+            QImage out(1700, 310, QImage::Format_ARGB32_Premultiplied);
+            g->setSize({850, 155});
+            QElapsedTimer t;
+            t.start();
+            for (int i = 0; i < 20; i++) {
+                (void)m_c->backdrop({0, 0, 850, 155}, 1 / 6.0);
+                QPainter p(&out);
+                p.scale(2, 2);
+                g->paint(&p);
+            }
+            qInfo("Glas je Bild: %.1f ms", t.elapsed() / 20.0);
+        }
+        delete g;
+        m_c->setProperty("penWidth", 0.5);
+        m_c->setProperty("penColor", QColor("#1c2733"));
+    }
+    void pickColor() { // Pipette: Tinte, Papier, daneben nichts
+        m_c->openNotebook(book({{"kind", "blank"}, {"paper", "#fdf3dd"}, {"texture", true}, {"fabric", true}}));
+        QVERIFY(m_c->pageStyle(0).value("fabric").toBool());
+        m_c->setProperty("penWidth", 2.0);
+        m_c->setProperty("penColor", QColor("#c0392b"));
+        stroke({300, 300}, {500, 300});
+        QTRY_VERIFY(QColor(m_c->colorAt({400, 300})).green() < 80);
+        const QColor ink(m_c->colorAt({400, 300})), paper(m_c->colorAt({400, 400}));
+        QVERIFY2(ink.red() > 170 && ink.green() < 80, qPrintable(ink.name()));
+        QVERIFY2(paper.red() > 200 && paper.blue() > 170 && paper.blue() < paper.red(), qPrintable(paper.name()));
+        QCOMPARE(m_c->colorAt({-20, 300}), QString());
+        m_c->setProperty("penWidth", 0.5);
+        m_c->setProperty("penColor", QColor("#1c2733"));
+    }
+    void vocabCards() {
+        m_c->openNotebook(book({{"kind", "vocab"}, {"spacing", 14}}));
+        const double z = m_c->pxPerMm();
+        const auto at = [&](double x, double y) { return QPointF(450 + (x - 105) * z, 12 + y * z); };
+        for (int row : {0, 2}) { stroke(at(20, 28 + 14 * row), at(60, 28 + 14 * row)); stroke(at(120, 28 + 14 * row), at(160, 28 + 14 * row)); }
+        stroke(at(20, 28 + 14), at(60, 28 + 14)); // nur eine Seite: noch keine Karte
+        QCOMPARE(m_c->vocabCards().size(), 2);
+        // Auf der Linie geschrieben, Unterlänge ragt darunter: eine Karte mit dem ganzen Wort
+        for (double x : {20., 120.}) { stroke(at(x, 84), at(x + 30, 91.5)); stroke(at(x + 5, 87), at(x + 8, 94)); }
+        const QVariantList cards = m_c->vocabCards();
+        QCOMPARE(cards.size(), 3);
+        QVERIFY(cards.last().toMap().value("id").toString().endsWith(":4"));
+        QVERIFY(cards.last().toMap().value("front").toRectF().contains(QRectF(20, 84, 30, 10)));
+        // Alles mitten auf den Linien: trotzdem je Zeile genau eine Karte
+        m_c->openNotebook(book({{"kind", "vocab"}, {"spacing", 14}}));
+        for (int row = 1; row < 7; row++) for (double x : {20., 120.}) {
+            const double y = 20 + 14 * row;
+            stroke(at(x, y - 3), at(x + 20, y + 3)); stroke(at(x + 20, y - 4 + row % 3), at(x + 24, y + 3));
+        }
+        QCOMPARE(m_c->vocabCards().size(), 6);
+        m_c->setVocabState({{"done", QStringList{"a"}}});
+        const QString dir = m_c->book()->dir;
+        m_c->closeNotebook();
+        QVERIFY(Notebook::flush());
+        m_c->openNotebook(dir);
+        QCOMPARE(m_c->vocabState().value("done").toList().size(), 1);
+    }
+    void pagesAndTurning() {
+        m_c->openNotebook(book());
+        stroke({300, 300}, {500, 300});
+        m_c->addPage(0);
+        m_c->addPage(1);
+        QCOMPARE(m_c->pageCount(), 3);
+        m_c->goToPage(0);
+        m_c->setHorizontal(true);
+        m_c->turn(1);
+        if (const QByteArray shot = qgetenv("NOTES_SHOT"); !shot.isEmpty()) { // Umblättern ansehen (braucht OpenGL)
+            QTest::qWait(130);
+            m_win->grabWindow().save(shot);
+        }
+        QTRY_COMPARE(m_c->currentPage(), 1);
+        m_c->movePage(0, 2);
+        QVERIFY(m_c->pageEmpty(0) && !m_c->pageEmpty(2));
+        m_c->deletePage(2);
+        m_c->undo();
+        QCOMPARE(m_c->pageCount(), 3);
+        QVERIFY(!m_c->pageEmpty(2));
+    }
+    void exportsPdfAndPng() {
+        const QString b = book();
+        m_c->openNotebook(b);
+        stroke({300, 300}, {600, 300});
+        m_c->typeText("Getippt");
+        m_c->finishEdit();
+        m_c->addPage(0);
+        m_c->closeNotebook();
+        QVERIFY(Notebook::flush());
+        QString error;
+        const auto go = [](double) { return true; };
+        QVERIFY2(Library::writeExport(b, "pdf", m_home.path() + "/a.pdf", 0, 1, go, &error), qPrintable(error));
+        const auto doc = Poppler::Document::load(m_home.path() + "/a.pdf");
+        QVERIFY(doc);
+        QCOMPARE(doc->numPages(), 2);
+        QVERIFY(std::abs(doc->page(0)->pageSizeF().width() - 595) < 3);
+        QVERIFY(doc->page(0)->text({}).contains("Getippt")); // Text bleibt Text
+        QVERIFY2(Library::writeExport(b, "png", m_home.path() + "/a.png", 0, 0, go, &error), qPrintable(error));
+        const QImage img(m_home.path() + "/a.png");
+        QVERIFY(img.width() > 1500);
+        // Und das PDF lässt sich wieder als Seiten öffnen
+        m_c->openNotebook(book({{"kind", "blank"}}, "Neu"));
+        QCOMPARE(m_c->insertFile(m_home.path() + "/a.pdf", true), QString());
+        QCOMPARE(m_c->pageCount(), 2);
+        QVERIFY(!m_c->insertFile("/etc/hostname", false).isEmpty());
+    }
+
+    // ---- Schreibgeräusch
+
+    void scratchFollowsSpeedAndPressure() {
+        const auto loud = [](double speed, double pressure) {
+            Scratch s;
+            s.setVolume(0.5);
+            s.set(speed, pressure);
+            std::vector<float> b(48000);
+            s.render(b.data(), int(b.size()), 48000);
+            double e = 0;
+            for (size_t i = 24000; i < b.size(); i++) { if (std::abs(b[i]) > 0.9) return -1.0; e += double(b[i]) * b[i]; }
+            return std::sqrt(e / 24000);
+        };
+        QVERIFY(loud(0, 0.5) < 1e-4);
+        QVERIFY(loud(160, 0.5) > loud(30, 0.5) * 1.5);
+        QVERIFY(loud(80, 0.9) > loud(80, 0.2) * 1.2);
+    }
+};
+
+int main(int argc, char **argv) {
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "offscreen");
+    if (qEnvironmentVariableIsEmpty("QT_QUICK_BACKEND") && !qEnvironmentVariableIsSet("NOTES_SHOT")) qputenv("QT_QUICK_BACKEND", "software");
+    QGuiApplication app(argc, argv);
+    NotesTest t;
+    return QTest::qExec(&t, argc, argv);
+}
+#include "test_notes.moc"

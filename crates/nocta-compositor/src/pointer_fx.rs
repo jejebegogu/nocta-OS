@@ -370,6 +370,8 @@ where
         // Welche Form? Compositor-Vorgabe (Kanten) > Client-Wunsch > Pfeil über dem Desktop
         let shape = if let Some(s) = state.cursor_override {
             Some(s)
+        } else if state.pen.near {
+            (!state.pen.hidden).then_some(crate::cursor::Shape::Pen)
         } else if !state.pointer_over_client {
             Some(crate::cursor::Shape::Arrow)
         } else {
@@ -403,7 +405,8 @@ where
             }
         };
         if let Some(shape) = shape {
-            let k = scale as f32 * fx.cursor_scale();
+            let press = if state.pen.near && state.pen.is_down() { 0.8 } else { 1.0 };
+            let k = scale as f32 * fx.cursor_scale() * press;
             // Auf Sechzehntel gerundet: während des Wachsens neu rastern, sonst Puffer behalten
             let key = (k * 16.0).round() as i32;
             let phase = if shape.animated() {
