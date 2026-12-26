@@ -127,11 +127,12 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   aus Manifesten zählen nur WinRT-Klassen (KI-PE-053): FindActCtxSectionString findet nichts (ERROR_SXS_KEY_NOT_FOUND),
   QueryActCtxW kann nur die Klassen 1 (Grunddaten), 2 und 3 (Datei und eine einzige Baugruppe, ohne ihre Kennung) und 5
   (Ausführungsebene „asInvoker“).
-- **KI-PE-030** · GDI+ (seit 2026-12-19): eigene Umsetzung der Flachschnittstelle. Bilddateien
-  nur PNG und BMP (laden und speichern), kein JPEG/GIF/TIFF/ICO. Kein Text, keine
-  Transformationen, kein Clipping, keine Verläufe, Strichmuster oder
-  ImageAttributes (werden ignoriert); Linienenden nur flach, eckig, rund und dreieckig; Stiftbreite immer in Pixeln. Kantenglättung mit 4-facher
-  Unterabtastung.
+- **KI-PE-030** · GDI+ (seit 2026-12-19): eigene Umsetzung der Flachschnittstelle. Bilddateien nur PNG und BMP (laden und
+  speichern), kein JPEG/GIF/TIFF/ICO, keine Metadateien. Kein Text, keine Verläufe entlang von Pfaden, keine eigenen
+  Linienenden, von den Schraffuren nur die sechs einfachen und die Prozentmuster. Linienenden flach, eckig, rund und
+  dreieckig, die Enden einzelner Striche eines Musters immer flach; Stifte „innerhalb der Form“ zeichnen mittig, und bei
+  ungleich gestreckten Achsen ist der Strich überall gleich breit. ImageAttributes ohne eigene Matrix für Grautöne.
+  Kantenglättung mit 4-facher Unterabtastung.
 - **KI-PE-029** · Inno Setup 5 / WinMerge (seit 2026-12-19): Einbyte-Codepages nur 1252 und
   28591 (dazu UTF-8 und US-ASCII); andere (z. B. 1250, 1251, 437, 850) melden
   ERROR_INVALID_PARAMETER. AddDllDirectory-Ordner werden bei jedem Laden durchsucht, nicht nur
@@ -213,6 +214,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016).
+- **KI-PE-083** · Mitgebrachte WinRT-Klassen (seit 2026-12-26): Windows.Foundation.PropertyValue verpackt einzelne Werte,
+  Felder (CreateInt32Array usw.) melden E_NOTIMPL. Windows.System.DispatcherQueue kennt nur GetForCurrentThread und
+  antwortet immer mit NULL, weil in Nocta niemand solche Warteschlangen anlegen kann.
 - **KI-PE-082** · Lizenzdienst von Windows (slc, sppc, seit 2026-12-26): ist absichtlich leer. Er meldet nie eine gültige Lizenz
   und nimmt keine Produktschlüssel an. Programme, die nur über ihn freigeschaltet werden (Volumenlizenzen), bleiben gesperrt.
   Zehn Funktionen ohne veröffentlichte Beschreibung gibt es nur in 64 Bit, sie melden „nicht unterstützt“.
@@ -243,14 +247,13 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Farbkanten. Direct3D 11 und 12 fehlen ganz.
 - **KI-PE-076** · XML-Leser (xmllite, seit 2026-12-25): Schreiben (IXmlWriter) fehlt. Der Leser zerlegt den ganzen Strom
   auf einmal, kennt keine Entitäten aus einem Dokumenttyp, keinen eigenen Auflöser (IXmlResolver) und fünf Kodierungen.
-- **KI-PE-075** · OneNote (Microsoft 365) läuft noch nicht (seit 2026-12-25): Mit einer nachgebildeten Installation geht
-  das Hauptfenster mit Menüband auf, OneNote meldet sich als nicht lizenziert und zeigt Lizenzvertrag und
-  Datenschutzhinweise, danach ein leeres Notizbuch. Beim Anlegen eines Abschnitts bricht es ab: Dafür lädt es das Windows
-  App SDK, und dessen CoreMessagingXP.dll gibt in Nocta auf (Ausnahme 0xE0464645), Ursache offen. Der Installer braucht den
-  Office-Dienst ClickToRunSvc über RPC; beides fehlt, `OfficeSetup.exe` bricht deshalb ab. Anmeldung und Abgleich sind
-  ungeprüft. MsiProvideQualifiedComponent installiert Fehlendes nicht nach, eine eigene Installationsoberfläche (MsiSetExternalUI)
-  wird gemerkt, aber nie aufgerufen. Nach mehreren gezählten Abstürzen (Registry-Werte ConsecutiveBootCrashes und
-  ConsecutiveEarlyCrashes) beendet sich OneNote beim Start ohne Fenster und ohne Frage; Ursache offen.
+- **KI-PE-075** · OneNote (Microsoft 365) ist noch nicht alltagstauglich (seit 2026-12-25): Mit einer nachgebildeten
+  Installation öffnet es Notizbuch, Abschnitt und Seite, nimmt Text an und zeigt ihn nach einem Neustart wieder. Es meldet
+  sich als nicht lizenziert. Der Installer braucht den Office-Dienst ClickToRunSvc über RPC; beides fehlt, `OfficeSetup.exe`
+  bricht deshalb ab. Anmeldung und Abgleich sind ungeprüft. MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
+  eine eigene Installationsoberfläche (MsiSetExternalUI) wird gemerkt, aber nie aufgerufen. Nach mehreren gezählten
+  Abstürzen (Registry-Werte ConsecutiveBootCrashes und ConsecutiveEarlyCrashes) beendet sich OneNote beim Start ohne
+  Fenster und ohne Frage; Ursache offen.
 - **KI-PE-074** · ChatGPT und MSIX-Pakete (seit 2026-12-24): Die Windows-Fassung von ChatGPT lässt sich installieren und
   startet bis zur Anmeldung. Die Rückleitung aus dem Browser und das Abholen der Zugangsdaten sind seit 2026-12-25
   gegen einen nachgestellten Anmeldeserver geprüft; Anmelden bei OpenAI selbst und Chatten sind ungeprüft. Gezeichnet wird in Software, weil Direct3D und EGL fehlen.
@@ -322,7 +325,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Umbruchwünsche eingebetteter Objekte (GetBreakConditions) werden übergangen.
 - **KI-PE-053** · Ehrlich abwesende Teile (seit 2026-12-24): Grafikkarten für Direct3D (nur das Software-Gerät für
   Direct3D 10 ist da, KI-PE-077), die WinRT-Klassen von Windows
-  selbst (eigene Klassen aus dem Manifest eines Programms gehen seit 2026-12-25),
+  selbst (eigene Klassen aus dem Manifest eines Programms gehen seit 2026-12-25; PropertyValue und DispatcherQueue
+  sind seit 2026-12-26 da, KI-PE-083),
   UI Automation und MSAA (Vorleseprogramme) sowie Leistungszähler (pdh) melden Programmen, dass es sie
   nicht gibt; Farbprofile sind nie
   zugeordnet. PhotoCraft im CPU-Modus („Keep Using CPU“) verlangt unter Windows Direct3D 12 und startet

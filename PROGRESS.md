@@ -1071,3 +1071,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - SHGetSettings, GetTextCharset und MsiGetUserInfo ergänzt; an den ersten beiden brach OneNote ab. In der Testumgebung kommt
   es über Lizenzvertrag und Datenschutzhinweise bis zum leeren Notizbuch, das Anlegen eines Abschnitts bricht noch ab
   (KI-PE-075). Nachweis: Tests `netz_und_shell`, `office_start` und `msi_dll_and_msiexec_from_programs`, 64 und 32 Bit.
+
+### OneNote schreibt (2026-12-26)
+- In der Testumgebung öffnet OneNote Notizbuch, Abschnitt und Seite, nimmt Text an und zeigt ihn nach dem Neustart wieder,
+  ohne Testhilfen. Dafür gebaut: WinRT-Klassen PropertyValue und DispatcherQueue, Größe der Cache-Zeile, einige kleine
+  Funktionen und GDI+ mit Abbildungen, Regionen, Ausschneidebereichen, Verläufen, Mustern, gestrichelten Stiften und
+  Farbmatrizen. Nachweis: Tests `modern_runtime`, `office_start` und `gdiplus_shapes`, 64 und 32 Bit (KI-PE-030, 075, 083).

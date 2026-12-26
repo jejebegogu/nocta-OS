@@ -12,7 +12,7 @@ pub(crate) use frames::system_bitmap;
 mod advanced;
 mod brush;
 mod privfonts;
-mod region;
+pub(super) mod region;
 mod shapes;
 
 use super::user32::{self, Rect};

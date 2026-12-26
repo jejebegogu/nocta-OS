@@ -2140,6 +2140,15 @@ fn office_parts() {
     assert_eq!(stdout, "netz=ok\nobjekte=ok\ngdiplus=ok\nkleines=ok\nrichedit=ok\nende=ok\nfertig\n", "{stderr}");
 }
 
+/// GDI+: Abbildungen, Regionen, Verläufe, Muster, Stifte, Pfade und Bildfarben
+#[test]
+fn gdiplus_shapes() {
+    let Some(exe) = build("zeichnen", "zeichnen", &["-lgdiplus", "-lgdi32", "-luser32"]) else { return };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    assert_eq!(stdout.replace("\r\n", "\n"), "abbildungen=ok\nregionen=ok\npinsel=ok\nstifte=ok\nformen=ok\nbilder=ok\n", "{stderr}");
+}
+
 /// AES-Schlüssel der CryptoAPI und der leere Lizenzdienst
 #[test]
 fn keys_and_licenses() {
