@@ -181,12 +181,6 @@ extern "win64" fn CM_Unregister_Notification(_a0: usize) -> u32 {
     0x20 // CR_CALL_NOT_IMPLEMENTED
 }
 
-// ---- comctl32: Aufgabendialoge ------------------------------------------------------------------
-
-extern "win64" fn TaskDialogIndirect(_a0: usize, _a1: usize, _a2: usize, _a3: usize) -> i32 {
-    E_NOTIMPL
-}
-
 // ---- comdlg32: Druckdialog ----------------------------------------------------------------------
 
 extern "win64" fn PrintDlgExW(_a0: usize) -> i32 {
@@ -907,7 +901,6 @@ pub fn exports(dll: &str) -> super::ExportTable {
             BluetoothSdpGetContainerElementData
         ],
         "cfgmgr32" => t![CM_Register_Notification, CM_Unregister_Notification],
-        "comctl32" => t![TaskDialogIndirect],
         "comdlg32" => t![PrintDlgExW],
         "crypt32" => t![CryptDecodeObjectEx, CryptEncodeObjectEx, PFXImportCertStore],
         "cryptui" => t![CryptUIDlgCertMgr, CryptUIDlgViewCertificateW],

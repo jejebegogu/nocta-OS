@@ -28,7 +28,7 @@ fn dlg_font(hwnd: usize) -> usize {
 }
 
 /// Dialog-Basiseinheiten (Durchschnittsbreite, Zeilenhöhe) der Schrift in Pixeln
-fn base_units(font: usize) -> (i32, i32) {
+pub(super) fn base_units(font: usize) -> (i32, i32) {
     let dc = g::memory_dc();
     g::select(dc, font);
     let (w, h) = g::text_size(dc, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");

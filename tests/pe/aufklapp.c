@@ -40,9 +40,32 @@ static void fuellen(void) {
     DeleteObject(b);
 }
 
+/* Wie Office: ein Streifen rechts außen am Fensterrahmen als Schatten. Den zeichnet Nocta selbst. */
+static void schatten(HWND h) {
+    static HWND s;
+    RECT r;
+    GetWindowRect(h, &r);
+    BITMAPINFO bi = {{sizeof(BITMAPINFOHEADER), 8, -(r.bottom - r.top), 1, 32, BI_RGB}};
+    DWORD *px;
+    HDC dc = CreateCompatibleDC(NULL);
+    HBITMAP b = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&px, NULL, 0);
+    for (int i = 0; i < 8 * (r.bottom - r.top); i++) px[i] = 0xFFFF0000;
+    SelectObject(dc, b);
+    POINT wo = {r.right, r.top}, von = {0, 0};
+    SIZE gross = {8, r.bottom - r.top};
+    BLENDFUNCTION f = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    s = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW, L"aufklapp", NULL, WS_POPUP, 0, 0, 0, 0, NULL, NULL, NULL, NULL);
+    BOOL ok = UpdateLayeredWindow(s, NULL, &wo, &gross, dc, &von, 0, &f, ULW_ALPHA);
+    ShowWindow(s, SW_SHOWNOACTIVATE);
+    printf("schatten %d sichtbar %d\n", ok, IsWindowVisible(s));
+    DeleteDC(dc);
+    DeleteObject(b);
+}
+
 static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     switch (m) {
     case WM_LBUTTONDOWN:
+        schatten(h);
         auf = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE, L"aufklapp", NULL, WS_POPUP, 0, 0, 1, 1, h, NULL, NULL, NULL);
         fuellen();
         ShowWindow(auf, SW_SHOWNOACTIVATE);

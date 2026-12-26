@@ -256,9 +256,11 @@ unsafe extern "win64" fn cluster_metrics(this: usize, out: *mut (f32, u16, u16),
 /// DWRITE_TEXT_METRICS
 fn text_metrics(s: &State, l: &Layout) -> [u32; 9] {
     let left = l.lines.iter().map(|l| l.x).fold(f32::MAX, f32::min);
-    let right = l.lines.iter().map(|l| l.x + l.width).fold(f32::MIN, f32::max);
+    // Alle Zeilen sind gleich ausgerichtet, also gibt die breiteste das Maß. Aus x + Breite gerechnet
+    // bliebe bei fast unbegrenztem Platz (Office fragt mit 2^30) nichts übrig, x hat dann zu wenig Stellen.
+    let width = l.lines.iter().map(|l| l.width).fold(0.0, f32::max);
     let full = l.lines.iter().map(|l| l.full).fold(0.0, f32::max);
-    let f = [left, l.top, right - left, full, l.height, s.size[0], s.size[1]].map(f32::to_bits);
+    let f = [left, l.top, width, full, l.height, s.size[0], s.size[1]].map(f32::to_bits);
     [f[0], f[1], f[2], f[3], f[4], f[5], f[6], l.depth.max(1), l.lines.len() as u32]
 }
 unsafe extern "win64" fn metrics(this: usize, out: *mut [u32; 9]) -> HResult {

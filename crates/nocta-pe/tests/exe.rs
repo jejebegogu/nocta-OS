@@ -2151,6 +2151,7 @@ ohne umbruch 1, im wort 6: 2 2, breite 0: 9
 absaetze 3: 3/2 2/1 0/0 hoch 1
 fester abstand 150 ab -50, grundlinie 40.00, leer 1/0 hoch 1
 tabulator 1
+mittig ohne grenze 1
 ausrichtung 1 1 1, blocksatz 1
 kuerzen 0x0 zeichen 1, gekuerzt 1 0x0 laeufe 2 objekte 1 passt 1 versteckt 1, schluss ab 18 passt 1
 bereiche 1 5+3, alles 0+ffffffff, laeufe 4 striche 1 1 breit 1 wirkung 1 sprache en-us
@@ -2733,11 +2734,16 @@ fn overlay_window_and_foreign_drawing() {
     let (x, y) = (win["x"].as_u64().unwrap() as u32, win["y"].as_u64().unwrap() as u32);
     let (red, blue, green) = ([255, 0, 0], [0, 0, 255], [0, 200, 0]);
     wait_pixel(&c, x + 150, y + 150, blue, "Fenster");
+    // Der Streifen stünde sonst dort, wohin die Fensterlage aus Sicht des Programms (100, 100) führt.
+    let beside = |c: &Compositor| (400..440).map(|dx| pixel(c, x + dx, y + 150)).collect::<Vec<_>>();
+    let before = beside(&c);
     click(&c, x + 20, y + 20);
+    wait_line(&rx, &mut seen, "schatten 1 sichtbar 1");
     wait_line(&rx, &mut seen, "setzen 1");
     wait_line(&rx, &mut seen, "offen, unter dem Punkt 1");
     wait_pixel(&c, x + 110, y + 80, red, "deckende Hälfte");
     assert_eq!(pixel(&c, x + 160, y + 80), blue, "durchsichtige Hälfte");
+    assert_eq!(beside(&c), before, "Schattenstreifen");
     // Klick im Popup: Koordinaten zählen ab seiner Ecke; danach rückt es nach 10,100
     motion(&c, x + 110, y + 70);
     click(&c, x + 110, y + 70);
@@ -2761,6 +2767,72 @@ fn overlay_window_and_foreign_drawing() {
     }
     wait_line(&rx, &mut seen, "ende");
     assert_eq!(prog.0.wait().unwrap().code(), Some(0));
+}
+
+/// Aufgabendialoge: Mitteilungen und Nachrichten, Verweis, Aufklapper, Befehlsverweis, Seitenwechsel
+#[test]
+fn task_dialogs() {
+    let Some(exe) = build("aufgabe", "aufgabe", &["-lcomctl32"]) else { return };
+    let c = start_compositor();
+    let (mut prog, rx) = spawn_gui(&c, &exe);
+    let mut seen = Vec::new();
+    wait_line(&rx, &mut seen, "zweiter 0 0");
+    let place = |title: &str| {
+        let w = find_window(&c, title);
+        let n = |k: &str| w[k].as_u64().unwrap() as u32;
+        (n("x"), n("y"), n("height"))
+    };
+    let (x, y, h) = place("Aufgabe Zwei");
+    click(&c, x + 30, y + 22);
+    wait_line(&rx, &mut seen, "verweis https://example.com/");
+    click(&c, x + 40, y + h - 57);
+    wait_line(&rx, &mut seen, "zweiter 10 1");
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while place("Aufgabe Zwei").2 <= h {
+        assert!(std::time::Instant::now() < end, "Einzelheiten nicht aufgeklappt");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    // Aufklapper hat den Fokus: Die Eingabetaste klappt wieder zu.
+    let key = |code: u32| ipc(&c, serde_json::json!({"cmd": "key", "code": code}));
+    key(28);
+    wait_line(&rx, &mut seen, "zweiter 10 0");
+    let (x, y, _) = place("Aufgabe Zwei");
+    click(&c, x + 100, y + 80);
+    wait_line(&rx, &mut seen, "zweiter 1 0");
+    find_window(&c, "Aufgabe Drei");
+    key(1);
+    wait_line(&rx, &mut seen, "zweiter fertig 0 knopf 2");
+    find_window(&c, "Aufgabe Vier");
+    key(28);
+    wait_line(&rx, &mut seen, "ende");
+    assert_eq!(prog.0.wait().unwrap().code(), Some(0));
+    let want = "falsche groesse 0x80070057 knopf 0, ohne 0x80070057
+meldung 7 0 0 daten 1
+meldung 0 0 0 daten 1
+sichtbar 1
+meldung 6 202 0 daten 1
+meldung 8 1 0 daten 1
+balken vorher 0, danach 20, bereich 320000
+gewachsen 1
+takt 1
+meldung 2 6 0 daten 1
+meldung 2 101 0 daten 1
+meldung 5 0 0 daten 1
+erster 0 knopf 101 feld 202 haken 1
+zweiter 7 0
+zweiter 0 0
+verweis https://example.com/
+zweiter 10 1
+zweiter 10 0
+zweiter 2 301
+zweiter 7 0
+zweiter 1 0
+zweiter 2 2
+zweiter 5 0
+zweiter fertig 0 knopf 2
+vierter 0 knopf 4
+ende";
+    assert_eq!(seen.join("\n"), want);
 }
 
 /// Eigene Titelleiste (WM_NCHITTEST): ziehen, maximieren, zurück, minimieren und zurückholen
