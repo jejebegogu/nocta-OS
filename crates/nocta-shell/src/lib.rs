@@ -55,6 +55,7 @@ pub mod updates;
 pub mod wallpaper;
 pub mod weather;
 pub mod widgets;
+pub mod wifi;
 
 /// Eine IPC-Anfrage an den Compositor (`NOCTA_IPC`); `None`, wenn er nicht erreichbar ist.
 pub fn ipc(req: &serde_json::Value) -> Option<serde_json::Value> {
