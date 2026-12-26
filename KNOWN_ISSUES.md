@@ -250,7 +250,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-075** · OneNote (Microsoft 365) ist noch nicht alltagstauglich (seit 2026-12-25): Mit einer nachgebildeten
   Installation öffnet es Notizbuch, Abschnitt und Seite, nimmt Text an und zeigt ihn nach einem Neustart wieder. Es meldet
   sich als nicht lizenziert. Der Installer braucht den Office-Dienst ClickToRunSvc über RPC; beides fehlt, `OfficeSetup.exe`
-  bricht deshalb ab. Anmeldung und Abgleich sind ungeprüft. MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
+  bricht deshalb ab. Der Knopf „Sign in“ öffnet nichts: OneNote sperrt sein
+  Hauptfenster für das Anmeldefenster und gibt es sofort wieder frei, Ursache offen; der Abgleich ist deshalb ungeprüft.
+  MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
   eine eigene Installationsoberfläche (MsiSetExternalUI) wird gemerkt, aber nie aufgerufen. Nach mehreren gezählten
   Abstürzen (Registry-Werte ConsecutiveBootCrashes und ConsecutiveEarlyCrashes) beendet sich OneNote beim Start ohne
   Fenster und ohne Frage; Ursache offen.
@@ -261,7 +263,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Manifest fallen weg, gemeinsame Pakete (Windows App Runtime) fehlen, und Pakete aktualisieren sich nicht von allein.
   UWP-Apps und unsignierte Pakete lehnt Nocta ab. Sperrlisten fragt die Installation nicht ab.
 - **KI-PE-073** · Nur dem Namen nach vorhanden (seit 2026-12-24): Rund 220 Funktionen melden „nicht unterstützt“, damit
-  Chromium nicht abbricht, wenn es sie nachlädt (Liste in COMPATIBILITY.md): Media Foundation, WinHTTP, ESE-Datenbank,
+  Chromium nicht abbricht, wenn es sie nachlädt (Liste in COMPATIBILITY.md): Media Foundation, Proxy-Skripte, ESE-Datenbank,
   Windows-Firewall, HID- und USB-Geräte, TPM, eingeschränkte Token. Eigene COM-Klassen gelten nur im selben Prozess,
   Ziehen und Ablegen bricht sofort ab, FoldStringW wandelt nur Ziffern, WSASendMsg ignoriert ECN und Absenderadresse,
   SetMenuInfo ändert die Darstellung nicht.
@@ -301,8 +303,11 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Pixelformat gibt. Programme weichen auf Vulkan oder eigenes Zeichnen aus oder starten nicht.
 - **KI-PE-060** · Weltkoordinaten (seit 2026-12-24): SetWorldTransform kann nur verschieben; Drehen, Scheren und
   Skalieren meldet ERROR_NOT_SUPPORTED.
-- **KI-PE-059** · WinHTTP und WinINet (seit 2026-12-24): nur die Proxy-Angaben aus den Umgebungsvariablen und
-  das Zerlegen von Adressen. Abrufe und Proxy-Skripte (PAC, WPAD) fehlen; Verbindungen melden einen Fehler.
+- **KI-PE-059** · WinHTTP und WinINet (seit 2026-12-24, Abrufe seit 2026-12-26): HTTP/1.1 mit TLS, Proxy aus den
+  Umgebungsvariablen, Cookies, Basic-Anmeldung und WebSocket (WinHTTP) geht. Es fehlen HTTP/2 und HTTP/3, Proxy-Skripte (PAC,
+  WPAD), NTLM, Kerberos, Digest, Client-Zertifikate, FTP und Gopher, der Zwischenspeicher auf der Platte und alle Dialoge.
+  Cookies von WinINet gelten nur, bis das Programm endet. An echten Servern im Internet ungeprüft, die Tests laufen gegen
+  einen eigenen Server auf demselben Rechner.
 - **KI-PE-058** · DPAPI (seit 2026-12-24): Der Schlüssel ist eine Datei, die nur der Benutzer lesen darf. Er hängt
   nicht am Anmeldepasswort; wer die unverschlüsselte Platte in die Hand bekommt, kann geschützte Daten
   lesen. Unter Windows geschützte Daten lassen sich nicht öffnen.

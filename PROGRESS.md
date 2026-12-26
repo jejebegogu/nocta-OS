@@ -1077,3 +1077,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   ohne Testhilfen. Dafür gebaut: WinRT-Klassen PropertyValue und DispatcherQueue, Größe der Cache-Zeile, einige kleine
   Funktionen und GDI+ mit Abbildungen, Regionen, Ausschneidebereichen, Verläufen, Mustern, gestrichelten Stiften und
   Farbmatrizen. Nachweis: Tests `modern_runtime`, `office_start` und `gdiplus_shapes`, 64 und 32 Bit (KI-PE-030, 075, 083).
+
+### Netzabrufe für Windows-Programme (2026-12-26)
+- WinHTTP und WinINet rufen Seiten wirklich ab, mit TLS, Proxy, Cookies, Weiterleitungen und WebSocket. Nachweis: Tests
+  `winhttp_requests`, `winhttp_and_wininet_tls` und `wininet_requests` in 64 und 32 Bit gegen einen eigenen Server, Unit-Tests in
+  http.rs, nethandle.rs, websocket.rs und weburl.rs. OneNote stellt damit seine ersten Anfragen; seine Anmeldung öffnet sich
+  noch nicht (KI-PE-059, KI-PE-075).
