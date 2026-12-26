@@ -2063,6 +2063,10 @@ Prüfsumme und Kette zu einer vertrauten Wurzel ist nichts gültig. KI-PE-037, K
 - **Ausfüllen:** 0,65 s nach dem „=“ steht das Ergebnis in der Tinte der Rechnung daneben. `<…=>` wird ganz ersetzt. Ein
   Schild sagt kurz, was gelesen wurde, und lässt es ändern. Jeder Schritt ist ein Rückgängig.
 - **Gleichungen:** nur auf Nachfrage, durch Halten auf dem „=“. Bis x².
+- **Brüche, Wurzeln, Hochzahlen** (`formula.cpp`): Bruchstrich und Wurzel erkennt die Form des Strichs, nicht das Netz. Was
+  darüber, darunter oder hochgestellt steht, wird für sich gelesen und kommt als ein Zeichen in die Zeile zurück. sin, cos,
+  tan, ln und log lernt das Netz als ganze Wörter, einzelne Buchstaben gäben Verwechslungen (s und 5, l und 1). Winkel in
+  Grad (Nutzer, 2026-12-26). Eine ganze Zahl direkt vor einem echten Bruch ist eine gemischte Zahl, 2¾ also 2 + 3/4.
 - **Würfel:** Zufall aus `getrandom`, Werte über dem letzten vollen Vielfachen werden verworfen, sonst kämen kleine Zahlen
   öfter. Der Wurf ist ein Element auf der Seite mit Summe und jedem Würfel; Antippen wirft neu.
 **Alternativen:** Tesseract oder fertige Mathe-Erkenner (verworfen: groß, lesen Bilder statt Striche); Dienst im Netz (verworfen:
@@ -2169,3 +2173,14 @@ biegt eine mitgelieferte DLL dafür Funktionen von ntdll um. Bei Nocta gehen Dat
 für Programme, deren EXE in einem Paket liegt. Dateien des Pakets gehen vor, Ordner zeigen beides, Neues landet im echten Ordner.
 **Alternativen:** Alle Dateifunktionen durch die eigenen Nt-Funktionen leiten, damit die DLL von Office sie umbiegen kann
 (verworfen: großer Umbau, hilft MSIX nicht); Dateien beim Einrichten kopieren (verworfen: Updates träfen die Kopien nicht).
+
+## D-182 · 2026-12-26 · angenommen · Anzeigen lösen keine WLAN-Suche aus
+**Kontext:** Am Framework 12 kam das WLAN oft lange nicht zustande, die Einstellungen meldeten zeitweise „nmcli nicht gefunden“
+und „nocta-ctl nicht erreichbar“. `nmcli dev wifi` sucht ohne weitere Angabe neu, sobald die letzte Suche 30 Sekunden her ist,
+und wartet auf das Ergebnis. Die Leiste rief das alle 2 Sekunden auf: Die Karte suchte also ständig, und `nocta-ctl state` stand
+so lange, während die Einstellungen nach 3 Sekunden aufgeben.
+**Entscheidung:** Leiste, Kontrollzentrum und `nocta-ctl state` lesen nur, was NetworkManager schon weiß (`--rescan no`). Gesucht
+wird auf der offenen Netzwerkseite und auf Knopfdruck. Die Seite zeigt zuerst den bekannten Stand und sucht danach. Der
+Fehlerbericht enthält das WLAN (Karte, Zustand, Protokoll) ohne Netznamen, Adressen und Passwörter.
+**Folgen:** Den Namen des verbundenen Netzes kennt NetworkManager ohne Suche. Ob damit am Gerät jeder Aussetzer weg ist, ist offen
+(KI-NET-002).

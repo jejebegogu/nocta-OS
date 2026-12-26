@@ -36,6 +36,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   KI-PE-078.
 - Nachweis: Tests `software_graphics`, `text_layout` und `office_start` in 64 und 32 Bit. Auf dem echten PC noch ungesehen.
 
+### 2026-12-26 · Penumbra: Brüche, Wurzeln, Hochzahlen, sin
+- Vom Framework 12: ³√600 über sin(6²), mal 116, blieb ohne Ergebnis. Gestapelte Brüche, Wurzeln mit Exponent, Hochzahlen
+  und sin, cos, tan, ln, log werden jetzt gelesen und gerechnet, Winkel in Grad (D-175). Das Netz ist dafür neu gelernt.
+- Nachweis: `readsFormulas`, `fractionOnPage`, `calculates`; dazu 1170 nachgestellte Rechnungen und die Rechnung des Nutzers,
+  aus dem Bildschirmfoto nachgezogen und headless mit dem Stift geschrieben. Am Gerät noch ungesehen.
+
 ### 2026-12-26 · Penumbra hochkant
 - Hochkant (1200 × 1920 und mit Zoom 1,5) durchgesehen. Beim Drehen steht die Werkzeugleiste sofort am Platz, statt halb aus
   dem Bild zu fahren; in schmalen Fenstern passt ihre zweite Zeile ganz hinein. Vergrößert bleibt die Mitte in der Mitte.
@@ -1177,3 +1183,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   Ordner `VFS` eines Pakets über den Systemordnern (D-181, Test `package_folders_over_system_folders`) und Auskünfte über
   Produkte, die Office selbst beim Windows Installer anmeldet (Test `products_registered_by_programs`), alles in 64 und 32 Bit.
 - Fenstertexte zeigen Steuerzeichen für die Schreibrichtung nicht mehr als Kästchen.
+
+### WLAN-Seite meldet nichts Falsches mehr (2026-12-26)
+- Die Einstellungen zeigten „NetworkManager (nmcli) nicht gefunden“ und einen gesperrten Schalter, solange die erste Suche lief
+  (auf echten Karten viele Sekunden). Jetzt kommen Zustand und bekannte Netze sofort (`nocta-ctl wifi now`), die Suche läuft danach.
+- Antwortet NetworkManager wirklich nicht, steht der echte Grund da (fehlt, läuft nicht, Fehlermeldung); eine einzelne missglückte
+  Abfrage lässt die Anzeige stehen. Nachweis: Test `wifi_state_comes_without_a_scan_and_names_the_real_problem`; headless mit
+  Ersatz-`nmcli`, dessen Suche 12 Sekunden dauert, vorher und nachher. Auf dem Framework noch unbestätigt.
+- Leiste, Kontrollzentrum und `nocta-ctl state` lösen keine WLAN-Suche mehr aus (D-182). Nachweis: Test
+  `reading_the_state_never_scans`. Der Fehlerbericht enthält jetzt das WLAN ohne Netznamen (Test
+  `report_shows_wifi_trouble_without_names`).

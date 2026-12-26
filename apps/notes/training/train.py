@@ -10,7 +10,8 @@ import glob, math, sys
 from multiprocessing import Pool
 import numpy as np
 
-CLASSES = "0123456789+-x*:÷/()=<>dw,?"  # x auch für ×, ? = kein Zeichen
+CLASSES = "0123456789+-x*:÷/()=<>dw,?SKTNL"  # x auch für ×, ? = kein Zeichen, danach ganze Wörter
+WORDS = {"S": "sin", "K": "cos", "T": "tan", "N": "ln", "L": "log"}
 C = {c: i for i, c in enumerate(CLASSES)}
 N, BOX, INK = 28, 20.0, 1.6
 
@@ -40,8 +41,11 @@ T = {
     "9": [[arc(.48, .28, .32, .28, -20, -350) + [(.8, .3), (.75, .7), (.6, 1)]], [arc(.48, .28, .32, .28, -20, -360) + [(.8, .3), (.8, .75)] + arc(.5, .75, .3, .25, 0, 150)],
           [arc(.4, .2, .28, .2, -60, -330) + [(.72, .22), (.85, .6)] + arc(.5, .72, .36, .28, 0, 170)],
           [[(.45, .14)] + arc(.33, .17, .28, .17, -70, -290) + [(.72, .2), (.88, .6)] + arc(.5, .72, .38, .28, 0, 170)],
+          [arc(.42, .17, .13, .17, 30, -330) + [(.56, .3), (.7, .52)] + arc(.38, .72, .35, .28, -20, 160)],
+          [arc(.42, .17, .13, .17, 60, -290) + [(.58, .35), (.72, .6)] + arc(.36, .74, .36, .25, 0, 165)],
           [[(.24, .14)] + arc(.22, .17, .17, .17, -70, -290) + [(.41, .19), (.55, .5)] + arc(.29, .68, .28, .32, -10, 175)]],
-    "+": [[[(0, .5), (1, .5)], [(.5, 0), (.5, 1)]]],
+    "+": [[[(0, .5), (1, .5)], [(.5, 0), (.5, 1)]], [[(0, .5), (1, .5)], [(.5, 0), (.5, 1)]],
+          [[(.45, 0), (.45, .95), (.3, .9), (.05, .66), (.3, .6), (1, .55)]], [[(0, .5), (1, .5), (.6, .1), (.5, .3), (.5, 1)]]],  # auch in einem Zug
     "-": [[[(0, .5), (1, .5)]], [[(0, .52), (.5, .48), (1, .5)]]],
     "x": [[[(.1, 0), (.9, 1)], [(.9, 0), (.1, 1)]], [arc(.1, .5, .38, .5, -90, 90), arc(.9, .5, .38, .5, 270, 90)], [[(0, .1), (.3, 0), (.7, 1), (1, .9)], [(.95, 0), (.05, 1)]]],
     "*": [[[(.5, 0), (.5, 1)], [(.07, .25), (.93, .75)], [(.93, .25), (.07, .75)]], [[(0, .5), (1, .5)], [(.2, .1), (.8, .9)], [(.8, .1), (.2, .9)]]],
@@ -60,6 +64,36 @@ T = {
     "w": [[[(0, 0), (.25, 1), (.5, .3), (.75, 1), (1, 0)]], [arc(.25, .5, .25, .5, 180, 0) + arc(.75, .5, .25, .5, 180, 0)], [[(0, 0), (.25, 1), (.5, 0), (.75, 1), (1, 0)]]],
     ",": [[[(.6, 0), (.55, .5), (.3, 1)]], [[(.7, 0), (.2, 1)]]],
 }
+
+# Buchstaben für die Wörter: Grundlinie bei y = 1, Oberkante der kleinen bei 0,45. Dazu die Breite
+LETTERS = {
+    "s": (.4, [[arc(.2, .58, .17, .13, -30, -270) + arc(.2, .86, .18, .14, -90, 150)], [[(.36, .47), (.12, .5), (.08, .66), (.32, .78), (.33, .94), (.04, 1)]]]),
+    "i": (.14, [[[(.07, .45), (.07, 1)], [(.07, .18), (.08, .21)]], [[(.09, .45), (.05, 1)], [(.08, .2), (.12, .16)]]]),
+    "n": (.42, [[[(.04, .45), (.05, 1), (.06, .65)] + arc(.22, .62, .16, .17, 200, 360) + [(.38, 1)]], [[(.04, .5), (.05, 1)], [(.05, .7)] + arc(.22, .62, .16, .17, 200, 360) + [(.38, 1)]]]),
+    "c": (.4, [[arc(.24, .72, .2, .28, -45, -310)]]),
+    "o": (.42, [[arc(.21, .72, .2, .28, -90, 275)], [arc(.21, .72, .2, .28, -40, 320)]]),
+    "t": (.34, [[[(.16, .1), (.16, .85), (.2, 1), (.32, .96)], [(0, .45), (.32, .43)]], [[(.16, .15), (.15, 1)], [(.02, .42), (.3, .42)]]]),
+    "a": (.44, [[arc(.2, .73, .18, .27, -40, -350) + [(.38, .48), (.39, .9), (.44, 1)]], [arc(.2, .73, .18, .27, -40, -350), [(.39, .46), (.4, 1)]]]),
+    "l": (.14, [[[(.07, 0), (.07, 1)]], [[(.05, 0), (.05, .85), (.13, 1)]]]),
+    "g": (.42, [[arc(.2, .7, .18, .25, -40, -350) + [(.38, .48), (.38, 1.15)] + arc(.2, 1.2, .18, .22, 0, 150)]]),
+}
+
+
+def from_letters(rng, word):
+    """Druckschrift Buchstabe für Buchstabe, manchmal ohne i-Punkt oder nur ein Teil des Worts."""
+    x, out, apart = 0.0, [], rng.uniform(.04, .22)
+    for ch in word:
+        w, forms = LETTERS[ch]
+        k = math.exp(rng.normal(0, .1))
+        for j, s in enumerate(forms[rng.integers(len(forms))]):
+            if ch == "i" and j and rng.random() < .15: continue
+            s = np.asarray(s, float) + rng.normal(0, .02, 2)
+            if len(s) < 8: s = s + rng.normal(0, .025, s.shape)
+            p = smooth(dense(s, .015), int(rng.integers(0, 6)))
+            out.append(np.stack([x + p[:, 0] * k, 1 + (p[:, 1] - 1) * k], 1))
+        x += w * k + max(.02, rng.normal(apart, .04))
+    return np.concatenate(out)
+
 
 # Erster Strich einer offenen 4: allein kein Zeichen
 HALF4 = [np.array([(.35, 0), (.05, .75), (.6, .8)]), np.array([(.3, 0), (.08, .85), (.75, .9)])]
@@ -147,7 +181,14 @@ def font_points(path):
         p = skeleton(np.asarray(im) > 128)
         if len(p) < 3: continue
         label = {"−": "-", "×": "x"}.get(ch, ch)
-        out.append((label if label in C else "?", p))
+        out.append((label if label in C and label not in WORDS else "?", p))
+    for c, word in WORDS.items():
+        for text, label in [(word, c), (word.upper() if c in "LN" else word.capitalize(), c), (word[:2] if c != "N" else "l(", "?"), (word[1:] if c != "N" else "n(", "?")]:
+            if any(ord(ch) not in cmap for ch in text): continue
+            im = Image.new("L", (520, 220))
+            ImageDraw.Draw(im).text((60, 40), text, 255, font)
+            p = skeleton(np.asarray(im) > 128)
+            if len(p) > 9: out.append((label, p))
     return out
 
 
@@ -156,9 +197,10 @@ G = {}
 
 def sample(rng, c):
     pool = G["font"].get(c, [])
+    if c in WORDS: return pool[rng.integers(len(pool))].astype(float) if pool and rng.random() < .45 else from_letters(rng, WORDS[c])
     u = rng.random()
-    if c.isdigit() and u < .45: return G["mnist"][c][rng.integers(len(G["mnist"][c]))].astype(float)
-    if pool and u < (.7 if c.isdigit() else .4): return pool[rng.integers(len(pool))].astype(float)
+    if c.isdigit() and u < .4: return G["mnist"][c][rng.integers(len(G["mnist"][c]))].astype(float)
+    if pool and u < (.62 if c.isdigit() else .4): return pool[rng.integers(len(pool))].astype(float)
     return from_template(rng, c)
 
 
@@ -171,11 +213,14 @@ def make(args):
     seed, n = args
     rng = np.random.default_rng(seed)
     X, y = np.zeros((n, N, N), np.uint8), np.zeros(n, np.int32)
-    solid = CLASSES[:-1]
+    solid = CLASSES[:CLASSES.index("?")]
     for i in range(n):
         c = CLASSES[rng.integers(len(CLASSES))] if rng.random() < .55 else str(rng.integers(10)) if rng.random() < .8 else "?"
         if c != "?": p = distort(rng, sample(rng, c), 1.0)
         elif rng.random() < .18: p = distort(rng, smooth(dense(HALF4[rng.integers(2)] + rng.normal(0, .04, (3, 2)), .02), int(rng.integers(0, 6))))
+        elif rng.random() < .15:  # angefangene Wörter
+            w = list(WORDS.values())[rng.integers(5)]
+            p = distort(rng, from_letters(rng, w[:-1] if rng.random() < .6 else w[1:]))
         elif rng.random() < .35: p = distort(rng, G["font"]["?"][rng.integers(len(G["font"]["?"]))].astype(float))
         else:  # zwei Zeichen nebeneinander: falsch getrennt
             parts, x = [], 0.0

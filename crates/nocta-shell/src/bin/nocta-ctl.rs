@@ -1,7 +1,7 @@
 //! nocta-ctl: Systemzustand lesen und setzen – gemeinsames Backend für Kontrollzentrum und
 //! Einstellungen (die Qt-App ruft es auf, damit es nur eine Umsetzung gibt).
 //!
-//! nocta-ctl wifi [rescan]               → WLAN-Netze, Zustand, Kabel (JSON)
+//! nocta-ctl wifi [now | rescan]         → WLAN-Netze, Zustand, Kabel (JSON); now = ohne Suche, sofort
 //! nocta-ctl wifi connect SSID           → verbinden; Passwort (falls nötig) als erste Zeile auf stdin
 //! nocta-ctl wifi disconnect | forget SSID
 //! nocta-ctl audio                      → Ausgabe-/Eingabegeräte und App-Ströme mit Lautstärke (JSON)
@@ -822,9 +822,14 @@ fn sound(args: &[&str]) -> bool {
 fn wifi(args: &[&str]) -> bool {
     use nocta_shell::network;
     match args {
-        [] | ["rescan"] => {
-            println!("{}", network::state_json(args == ["rescan"]));
-            true
+        [] | ["now"] | ["rescan"] => {
+            let v = network::state_json(match args {
+                ["now"] => network::Scan::No,
+                ["rescan"] => network::Scan::Yes,
+                _ => network::Scan::Auto,
+            });
+            println!("{v}");
+            v["error"].is_null()
         }
         ["connect", ssid] => {
             // Passwort aus der Standardeingabe (leer = offenes oder gespeichertes Netz)
