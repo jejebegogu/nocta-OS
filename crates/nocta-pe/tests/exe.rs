@@ -2151,6 +2151,7 @@ ohne umbruch 1, im wort 6: 2 2, breite 0: 9
 absaetze 3: 3/2 2/1 0/0 hoch 1
 fester abstand 150 ab -50, grundlinie 40.00, leer 1/0 hoch 1
 tabulator 1
+mittig ohne grenze 1
 ausrichtung 1 1 1, blocksatz 1
 kuerzen 0x0 zeichen 1, gekuerzt 1 0x0 laeufe 2 objekte 1 passt 1 versteckt 1, schluss ab 18 passt 1
 bereiche 1 5+3, alles 0+ffffffff, laeufe 4 striche 1 1 breit 1 wirkung 1 sprache en-us
@@ -2733,11 +2734,16 @@ fn overlay_window_and_foreign_drawing() {
     let (x, y) = (win["x"].as_u64().unwrap() as u32, win["y"].as_u64().unwrap() as u32);
     let (red, blue, green) = ([255, 0, 0], [0, 0, 255], [0, 200, 0]);
     wait_pixel(&c, x + 150, y + 150, blue, "Fenster");
+    // Der Streifen stünde sonst dort, wohin die Fensterlage aus Sicht des Programms (100, 100) führt.
+    let beside = |c: &Compositor| (400..440).map(|dx| pixel(c, x + dx, y + 150)).collect::<Vec<_>>();
+    let before = beside(&c);
     click(&c, x + 20, y + 20);
+    wait_line(&rx, &mut seen, "schatten 1 sichtbar 1");
     wait_line(&rx, &mut seen, "setzen 1");
     wait_line(&rx, &mut seen, "offen, unter dem Punkt 1");
     wait_pixel(&c, x + 110, y + 80, red, "deckende Hälfte");
     assert_eq!(pixel(&c, x + 160, y + 80), blue, "durchsichtige Hälfte");
+    assert_eq!(beside(&c), before, "Schattenstreifen");
     // Klick im Popup: Koordinaten zählen ab seiner Ecke; danach rückt es nach 10,100
     motion(&c, x + 110, y + 70);
     click(&c, x + 110, y + 70);

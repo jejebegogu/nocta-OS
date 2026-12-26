@@ -219,10 +219,14 @@ static void aligning(void) {
         draw(l, 10, 0);
         ok[i] = NEAR_TO(log_.x, 10 + want[i]) && log_.y == floorf(log_.y);
     }
+    /* Office misst mittigen Text mit fast unbegrenztem Platz. */
+    DWRITE_TEXT_METRICS m;
+    IDWriteTextLayout_SetMaxWidth(l, 1 << 30);
+    IDWriteTextLayout_GetMetrics(l, &m);
+    printf("mittig ohne grenze %d\n", NEAR_TO(m.width, w));
     IDWriteTextLayout_Release(l);
     l = make(L"eins zwei drei vier", width_of(L"eins zwei drei") + 9, 100);
     IDWriteTextLayout_SetTextAlignment(l, DWRITE_TEXT_ALIGNMENT_JUSTIFIED);
-    DWRITE_TEXT_METRICS m;
     IDWriteTextLayout_GetMetrics(l, &m);
     printf("ausrichtung %d %d %d, blocksatz %d\n", ok[0], ok[1], ok[2], NEAR_TO(m.width, m.layoutWidth) && m.lineCount == 2);
     IDWriteTextLayout_Release(l);

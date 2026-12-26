@@ -84,8 +84,28 @@ fn find_base(u: &Ui, hwnd: usize) -> Option<usize> {
         .map(|h| base(u, toplevel_of(u, h)))
         .find(|h| *h != hwnd && u.wnds.get(h).is_some_and(|b| b.mapped && matches!(b.toplevel, Some(Shell::Window(_)))))
 }
+/// Ein schmaler durchscheinender Streifen außen an der ganzen Kante eines Fensters: Schatten, wie ihn
+/// Programme (Office) um ihre Fenster legen. Den Schatten zeichnet hier der Compositor, und nur er weiß,
+/// wo das Fenster wirklich steht; der Streifen landete irgendwo. Er gilt als sichtbar, erscheint aber nicht.
+fn is_shade(u: &Ui, hwnd: usize) -> bool {
+    const THICK: i32 = 32;
+    let Some(s) = u.wnds.get(&hwnd).filter(|w| is_overlay(w) && w.exstyle & WS_EX_LAYERED != 0) else { return false };
+    let (l, t, r, b) = (s.x, s.y, s.x + s.cw, s.y + s.ch);
+    let along = |w: &Wnd| {
+        let (fl, ft, fr, fb) = nc_size(w.style, w.bars);
+        let bar = if w.menu != 0 { menus::MENU_H } else { 0 };
+        let (x0, y0, x1, y1) = (w.x, w.y, w.x + w.cw + fl + fr, w.y + w.ch + ft + fb + bar);
+        let beside = (r == x0 || l == x1) && r - l <= THICK && t <= y0 && b >= y1 && t >= y0 - THICK && b <= y1 + THICK;
+        let above = (b == y0 || t == y1) && b - t <= THICK && l <= x0 && r >= x1 && l >= x0 - THICK && r <= x1 + THICK;
+        beside || above
+    };
+    u.wnds.iter().any(|(h, w)| *h != hwnd && matches!(w.toplevel, Some(Shell::Window(_))) && along(w))
+}
 /// Popup für `hwnd` anlegen. `false`: Es ist keins oder es fehlt ein Fenster darunter.
 pub(super) fn open(u: &mut Ui, hwnd: usize) -> bool {
+    if is_shade(u, hwnd) {
+        return true;
+    }
     let Some(b) = find_base(u, hwnd) else { return false };
     let (place, size) = placement(u, hwnd, b);
     let Some(parent) = u.wnds[&b].toplevel.as_ref().map(|t| t.xdg_surface().clone()) else { return false };
@@ -111,8 +131,18 @@ fn placement(u: &Ui, hwnd: usize, base: usize) -> ((i32, i32), (i32, i32)) {
 }
 /// Nach SetWindowPos: angezeigtes Popup verschieben
 pub(super) fn moved(u: &mut Ui, hwnd: usize) {
-    let Some(Shell::Popup(p, b)) = u.wnds.get(&hwnd).and_then(|w| w.toplevel.as_ref()) else { return };
+    let Some(w) = u.wnds.get(&hwnd) else { return };
+    let Some(Shell::Popup(p, b)) = w.toplevel.as_ref() else {
+        // Bisher ein Schatten (`is_shade`), jetzt vielleicht nicht mehr
+        if w.visible && is_overlay(w) && find_base(u, hwnd).is_some() {
+            open(u, hwnd);
+        }
+        return;
+    };
     let (p, b) = (p.clone(), *b);
+    if is_shade(u, hwnd) {
+        return close(u, hwnd);
+    }
     let (place, size) = placement(u, hwnd, b);
     let in_place = u.wl.as_mut().is_some_and(|wl| wl.move_overlay(&p, place, size));
     drop(p);

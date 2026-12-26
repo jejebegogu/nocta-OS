@@ -231,8 +231,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-075** · OneNote (Microsoft 365) läuft noch nicht (seit 2026-12-25): Mit einer nachgebildeten Installation geht
   ein Fenster auf, das eine fehlende „Desktop Experience“ (Windows Server) bemängelt, weil die Tinten-Klasse InkDisp fehlt.
   Trägt man sie zum Test nur in der Registry ein, erscheint das Hauptfenster mit Menüband und dem Hinweis, dass die
-  Lizenz nicht prüfbar ist (sppc.dll und slc.dll fehlen). Im Menüband sind Reiter abgeschnitten, Knöpfe in Hinweisen haben
-  keine Beschriftung. Der Installer braucht den
+  Lizenz nicht prüfbar ist (sppc.dll und slc.dll fehlen). Der Installer braucht den
   Office-Dienst ClickToRunSvc über RPC; beides fehlt, `OfficeSetup.exe` bricht deshalb ab. Anmeldung und Abgleich sind
   ungeprüft. MsiProvideQualifiedComponent installiert Fehlendes nicht nach, eine eigene Installationsoberfläche (MsiSetExternalUI)
   wird gemerkt, aber nie aufgerufen.
