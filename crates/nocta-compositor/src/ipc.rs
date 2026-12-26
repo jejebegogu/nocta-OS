@@ -509,6 +509,9 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 _ => None,
             };
             state.note_activity();
+            if req.get("action").and_then(Value::as_str) == Some("down") {
+                state.lid_touch();
+            }
             match (req.get("action").and_then(Value::as_str), pos) {
                 (Some("down"), Some(p)) => state.touch_down(slot, p, time),
                 (Some("move"), Some(p)) => state.touch_motion(slot, p, time),

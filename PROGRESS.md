@@ -1246,3 +1246,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   Chromium installiert ist; `NOCTA_PE_CHROMIUM` nennt ein anderes.
 - Im echten OneNote geht nach „Sign in“ das Fenster auf und verlangt Microsofts Anmeldeseite. Die Testumgebung sperrt diesen
   Server, die Seite selbst ist deshalb noch nicht gesehen.
+
+### Laptopdeckel bei schnellem Auf und Zu (2026-12-26, D-185)
+- Es zählt der wirkliche Deckelstand laut ACPI, ein spätes Bild schaltet den Bildschirm nicht wieder ein. Nachweis:
+  `the_real_lid_state_wins_over_lost_and_wrong_reports` in `tests/headless.rs`. VBlank-Teil und Gerät ungeprüft.
