@@ -219,11 +219,12 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-077** · Direct2D und Direct3D 10 (seit 2026-12-26): Alles malt der Prozessor (D-170), eine Grafikkarte wird nicht
   gemeldet. In Direct2D fehlen Effekte (auch eigene), Befehlslisten, Meshes, Farbprofile, Metadateien, Druck, der
   Mischmodus MASK_INVERT und das Verknüpfen, Vergleichen und Zerlegen von Geometrien. Schrift nur grau geglättet, nicht mit
-  Farbkanten; DrawText und DrawTextLayout warten auf den Textsatz (KI-PE-054). Direct3D 11 und 12 fehlen ganz.
+  Farbkanten. Direct3D 11 und 12 fehlen ganz.
 - **KI-PE-076** · XML-Leser (xmllite, seit 2026-12-25): Schreiben (IXmlWriter) fehlt. Der Leser zerlegt den ganzen Strom
   auf einmal, kennt keine Entitäten aus einem Dokumenttyp, keinen eigenen Auflöser (IXmlResolver) und fünf Kodierungen.
 - **KI-PE-075** · OneNote (Microsoft 365) läuft noch nicht (seit 2026-12-25): Alle Programmteile laden, und mit
-  einer nachgebildeten Installation geht das erste Fenster auf. Es bleibt noch leer, weil der Textsatz fehlt (KI-PE-054). Der Installer braucht den
+  einer nachgebildeten Installation geht das erste Fenster auf. Es will auf eine fehlende „Desktop Experience“ (Windows Server) hinweisen und
+  bleibt noch leer. Der Installer braucht den
   Office-Dienst ClickToRunSvc über RPC; beides fehlt, `OfficeSetup.exe` bricht deshalb ab. Anmeldung und Abgleich sind
   ungeprüft. MsiProvideQualifiedComponent installiert Fehlendes nicht nach, eine eigene Installationsoberfläche (MsiSetExternalUI)
   wird gemerkt, aber nie aufgerufen.
@@ -291,9 +292,11 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-055** · Eigene Titelleisten (seit 2026-12-24): Zeichnet ein Windows-Programm Titel und Knöpfe selbst, lässt
   Nocta seinen Rahmen seit 2026-12-25 weg (D-122), geprüft mit ChatGPT, Claude und DesignCraft. Der Knopf zum Anheften
   fehlt dort. Beim Öffnen kann Noctas Titelleiste kurz aufblitzen, weil sich das erst am laufenden Fenster zeigt.
-- **KI-PE-054** · DirectWrite (seit 2026-12-24): Schriften suchen, lesen, messen und Zeichen rastern geht,
-  auch mit eigenen Schriftladern. Textlayout, Hinting und die Schriftsätze von IDWriteFactory3 (Laden aus dem
-  Netz, IDWriteFontSet) fehlen und melden E_NOTIMPL. Senkrechte Ersatzzeichen (GSUB „vert“) kennt es nicht.
+- **KI-PE-054** · DirectWrite (seit 2026-12-24, Textsatz seit 2026-12-26): Schriften suchen, lesen, messen, Zeichen
+  rastern und Text setzen geht, auch mit eigenen Schriftladern. Es fehlen senkrechter Satz (samt GSUB „vert“), Ziffernersatz,
+  Hinting, eigene Ersatzschriften (IDWriteFontFallback wird gemerkt, nicht befragt), Blocksatz über Glyphen im
+  IDWriteTextAnalyzer und die Schriftsätze von IDWriteFactory3 (IDWriteFontSet); was fehlt, meldet E_NOTIMPL. Die
+  Umbruchwünsche eingebetteter Objekte (GetBreakConditions) werden übergangen.
 - **KI-PE-053** · Ehrlich abwesende Teile (seit 2026-12-24): Grafikkarten für Direct3D (nur das Software-Gerät für
   Direct3D 10 ist da, KI-PE-077), die WinRT-Klassen von Windows
   selbst (eigene Klassen aus dem Manifest eines Programms gehen seit 2026-12-25),
@@ -590,9 +593,14 @@ der Dateimanager nicht an. Ältere Flatpak-Apps ohne Dateiportal sehen nur Datei
 Windows-Programme nehmen noch nichts an (KI-PE-023). X11-Fenster, die Ablegen nur in Unterfenstern melden
 (sehr alte Toolkits), werden nicht erkannt.
 
-## KI-FILES-005 · Mehrere Dateien auswählen: Grenzen (D-163)
-Auf echter Hardware nicht geprüft. Mit dem Finger gibt es keinen Rahmen (Wischen blättert). Auf dem Schreibtisch gibt es
-nichts auszuwählen: Nocta zeigt dort keine Dateien aus dem Ordner „Schreibtisch“ an, nur Widgets.
+## KI-FILES-005 · Mehrere Dateien auswählen: Grenzen (D-168)
+Auf echter Hardware nicht geprüft. Mit dem Finger gibt es keinen Rahmen (Wischen blättert).
+
+## KI-FILES-009 · Dateien auf dem Desktop: erster Umfang (D-169)
+Auf echter Hardware nicht geprüft. Die Symbole liegen nur auf dem Hauptbildschirm; auf den anderen lassen sich Dateien
+ablegen, aber kein Rahmen ziehen. Keine Vorschaubilder und keine Sortierung per Menü. Die Art einer Datei folgt der
+Endung, nicht dem Inhalt. In den Papierkorb geht nur, was auf dem Laufwerk des persönlichen Ordners liegt. Beim
+Kopieren großer Dateien fehlt eine Fortschrittsanzeige. Starter (`.desktop`) ohne Ausführrecht starten nicht.
 
 ## KI-FILES-007 · Angeheftete Ordner: Grenzen (D-164)
 Auf echter Hardware nicht geprüft. Außerhalb von Dateien umbenannte oder verschobene Ordner verschwinden aus der

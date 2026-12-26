@@ -81,11 +81,36 @@ fn x11_conn(state: &mut Nocta) -> Option<&smithay::reexports::x11rb::rust_connec
     state.x11_focus_conn.as_ref()
 }
 
+/// Liegt der X-Eingabefokus schon im Fenster `id` oder in einem seiner Kinder? Java legt ihn in ein
+/// unsichtbares Kindfenster.
+fn x11_focus_inside(state: &mut Nocta, id: u32) -> bool {
+    use smithay::reexports::x11rb::protocol::xproto::ConnectionExt;
+    let Some(c) = x11_conn(state) else { return false };
+    let Some(mut at) = c.get_input_focus().ok().and_then(|r| r.reply().ok()).map(|r| r.focus) else { return false };
+    // 0 und 1 heißen „keiner“ und „Fenster unter dem Zeiger“. Die Tiefe ist zur Sicherheit begrenzt.
+    for _ in 0..32 {
+        if at == id {
+            return true;
+        }
+        if at <= 1 {
+            return false;
+        }
+        let Some(tree) = c.query_tree(at).ok().and_then(|r| r.reply().ok()) else { return false };
+        at = tree.parent;
+    }
+    false
+}
+
 /// X-Eingabefokus auf ein X11-Fenster setzen (der Wayland-Fokus allein reicht Xwayland nicht).
+/// Hat das Fenster ihn schon, bleibt er unangetastet: Neu setzen nähme ihn dem Kindfenster weg, und
+/// Java schließt bei jedem Fokusverlust seine offenen Auswahllisten (D-165).
 /// Schlägt die Verbindung fehl, bleibt es beim Wayland-Fokus.
-pub fn focus_x11(state: &mut Nocta, x: &X11Surface) {
+fn set_x11_focus(state: &mut Nocta, x: &X11Surface) {
     use smithay::reexports::x11rb::connection::Connection;
     use smithay::reexports::x11rb::protocol::xproto::{ConnectionExt, InputFocus};
+    if x11_focus_inside(state, x.window_id()) {
+        return;
+    }
     if let Some(c) = x11_conn(state) {
         let ok = c.set_input_focus(InputFocus::POINTER_ROOT, x.window_id(), smithay::reexports::x11rb::CURRENT_TIME).is_ok()
             && c.flush().is_ok();
@@ -93,8 +118,33 @@ pub fn focus_x11(state: &mut Nocta, x: &X11Surface) {
             state.x11_focus_conn = None;
         }
     }
+}
+
+/// X11-Fenster fokussieren und im X-Stapel nach vorn holen
+pub fn focus_x11(state: &mut Nocta, x: &X11Surface) {
+    set_x11_focus(state, x);
     if let Some(wm) = state.xwm.as_mut() {
         let _ = wm.raise_window(x);
+    }
+}
+
+/// Lage nach dem Abbilden noch einmal melden. Java verwirft die erste Meldung, wenn sie zusammen mit
+/// dem Umhängen in den Rahmen ankommt, hält das Fenster dann für oben links und wertet jeden Klick in
+/// eine Auswahlliste als Klick daneben (D-165). Zweimal, falls das Programm beim Start lange beschäftigt ist.
+fn repeat_position(state: &mut Nocta, x: &X11Surface) {
+    use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+    for ms in [150, 1000] {
+        let x = x.clone();
+        let timer = Timer::from_duration(std::time::Duration::from_millis(ms));
+        let armed = state.loop_handle.insert_source(timer, move |_, _, state: &mut Nocta| {
+            if window_of(state, &x).is_some() {
+                let _ = x.configure(None);
+            }
+            TimeoutAction::Drop
+        });
+        if let Err(e) = armed {
+            tracing::warn!("Uhr für die Fensterlage: {e}");
+        }
     }
 }
 
@@ -274,6 +324,7 @@ impl XwmHandler for Nocta {
         }
         self.space.map_element(window.clone(), geo.loc, true);
         if !x.is_override_redirect() {
+            repeat_position(self, &x);
             self.queue_sound("window-open");
             self.focus_window(&window, smithay::utils::SERIAL_COUNTER.next_serial());
         }
@@ -287,7 +338,8 @@ impl XwmHandler for Nocta {
         let loc = x.geometry().loc;
         let window = Window::new_x11_window(x);
         WindowData::get(&window).placed.set(true);
-        self.space.map_element(window, loc, true);
+        // Menüs und Tipps liegen oben, das Fenster darunter bleibt das aktive
+        self.space.map_element(window, loc, false);
         self.needs_redraw = true;
     }
 
@@ -295,6 +347,7 @@ impl XwmHandler for Nocta {
         if self.is_xdnd_window(x.window_id()) {
             return;
         }
+        let focus = self.seat.get_keyboard().and_then(|k| k.current_focus());
         if let Some(w) = window_of(self, &x) {
             self.space.unmap_elem(&w);
             if !x.is_override_redirect() {
@@ -303,6 +356,19 @@ impl XwmHandler for Nocta {
         }
         if !x.is_override_redirect() {
             let _ = x.set_mapped(false);
+        }
+        // Ein Menü oder Tipp ohne Tastaturfokus lässt den Fokus, wo er ist. Nur ein X11-Fenster
+        // bekommt den X-Eingabefokus zurück, falls das Menü ihn sich selbst genommen hatte.
+        if x.is_override_redirect() {
+            if let Some(focus) = focus.filter(|f| smithay::utils::IsAlive::alive(f) && x.wl_surface().as_ref() != Some(f)) {
+                if let Some(w) = self.window_for_surface(&focus) {
+                    if let Some(below) = w.x11_surface() {
+                        set_x11_focus(self, below);
+                    }
+                }
+                self.needs_redraw = true;
+                return;
+            }
         }
         // Fokus an das oberste verbleibende Fenster
         let top = self.space.elements().rev().find(|w| w.x11_surface().is_none_or(|s| !s.is_override_redirect())).cloned();

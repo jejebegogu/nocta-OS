@@ -1216,6 +1216,10 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   bewegte Geometrien; Farb-, Verlaufs- und Bildpinsel, Stricharten, Ebenen, DrawGlyphRun. **windowscodecs:**
   WICCreateImagingFactory_Proxy, WICConvertBitmapSource; IWICImagingFactory mit Bildern, Umrechnen, Skalieren,
   Ausschneiden, Drehen, IWICStream und Lesern für PNG, JPEG, GIF und BMP. Grenzen: KI-PE-077, KI-PE-078.
+- **Textsatz (2026-12-26, D-171, Test `text_layout`, 64/32 Bit):** **dwrite:** CreateTextFormat, CreateTextLayout,
+  CreateGdiCompatibleTextLayout, CreateEllipsisTrimmingSign, CreateTypography, CreateTextAnalyzer mit IDWriteTextFormat bis
+  IDWriteTextFormat2, IDWriteTextLayout bis IDWriteTextLayout3, IDWriteTypography und IDWriteTextAnalyzer bis
+  IDWriteTextAnalyzer2. **d2d1:** DrawText, DrawTextLayout. Grenzen: KI-PE-054.
 - **Zweiter Startbedarf von Office (2026-12-26, Test `office_start`, 64/32 Bit):** **gdi32:** CreatePatternBrush,
   CreateDIBPatternBrushPt, GetTextAlign, GetLayout, GetTextFaceA/W, GetTextCharsetInfo. **wininet:** InternetCrackUrlA/W,
   InternetOpenA/W, InternetCloseHandle, InternetSetStatusCallback(A/W); InternetConnectA/W und InternetOpenUrlA/W melden
