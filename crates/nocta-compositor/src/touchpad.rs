@@ -1,9 +1,9 @@
-//! Touchpad-Einstellungen. Die Scrollrichtung setzt libinput je Gerät um, damit sie für alle
+//! Touchpad-Einstellungen. Scrollrichtung und Tippen zum Klicken setzt libinput je Gerät um, damit sie für alle
 //! Programme gleich gilt (auch XWayland); Mausräder bleiben dabei unberührt. Das Tempo: scroll.rs.
 //!
 //! Gespeichert in `~/.config/nocta/touchpad`: `natural_scroll=on|off` (Vorgabe: off, wie libinput),
 //! `speed=` (ein Scrolltempo für Touchpad und Mausrad, 1 = 100 %), `gestures=on|off` (Gesten mit
-//! mehreren Fingern, gestures.rs; Vorgabe: off). Ältere Dateien haben zusätzlich `wheel_speed=`.
+//! mehreren Fingern, gestures.rs; Vorgabe: off), `tap=on|off` (Tippen klickt; Vorgabe: on). Ältere Dateien haben zusätzlich `wheel_speed=`.
 
 use crate::state::Nocta;
 use nocta_i18n::tf;
@@ -20,11 +20,13 @@ pub struct Config {
     pub speed: f64,
     /// Gesten mit mehreren Fingern (gestures.rs)
     pub gestures: bool,
+    /// Tippen klickt: ein Finger links, zwei rechts, drei Mitte
+    pub tap: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { natural_scroll: false, speed: 1.0, gestures: false }
+        Config { natural_scroll: false, speed: 1.0, gestures: false, tap: true }
     }
 }
 
@@ -41,6 +43,7 @@ pub fn parse(text: &str) -> Config {
         match k.trim() {
             "natural_scroll" => c.natural_scroll = v.trim() == "on",
             "gestures" => c.gestures = v.trim() == "on",
+            "tap" => c.tap = v.trim() != "off",
             "speed" => c.speed = speed().unwrap_or(c.speed),
             "wheel_speed" => wheel = speed(),
             _ => {}
@@ -70,8 +73,8 @@ fn save(c: &Config) -> std::io::Result<()> {
         std::fs::create_dir_all(d)?;
     }
     let on = |b| if b { "on" } else { "off" };
-    let (natural, gestures) = (on(c.natural_scroll), on(c.gestures));
-    std::fs::write(p, format!("natural_scroll={natural}\nspeed={}\ngestures={gestures}\n", c.speed))
+    let (natural, gestures, tap) = (on(c.natural_scroll), on(c.gestures), on(c.tap));
+    std::fs::write(p, format!("natural_scroll={natural}\nspeed={}\ngestures={gestures}\ntap={tap}\n", c.speed))
 }
 
 pub struct TouchpadState {
@@ -105,6 +108,10 @@ impl TouchpadState {
 }
 
 fn apply(device: &mut Device, c: Config) {
+    // libinput lässt das ab Werk aus
+    if let Err(e) = device.config_tap_set_enabled(c.tap) {
+        tracing::warn!("Tippen zum Klicken für {} nicht gesetzt: {e:?}", device.name());
+    }
     if !device.config_scroll_has_natural_scroll() {
         return;
     }
@@ -133,6 +140,7 @@ mod tests {
         assert!(!parse("").natural_scroll);
         assert!(parse("natural_scroll=on\n").natural_scroll);
         assert!(!parse("natural_scroll=off\nunbekannt=1\n").natural_scroll);
+        assert!(parse("speed=1\n").tap && !parse("tap=off\n").tap);
         assert_eq!(parse("speed=99\n").speed, 3.0);
         assert_eq!(parse("speed=0.5\nwheel_speed=2\n").speed, 0.5);
         assert_eq!(parse("speed=1\nwheel_speed=0.55\n").speed, 0.55);

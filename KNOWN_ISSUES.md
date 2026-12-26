@@ -1008,9 +1008,9 @@ sonst: kurz Standby), ob der Stift erkannt wird.
 Grenzen: Bei Chromium/Electron und X11-Programmen erscheint die Tastatur nicht von selbst (Knopf unten rechts);
 im Starter ebenso. Wischen vom Bildschirmrand holt nur verstecktes Dock und Leiste. Mehrere Touchscreens gehen alle auf das eingebaute Display.
 
-## KI-INPUT-004 · Scrollrichtung am Touchpad: am Gerät ungeprüft (2026-12-25)
+## KI-INPUT-004 · Scrollrichtung und Tippen am Touchpad: am Gerät ungeprüft (2026-12-25)
 Speichern und Bedienung sind headless geprüft. Ob libinput das Touchpad erkennt (Merkmal: Tippen zum Klicken) und die
-Richtung umdreht, muss ein echtes Gerät zeigen.
+Richtung umdreht und ob Tippen klickt, muss ein echtes Gerät zeigen.
 
 ## KI-INPUT-005 · Scrolltempo: Annahmen ohne Messung (2026-12-25)
 Gemessen sind Chromium, Qt und GTK 3 mit nachgestelltem Scrollen. Nicht gemessen: Claude selbst (gleicher Unterbau wie

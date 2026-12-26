@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-26 · Touchpad: Tippen zum Klicken (D-186)
+- Einmal tippen klickt, zwei Finger sind Rechtsklick. Ab Werk an, abschaltbar unter Eingabe & Geräte → Touchpad, auch
+  `nocta-ctl set touchpad_tap on|off`.
+- Nachweis: Speichern und Schalter headless (`config_lines`, `touchpad_scroll_direction_is_saved`). Das Tippen selbst
+  braucht ein echtes Touchpad und ist offen (KI-INPUT-004).
+
 ### 2026-12-26 · Ein Regler fürs Scrollen (D-185)
 - Eingabe & Geräte → „Scrollen“: eine Scrollgeschwindigkeit für Touchpad und Mausrad statt zwei Reglern; der Abschnitt
   Touchpad steht direkt darunter. `nocta-ctl set wheel_speed` entfällt, ein nur dort verstellter Wert wird übernommen.

@@ -2219,3 +2219,9 @@ Im Code ließ sich das nicht nachstellen: Fingerscrollen nahm immer den Touchpad
 `wheel_speed` verstellt, gilt dieser Wert weiter.
 **Alternativen:** Zwei Regler besser beschriften (verworfen: nicht der gewünschte globale).
 **Folgen:** Touchpad und Mausrad lassen sich nicht mehr getrennt einstellen.
+
+## D-186 · 2026-12-26 · angenommen · Tippen zum Klicken ab Werk an
+**Kontext:** libinput lässt Tippen zum Klicken aus, wenn niemand es einschaltet. Der Nutzer will es haben.
+**Entscheidung:** Der Compositor schaltet es für jedes Touchpad ein, mit der Tastenbelegung von libinput (ein Finger links,
+zwei rechts, drei Mitte). Ein Schalter in den Einstellungen nimmt es zurück.
+**Folgen:** Gilt auch am Anmeldebildschirm. Versehentliches Tippen beim Schreiben fängt libinput selbst ab.

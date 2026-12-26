@@ -636,6 +636,8 @@ Window {
                     inverted: !!win.st.touchpad && win.st.touchpad.natural_scroll === true
                     onPicked: (on) => ctl.set("touchpad_natural_scroll", on ? "on" : "off")
                     gestures: !!win.st.touchpad && win.st.touchpad.gestures === true
+                    tap: !win.st.touchpad || win.st.touchpad.tap !== false
+                    onTapPicked: (on) => ctl.set("touchpad_tap", on ? "on" : "off")
                     onGesturesPicked: (on) => ctl.set("touchpad_gestures", on ? "on" : "off")
                     Layout.fillWidth: true
                 }

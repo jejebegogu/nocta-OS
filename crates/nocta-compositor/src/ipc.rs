@@ -13,7 +13,7 @@
 //! external setzen),
 //! `{"cmd":"freeze","area":true,"pid":123}` (Standbild fürs Bildschirmfoto, freeze.rs),
 //! `{"cmd":"touchpad"}` (Scrollrichtung und -tempo lesen; mit `"natural_scroll"`, `"speed"`,
-//! `"gestures"`: setzen),
+//! `"gestures"`, `"tap"`: setzen),
 //! `{"cmd":"wallpaper"}` (Hintergrundbild neu lesen),
 //! `{"cmd":"freeze_windows"}` (Fenster darauf, oberstes zuerst),
 //! `{"cmd":"stats"}` (Zähler, z. B. Glas-Aufnahmen), `{"cmd":"quit"}`.
@@ -586,12 +586,13 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             }
             json!({"ok": true, "closed": state.lid_closed, "dark": state.idle.lid_dark})
         }
-        // Scrollen (Einstellungen): lesen; mit "natural_scroll", "gestures" (bool) oder "speed" (0,25 … 3)
+        // Scrollen (Einstellungen): lesen; mit "natural_scroll", "gestures", "tap" (bool) oder "speed" (0,25 … 3)
         // setzen und speichern
         Some("touchpad") => {
             let mut c = state.touchpad.config;
             c.natural_scroll = req.get("natural_scroll").and_then(Value::as_bool).unwrap_or(c.natural_scroll);
             c.gestures = req.get("gestures").and_then(Value::as_bool).unwrap_or(c.gestures);
+            c.tap = req.get("tap").and_then(Value::as_bool).unwrap_or(c.tap);
             c.speed = req.get("speed").and_then(Value::as_f64).and_then(crate::touchpad::valid_speed).unwrap_or(c.speed);
             if c != state.touchpad.config {
                 if let Err(e) = state.set_touchpad_config(c) {
@@ -599,7 +600,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 }
             }
             json!({"ok": true, "present": state.touchpad.present(), "natural_scroll": c.natural_scroll,
-                "speed": c.speed, "gestures": c.gestures})
+                "speed": c.speed, "gestures": c.gestures, "tap": c.tap})
         }
         // Bildschirmtastatur: "show": true/false; Antwort mit Lage und Tasten
         Some("osk") => {

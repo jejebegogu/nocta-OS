@@ -11,7 +11,20 @@ NGroup {
     signal picked(bool on)
     property bool gestures: false // Gesten mit mehreren Fingern, ab Werk aus
     signal gesturesPicked(bool on)
+    property bool tap: true // Tippen klickt
+    signal tapPicked(bool on)
     title: qsTr("Touchpad")
+
+    NRow {
+        title: qsTr("Tippen zum Klicken")
+        subtitle: qsTr("Einmal tippen klickt, mit zwei Fingern ist es ein Rechtsklick.")
+        NSwitch {
+            objectName: "tapSwitch"
+            checked: page.tap
+            onToggled: page.tapPicked(checked)
+            Accessible.name: qsTr("Tippen zum Klicken")
+        }
+    }
 
     NRow {
         title: qsTr("Touchpad-Gesten")
