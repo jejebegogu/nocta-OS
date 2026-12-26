@@ -32,6 +32,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   KI-PE-078.
 - Nachweis: Tests `software_graphics`, `text_layout` und `office_start` in 64 und 32 Bit. Auf dem echten PC noch ungesehen.
 
+### 2026-12-26 · Penumbra: Blatt über den Rand hinaus schieben
+- Zur Seite gewischt (Finger, zwei Finger, Touchpad, Hand) gibt der Rand nach kurzem Zug nach, bis er kurz vor der Mitte liegt.
+  So bleibt die Hand beim Schreiben am rechten Rand liegen. Das Blatt bleibt dort, auch beim Blättern; zurückgeschoben rastet
+  es an seinem Platz ein, Strg+0 holt es sofort zurück. Hoch und runter verrutscht seitlich nichts.
+- Nachweis: Test `slidesPastTheEdge`. Am Gerät noch ungesehen.
+
 ### 2026-12-26 · Penumbra: `<…=>` gnädiger gelesen (D-175)
 - Aus der ersten Seite vom echten Stift: Das > wurde als 7 gelesen, die offene 9 als 5, schräge Einsen als /. Jetzt klärt der
   Zusammenhang < und >, unsinnige Folgen (//0, 0(34) zählen weniger, das Netz kennt neue Formen von 4, 6, 7, 9, < und >.

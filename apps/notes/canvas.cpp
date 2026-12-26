@@ -102,6 +102,7 @@ void NoteCanvas::closeNotebook() {
     m_redo.clear();
     m_laser.clear();
     m_turning = {};
+    m_beyond = false;
     liveClear();
     m_book.reset();
     m_current = 0;
@@ -181,6 +182,38 @@ double NoteCanvas::fitPageZoom() const {
     return qBound(0.3, qMin((freeWidth() - 32) / s.width(), (freeHeight() - 32) / s.height()), 40.0);
 }
 
+QPair<double, double> NoteCanvas::restX() const {
+    const double w = m_horizontal ? m_book->pages[m_current]->style.size.width() : m_docWidth;
+    const double vw = width() / m_zoom, pad = 12 / m_zoom, l = m_left / m_zoom, r = m_right / m_zoom;
+    if (w + 2 * pad <= vw - l - r) return {-(l + (vw - l - r) / 2), -(l + (vw - l - r) / 2)};
+    return {-w / 2 - pad - l, w / 2 + pad + r - vw};
+}
+
+void NoteCanvas::panBy(QPointF px, bool sideways) {
+    constexpr double kStick = 24; // so viel Zug hält der Rand aus, damit beim Blättern nichts verrutscht
+    const double was = m_off.x();
+    m_off -= px / m_zoom;
+    if (infinite()) return;
+    const auto [lo, hi] = restX();
+    const double x = m_off.x();
+    if (m_beyond) {
+        if (!sideways) { m_off.setX(was); return; }
+        if ((was > hi && x <= hi) || (was < lo && x >= lo)) { // wieder zu Hause: hier hält es an
+            m_beyond = false;
+            m_home = true;
+            m_off.setX(qBound(lo, x, hi));
+        }
+        return;
+    }
+    if (x >= lo && x <= hi) { m_pull = 0; return; }
+    m_off.setX(qBound(lo, x, hi));
+    if (!sideways || m_home) return;
+    m_pull += (x - m_off.x()) * m_zoom;
+    if (std::abs(m_pull) <= kStick) return;
+    m_off.rx() += (m_pull - std::copysign(kStick, m_pull)) / m_zoom;
+    m_beyond = true;
+}
+
 void NoteCanvas::clampView() {
     if (!m_book || infinite()) return;
     const double vw = width() / m_zoom, vh = height() / m_zoom;
@@ -192,8 +225,13 @@ void NoteCanvas::clampView() {
         bottom = 0;
     }
     const double pad = 12 / m_zoom, l = m_left / m_zoom, r = m_right / m_zoom, t = m_top / m_zoom, u = m_bottom / m_zoom;
-    if (w + 2 * pad <= vw - l - r) m_off.setX(-(l + (vw - l - r) / 2));
-    else m_off.setX(qBound(-w / 2 - pad - l, m_off.x(), w / 2 + pad + r - vw));
+    auto [lo, hi] = restX();
+    if (m_beyond && m_off.x() >= lo && m_off.x() <= hi) m_beyond = false;
+    if (m_beyond) { // der Rand der Seite kommt höchstens bis kurz vor die Mitte
+        lo = qMin(lo, -w / 2 - l - (vw - l - r) * 0.6);
+        hi = qMax(hi, w / 2 - l - (vw - l - r) * 0.4);
+    }
+    m_off.setX(qBound(lo, m_off.x(), hi));
     if (h + 2 * pad + bottom <= vh - t - u) m_off.setY(m_horizontal ? h / 2 - (t + (vh - t - u) / 2) : qBound(-pad - t, m_off.y(), -pad));
     else m_off.setY(qBound(-pad - t, m_off.y(), qMax(-pad - t, h + pad + bottom + u - vh)));
 }
@@ -243,6 +281,7 @@ void NoteCanvas::goToPage(int i, bool animate) {
     if (m_horizontal) {
         if (animate && std::abs(i - m_current) == 1) return turn(i - m_current);
         const int was = m_current;
+        m_beyond = false;
         setCurrent(i);
         if (was != i) { clearSelection(); m_oldTiles.clear(); }
         viewMoved();
@@ -262,6 +301,7 @@ void NoteCanvas::setHorizontal(bool on) {
     clearSelection();
     const int page = m_current;
     m_horizontal = on;
+    m_beyond = false;
     m_book->horizontal = on;
     m_book->metaChanged();
     m_autosave.start();
@@ -285,6 +325,7 @@ void NoteCanvas::zoomAt(QPointF s, double factor) {
 }
 
 void NoteCanvas::zoomTo(double percent) {
+    m_beyond = false;
     zoomAt({width() / 2, height() / 2}, percent / 100 * kHundred / m_zoom);
     settle();
 }
@@ -293,7 +334,8 @@ void NoteCanvas::fitPage() {
     if (!m_book) return;
     const int page = m_current;
     const double w = fitZoom(), p = fitPageZoom();
-    m_zoom = !m_horizontal && std::abs(m_zoom - w) < 0.01 ? p : w; // zweites Mal: ganze Seite
+    m_zoom = !m_horizontal && !m_beyond && std::abs(m_zoom - w) < 0.01 ? p : w; // zweites Mal: ganze Seite
+    m_beyond = false;
     goToPage(page);
     settle();
 }

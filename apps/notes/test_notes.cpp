@@ -249,6 +249,50 @@ private slots:
         QTest::touchEvent(m_win.get(), m_touch).release(4, QPoint(300, 416)).release(5, QPoint(360, 416)).release(6, QPoint(420, 436));
         QVERIFY(std::abs(pos() - was) < 1e-6);
     }
+    void slidesPastTheEdge() {
+        m_c->openNotebook(book());
+        QTest::qWait(1500);
+        const auto swipe = [&](QPointF a, QPointF d) {
+            QTest::touchEvent(m_win.get(), m_touch).press(1, a.toPoint());
+            for (int i = 1; i <= 12; i++) { QTest::touchEvent(m_win.get(), m_touch).move(1, (a + d * i / 12).toPoint()); QTest::qWait(4); }
+            QTest::qWait(120); // kein Schwung
+            QTest::touchEvent(m_win.get(), m_touch).release(1, (a + d).toPoint());
+        };
+        const auto wheel = [&](QPoint px) {
+            QWheelEvent e({450, 400}, {450, 400}, px, px * 8, Qt::NoButton, Qt::NoModifier, Qt::ScrollUpdate, false);
+            QCoreApplication::sendEvent(m_win.get(), &e);
+        };
+        // Wo auf dem Schirm liegt die Mitte der Seite? Gemessen an dem, was der Stift dort schreibt
+        const auto middle = [&] {
+            stroke({150, 300}, {150, 340});
+            const double x = 150 + (105 - items().last()->bounds().center().x()) * m_c->pxPerMm();
+            m_c->undo();
+            QTest::qWait(1500); // Handballen-Schutz abwarten
+            return x;
+        };
+        const double home = middle();
+        swipe({600, 500}, {-40, -200}); // beim Blättern verrutscht nichts
+        QVERIFY(std::abs(middle() - home) < 1);
+        swipe({700, 500}, {-20, 0}); // ein Zucken auch nicht
+        QVERIFY(std::abs(middle() - home) < 1);
+        swipe({700, 500}, {-300, 20});
+        const double left = middle();
+        QVERIFY2(left < home - 200 && left > home - 300, qPrintable(QString::number(left - home)));
+        swipe({400, 300}, {40, 200}); // bleibt dort, auch beim Blättern
+        QVERIFY(std::abs(middle() - left) < 1);
+        swipe({800, 500}, {-700, 0}); // der Rand der Seite bleibt im Bild
+        QVERIFY(middle() + 105 * m_c->pxPerMm() > 250);
+        swipe({100, 500}, {780, 0}); // zurück rastet es in der Mitte ein
+        QVERIFY(std::abs(middle() - home) < 1);
+        // Dasselbe mit dem Touchpad
+        QTest::qWait(300);
+        for (int i = 0; i < 20; i++) wheel({-2, -10});
+        QVERIFY(std::abs(middle() - home) < 1);
+        for (int i = 0; i < 20; i++) wheel({-10, 1});
+        QVERIFY(middle() < home - 150);
+        m_c->fitPage();
+        QVERIFY(std::abs(middle() - home) < 1);
+    }
     void twoFingersZoom() {
         m_c->openNotebook(book());
         QTest::qWait(1500);
