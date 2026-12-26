@@ -17,6 +17,7 @@ mod audio;
 pub mod authenticode;
 mod bcrypt;
 mod capi;
+mod capikey;
 mod certchain;
 mod certfind;
 mod certstore;
@@ -114,6 +115,7 @@ pub mod shell32;
 mod shellfolder;
 pub mod shelllink;
 mod shlwapi;
+mod slc;
 pub mod stdio;
 pub(crate) mod suspend;
 pub mod sync;
@@ -455,6 +457,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "normaliz" => Some(normaliz::exports()),
         "xmllite" => Some(xmllite::exports()),
         "imm32" => Some(desktop::imm32_exports()),
+        "slc" | "sppc" => Some(slc::exports()),
         "netapi32" => Some(netapi::netapi32_exports()),
         "dhcpcsvc" => Some(netapi::dhcpcsvc_exports()),
         "wevtapi" => Some(netapi::wevtapi_exports()),
@@ -487,6 +490,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
             t.extend(aclapi::exports());
             t.push(("SystemFunction036", bcrypt::SystemFunction036 as *const () as usize));
             t.extend(capi::exports());
+            t.extend(capikey::exports());
             t.extend(eventlog::exports());
             t.extend(services::exports());
             t.extend(credentials::exports());
