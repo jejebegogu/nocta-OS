@@ -4,16 +4,17 @@
 //! nach EndDraw geht. Quellen: Microsoft-Dokumentation „ID2D1RenderTarget“, „ID2D1DeviceContext“,
 //! „ID2D1HwndRenderTarget“, „ID2D1DCRenderTarget“, „ID2D1GdiInteropRenderTarget“, „Layers Overview“,
 //! „How to Clip with an Axis-Aligned Clip Rectangle“.
-//! Grenzen (KI-PE-077): keine Effekte, keine aufgezeichneten Befehlslisten, keine Netze aus Dreiecken;
+//! Grenzen (KI-PE-077): keine aufgezeichneten Befehlslisten, keine Netze aus Dreiecken;
 //! Schrift ist in Graustufen geglättet.
 
 use super::super::com::*;
 use super::super::surface::{self, Surface};
 use super::super::{dxgi, surface::pixel_bytes};
+use super::effects::{self, Effect, Scene, Source};
 use super::paint::*;
 use super::path::{self, Matrix, Path, Point};
 use super::resources::*;
-use super::{geometry, get_factory, point, text, UNSUPPORTED_FORMAT, WRONG_STATE};
+use super::{filter, geometry, get_factory, point, text, UNSUPPORTED_FORMAT, WRONG_STATE};
 use crate::win::{dwrite, gdi32, user32, wic};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -35,6 +36,8 @@ pub enum Kind {
     Bitmap,
     /// Fremdes Bild: WIC oder DXGI; der Verweis hält es am Leben
     Shared(#[allow(dead_code)] Ref),
+    /// IWICBitmap, die das Programm selbst umsetzt: BeginDraw liest sie, EndDraw schreibt sie zurück
+    Foreign(Ref),
     Window(usize),
     Dc,
 }
@@ -72,7 +75,7 @@ impl Class for Target {
     /// Seit Windows 8 ist jedes Ziel auch ein ID2D1DeviceContext.
     fn interfaces(&self) -> &'static [&'static Interface] {
         match self.kind {
-            Kind::Context | Kind::Shared(_) => const { &[&CONTEXT, &GDI_INTEROP] },
+            Kind::Context | Kind::Shared(_) | Kind::Foreign(_) => const { &[&CONTEXT, &GDI_INTEROP] },
             Kind::Bitmap => const { &[&BITMAP_TARGET, &CONTEXT, &GDI_INTEROP] },
             Kind::Window(_) => const { &[&WINDOW_TARGET, &CONTEXT, &GDI_INTEROP] },
             Kind::Dc => const { &[&DC_TARGET, &CONTEXT, &GDI_INTEROP] },
@@ -83,7 +86,7 @@ impl Target {
     /// `props`: Format, Deckkraft und Auflösung; ohne `surface` gibt es (noch) kein Bild.
     pub unsafe fn new(factory: Ref, device: Ref, kind: Kind, surface: Option<Arc<Surface>>, p: Props) -> Target {
         let bitmap = match (&surface, &kind) {
-            (Some(s), Kind::Bitmap | Kind::Shared(_)) => {
+            (Some(s), Kind::Bitmap | Kind::Shared(_) | Kind::Foreign(_)) => {
                 Ref::adopt(new(Bitmap::over(factory.clone(), s.clone(), Props { options: OPTION_TARGET, ..p }, Ref::NONE)))
             }
             _ => Ref::NONE,
@@ -654,10 +657,11 @@ unsafe extern "win64" fn create_color_file(_this: usize, _p: usize, out: *mut u8
     gap("Farbprofile (CreateColorContext)");
     fail(out, E_NOTIMPL)
 }
-/// D2DERR_EFFECT_IS_NOT_REGISTERED
-unsafe extern "win64" fn create_effect(_this: usize, _id: usize, out: *mut u8) -> HResult {
-    gap("Effekte (CreateEffect)");
-    fail(out, 0x8899_0028_u32 as i32)
+unsafe extern "win64" fn create_effect(this: usize, id: *const Iid, out: *mut u8) -> HResult {
+    if id.is_null() {
+        return fail(out, E_INVALIDARG);
+    }
+    effects::create(factory(this), &id.read_unaligned(), out)
 }
 unsafe extern "win64" fn create_commands(_this: usize, out: *mut u8) -> HResult {
     gap("aufgezeichnete Befehlslisten (CreateCommandList)");
@@ -761,11 +765,55 @@ unsafe extern "win64" fn draw_bitmap1(
     }
     draw_bitmap(this, b, dest, opacity, mode, source);
 }
+/// Den sichtbaren Teil eines Effekts ausrechnen: das Bild und wo seine linke obere Ecke liegt.
+/// Dabei läuft Code des Programms, deshalb ist das Ziel hier nur zum Nachsehen gesperrt.
+unsafe fn evaluate(this: usize, image: usize, at: Option<Point>, rect: Option<[f32; 4]>) -> Result<Option<(Bitmap, Point)>, HResult> {
+    let (dpi, world, limit) = {
+        let s = state(this);
+        let dpi = if s.d.unit == 1 { [96.0; 2] } else { s.dpi };
+        (dpi, s.world(), s.limit)
+    };
+    let (image, v) = (Ref::new(image), Scene { dpi, depth: 0 });
+    let k = Matrix::scale(dpi[0] / 96.0, dpi[1] / 96.0);
+    // Ein Ausschnitt beginnt an der verlangten Stelle, sonst liegt dort der Ursprung des Bildes.
+    let at = at.unwrap_or((0.0, 0.0));
+    let shift = rect.map_or(at, |r| (at.0 - r[0], at.1 - r[1]));
+    let mut want = image.bounds(v)?;
+    if let Some(r) = rect {
+        want = effects::limited(want, filter::pixels(Path::rect(r.map(|v| v.clamp(-1e7, 1e7))).map(&k).bounds(1.0)));
+    }
+    let Some(back) = Matrix::shift(shift.0, shift.1).then(&world).invert() else { return Ok(None) };
+    let seen = Path::rect(limit.map(|v| v as f32)).map(&back.then(&k)).bounds(1.0);
+    want = effects::limited(want, filter::grow(filter::pixels(seen), 1, 1));
+    if is_empty(limit) || is_empty(want) {
+        return Ok(None);
+    }
+    let sheet = image.render(want, v)?;
+    if is_empty(sheet.rect) {
+        return Ok(None);
+    }
+    let surface = sheet.surface().ok_or(effects::TOO_LARGE)?;
+    let props = Props { format: surface.format, alpha: PREMULTIPLIED, dpi, options: 0 };
+    let corner = (sheet.rect[0] as f32 * 96.0 / dpi[0] + shift.0, sheet.rect[1] as f32 * 96.0 / dpi[1] + shift.1);
+    Ok(Some((Bitmap::over(factory(this), Arc::new(surface), props, Ref::NONE), corner)))
+}
 /// Bild an seinem Platz mit einer der Verrechnungen von D2D1_COMPOSITE_MODE
 unsafe extern "win64" fn draw_image(this: usize, image: usize, at: *const Point, rect: *const [f32; 4], mode: u32, composite: u32) {
+    let result; // hält das Ergebnis eines Effekts bis zum Schluss
+    let (mut b, mut own) = (ours::<Bitmap>(image), None);
+    if ours::<Effect>(image).is_some() {
+        match evaluate(this, image, opt(at), opt(rect)) {
+            Ok(Some((image, place))) => {
+                result = image;
+                (b, own) = (Some(&result), Some(place));
+            }
+            Ok(None) => return,
+            Err(e) => return state(this).fail(e),
+        }
+    }
     let mut s = state(this);
-    let Some(b) = ours::<Bitmap>(image) else {
-        gap("DrawImage mit etwas anderem als einem Bild");
+    let Some(b) = b else {
+        gap("DrawImage mit etwas anderem als einem Bild oder Effekt");
         return s.fail(E_NOTIMPL);
     };
     let Some(blend) = Blend::composite(composite) else {
@@ -773,12 +821,12 @@ unsafe extern "win64" fn draw_image(this: usize, image: usize, at: *const Point,
         return s.fail(E_NOTIMPL);
     };
     let size = [b.surface.w as f32 * 96.0 / b.dpi[0], b.surface.h as f32 * 96.0 / b.dpi[1]];
-    let r = opt(rect).unwrap_or([0.0, 0.0, size[0], size[1]]);
+    let r = opt(rect).filter(|_| own.is_none()).unwrap_or([0.0, 0.0, size[0], size[1]]);
     let r = [r[0].max(0.0), r[1].max(0.0), r[2].min(size[0]), r[3].min(size[1])];
     if r[0] >= r[2] || r[1] >= r[3] {
         return;
     }
-    let (x, y) = opt(at).unwrap_or((0.0, 0.0));
+    let (x, y) = own.or(opt(at)).unwrap_or((0.0, 0.0));
     let dest = [x, y, x + r[2] - r[0], y + r[3] - r[1]];
     if composite == 0 {
         return s.bitmap(b, Some(dest), 1.0, mode, Some(r));
@@ -926,7 +974,16 @@ unsafe extern "win64" fn restore(this: usize, block: usize) {
     }
 }
 unsafe extern "win64" fn begin(this: usize) {
-    state(this).error = None;
+    let mut s = state(this);
+    s.error = None;
+    let surface = s.canvas.as_ref().map(|c| c.surface.clone());
+    drop(s);
+    if let (Kind::Foreign(b), Some(image)) = (&target(this).kind, surface) {
+        let r = wic::exchange(b.ptr(), &image, false);
+        if r < 0 {
+            state(this).fail(r);
+        }
+    }
 }
 unsafe extern "win64" fn flush(this: usize, a: *mut u64, b: *mut u64) -> HResult {
     state(this).report(a, b)
@@ -939,12 +996,13 @@ unsafe extern "win64" fn end(this: usize, a: *mut u64, b: *mut u64) -> HResult {
             s.pop();
         }
     }
-    let r = s.report(a, b);
+    let mut r = s.report(a, b);
     let (surface, dc) = (s.canvas.as_ref().map(|c| c.surface.clone()), s.dc);
     drop(s); // Fensternachrichten des Programms dürfen das Ziel wieder benutzen
     if let Some(image) = surface {
         match (&target(this).kind, dc) {
             (Kind::Window(hwnd), _) => image.show(*hwnd),
+            (Kind::Foreign(b), _) if r >= 0 => r = wic::exchange(b.ptr(), &image, true),
             (Kind::Dc, Some((hdc, r))) => image.blit(hdc, (r[0], r[1]), (image.w, image.h)),
             _ => {}
         }
@@ -1071,9 +1129,18 @@ unsafe extern "win64" fn precision_supported(_this: usize, p: u32) -> i32 {
 }
 /// Grenzen eines Bildes, mit `WORLD` nach der Abbildung des Ziels
 unsafe extern "win64" fn image_bounds<const WORLD: bool>(this: usize, image: usize, out: *mut [f32; 4]) -> HResult {
-    let Some(b) = ours::<Bitmap>(image) else { return E_NOTIMPL };
+    let mut r = match ours::<Bitmap>(image) {
+        Some(b) => [0.0, 0.0, b.surface.w as f32 * 96.0 / b.dpi[0], b.surface.h as f32 * 96.0 / b.dpi[1]],
+        None if ours::<Effect>(image).is_some() => {
+            let dpi = state(this).dpi;
+            match Ref::new(image).bounds(Scene { dpi, depth: 0 }) {
+                Ok(r) => std::array::from_fn(|i| r[i] as f32 * 96.0 / dpi[i % 2]),
+                Err(e) => return e,
+            }
+        }
+        None => return E_NOTIMPL,
+    };
     let s = state(this);
-    let mut r = [0.0, 0.0, b.surface.w as f32 * 96.0 / b.dpi[0], b.surface.h as f32 * 96.0 / b.dpi[1]];
     if WORLD {
         r = s.place(r, &Matrix(s.d.transform));
     }
@@ -1139,16 +1206,24 @@ unsafe extern "win64" fn set_unit(this: usize, v: u32) {
 unsafe extern "win64" fn get_unit(this: usize) -> u32 {
     state(this).d.unit
 }
-// Effekte lassen sich nicht anlegen, also gibt es auch keinen, der hier ankommen könnte.
-unsafe extern "win64" fn effect_invalidate(_this: usize, _e: usize, _i: u32, _r: usize) -> HResult {
-    E_INVALIDARG
+// Effekte merken sich keine Bilder, es gibt also nie einen veralteten Teil.
+unsafe extern "win64" fn effect_invalidate(_this: usize, e: usize, _i: u32, _r: usize) -> HResult {
+    ours::<Effect>(e).map_or(E_INVALIDARG, |_| S_OK)
 }
-unsafe extern "win64" fn effect_count(_this: usize, _e: usize, _n: usize) -> HResult {
-    E_INVALIDARG
+unsafe extern "win64" fn effect_count(_this: usize, e: usize, n: *mut u32) -> HResult {
+    if ours::<Effect>(e).is_none() || n.is_null() {
+        return E_INVALIDARG;
+    }
+    n.write_unaligned(0);
+    S_OK
 }
-unsafe extern "win64" fn effect_rects(_this: usize, _e: usize, _r: usize, _n: u32) -> HResult {
-    E_INVALIDARG
+unsafe extern "win64" fn effect_rects(_this: usize, e: usize, _r: usize, n: u32) -> HResult {
+    if ours::<Effect>(e).is_none() || n != 0 {
+        return E_INVALIDARG;
+    }
+    S_OK
 }
 unsafe extern "win64" fn effect_inputs(_this: usize, _e: usize, _r: usize, _d: usize, _i: usize, _n: u32) -> HResult {
-    E_INVALIDARG
+    gap("Bedarf eines Effekts an seinen Eingängen (GetEffectRequiredInputRectangles)");
+    E_NOTIMPL
 }

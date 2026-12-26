@@ -169,6 +169,60 @@ pub unsafe fn surface_of(p: usize) -> Option<Arc<Surface>> {
     let i = s.image.lock().unwrap().clone()?;
     FORMATS[i.format].dxgi().map(|_| i.surface.clone())
 }
+/// Maße und DXGI-Format einer IWICBitmap, die das Programm selbst umsetzt
+pub unsafe fn describe(p: usize) -> Result<(u32, u32, u32), HResult> {
+    // Halde statt Stapel, damit 32-Bit-Programme die Adressen erreichen
+    let bitmap = Ref::new(p).query(&IBITMAP).ok_or(E_INVALIDARG)?;
+    let head = heap::malloc(16) as *mut u32;
+    let mut r = comrest::method(bitmap.ptr(), 3, &[head as usize, head.add(1) as usize]) as HResult;
+    let (w, h) = (head.read(), head.add(1).read());
+    if r >= 0 {
+        r = comrest::method(bitmap.ptr(), 4, &[head as usize]) as HResult;
+    }
+    let format = pixel::find(&(head as *const Iid).read_unaligned()).and_then(|f| FORMATS[f].dxgi());
+    heap::free(head as *mut u8);
+    if r < 0 {
+        return Err(r);
+    }
+    Ok((w, h, format.ok_or(UNSUPPORTED_FORMAT)?.0))
+}
+/// Punkte zwischen einer gleich großen Fläche und einer fremden IWICBitmap austauschen, über deren Sperre.
+/// `store`: von der Fläche ins Bild, sonst umgekehrt
+pub unsafe fn exchange(p: usize, s: &Surface, store: bool) -> HResult {
+    let Some(bitmap) = Ref::new(p).query(&IBITMAP) else { return E_INVALIDARG };
+    let mem = heap::malloc(48);
+    for (i, v) in [0, 0, s.w, s.h].into_iter().enumerate() {
+        (mem as *mut u32).add(i).write(v);
+    }
+    let (out, stride, size) = (mem.add(16), mem.add(32) as *mut u32, mem.add(36) as *mut u32);
+    wow::put_ptr(out, 0);
+    // WICBitmapLockRead 1, WICBitmapLockWrite 2
+    let mut r = comrest::method(bitmap.ptr(), 8, &[mem as usize, 1 + store as usize, out as usize]) as HResult;
+    let lock = Ref::adopt(if r < 0 { 0 } else { wow::get_ptr(out) });
+    if lock.ptr() != 0 {
+        r = comrest::method(lock.ptr(), 4, &[stride as usize]) as HResult;
+        if r >= 0 {
+            r = comrest::method(lock.ptr(), 5, &[size as usize, out as usize]) as HResult;
+        }
+        let (at, pitch) = (wow::get_ptr(out) as *mut u8, stride.read() as usize);
+        let line = s.w as usize * s.pixel();
+        if r >= 0 && (pitch < line || pitch * (s.h as usize - 1) + line > size.read() as usize) {
+            r = INSUFFICIENT_BUFFER;
+        }
+        if r >= 0 {
+            for y in 0..s.h as usize {
+                let (own, other) = (s.ptr().add(y * s.pitch), at.add(y * pitch));
+                let (from, to) = if store { (own, other) } else { (other, own) };
+                std::ptr::copy_nonoverlapping(from, to, line);
+            }
+        }
+    } else if r >= 0 {
+        r = E_FAIL;
+    }
+    drop(lock); // gibt die Sperre frei
+    heap::free(mem);
+    r
+}
 
 unsafe extern "win64" fn get_size(this: usize, w: *mut u32, h: *mut u32) -> HResult {
     if w.is_null() || h.is_null() {

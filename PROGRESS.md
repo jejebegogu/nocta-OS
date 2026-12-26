@@ -1035,3 +1035,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - GDI+ mit Linienenden und mehr Pfaden, Netzliste (NetworkListManager), Objekttabelle, eigene RichEdit-Bibliothek von
   Programmen, TerminateProcess ohne Aufräumen. Nachweis: Test `office_parts` in 64 und 32 Bit. OneNote erreicht damit in
   einer Wegwerf-Umgebung das Hauptfenster, die Tinten-Klasse war dort nur eingetragen, nicht vorhanden (KI-PE-075).
+
+### Direct2D-Effekte (2026-12-26)
+- Zwölf eingebaute Effekte, eigene Effekte von Programmen mit Pixelshadern und Bilder des Programms als Malziel. Nachweis:
+  Test `software_effects` in 64 und 32 Bit, Unit-Tests in filter.rs und author.rs. OneNote zeigt damit in der
+  Wegwerf-Umgebung sein Menüband samt Beschriftungen, noch mit abgeschnittenen Reitern (KI-PE-075).

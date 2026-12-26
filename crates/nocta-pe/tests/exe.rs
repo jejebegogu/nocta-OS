@@ -63,7 +63,7 @@ fn build_with(compiler: &str, src: &str, out_name: &str, args: &[&str]) -> Optio
     let out_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pe");
     std::fs::create_dir_all(&out_dir).unwrap();
     let exe = out_dir.join(format!("{out_name}.exe"));
-    let status = Command::new(compiler).args(args).arg("-o").arg(&exe).arg(src_dir().join(src)).status();
+    let status = Command::new(compiler).arg(src_dir().join(src)).args(args).arg("-o").arg(&exe).status();
     match status {
         Ok(s) if s.success() => Some(exe),
         Ok(s) => panic!("Build von {src} mit {compiler} fehlgeschlagen: {s}"),
@@ -2904,6 +2904,27 @@ wic-ziel 0 0 rot gemischt halb kante kreis neben strich darunter gedreht beschni
 kette 0 0 0 gedreht 2x4, ffff0000 ffff0000
 bild frei 0
 am Ende 0 0
+";
+    assert_eq!((code, out.replace('\r', "").as_str()), (0, want), "{err}");
+}
+
+/// Direct2D-Effekte (eingebaute und eigene mit Pixelshader), gemalt in ein IWICBitmap des Programms
+#[test]
+fn software_effects() {
+    let args = ["-O2", "-static", "-Wno-delete-non-virtual-dtor", "-ld2d1", "-lole32", "-luuid", "-lwindowscodecs"];
+    let Some(exe) = build_with(&mingw("g++"), "effekte.cpp", "effekte", &args) else { return };
+    let (code, out, err) = run(&exe, &[], &[]);
+    let want = "fabrik 0, ziel 0, kontext 0
+fremdes bild 0 gelesen 1 geschrieben 1 offen 0 behalten gemalt leer
+eigenschaften 1 0 0 Color 16, gesetzt 0 0 1, falsch 0x80070057 0x88990029
+ausschnitt 0, rahmen 0 2 2 6 6 gefuellt bis daneben
+farben 0 blau rot, doppelt 0 rand rot rot blau ende, kacheln 0 rot blau
+weich 0 mitte 1 rand 1 fern 1, aus 0 scharf neben, schatten 0 darueber dunkel frei
+unbekannt 0x88990028, angemeldet 0x80070057 0, gelistet 1
+anfang 2, kaputt 1 shader 0 1 0, schritt 0, plan 0 0 0 0 0 0, falsch 0x80070057 0x80070057 0x80070057
+ohne zweites bild 1, anteil 0 0.5, gemischt 0 links rechts, verschoben 0 leer gruen unten
+kreis 0x88990020, danach 0
+abgemeldet 0, uebrig 0, eigene 0, bild 1 offen 0
 ";
     assert_eq!((code, out.replace('\r', "").as_str()), (0, want), "{err}");
 }

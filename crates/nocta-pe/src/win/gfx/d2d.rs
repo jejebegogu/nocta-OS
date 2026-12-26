@@ -5,6 +5,9 @@
 //! ID2D1Multithread, D2D1CreateFactory, D2D1CreateDevice, D2D1CreateDeviceContext); Reihenfolge der
 //! Methoden und Schnittstellenkennungen aus den Windows-Metadaten von Microsoft.
 
+mod author;
+mod effects;
+mod filter;
 mod geometry;
 pub mod paint;
 pub mod path;
@@ -51,6 +54,8 @@ struct Factory {
     /// Sperre von ID2D1Multithread: Fadennummer und Tiefe
     lock: Mutex<(u64, u32)>,
     freed: Condvar,
+    /// Eigene Effekte von Programmen; die Anmeldung gilt nur für diese Fabrik.
+    effects: Mutex<Vec<Arc<author::Registration>>>,
 }
 impl Class for Factory {
     fn interfaces(&self) -> &'static [&'static Interface] {
@@ -77,7 +82,7 @@ interface!(FACTORY, [IFACTORY, IFACTORY1], {
     create_path => b"ww",
     create_state::<true> => b"wwww",
     create_metafile => b"www",
-    register_effect => b"wwwwww",
+    register_effect_stream => b"wwwwww",
     register_effect => b"wwwwww",
     unregister_effect => b"ww",
     registered_effects => b"wwwww",
@@ -131,7 +136,7 @@ unsafe extern "win64" fn D2D1CreateFactory(kind: u32, iid: *const Iid, _options:
     if out.is_null() || iid.is_null() || kind > 1 {
         return E_INVALIDARG;
     }
-    give_as(iid, out, Factory { multithreaded: kind == 1, lock: Mutex::new((0, 0)), freed: Condvar::new() })
+    give_as(iid, out, Factory { multithreaded: kind == 1, lock: Mutex::new((0, 0)), freed: Condvar::new(), effects: Mutex::default() })
 }
 extern "win64" fn reload_metrics(_this: usize) -> HResult {
     S_OK
@@ -210,24 +215,50 @@ unsafe extern "win64" fn create_metafile(_this: usize, _stream: usize, out: *mut
     gap("Metadateien (CreateGdiMetafile)");
     fail(out, E_NOTIMPL)
 }
-unsafe extern "win64" fn register_effect(_this: usize, _id: usize, _xml: usize, _b: usize, _n: u32, _create: usize) -> HResult {
-    gap("eigene Effekte (RegisterEffect)");
+unsafe extern "win64" fn register_effect(
+    this: usize,
+    id: *const Iid,
+    xml: *const u16,
+    bindings: *const u8,
+    n: u32,
+    create: usize,
+) -> HResult {
+    match author::register(id, xml, bindings, n, create) {
+        Ok(r) => {
+            // Zweimal dieselbe Kennung: Es gilt die neue Anmeldung.
+            let mut all = data::<Factory>(this).effects.lock().unwrap();
+            all.retain(|e| e.id != r.id);
+            all.push(Arc::new(r));
+            S_OK
+        }
+        Err(e) => e,
+    }
+}
+unsafe extern "win64" fn register_effect_stream(_t: usize, _id: usize, _xml: usize, _b: usize, _n: u32, _create: usize) -> HResult {
+    gap("Anmeldung eines Effekts aus einem IStream");
     E_NOTIMPL
 }
-/// D2DERR_EFFECT_IS_NOT_REGISTERED: Es gibt keine Effekte.
-unsafe extern "win64" fn unregister_effect(_this: usize, _id: usize) -> HResult {
-    0x8899_0028_u32 as i32
-}
-unsafe extern "win64" fn registered_effects(_this: usize, _ids: usize, _n: u32, returned: *mut u32, all: *mut u32) -> HResult {
-    for p in [returned, all] {
-        if !p.is_null() {
-            p.write_unaligned(0);
-        }
+unsafe extern "win64" fn unregister_effect(this: usize, id: *const Iid) -> HResult {
+    if id.is_null() {
+        return E_INVALIDARG;
     }
-    S_OK
+    let id = id.read_unaligned();
+    let mut all = data::<Factory>(this).effects.lock().unwrap();
+    let was = all.len();
+    all.retain(|e| e.id != id);
+    if all.len() < was {
+        S_OK
+    } else {
+        effects::NOT_REGISTERED
+    }
+}
+unsafe extern "win64" fn registered_effects(this: usize, ids: *mut Iid, n: u32, returned: *mut u32, all: *mut u32) -> HResult {
+    let custom = data::<Factory>(this).effects.lock().unwrap().clone();
+    effects::list(&custom, ids, n, returned, all)
 }
 unsafe extern "win64" fn effect_properties(_this: usize, _id: usize, out: *mut u8) -> HResult {
-    fail(out, 0x8899_0028_u32 as i32)
+    gap("Eigenschaften eines Effekts ohne den Effekt (GetEffectProperties)");
+    fail(out, E_NOTIMPL)
 }
 
 // ---- Zeichenziele --------------------------------------------------------------------------------------
@@ -257,7 +288,21 @@ unsafe fn give_target(this: usize, out: *mut u8, kind: Kind, s: Option<Arc<Surfa
     }
 }
 unsafe extern "win64" fn create_wic_target(this: usize, bitmap: usize, p: *const [u32; 7], out: *mut u8) -> HResult {
-    let Some(s) = wic::surface_of(bitmap) else { return fail(out, UNSUPPORTED_FORMAT) };
+    if bitmap == 0 {
+        return fail(out, E_INVALIDARG);
+    }
+    // Eine Bitmap des Programms selbst wird nur über ihre Methoden gelesen und beschrieben.
+    let (s, kind) = match wic::surface_of(bitmap) {
+        Some(s) => (s, Kind::Shared(Ref::new(bitmap))),
+        None => {
+            let (w, h, format) = match wic::describe(bitmap) {
+                Ok(v) => v,
+                Err(e) => return fail(out, e),
+            };
+            let Some(s) = Surface::new(w, h, format) else { return fail(out, E_INVALIDARG) };
+            (Arc::new(s), Kind::Foreign(Ref::new(bitmap)))
+        }
+    };
     let mut q = target_props(p, s.format, 96.0);
     if let Ok(q) = &mut q {
         if q.format != s.format {
@@ -267,7 +312,7 @@ unsafe extern "win64" fn create_wic_target(this: usize, bitmap: usize, p: *const
             q.alpha = IGNORE;
         }
     }
-    give_target(this, out, Kind::Shared(Ref::new(bitmap)), Some(s), q)
+    give_target(this, out, kind, Some(s), q)
 }
 unsafe extern "win64" fn create_dxgi_target(this: usize, p: usize, props: *const [u32; 7], out: *mut u8) -> HResult {
     let Some(s) = dxgi::surface_of(p) else { return fail(out, E_INVALIDARG) };
@@ -345,7 +390,7 @@ unsafe extern "win64" fn device_clear(_this: usize, _age: u32) {}
 /// Fabrik passend zu D2D1_CREATION_PROPERTIES { threadingMode, … }
 unsafe fn own_factory(p: *const [u32; 3]) -> Ref {
     let multithreaded = !p.is_null() && p.read_unaligned()[0] == 1;
-    Ref::adopt(new(Factory { multithreaded, lock: Mutex::new((0, 0)), freed: Condvar::new() }))
+    Ref::adopt(new(Factory { multithreaded, lock: Mutex::new((0, 0)), freed: Condvar::new(), effects: Mutex::default() }))
 }
 #[allow(non_snake_case)]
 unsafe extern "win64" fn D2D1CreateDevice(dxgi: usize, p: *const [u32; 3], out: *mut u8) -> HResult {

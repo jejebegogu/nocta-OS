@@ -444,7 +444,7 @@ fn store(s: &Surface, x: usize, y: usize, c: [f32; 4]) {
         f => s.words()[y * s.w as usize + x] = u32::from_le_bytes(if is_bgr(f) { [b, g, r, a] } else { [r, g, b, a] }),
     }
 }
-fn mix(m: &Mix, s: &[f32; 4], d: &[f32; 4], factor: &[f32; 4]) -> [f32; 4] {
+pub fn mix(m: &Mix, s: &[f32; 4], d: &[f32; 4], factor: &[f32; 4]) -> [f32; 4] {
     let s = s.map(|v| v.clamp(0.0, 1.0));
     // D3D10_BLEND
     let weight = |kind: u32, c: usize| match kind {
