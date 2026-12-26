@@ -52,6 +52,24 @@ else:
 
     box.connect("drag-data-received", on_data)
 
+    # Einmal melden, sobald etwas über dem Fenster schwebt
+    over = False
+
+    def on_motion(*_):
+        global over
+        if not over:
+            over = True
+            say(event="over")
+        return False
+
+    def on_leave(*_):
+        global over
+        over = False
+        say(event="out")
+
+    box.connect("drag-motion", on_motion)
+    box.connect("drag-leave", on_leave)
+
 
 def on_key(_w, ev):
     if ev.keyval == Gdk.KEY_v and ev.state & Gdk.ModifierType.CONTROL_MASK:

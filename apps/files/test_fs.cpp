@@ -1,4 +1,5 @@
 // Tests der Dateioperationen auf echtem Dateisystem (Temp-Ordner, XDG_DATA_HOME umgebogen).
+#include "copy.h"
 #include "fs.h"
 #include "openwith.h"
 #include "transfer.h"
@@ -6,12 +7,26 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <sys/stat.h>
 
 class FsTest : public QObject {
     Q_OBJECT
     QTemporaryDir tmp;
     Fs fs;
     void touch(const QString &p, const QByteArray &d = "x") { QFile f(p); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(d); }
+    static int paste(const QStringList &p, const QString &dir, bool move) {
+        CopyJob j;
+        j.paths = p; j.dir = dir; j.move = move;
+        j.run();
+        return j.ok;
+    }
+    // Programm vorn im PATH unterschieben
+    void fake(const QString &name, const QByteArray &script) {
+        const QString d = tmp.path() + "/bin"; QDir().mkpath(d);
+        touch(d + "/" + name, "#!/bin/sh\n" + script + "\n");
+        QFile::setPermissions(d + "/" + name, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        if (!qgetenv("PATH").startsWith(d.toUtf8())) qputenv("PATH", d.toUtf8() + ":" + qgetenv("PATH"));
+    }
 private slots:
     // Absichtlich ohne angelegtes XDG_DATA_HOME: Fs::trash muss den Papierkorb selbst anlegen
     void initTestCase() {
@@ -34,14 +49,14 @@ private slots:
     void copyMakesCopyNameAndRecursesFolders() {
         const QString d = tmp.path() + "/cp"; QDir().mkpath(d + "/src/sub"); touch(d + "/src/sub/f.txt", "hallo");
         touch(d + "/n.tar.gz");
-        QCOMPARE(fs.paste({d + "/src", d + "/n.tar.gz"}, d, false), 2);
+        QCOMPARE(paste({d + "/src", d + "/n.tar.gz"}, d, false), 2);
         QVERIFY(QFile::exists(d + "/src (Kopie)/sub/f.txt"));
         QVERIFY(QFile::exists(d + "/n (Kopie).tar.gz"));
-        QCOMPARE(fs.paste({d + "/src"}, d + "/src/sub", false), 0); // nicht in sich selbst
+        QCOMPARE(paste({d + "/src"}, d + "/src/sub", false), 0); // nicht in sich selbst
     }
     void moveAndTrash() {
         const QString d = tmp.path() + "/mv"; QDir().mkpath(d + "/ziel"); touch(d + "/m.txt");
-        QCOMPARE(fs.paste({d + "/m.txt"}, d + "/ziel", true), 1);
+        QCOMPARE(paste({d + "/m.txt"}, d + "/ziel", true), 1);
         QVERIFY(!QFile::exists(d + "/m.txt") && QFile::exists(d + "/ziel/m.txt"));
         QVERIFY(fs.trash({d + "/ziel/m.txt"}));
         QVERIFY(!QFile::exists(d + "/ziel/m.txt"));
@@ -54,9 +69,74 @@ private slots:
         if (!other.isValid() || Transfer::moves(Qt::NoModifier, {tmp.path()}, other.path())) QSKIP("kein zweites Dateisystem");
         const QString d = tmp.path() + "/link"; QDir().mkpath(d + "/echt"); touch(d + "/echt/wichtig.txt");
         QVERIFY(QFile::link(d + "/echt", d + "/verweis"));
-        QCOMPARE(fs.paste({d + "/verweis"}, other.path(), true), 1);
+        QCOMPARE(paste({d + "/verweis"}, other.path(), true), 1);
         QVERIFY(QFile::exists(d + "/echt/wichtig.txt"));
         QVERIFY(!QFileInfo(d + "/verweis").isSymLink());
+    }
+    void failedCopyLeavesNothingBehind() {
+        const QString d = tmp.path() + "/fail"; QDir().mkpath(d + "/src"); QDir().mkpath(d + "/ziel");
+        touch(d + "/src/a.txt");
+        QCOMPARE(::mkfifo(QFile::encodeName(d + "/src/pipe").constData(), 0600), 0); // nicht kopierbar
+        CopyJob j;
+        j.paths = QStringList{d + "/src", d + "/fehlt"}; j.dir = d + "/ziel"; j.move = false;
+        j.run();
+        QCOMPARE(j.ok, 0);
+        QVERIFY(!j.error.isEmpty());
+        QVERIFY(QDir(d + "/ziel").isEmpty());
+        QVERIFY(QFile::exists(d + "/src/a.txt"));
+    }
+    void copiesInTheBackgroundAndCancels() {
+        // Anderes Dateisystem: ohne geteilte Daten, also wirklich Byte für Byte
+        QTemporaryDir other("/dev/shm/nocta-files-XXXXXX");
+        if (!other.isValid() || Transfer::moves(Qt::NoModifier, {tmp.path()}, other.path())) QSKIP("kein zweites Dateisystem");
+        const QString big = tmp.path() + "/gross.bin";
+        QFile f(big); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(QByteArray(200 << 20, 'x')); f.close();
+        Copier c;
+        QSignalSpy fin(&c, &Copier::finished);
+        QElapsedTimer t; t.start();
+        c.start({big}, other.path(), true);
+        QVERIFY(t.elapsed() < 50); // kehrt sofort zurück
+        QVERIFY(c.active());
+        c.start({big}, other.path(), false);
+        QCOMPARE(c.waiting(), 1);
+        c.cancel();
+        QTRY_COMPARE(fin.size(), 1);
+        QCOMPARE(fin[0][1].toBool(), false);
+        QVERIFY(!c.active());
+        QVERIFY(QFile::exists(big)); // Verschieben abgebrochen: Original bleibt, nichts Halbes am Ziel
+        QVERIFY(QDir(other.path()).isEmpty());
+        c.start({big}, other.path(), true);
+        QTRY_COMPARE_WITH_TIMEOUT(fin.size(), 2, 30000);
+        QVERIFY2(fin[1][1].toBool(), qPrintable(fin[1][0].toString()));
+        QVERIFY(!QFile::exists(big));
+        QCOMPARE(QFileInfo(other.path() + "/gross.bin").size(), qint64(200) << 20);
+    }
+    // Solange die Passwortfrage offen ist, darf das Fenster nicht stehen
+    void mountingDoesNotBlock() {
+        fake("lsblk", "echo '{\"blockdevices\":[]}'");
+        fake("udisksctl", "echo x >> \"$(dirname \"$0\")/zahl\"; sleep 1; echo \"Mounted $3 at /media/nocta/Windows\"");
+        Fs f;
+        QSignalSpy done(&f, &Fs::mounted);
+        QElapsedTimer t; t.start();
+        f.mount("/dev/x1");
+        f.mount("/dev/x1"); // zweiter Klick fragt nicht noch einmal
+        f.drives();
+        QVERIFY(t.elapsed() < 500);
+        QCOMPARE(f.busyDrives(), QStringList("/dev/x1"));
+        QTRY_COMPARE(done.size(), 1);
+        QCOMPARE(done[0][1].toString(), QString("/media/nocta/Windows"));
+        QVERIFY(done[0][2].toString().isEmpty());
+        QVERIFY(f.busyDrives().isEmpty());
+        QCOMPARE(QFileInfo(tmp.path() + "/bin/zahl").size(), 2);
+        fake("udisksctl", "echo 'Error mounting /dev/x1: GDBus.Error:org.freedesktop.UDisks2.Error.NotAuthorizedDismissed: Not authorized' >&2; exit 1");
+        f.mount("/dev/x1");
+        QTRY_COMPARE(done.size(), 2);
+        QCOMPARE(done[1][2].toString(), QString("Passwortabfrage abgebrochen"));
+        QSignalSpy out(&f, &Fs::ejected);
+        fake("udisksctl", "echo 'target is busy' >&2; exit 1");
+        f.eject("/dev/x1", true);
+        QTRY_COMPARE(out.size(), 1);
+        QCOMPARE(out[0][1].toString(), QString("Laufwerk wird noch benutzt"));
     }
     // Dateien für andere Programme und von ihnen (Zwischenablage, Ziehen und Ablegen)
     void filesForOtherApps() {
@@ -105,7 +185,10 @@ private slots:
         QCOMPARE(pinned(), QStringList({"Größe 1", "tief", "Mein C"}));
         // Umbenennen und Verschieben nehmen das Angeheftete mit, auch von weiter oben
         QCOMPARE(fs.rename(d + "/c", "c2"), d + "/c2");
-        QCOMPARE(fs.paste({d + "/b"}, d + "/c2", true), 1);
+        Copier mover;
+        QSignalSpy movedThere(&mover, &Copier::finished);
+        mover.start({d + "/b"}, d + "/c2", true);
+        QTRY_COMPARE(movedThere.size(), 1);
         QCOMPARE(fs.pins()[1].toMap()["path"].toString(), d + "/c2/b/tief");
         QCOMPARE(pinned(), QStringList({"Größe 1", "tief", "Mein C"}));
         QVERIFY(fs.unpin({d + "/Größe 1", d + "/c2"}));

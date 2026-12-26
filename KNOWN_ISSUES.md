@@ -1032,3 +1032,9 @@ Bereitschaft“ im Fehlerbericht (Einstellungen → System) soll es zeigen. Beim
 PipeWire läuft mit rtkit (D-167) nachweislich mit Echtzeit-Vorrang, ohne nicht (Container, PipeWire 1.x). Ob das Knacken bei
 100 % Tempo am Haupt-PC damit weg ist, muss sich dort zeigen. Beim Vorspulen knackt Azahar bauartbedingt weiter. Wer in Azahar
 selbst OpenGL wählt, bekommt auf NVIDIA weiter die Meldung; das gilt auch für Azahar als AppImage (dort Vulkan wählen).
+
+## KI-FILES-010 · Kopieren und Laufwerke im Hintergrund: Grenzen (2026-12-25)
+- Geprüft mit nachgestelltem `udisksctl` und headless, nicht mit echtem Stick, echter Windows-Platte oder polkitd.
+- Solange kopiert wird, lässt sich das Fenster nicht schließen (erst abbrechen). Abmelden mitten im Kopieren kann eine
+  halbe Datei am Ziel zurücklassen.
+- Der Papierkorb arbeitet weiter direkt im Fenster.

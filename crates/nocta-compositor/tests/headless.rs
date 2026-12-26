@@ -689,6 +689,29 @@ fn pinned_window_stays_on_top_during_drag() {
     assert_eq!(xy(&window_by_title(&c, "Zieh")), (x + 30, y + 30));
 }
 
+/// Die Passwortabfrage bleibt über allem, auch wenn man das wartende Fenster anklickt oder ein
+/// neues aufgeht. Vorher verschwand sie dahinter und das Programm schien zu hängen.
+#[test]
+fn password_dialog_stays_on_top() {
+    let c = start("passwort");
+    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Dateien", 0xFF00AA00);
+    let (_c2, _q2, _s2, _t2) = open_app_window(&c.runtime, &c.socket, "Passwort", "nocta-polkit-agent", 0xFFAA0000);
+    let last = |c: &Compositor| {
+        let w = ipc(c, serde_json::json!({"cmd": "windows"}));
+        w["windows"].as_array().unwrap().last().unwrap().clone()
+    };
+    assert_eq!(last(&c)["title"], "Passwort");
+    assert_eq!(last(&c)["focused"], true);
+    // Dateimanager an der Titelleiste anklicken: bekommt den Fokus, bleibt aber darunter
+    let (x, y) = xy(&window_by_title(&c, "Dateien"));
+    let gy = y - nocta_design::tokens().window.titlebar_height as i64 / 2;
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 10, "y": gy, "button": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 10, "y": gy, "button": "release"}));
+    assert_eq!(last(&c)["title"], "Passwort");
+    let (_c3, _q3, _s3, _t3) = open_window(&c.runtime, &c.socket, "Neu", 0xFF0000AA);
+    assert_eq!(last(&c)["title"], "Passwort");
+}
+
 #[test]
 fn edge_drag_resizes_window() {
     let c = start("resize");

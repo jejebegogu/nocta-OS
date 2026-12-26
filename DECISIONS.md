@@ -1912,6 +1912,19 @@ Crates `idna` und `icu_normalizer` (beide MIT/Apache mit Unicode-Daten, `idna` s
 selbst schreiben (verworfen: große Unicode-Tabellen, die gepflegt werden müssen).
 **Folgen:** Die Klassen von Windows selbst fehlen weiter (KI-PE-053).
 
+## D-171 · 2026-12-25 · angenommen · Eigene Zweige vor dem Einbauen auf dem PC testen
+**Kontext:** Der PC baute nur Updates von `main` (D-149). Die Tests davor warteten weiter auf GitHubs Maschinen; der
+Nutzer will den Zeitgewinn auch dort.
+**Entscheidung:** Der Job `pc` in `ci.yml` schickt jeden Push an den PC. Dort führt `pc-test.yml` den Commit mit `main`
+zusammen und testet ihn mit denselben Schritten wie GitHub (`.github/actions/testen`). Der Lauf zum Pull Request liest
+beim selben Commit nur mit. Ist der PC aus oder beschäftigt oder scheitert dort etwas, testet GitHub, und dessen
+Ergebnis zählt. Es laufen nur Commits, die auf einem Zweig von nocta-os selbst liegen, nie welche aus Forks: `ci.yml`
+schickt sie nicht, und `pc-test.yml` prüft es vor dem ersten Schritt aus dem Stand noch einmal. Der Signierschlüssel
+bleibt bei GitHub, seine Prüfung ist ein eigener Job.
+**Alternativen:** Runner direkt an nocta-os (verworfen: öffentlich, Forks könnten Code auf dem PC ausführen).
+**Folgen:** Wer auf Zweige von nocta-os pushen darf, führt Code in der VM aus. Es gibt einen Runner, Aufträge laufen
+nacheinander; Tests stellen sich nicht an, sondern weichen auf GitHub aus.
+
 ## D-162 · 2026-12-26 · angenommen · Widget „Nocta-Bau“ liest den Stand der Bau-VM ohne GitHub
 **Kontext:** Der Nutzer möchte sehen, woran die Bau-VM (D-151) gerade arbeitet, und sie dort pausieren. Das Repo
 `nocta-bau` ist privat, Zugangsdaten sollen nicht auf den PC.
@@ -1959,6 +1972,19 @@ wird 150 ms und 1 s nach dem Abbilden noch einmal gemeldet.
 **Alternativen:** Als anderer Fenstermanager ausgeben, damit Java einen Sonderweg nimmt (verworfen: die Namen lösen in anderen
 Programmen eigene Sonderwege aus).
 **Folgen:** Vor dem Setzen des Fokus fragt der Compositor den X-Server ab und wartet kurz auf die Antwort.
+
+## D-170 · 2026-12-25 · angenommen · Dateien wartet nie im Fenster; Passwortabfrage immer ganz oben
+**Kontext:** Ein Klick auf das Windows-Laufwerk rief `udisksctl` auf und wartete bis zu 2 min im Oberflächen-Thread auf
+die Passwortfrage. Der Dateimanager stand, und ein Klick auf ihn schob das Passwortfenster dahinter: Es sah nach einem
+Absturz aus. Kopieren blockierte das Fenster genauso.
+**Entscheidung:** lsblk, Einhängen und Auswerfen laufen asynchron (`Fs`, Antwort als Signal). Kopieren und Verschieben
+macht ein Arbeits-Thread (`copy.cpp`): Balken, Abbrechen, Aufträge nacheinander. Halbe Dateien werden weggeräumt, das
+Original geht erst nach fertiger Kopie weg, Btrfs teilt die Daten (FICLONE), auf Laufwerken unter /media gilt erst nach
+`syncfs` als fertig. Der Compositor legt `nocta-polkit-agent` angeheftet in eine eigene Höhenstufe über allem, und nur
+dieses Fenster darf sich ohne Eingabe nach vorn holen. Den Anlass formuliert der Agent für udisks2 und pkexec selbst.
+**Alternativen:** Abfrage als Dialog des fragenden Fensters (verworfen: polkit nennt das Fenster nicht zuverlässig);
+Passwort für interne Platten abschaffen (nicht Teil davon, Entscheidung des Nutzers).
+**Folgen:** KI-FILES-010.
 
 ## D-166 · 2026-12-26 · angenommen · „Öffnen mit“ und „Ausführen“ im Dateimanager
 **Kontext:** Dateien öffnete nur die Standard-App; ein anderes Programm ließ sich nicht wählen, und Skripte oder

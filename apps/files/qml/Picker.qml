@@ -27,7 +27,7 @@ Window {
     property string confirmPath: ""   // Speichern: vorhandene Datei ersetzen?
     property string message: ""
     readonly property var places: fs.places()
-    readonly property var drives: fs.drives()
+    readonly property var drives: fs.drives
 
     function go(p) { if (p === dir || !pick.isDir(p)) return; back = back.concat([dir]); dir = p; clearSel(); search.text = "" }
     function goBack() { if (back.length) { const p = back[back.length - 1]; back = back.slice(0, -1); dir = p; clearSel() } }

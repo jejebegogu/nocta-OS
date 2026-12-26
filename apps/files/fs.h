@@ -4,9 +4,12 @@
 #include <QObject>
 #include <QStringList>
 #include <QVariantList>
+#include <functional>
 
 class Fs : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QVariantList drives READ drives NOTIFY drivesChanged)
+    Q_PROPERTY(QStringList busyDrives READ busyDrives NOTIFY busyChanged)
 public:
     using QObject::QObject;
     Q_INVOKABLE QString home() const;
@@ -25,33 +28,41 @@ public:
     Q_INVOKABLE QString size(const QString &path) const;      // "1,2 MB", Ordner: "N Objekte"
     Q_INVOKABLE QString freeSpace(const QString &path) const;  // "47,1 GB frei"
     Q_INVOKABLE QString parentOf(const QString &path) const;
-    Q_INVOKABLE QString nameOf(const QString &path) const;
+    Q_INVOKABLE static QString nameOf(const QString &path);
     // Neuer Ordner „Neuer Ordner“, „Neuer Ordner 2“ …; liefert den Pfad oder ""
     Q_INVOKABLE QString makeFolder(const QString &dir) const;
     // Umbenennen im selben Ordner; liefert den neuen Pfad oder "" (Name belegt/ungültig)
     Q_INVOKABLE QString rename(const QString &path, const QString &newName) const;
     Q_INVOKABLE bool trash(const QStringList &paths) const;
-    // Kopieren/Verschieben nach dir; bei Namensgleichheit „Name (Kopie)“. Liefert Anzahl erfolgreicher
-    Q_INVOKABLE int paste(const QStringList &paths, const QString &dir, bool move) const;
     // Bild als Hintergrund setzen (nocta-ctl liest es im Hintergrund ein); Ergebnis über notice()
     Q_INVOKABLE void setWallpaper(const QString &path);
     Q_INVOKABLE bool open(const QString &path) const;
-    Q_INVOKABLE QString humanBytes(qint64 b) const;
+    Q_INVOKABLE static QString humanBytes(qint64 b);
     // Laufwerke (USB-Sticks, Windows-Partition …) aus `lsblk -J`: {name, path, glyph, device,
     // mounted, removable}; nicht eingehängte haben path "". Einhängen/Auswerfen über udisks2
     // (udisksctl; Passwortabfrage bei internen Platten über den polkit-Agenten).
-    Q_INVOKABLE QVariantList drives() const;
+    // Alles im Hintergrund: Die Passwortfrage kann beliebig lange offen sein.
+    QVariantList drives();
+    Q_INVOKABLE void refreshDrives();
+    QStringList busyDrives() const { return m_busy; }
     static QVariantList parseDrives(const QByteArray &lsblkJson);
-    // Liefert den Einhängepunkt oder "" (Fehlertext in lastError)
-    Q_INVOKABLE QString mount(const QString &device);
-    Q_INVOKABLE bool eject(const QString &device, bool powerOff);
-    Q_INVOKABLE QString lastError() const { return m_error; }
+    static QString driveError(const QString &raw, const QString &fallback);
+    // Antwort: mounted() bzw. ejected(); bis dahin steht das Laufwerk in busyDrives
+    Q_INVOKABLE void mount(const QString &device);
+    Q_INVOKABLE void eject(const QString &device, bool powerOff);
+    static void pinsFollow(const QString &from, const QString &to);
+    static QString freeName(const QString &dir, const QString &name, const QString &suffix);
 signals:
     void notice(const QString &text);
+    void drivesChanged();
+    void busyChanged();
+    void mounted(const QString &device, const QString &path, const QString &error); // error leer = geklappt
+    void ejected(const QString &device, const QString &error);
 
 private:
-    QString m_error;
-    static void pinsFollow(const QString &from, const QString &to);
-    static bool copyRecursive(const QString &from, const QString &to);
-    static QString freeName(const QString &dir, const QString &name, const QString &suffix);
+    void runTool(const QString &program, const QStringList &args, std::function<void(int, QByteArray, QString)> then);
+    void setBusy(const QString &device, bool on);
+    QVariantList m_drives;
+    QStringList m_busy;
+    bool m_drivesRead = false, m_reading = false, m_readAgain = false;
 };

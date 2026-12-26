@@ -40,8 +40,8 @@ jobs:
         run: |
           sudo rm -rf build
           git clean -ffdq
-          # Alte Zwischenstände sammeln sich an: ab 40 GiB neu anfangen
-          if [ -d target ] && [ "$(du -s --block-size=1G target | cut -f1)" -ge 40 ]; then rm -rf target; fi
+          # Alte Zwischenstände sammeln sich an: ab 60 GiB neu anfangen
+          if [ -d target ] && [ "$(du -s --block-size=1G target | cut -f1)" -ge 60 ]; then rm -rf target; fi
           df -h .
       - uses: ./.github/actions/abbild-bauen
         with:
