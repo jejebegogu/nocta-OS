@@ -179,11 +179,120 @@ static void misc(void) {
     printf("sandkasten=%d %lu paket=%ld\n", ok, in, package(&size, NULL));
 }
 
+typedef HRESULT(WINAPI *box_int_t)(void *, INT32, void **);
+typedef HRESULT(WINAPI *box_double_t)(void *, double, void **);
+typedef HRESULT(WINAPI *box_text_t)(void *, void *, void **);
+#ifdef _WIN64
+typedef HRESULT(WINAPI *box_guid_t)(void *, const GUID *, void **);
+#define BY_VALUE(g) &(g)
+#else
+typedef HRESULT(WINAPI *box_guid_t)(void *, GUID, void **);
+#define BY_VALUE(g) (g)
+#endif
+typedef HRESULT(WINAPI *out_t)(void *, void *);
+typedef HRESULT(WINAPI *query_t)(void *, const GUID *, void **);
+typedef HRESULT(WINAPI *iids_t)(void *, ULONG *, GUID **);
+typedef HRESULT(WINAPI *array_t)(void *, UINT32, void *, void **);
+static const GUID STATICS = {0x629bdbc8, 0xd932, 0x4ff4, {0x96, 0xb9, 0x8d, 0x96, 0xc5, 0xc1, 0xe8, 0x58}};
+static const GUID REF_INT = {0x548cefbd, 0xbc8a, 0x5fa0, {0x8d, 0xf2, 0x95, 0x74, 0x40, 0xfc, 0x8b, 0xf4}};
+static const GUID REF_BOOL = {0x3c00fd60, 0x2950, 0x5939, {0xa2, 0x1a, 0x2d, 0x12, 0xc5, 0xa0, 0x1b, 0x8a}};
+static const GUID QUEUES = {0xa96d83d7, 0x9371, 0x4517, {0x92, 0x45, 0xd0, 0x82, 0x4a, 0xc1, 0x2c, 0x74}};
+#define CALL(o, n, t) ((t)((Object *)(o))->vtbl[n])
+
+// Klassen, die Windows selbst mitbringt: Werte in Objekten und die Warteschlange des Threads
+static void builtin(void) {
+    Header h;
+    void *f = NULL, *v = NULL, *ref = NULL, *name = NULL;
+    factory_t get = proc("combase.dll", "RoGetActivationFactory");
+    const wchar_t *(WINAPI *raw)(void *, UINT32 *) = proc("combase.dll", "WindowsGetStringRawBuffer");
+    HRESULT(WINAPI *drop)(void *) = proc("combase.dll", "WindowsDeleteString");
+    HRESULT(WINAPI *has_null)(void *, BOOL *) = proc("combase.dll", "WindowsStringHasEmbeddedNull");
+    HRESULT r = get(text(&h, L"Windows.Foundation.PropertyValue"), &STATICS, &f);
+    printf("wert=%lx", r);
+    if (!f) return;
+    INT32 kind = 0, n = 0;
+    BYTE small = 7, number = 0;
+    double d = 0;
+    r = CALL(f, 10, box_int_t)(f, -300, &v);
+    CALL(v, 6, out_t)(v, &kind);
+    CALL(v, 7, out_t)(v, &number);
+    CALL(v, 11, out_t)(v, &n);
+    CALL(v, 16, out_t)(v, &d);
+    printf(" %lx %d %d %d %g", r, kind, number, n, d);
+    printf(" %lx %d", CALL(v, 8, out_t)(v, &small), small); // -300 passt in kein Byte
+    n = 0;
+    r = CALL(v, 0, query_t)(v, &REF_INT, &ref);
+    if (ref) CALL(ref, 6, out_t)(ref, &n), CALL(ref, 2, release_t)(ref);
+    printf(" %lx %d %lx\n", r, n, CALL(v, 0, query_t)(v, &REF_BOOL, &ref));
+    CALL(v, 4, out_t)(v, &name);
+    ULONG count = 0;
+    GUID *list = NULL;
+    CALL(v, 3, iids_t)(v, &count, &list);
+    printf("name=%ls %lu %d", raw(name, NULL), count, count > 1 && IsEqualGUID(&list[count - 1], &REF_INT));
+    drop(name);
+    CoTaskMemFree(list);
+    printf(" %lu\n", CALL(v, 2, release_t)(v));
+
+    CALL(f, 15, box_double_t)(f, 2.75, &v);
+    CALL(v, 11, out_t)(v, &n);
+    CALL(v, 16, out_t)(v, &d);
+    printf("komma=%d %g", n, d);
+    CALL(v, 2, release_t)(v);
+    CALL(f, 18, box_text_t)(f, text(&h, L"Sch\u00f6n"), &v);
+    r = CALL(v, 19, out_t)(v, &name);
+    printf(" text=%lx %d %lx", r, !wcscmp(raw(name, NULL), L"Sch\u00f6n"), CALL(v, 11, out_t)(v, &n));
+    drop(name);
+    CALL(v, 2, release_t)(v);
+    GUID back = {0};
+    CALL(f, 20, box_guid_t)(f, BY_VALUE(STATICS), &v);
+    r = CALL(v, 20, out_t)(v, &back);
+    printf(" guid=%lx %d", r, IsEqualGUID(&back, &STATICS));
+    CALL(v, 2, release_t)(v);
+    r = CALL(f, 29, array_t)(f, 0, NULL, &v);
+    printf(" feld=%lx %d\n", r, v == NULL);
+    CALL(f, 2, release_t)(f);
+
+    r = get(text(&h, L"Windows.System.DispatcherQueue"), &QUEUES, &f);
+    v = f;
+    HRESULT q = CALL(f, 6, out_t)(f, &v);
+    printf("schlange=%lx %lx %d", r, q, v == NULL);
+    CALL(f, 2, release_t)(f);
+    BOOL a = 5, b = 5;
+    text(&h, L"ab");
+    has_null(&h, &a);
+    h.ptr = L"a\0b", h.length = 3;
+    has_null(&h, &b);
+    printf(" nullzeichen=%d %d\n", a, b);
+
+    // Größe einer Cache-Zeile, Funktionen von Direct2D nach Nummer, verbauter Speicher
+    LONG(WINAPI *query)(int, void *, ULONG, ULONG *) = proc("ntdll.dll", "NtQuerySystemInformation");
+    ULONG line = 0, got = 0;
+    LONG st = query(58, &line, 4, &got);
+    HMODULE d2d = LoadLibraryA("d2d1.dll");
+    const char *numbered[] = {"D2D1CreateFactory", "D2D1MakeRotateMatrix", "D2D1MakeSkewMatrix", "D2D1IsMatrixInvertible", "D2D1InvertMatrix"};
+    int same = 0;
+    for (int i = 0; i < 5; i++) {
+        FARPROC p = GetProcAddress(d2d, numbered[i]);
+        same += p && GetProcAddress(d2d, MAKEINTRESOURCEA(i + 1)) == p;
+    }
+    printf("zeile=%lx %d %lu nummern=%d", st, line >= 16 && !(line & (line - 1)), got, same);
+    ULONGLONG kb = 0;
+    MEMORYSTATUSEX m = {sizeof m};
+    GlobalMemoryStatusEx(&m);
+    BOOL(WINAPI *ram)(ULONGLONG *) = proc("kernel32.dll", "GetPhysicallyInstalledSystemMemory");
+    // Ohne Angaben des Kernels ein ehrlicher Fehler, sonst mindestens der nutzbare Speicher
+    BOOL ok = ram(&kb);
+    printf(" ram=%d", ok ? kb * 1024 >= m.ullTotalPhys : kb == 0 && GetLastError() == ERROR_INVALID_DATA);
+    ok = ram(NULL);
+    printf(" %d %lu\n", ok, GetLastError());
+}
+
 int main(void) {
     classes();
     context();
     names();
     xml();
     misc();
+    builtin();
     return 0;
 }

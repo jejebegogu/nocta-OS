@@ -1188,6 +1188,23 @@ unsafe extern "win64" fn GetCharWidthA(hdc: usize, first: u32, last: u32, buf: *
 unsafe extern "win64" fn GetCharWidth32A(hdc: usize, first: u32, last: u32, buf: *mut i32) -> i32 {
     char_widths(hdc, first, last, buf, false)
 }
+/// Breiten A, B, C jedes Zeichens: Abstand vor dem Schwarzen, Breite des Schwarzen, Abstand danach. Die
+/// Summe ist der Vorschub; A und C sind bei überhängenden Zeichen negativ.
+unsafe extern "win64" fn GetCharABCWidthsW(hdc: usize, first: u32, last: u32, abc: *mut [i32; 3]) -> i32 {
+    if abc.is_null() || last < first || last - first > 0x10000 {
+        crate::teb::set_last_error(87);
+        return 0;
+    }
+    let Some(fi) = gdi(|g| g.dcs.get(&hdc).map(|dc| dc_font(&g.objs, dc))) else { return 0 };
+    let Some(f) = font_file(fi) else { return 0 };
+    for (i, code) in (first..=last).enumerate() {
+        let c = char::from_u32(code).unwrap_or('\u{FFFD}');
+        let m = f.metrics(c, fi.px);
+        let (a, b) = (m.xmin, m.width as i32);
+        abc.add(i).write_unaligned([a, b, m.advance_width.round() as i32 - a - b]);
+    }
+    1
+}
 
 /// GetTextExtentExPoint: Breite jedes Anfangsstücks (alpDx, in UTF-16-Einheiten des Aufrufers)
 /// und wie viele Zeichen in `max` Pixel passen (lpnFit).
@@ -2484,6 +2501,7 @@ pub fn exports() -> ExportTable {
         GetTextFaceA,
         GetTextCharsetInfo,
         GetTextCharset,
+        GetCharABCWidthsW,
         Rectangle,
         Ellipse,
         MoveToEx,

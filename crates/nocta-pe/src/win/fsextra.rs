@@ -332,6 +332,33 @@ unsafe extern "win64" fn GlobalMemoryStatusEx(out: *mut MemoryStatusEx) -> Bool 
     TRUE
 }
 
+/// Speicher, den der Kernel von der Firmware gemeldet bekam, in Byte. Die SMBIOS-Tabelle selbst liest unter
+/// Linux nur root; die Speicherblöcke in /sys (wie `lsmem`) sind für alle da.
+fn installed_memory() -> Option<u64> {
+    let dir = std::path::Path::new("/sys/devices/system/memory");
+    let block = u64::from_str_radix(std::fs::read_to_string(dir.join("block_size_bytes")).ok()?.trim(), 16).ok()?;
+    let is_block = |n: &str| n.strip_prefix("memory").is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()));
+    let count = std::fs::read_dir(dir).ok()?.flatten().filter(|e| is_block(&e.file_name().to_string_lossy())).count();
+    block.checked_mul(count as u64)
+}
+unsafe extern "win64" fn GetPhysicallyInstalledSystemMemory(kilobytes: *mut u64) -> Bool {
+    if kilobytes.is_null() {
+        teb::set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    match installed_memory() {
+        // Weniger als nutzbar kann nicht stimmen, auch Windows meldet dann einen Fehler
+        Some(n) if n > 0 && n >= mem_status().total_phys => {
+            kilobytes.write_unaligned(n / 1024);
+            TRUE
+        }
+        _ => {
+            teb::set_last_error(13); // ERROR_INVALID_DATA
+            FALSE
+        }
+    }
+}
+
 /// MEMORYSTATUS (alte Fassung): Werte in SIZE_T, bei 32 Bit auf 4 GiB begrenzt (Doku)
 unsafe extern "win64" fn GlobalMemoryStatus(out: *mut u8) {
     if out.is_null() {
@@ -542,6 +569,7 @@ pub fn exports() -> super::ExportTable {
         GetProcessTimes,
         GetThreadTimes,
         GlobalMemoryStatusEx,
+        GetPhysicallyInstalledSystemMemory,
         GlobalMemoryStatus,
         GetFileInformationByHandle,
         CreateHardLinkW,
