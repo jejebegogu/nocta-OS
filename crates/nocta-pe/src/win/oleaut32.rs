@@ -693,6 +693,45 @@ pub(super) unsafe fn longs(v: *const u8) -> Option<Vec<i32>> {
     }
     Some((0..sa.count()).map(|i| ((sa.data() + 4 * i) as *const i32).read_unaligned()).collect())
 }
+/// Ein VARIANT mit einem Feld aus Bytes füllen
+pub(super) unsafe fn put_bytes(out: *mut u8, v: &[u8]) -> i32 {
+    if out.is_null() {
+        return 0x8000_4003_u32 as i32; // E_POINTER
+    }
+    set_vt(out, VT_EMPTY);
+    let psa = SafeArrayCreateVector(VT_UI1, 0, v.len() as u32);
+    if psa == 0 {
+        return E_OUTOFMEMORY as i32;
+    }
+    std::ptr::copy_nonoverlapping(v.as_ptr(), Sa(psa).data() as *mut u8, v.len());
+    set_vt(out, VT_ARRAY | VT_UI1);
+    wow::put_ptr(data(out), psa);
+    S_OK as i32
+}
+/// Bytes aus einem Feld, auch über einen Verweis; `None` für alles andere
+pub(super) unsafe fn bytes(v: *const u8) -> Option<Vec<u8>> {
+    if v.is_null() {
+        return None;
+    }
+    let psa = match vt(v) {
+        t if t == VT_ARRAY | VT_UI1 => wow::get_ptr(data(v)),
+        t if t == VT_BYREF | VT_ARRAY | VT_UI1 => match wow::get_ptr(data(v)) {
+            0 => return None,
+            p => wow::get_ptr(p as *const u8),
+        },
+        t if t == VT_BYREF | VT_VARIANT => {
+            let inner = wow::get_ptr(data(v)) as *const u8;
+            let nested = !inner.is_null() && vt(inner) == VT_BYREF | VT_VARIANT;
+            return if nested { None } else { bytes(inner) };
+        }
+        _ => return None,
+    };
+    let sa = Sa(psa);
+    if psa == 0 || sa.dims() != 1 || sa.elem() != 1 {
+        return None;
+    }
+    Some(std::slice::from_raw_parts(sa.data() as *const u8, sa.count()).to_vec())
+}
 /// Schlüssel in einem VARIANT: Nummer oder Text
 pub(super) enum Name {
     Number(i32),

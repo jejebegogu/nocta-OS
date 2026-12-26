@@ -6,10 +6,12 @@
 //! Windows-Metadaten von Microsoft.
 //!
 //! Die Kinder halten das InkDisp-Objekt fest, nie umgekehrt. Striche entstehen nur aus Punkten
-//! (CreateStroke) und haben deshalb genau zwei Werte je Punkt: x und y. Was fehlt, steht in KI-PE-081.
+//! (CreateStroke) oder aus einer Datei und haben genau zwei Werte je Punkt: x und y. Was fehlt, steht in KI-PE-081.
 
+mod isf;
 mod model;
 
+use super::crypt32;
 use super::dispatch::dual;
 use super::gfx::com::*;
 use super::ole32;
@@ -39,6 +41,7 @@ const IENUM: Iid = guid(0x2_0404, 0, 0, 0xc000_0000_0000_0046);
 const PACKET_X: &str = "{598A6A8F-52C0-4BA0-93AF-AF357411A561}";
 const PACKET_Y: &str = "{B53F9F75-04E0-4498-A7EE-C30DBB5A9011}";
 
+const E_UNEXPECTED: HResult = 0x8000_FFFF_u32 as i32;
 const TPC_E_INVALID_STROKE: HResult = 0x8004_0222_u32 as i32;
 const TPC_E_INVALID_PROPERTY: HResult = 0x8004_0241_u32 as i32;
 
@@ -81,6 +84,42 @@ impl Default for Pen {
     }
 }
 impl Pen {
+    fn to_isf(&self) -> isf::Pen {
+        let flag = |on: bool, bit: u32| if on { bit } else { 0 };
+        let flags = flag(self.fit_to_curve, isf::FIT_TO_CURVE)
+            | flag(self.ignore_pressure, isf::IGNORE_PRESSURE)
+            | flag(self.smooth, isf::ANTI_ALIASED);
+        let other = |v: i32, usual: i32| (v != usual).then_some(v as u32);
+        let usual = Pen::default();
+        isf::Pen {
+            color: other(self.color, usual.color),
+            width: Some(self.width),
+            height: Some(self.height),
+            tip: other(self.tip, usual.tip),
+            flags: Some(flags),
+            transparency: other(self.transparency, usual.transparency),
+            raster: other(self.raster, usual.raster),
+        }
+    }
+    /// Fehlende und ungültige Werte werden zur Vorgabe
+    fn from_isf(p: &isf::Pen) -> Pen {
+        let d = Pen::default();
+        let within = |v: Option<u32>, from: u32, to: u32, usual: i32| v.filter(|v| (from..=to).contains(v)).map_or(usual, |v| v as i32);
+        let size = |v: Option<f32>, usual: f32| v.filter(|v| *v > 0.0).unwrap_or(usual);
+        let flag = |bit: u32, usual: bool| p.flags.map_or(usual, |f| f & bit != 0);
+        Pen {
+            color: within(p.color, 0, 0xFF_FFFF, d.color),
+            width: size(p.width, d.width),
+            height: size(p.height, d.height),
+            fit_to_curve: flag(isf::FIT_TO_CURVE, d.fit_to_curve),
+            ignore_pressure: flag(isf::IGNORE_PRESSURE, d.ignore_pressure),
+            smooth: flag(isf::ANTI_ALIASED, d.smooth),
+            transparency: within(p.transparency, 0, 255, d.transparency),
+            raster: within(p.raster, 1, 16, d.raster),
+            tip: within(p.tip, 0, 1, d.tip),
+            props: Props::default(),
+        }
+    }
     /// Breite und Höhe der Spitze; bei der runden zählt nur die Breite
     fn size(&self) -> (f32, f32) {
         (self.width, if self.tip == TIP_RECTANGLE { self.height } else { self.width })
@@ -550,13 +589,78 @@ unsafe extern "win64" fn add_at_rect(this: usize, strokes: usize, rect: usize) -
     }
     S_OK
 }
-/// Speichern und Laden im Format ISF fehlen noch (KI-PE-081)
-unsafe extern "win64" fn save_ink(_: usize, _format: i32, _compression: i32, _out: *mut u8) -> HResult {
-    missing("IInkDisp::Save")
+/// Speichern als ISF, roh oder als Base64. Das Packverfahren ist immer dasselbe, `compression` ist nur ein
+/// Wunsch. Was die Datei nicht aufnehmen kann, wird nicht still weggelassen (KI-PE-081).
+unsafe extern "win64" fn save_ink(this: usize, format: i32, compression: i32, out: *mut u8) -> HResult {
+    if out.is_null() {
+        return E_POINTER;
+    }
+    if !(0..=3).contains(&format) || !(0..=2).contains(&compression) {
+        return fail(out, E_INVALIDARG);
+    }
+    if format > 1 {
+        return fail(out, missing("IInkDisp::Save als GIF"));
+    }
+    let ink = data::<Ink>(this);
+    let mut s = state(this);
+    let has = |p: &Props| !p.lock().unwrap().is_empty();
+    if !s.custom.is_empty() || has(&ink.props) || s.lines.iter().any(|l| has(&l.props) || has(&l.pen.lock().unwrap().props)) {
+        return fail(out, missing("IInkDisp::Save mit eigenen Angaben oder benannten Sammlungen"));
+    }
+    let mut pens: Vec<isf::Pen> = Vec::new();
+    let mut strokes = Vec::new();
+    for l in &s.lines {
+        let pen = l.pen.lock().unwrap().to_isf();
+        let at = pens.iter().position(|p| *p == pen).unwrap_or_else(|| {
+            pens.push(pen);
+            pens.len() - 1
+        });
+        strokes.push(isf::Stroke { points: l.points.clone(), pen: at });
+    }
+    let bytes = isf::write(&pens, &strokes);
+    // Base64 endet bei Windows mit einer Null
+    let bytes = if format == 1 { format!("{}\0", crypt32::b64_encode(&bytes)).into_bytes() } else { bytes };
+    let hr = oleaut32::put_bytes(out, &bytes);
+    if hr == S_OK {
+        s.dirty = false;
+    }
+    hr
 }
 words!(load_ink32 = load_ink(*));
-unsafe extern "win64" fn load_ink(_: usize, _data: *const u8) -> HResult {
-    missing("IInkDisp::Load")
+/// Laden geht nur in ein InkDisp, das noch nie Striche oder Angaben hatte.
+unsafe extern "win64" fn load_ink(this: usize, from: *const u8) -> HResult {
+    let Some(mut bytes) = oleaut32::bytes(from) else { return E_INVALIDARG };
+    if bytes.starts_with(b"GIF8") {
+        return missing("IInkDisp::Load aus einem GIF");
+    }
+    // ISF beginnt mit der Version 0, alles andere ist Text in Base64
+    if bytes.first().is_some_and(|b| *b != 0) {
+        let text: String = bytes.iter().filter(|b| **b != 0 && !b.is_ascii_whitespace()).map(|b| *b as char).collect();
+        let Some(b) = crypt32::b64_decode(&text) else { return E_UNEXPECTED };
+        bytes = b;
+    }
+    let content = match isf::read(&bytes) {
+        Ok(c) => c,
+        Err(isf::Error::Damaged) => return E_UNEXPECTED,
+        Err(isf::Error::Unknown(what)) => {
+            eprintln!("nocta-pe: Tinte: {what} in einer ISF-Datei versteht Nocta noch nicht (KI-PE-081)");
+            return E_NOTIMPL;
+        }
+    };
+    let ink = data::<Ink>(this);
+    let mut s = state(this);
+    if s.last_id != 0 || !s.custom.is_empty() || !ink.props.lock().unwrap().is_empty() {
+        return E_UNEXPECTED;
+    }
+    if content.skipped {
+        eprintln!("nocta-pe: Tinte: Druck oder eigene Angaben in einer ISF-Datei hat Nocta nicht übernommen (KI-PE-081)");
+    }
+    for l in content.strokes {
+        let id = s.next_id();
+        let pen = Arc::new(Mutex::new(Pen::from_isf(&content.pens[l.pen])));
+        s.lines.push(Line { id, points: l.points, pen, props: Props::default() });
+    }
+    S_OK
 }
 #[allow(clippy::too_many_arguments)]
 unsafe extern "win64" fn create_stroke32(

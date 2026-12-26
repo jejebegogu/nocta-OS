@@ -1062,3 +1062,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - slc und sppc antworten wahrheitsgemäß, dass keine Lizenz da ist, dazu AES-Schlüssel der CryptoAPI. Nachweis: Test
   `keys_and_licenses` in 64 und 32 Bit, Beispiele von NIST als Unit-Test. OneNote meldet statt eines Fehlers „Unlicensed
   Product“ und zeigt den Lizenzvertrag (KI-PE-075, KI-PE-082).
+
+### Tinte speichern und laden (2026-12-26)
+- InkDisp speichert und lädt Microsofts Format ISF, roh und als Base64. Nachweis: Die Beispieldatei aus Microsofts Dokumentation
+  (zwölf handgeschriebene Striche) geht vollständig auf (`microsofts_sample`), dazu Test `ink` in 64 und 32 Bit (KI-PE-081).
