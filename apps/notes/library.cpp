@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QJSValue>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -211,7 +212,9 @@ QVariant Library::loadSettings() const {
     return QJsonDocument::fromJson(f.readAll()).toVariant();
 }
 
-void Library::saveSettings(const QVariant &v) {
+void Library::saveSettings(const QVariant &value) {
+    // Aus QML kommt ein JavaScript-Objekt, das QJson so nicht kennt
+    const QVariant v = value.userType() == qMetaTypeId<QJSValue>() ? value.value<QJSValue>().toVariant() : value;
     QDir().mkpath(QFileInfo(settingsPath()).path());
     QSaveFile f(settingsPath());
     if (f.open(QIODevice::WriteOnly)) {

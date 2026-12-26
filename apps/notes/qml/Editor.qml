@@ -221,7 +221,7 @@ Item {
         property string format: "pdf"
         property bool all: true
         Label { dim: true; text: qsTr("Format") }
-        Chips { width: parent.width; model: [{ value: "pdf", label: "PDF" }, { value: "png", label: "PNG" }]; current: exporting.format; onPicked: (v) => exporting.format = v }
+        Chips { width: parent.width; model: [{ value: "pdf", label: qsTr("PDF") }, { value: "png", label: qsTr("PNG") }]; current: exporting.format; onPicked: (v) => exporting.format = v }
         Label { dim: true; text: qsTr("Umfang") }
         Chips { width: parent.width; model: [{ value: true, label: qsTr("Ganzes Notizbuch") }, { value: false, label: qsTr("Nur diese Seite") }]; current: exporting.all; onPicked: (v) => exporting.all = v }
         Label { visible: exporting.format === "png" && exporting.all && canvas.pageCount > 1; width: parent.width; wrapMode: Text.Wrap; dim: true; text: qsTr("Jede Seite wird ein eigenes Bild mit der Seitenzahl im Namen.") }

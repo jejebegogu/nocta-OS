@@ -660,7 +660,7 @@ QString NoteCanvas::insertFile(const QString &path, bool asPages, int pdfPage) {
     const bool pdf = QFileInfo(path).suffix().toLower() == "pdf";
     const int pages = pdf ? render::pdfPages(path) : 0;
     if (pdf && !pages) return nocta::tr("Dieses PDF lässt sich nicht lesen (beschädigt oder mit Passwort).");
-    if (!pdf && !QImageReader(path).canRead()) return nocta::tr("Dieses Format kann Notizen nicht lesen.");
+    if (!pdf && !QImageReader(path).canRead()) return nocta::tr("Dieses Dateiformat wird nicht unterstützt.");
     QString error;
     const QString name = m_book->addAsset(path, &error);
     if (name.isEmpty()) return error;

@@ -576,6 +576,7 @@ void NoteCanvas::touchEvent(QTouchEvent *e) {
         m_touch = Touch::Zoom;
         added = true;
     }
+    const qint64 rested = now - m_touchLast; // stand der Finger zuletzt still, gibt es keinen Schwung
     if (added || removed) { // Bezug neu setzen, sonst springt das Blatt
         lastMid = mid();
         lastSpread = spread();
@@ -652,7 +653,7 @@ void NoteCanvas::touchEvent(QTouchEvent *e) {
         m_hold.stop();
         m_waiting = false;
         if (t == Touch::Pending && now - m_touchStart < 350) tapAt(lifted);
-        if (t == Touch::Pan && now - m_touchLast < 60 && len(m_velocity) > 120) fling(m_velocity);
+        if (t == Touch::Pan && rested < 60 && len(m_velocity) > 120) fling(m_velocity);
         if (t == Touch::Zoom) settle();
         if (t == Touch::Draw || t == Touch::Object) pointerUp(now);
         if (t == Touch::Turn) {

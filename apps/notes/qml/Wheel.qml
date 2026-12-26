@@ -11,6 +11,8 @@ Item {
     property real cx: width / 2
     property real cy: height / 2
     property real openedAt: 0
+    property point from            // hier ging es auf; am Rand liegt die Mitte daneben
+    property bool moved: false
     readonly property var slots: app.cfg.wheel
     readonly property int count: slots.length
     readonly property real outer: 178
@@ -22,7 +24,7 @@ Item {
     function open(x, y, assign) {
         const m = outer + 26
         cx = Math.max(m, Math.min(width - m, x)); cy = Math.max(m, Math.min(height - m, y))
-        assigning = !!assign; hot = -1; openedAt = Date.now(); visible = true; show.restart()
+        assigning = !!assign; hot = -1; openedAt = Date.now(); from = Qt.point(x, y); moved = false; visible = true; show.restart()
     }
     function close() { visible = false; hot = -1 }
     function at(x, y) {
@@ -32,7 +34,7 @@ Item {
         const step = 2 * Math.PI / count
         return Math.floor(((Math.atan2(dy, dx) + Math.PI / 2 + step / 2) / (2 * Math.PI) + 1) % 1 * count) % count
     }
-    function hover(x, y) { hot = at(x, y) }
+    function hover(x, y) { if (Math.hypot(x - from.x, y - from.y) > 20) moved = true; hot = moved ? at(x, y) : -1 }
     function tap(x, y) {
         const i = at(x, y)
         if (i < 0) return close()
@@ -47,7 +49,9 @@ Item {
     // Stifttaste losgelassen: nach einer Bewegung zählt das als Wahl
     function released(x, y) {
         const i = at(x, y)
-        if (visible && i >= 0 && Date.now() - openedAt > 220) choose(i)
+        // Kurz gedrückt: Rad bleibt offen und wartet auf den Tipp
+        if (!visible || !moved || Date.now() - openedAt < 220) return
+        if (i >= 0) choose(i); else if (i === -2) close()
     }
 
     ParallelAnimation {

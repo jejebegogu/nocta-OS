@@ -13,7 +13,7 @@ Column {
     readonly property var kinds: [
         { value: "blank", label: qsTr("Blanko"), gap: 8 }, { value: "lined", label: qsTr("Liniert"), gap: 8 }, { value: "grid", label: qsTr("Kariert"), gap: 5 },
         { value: "dots", label: qsTr("Punktiert"), gap: 5 }, { value: "college", label: qsTr("US-Notizbuch"), gap: 7.1, paper: "#ffffff" }, { value: "legal", label: qsTr("Legal Pad"), gap: 8.7, paper: "#fdf3a7" },
-        { value: "cornell", label: "Cornell", gap: 8 }, { value: "script", label: qsTr("Schönschrift"), gap: 5 }, { value: "music", label: qsTr("Noten"), gap: 8 },
+        { value: "cornell", label: qsTr("Cornell"), gap: 8 }, { value: "script", label: qsTr("Schönschrift"), gap: 5 }, { value: "music", label: qsTr("Noten"), gap: 8 },
         { value: "iso", label: qsTr("Isometrisch"), gap: 6 }, { value: "vocab", label: qsTr("Vokabeln"), gap: 14 }]
     readonly property var papers: ["#ffffff", "#fdf6e3", "#fff3cf", "#fdf3a7", "#e9ecee", "#c9ced2", "#2b343b", "#11181d"]
 
