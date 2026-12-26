@@ -120,7 +120,7 @@ Rectangle {
     Item {
         id: stage
         anchors { left: parent.left; right: parent.right; top: head.bottom; bottom: tools.top }
-        readonly property real cardW: Math.min(540, width - 420 > 300 ? width - 420 : width - 40)
+        readonly property real cardW: height > width ? Math.min(760, width - 40) : Math.min(540, width - 420 > 300 ? width - 420 : width - 40)
         Repeater { // Rest des Stapels
             model: Math.min(3, Math.max(0, v.pile.length - 1))
             delegate: Rectangle { required property int index; width: card.width - (index + 1) * 18; height: card.height; radius: 18; x: (stage.width - width) / 2; y: card.baseY + (index + 1) * 9; z: -index - 1; color: Qt.darker("#dfe5e6", 1.1 + index * 0.16); border.width: 1; border.color: Theme.colorEdgeDark }

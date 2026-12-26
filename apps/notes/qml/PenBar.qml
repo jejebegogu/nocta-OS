@@ -19,6 +19,7 @@ Item {
     property bool upright: false   // am Seitenrand: alles untereinander
     property bool toRight: true    // Menüs klappen zum Blatt hin auf
     property bool below: true
+    property bool tight: false     // schmales Fenster (hochkant): Regler kürzer, damit alles sichtbar bleibt
     readonly property real column: 104
     readonly property real wish: upright ? row.implicitHeight : row.implicitWidth
     readonly property string tool: app.cfg.tool
@@ -77,7 +78,7 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         Grid {
             id: row
-            columns: bar.upright ? 1 : 99; spacing: 8
+            columns: bar.upright ? 1 : 99; spacing: bar.tight && !bar.upright ? 4 : 8
             horizontalItemAlignment: Grid.AlignHCenter; verticalItemAlignment: Grid.AlignVCenter
             x: (parent.width - width) / 2; y: bar.upright ? Math.min(18, Math.max(0, parent.height - height)) : (parent.height - height) / 2
 
@@ -125,10 +126,10 @@ Item {
                 IconButton { icon: "plus"; iconSize: 18; tip: qsTr("Diese Dicke speichern"); onClicked: bar.app.addWidth(bar.tool, bar.size) }
             }
             Item { // Regler, am Seitenrand aufrecht
-                visible: bar.sized; width: bar.upright ? 34 : 160; height: bar.upright ? 120 : 34
+                visible: bar.sized; width: bar.upright ? 34 : bar.tight ? 74 : 160; height: bar.upright ? 120 : 34
                 NSlider {
                     id: slide
-                    anchors.centerIn: parent; width: bar.upright ? 120 : 160; rotation: bar.upright ? -90 : 0
+                    anchors.centerIn: parent; width: bar.upright ? 120 : bar.tight ? 74 : 160; rotation: bar.upright ? -90 : 0
                     from: 0; to: 1; value: bar.pos
                     Accessible.name: qsTr("Dicke")
                     onMoved: bar.setSize(bar.fromPos(value))

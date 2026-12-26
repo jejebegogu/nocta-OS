@@ -38,7 +38,13 @@ Item {
     Behavior on width { enabled: p.lively && !p.upright; NumberAnimation { duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
     scale: dragging ? 1.02 : 1
     Behavior on scale { NumberAnimation { duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring } }
-    Timer { interval: 400; running: p.visible; onTriggered: p.lively = true }
+    Timer { id: calm; interval: 400; running: p.visible; onTriggered: p.lively = true }
+    // Gedreht oder in der Größe geändert: gleich am neuen Platz stehen, nicht quer durchs Bild fahren
+    Connections {
+        target: p.parent
+        function onWidthChanged() { p.lively = false; calm.restart() }
+        function onHeightChanged() { p.lively = false; calm.restart() }
+    }
 
     // Wohin fiele die Platte, wenn man hier loslässt?
     function edgeAt(x, y) {
@@ -111,7 +117,7 @@ Item {
     }
     PenBar {
         id: penbar
-        app: p.app; upright: p.upright; toRight: p.place === "left"; below: p.place === "top"
+        app: p.app; upright: p.upright; toRight: p.place === "left"; tight: p.parent.width - p.leftEdge < 890; below: p.place === "top"
         x: !p.upright ? 0 : p.place === "left" ? 53 : 4; y: p.upright ? 0 : p.place === "bottom" ? 3 : 54
         width: p.upright ? column : p.width; height: p.upright ? p.height : 46
     }

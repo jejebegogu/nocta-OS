@@ -293,6 +293,28 @@ private slots:
         m_c->fitPage();
         QVERIFY(std::abs(middle() - home) < 1);
     }
+    void turnsUpright() { // Gerät gedreht: die Seite füllt wieder die Breite, vergrößert bleibt die Mitte in der Mitte
+        const auto turn = [&](QSizeF s) { m_win->resize(s.toSize()); m_c->setSize(s); };
+        const auto middle = [&](double x) { // Stelle der Seite in mm unter diesem Punkt
+            stroke({x, 300}, {x, 340});
+            const double at = items().last()->bounds().center().x();
+            m_c->undo();
+            return at;
+        };
+        m_c->openNotebook(book());
+        const double wide = m_c->pxPerMm();
+        turn({600, 1000});
+        QVERIFY(m_c->pxPerMm() < wide * 0.75);
+        QVERIFY(std::abs(middle(300) - 105) < 1);
+        turn({900, 700});
+        QVERIFY(std::abs(m_c->pxPerMm() - wide) < 0.02);
+        m_c->zoomTo(m_c->zoomPercent() * 2);
+        const double at = middle(450);
+        turn({600, 1000});
+        const double now = middle(300);
+        turn({900, 700});
+        QVERIFY2(std::abs(now - at) < 1, qPrintable(QString::number(now - at)));
+    }
     void twoFingersZoom() {
         m_c->openNotebook(book());
         QTest::qWait(1500);
