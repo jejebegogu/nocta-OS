@@ -81,6 +81,19 @@ runs:
       run: |
         mkdir -p build/extra-root/usr/lib/nocta/tests
         x86_64-w64-mingw32-gcc -O2 -o build/extra-root/usr/lib/nocta/tests/crt_hello.exe tests/pe/crt_hello.c
+    # Zu Hause ist das Netz der Engpass: Debians Pakete zwischen den Bauten behalten. apt prüft weiter die Signaturen.
+    - name: Paket-Zwischenspeicher auf dem PC
+      if: runner.environment == 'self-hosted'
+      shell: bash
+      run: |
+        command -v apt-cacher-ng >/dev/null || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y apt-cacher-ng
+        if [ "$(sudo du -s --block-size=1G /var/cache/apt-cacher-ng | cut -f1)" -ge 15 ]; then sudo find /var/cache/apt-cacher-ng -mindepth 1 -delete; fi
+        printf 'BindAddress: 127.0.0.1\nPassThroughPattern: .*\n' | sudo tee /etc/apt-cacher-ng/zz_nocta.conf >/dev/null
+        sudo systemctl restart apt-cacher-ng
+        # http_proxy gilt nur für http; Quellen über https laufen direkt
+        if curl -fsS -o /dev/null --retry 5 --retry-connrefused --max-time 20 -x http://127.0.0.1:3142 http://deb.debian.org/debian/dists/trixie/InRelease; then
+          echo "http_proxy=http://127.0.0.1:3142" >> "$GITHUB_ENV"
+        fi
     - name: Image bauen
       shell: bash
       env:

@@ -10,6 +10,9 @@ GitHub wie bisher. Signiert und veröffentlicht wird immer bei GitHub.
    (`.github/actions/abbild-bauen`), samt Boot-Test.
 3. `warten.sh` holt das Paket ab, Job `veroeffentlichen` signiert es und legt es in die Paketquelle.
 
+Debians Pakete fürs Image behält die VM zwischen den Bauten (apt-cacher-ng, höchstens 15 GB); das Laden war zu Hause
+der langsamste Teil.
+
 Tests vor dem Einbauen: Jeder Push auf einen Zweig startet `ci.yml`. Dessen Job `pc` schickt den Commit an den
 PC, der ihn mit `main` zusammenführt und testet (`pc-test.yml`, dieselben Schritte wie bei GitHub:
 `.github/actions/testen`). Ist er aus oder beschäftigt oder scheitert ein Test, laufen die Tests bei GitHub, und
