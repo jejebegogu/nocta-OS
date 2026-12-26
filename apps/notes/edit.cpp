@@ -40,8 +40,12 @@ void NoteCanvas::eraseAt(QPointF from, QPointF to) {
             const bool candidate = e->kind == Element::Stroke && (!m_eraserMarkerOnly || e->highlighter()) && e->bounds().intersects(spot);
             if (!candidate || !ink::hits(e->pts, f, t, radius)) { next << e; continue; }
             dirty = dirty.isNull() ? e->bounds() : dirty.united(e->bounds());
-            if (m_eraserWhole) continue;
-            for (const ink::Points &part : ink::cut(e->pts, f, t, radius)) next << makeStroke(e->pen, e->color, part);
+            if (m_eraserMode == "whole") continue;
+            QVector<const ink::Points *> others;
+            if (m_eraserMode == "part")
+                for (const ElementPtr &o : std::as_const(page.items))
+                    if (o != e && o->kind == Element::Stroke && !o->highlighter() && o->bounds().intersects(e->bounds())) others << &o->pts;
+            for (const ink::Points &part : m_eraserMode == "part" ? ink::cutToCrossings(e->pts, others, f, t, radius) : ink::cut(e->pts, f, t, radius)) next << makeStroke(e->pen, e->color, part);
         }
         if (dirty.isNull()) continue;
         if (!m_erased.contains(&page)) m_erased[&page] = page.items;

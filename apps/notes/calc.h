@@ -17,7 +17,7 @@ struct Result {
     bool ok = false;
     QString error;          // für Menschen, leer wenn die Zeile gar keine Rechnung ist
     bool equation = false;  // hat ein x und ein =
-    QVector<double> values; // bei Gleichungen alle Lösungen
+    QVector<double> values; // bei Gleichungen alle Lösungen, x darf auch im Nenner stehen
     QVector<Dice> dice;
 };
 
