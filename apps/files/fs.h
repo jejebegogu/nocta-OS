@@ -12,6 +12,14 @@ public:
     Q_INVOKABLE QString home() const;
     // Orte für die Seitenleiste: {name, path, glyph}; nur existierende Ordner
     Q_INVOKABLE QVariantList places() const;
+    // Angeheftete Ordner der Seitenleiste (D-164): {name, path, glyph}, nur gerade vorhandene. Sie stehen in
+    // der Lesezeichen-Datei von GTK, damit auch die Dateidialoge der GTK-Programme sie zeigen.
+    Q_INVOKABLE QVariantList pins() const;
+    // Was davon sich anheften lässt: Ordner, die nicht schon in der Seitenleiste stehen
+    Q_INVOKABLE QStringList pinnable(const QStringList &paths) const;
+    // Anheften oder umsortieren: vor den angehefteten Ordner before, sonst ans Ende
+    Q_INVOKABLE bool pin(const QStringList &paths, const QString &before = QString()) const;
+    Q_INVOKABLE bool unpin(const QStringList &paths) const;
     // Art für das Icon: folder, image, audio, video, text, code, pdf, archive, exec, other
     Q_INVOKABLE QString kind(const QString &path) const;
     Q_INVOKABLE QString size(const QString &path) const;      // "1,2 MB", Ordner: "N Objekte"
@@ -43,6 +51,7 @@ signals:
 
 private:
     QString m_error;
+    static void pinsFollow(const QString &from, const QString &to);
     static bool copyRecursive(const QString &from, const QString &to);
     static QString freeName(const QString &dir, const QString &name, const QString &suffix);
 };

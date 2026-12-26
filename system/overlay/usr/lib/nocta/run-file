@@ -1,0 +1,61 @@
+#!/bin/sh
+# „Ausführen“ im Dateimanager (D-166): Skript, Java- oder Linux-Programm im Terminalfenster, im Ordner
+# der Datei. Aufruf: run-file script|java|program DATEI. Fehlt Java, bietet es die Installation an.
+set -u
+# shellcheck source=system/overlay/usr/lib/nocta/i18n.sh
+. "${0%/*}/i18n.sh"
+kind=$1 file=$2
+cd "$(dirname "$file")" || exit 1
+
+wait_enter() {
+    echo
+    t "Fenster schließt mit Enter." "Enter closes the window."
+    read -r _
+}
+
+need_java() {
+    command -v java >/dev/null 2>&1 && return 0
+    t "Dafür braucht es Java, und das ist noch nicht installiert." "This needs Java, which is not installed yet."
+    printf '%s ' "$(t "Jetzt aus der Debian-Paketquelle installieren? [J/n]" "Install it from the Debian package source now? [Y/n]")"
+    read -r a || return 1
+    case "$a" in n | N | nein | no) return 1 ;; esac
+    t "Gleich fragt sudo nach deinem Passwort." "sudo will ask for your password in a moment."
+    sudo apt-get update && sudo apt-get install -y default-jre
+    command -v java >/dev/null 2>&1 && return 0
+    t "Java wurde nicht installiert." "Java was not installed."
+    return 1
+}
+
+case "$kind" in
+    java)
+        need_java || { wait_enter; exit 1; }
+        java -jar "$file"
+        code=$?
+        # Programme mit eigenem Fenster: Das Terminal geht mit zu
+        [ "$code" = 0 ] && exit 0
+        ;;
+    script)
+        # Startet das Skript Java, erst danach sehen
+        if grep -Eq '^[^#]*(^|[[:space:]"/;&|(])java[[:space:]]' "$file"; then
+            need_java || { wait_enter; exit 1; }
+        fi
+        # Über den Interpreter aus der ersten Zeile, damit es auch ohne Ausführrecht läuft
+        interp=$(head -n 1 "$file" | tr -d '\r' | sed -n 's/^#![[:space:]]*//p')
+        set -f
+        # shellcheck disable=SC2086 # Interpreter und seine Angaben sind getrennte Wörter
+        ${interp:-sh} "$file"
+        code=$?
+        ;;
+    program)
+        [ -x "$file" ] || chmod u+x "$file" || { wait_enter; exit 1; }
+        "$file"
+        code=$?
+        ;;
+    *) exit 2 ;;
+esac
+if [ "$code" != 0 ]; then
+    echo
+    t "Beendet mit Fehler $code." "Ended with error $code."
+fi
+wait_enter
+exit "$code"

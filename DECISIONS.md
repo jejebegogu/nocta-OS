@@ -1877,6 +1877,18 @@ und den letzten Fehlschlag der Bereitschaft.
 **Alternativen:** Bereitschaft selbst auslösen (verworfen: zwei Stellen entscheiden, „Nichts tun“ würde übergangen).
 **Folgen:** KI-POWER-001.
 
+## D-163 · 2026-12-25 · angenommen · Bild-in-Bild beim Minimieren zeigt nur das Video
+**Kontext:** Rückmeldung mit Foto: Minimiert man YouTube, schwebt das ganze Browserfenster samt Leiste und Vorschlägen
+(D-056), das Video darin ist winzig.
+**Entscheidung:** Programme melden mit jedem Bild, welche Fläche sich geändert hat (Wayland-Damage). Läuft ein Video, ist
+das meist genau seine Fläche. `video_area.rs` zählt je Fenster mit, die häufigste Fläche gilt als Video und füllt das
+schwebende Bild. Fast ganzes Fenster geändert (Scrollen, neue Seite): Zählung beginnt neu. Wandert das Video in der
+Seite, zieht der Ausschnitt nach. Ohne eindeutige Fläche bleibt es beim ganzen Fenster (z. B. mpv, dort ist das
+richtig). Die Ecken sind jetzt auch im Bild rund (GPU).
+**Alternativen:** Umbra beim Minimieren selbst auf Chromiums Bild-in-Bild umschalten (verworfen: Chromium verlangt dafür
+einen Klick oder ein Kürzel des Nutzers, Videos aus eingebetteten Seiten blieben außen vor, Firefox auch).
+**Folgen:** KI-COMP-015.
+
 ## D-160 · 2026-12-25 · angenommen · Nocta auf Deutsch und Englisch
 **Kontext:** Der Nutzer will das ganze System auf Englisch. Die Spracheinstellung setzte nur `LANG` für fremde Programme,
 Noctas eigene Texte standen fest auf Deutsch im Quelltext.
@@ -1912,6 +1924,41 @@ steht das Widget nur, wo `nocta-bau.service` eingerichtet ist.
 bei GitHub angemeldet ist, weiß das Widget nicht.
 **Alternativen:** GitHub-API mit Token auf dem PC (verworfen: Zugangsdaten); Gast-Agent oder geteilter Ordner
 (verworfen: VM neu einrichten, weniger abgeschottet).
+
+## D-163 · 2026-12-25 · angenommen · Mehrere Dateien auswählen: Rahmen, Strg, Umschalt
+**Kontext:** Im Dateimanager ließ sich immer nur eine Datei auswählen. Einen Auswahlrahmen und Umschalt+Klick gab es
+nicht, und Strg+Klick fiel gleich wieder auf eine Datei zurück: Das Setzen der aktuellen Kachel wählte sie allein aus.
+**Entscheidung:** `SelectionBand.qml` liegt im Inhalt des Rasters hinter den Kacheln und gilt für Dateien und die
+Dateiauswahl (dort nur, wenn die App mehrere Dateien annimmt). Losziehen geht im Leeren und in den Fugen zwischen den
+Kacheln, auf einer Kachel heißt Ziehen weiter „Datei ziehen“. Strg kehrt getroffene Kacheln um, Umschalt nimmt sie dazu,
+Escape stellt die alte Auswahl wieder her, am Rand läuft die Ansicht mit. Umschalt+Klick und in Dateien auch
+Umschalt+Pfeil wählen den Bereich ab der zuletzt angeklickten Datei. Der Finger blättert weiter.
+**Alternativen:** Rahmen auch auf dem Symbol beginnen (verworfen: dort zieht man Dateien, D-138).
+**Folgen:** KI-FILES-005.
+
+## D-164 · 2026-12-26 · angenommen · Ordner an die Seitenleiste anheften, gespeichert als GTK-Lesezeichen
+**Kontext:** Die Seitenleiste von Dateien zeigte nur feste Orte und Laufwerke; eigene Ordner ließen sich nicht dazulegen.
+**Entscheidung:** Eigener Abschnitt „Angeheftet“ zwischen Orten und Laufwerken. Anheften per Ziehen in die Seitenleiste
+(solange ein Ordner gezogen wird, steht dort „Hier anheften“) oder im Rechtsklickmenü, auch für den offenen Ordner.
+Ablegen auf einer vorhandenen Zeile verschiebt weiter dorthin (D-138). Zeilen lassen sich mit der Maus umsortieren, neben
+der Leiste losgelassen oder per Rechtsklick werden sie gelöst; der Ordner selbst bleibt immer unberührt. Gespeichert wird
+in `~/.config/gtk-3.0/bookmarks`; Zeilen, die nicht auf lokale Ordner zeigen, bleiben stehen. In Dateien umbenannte und
+verschobene Ordner bleiben angeheftet, nicht vorhandene (abgezogener Stick) sind ausgeblendet und kommen von selbst wieder.
+**Alternativen:** Eigene Nocta-Datei (verworfen: die Dateidialoge von GTK-Programmen wüssten nichts davon).
+**Folgen:** Die Dateiauswahl für andere Apps zeigt die Ordner auch. KI-FILES-007.
+
+## D-166 · 2026-12-26 · angenommen · „Öffnen mit“ und „Ausführen“ im Dateimanager
+**Kontext:** Dateien öffnete nur die Standard-App; ein anderes Programm ließ sich nicht wählen, und Skripte oder
+Java-Programme waren gar nicht zu starten.
+**Entscheidung:** Rechtsklick → „Öffnen mit …“ zeigt passende Programme zuerst, dann alle anderen, die Dateien annehmen
+(auch über nocta-run installierte Windows-Programme; sie bekommen einen Pfad auf Laufwerk Z:). „Immer damit öffnen“
+schreibt in `~/.config/mimeapps.list`. Der Doppelklick nutzt dieselbe Zuordnung statt xdg-open und fragt, wenn keine App
+passt. „Ausführen“ gibt es für Skripte, .jar, .bat/.cmd und Linux-Programme, nur im Menü: im Terminal, im Ordner der Datei
+(`/usr/lib/nocta/run-file`); fehlt Java, bietet es die Installation an. Einträge mit NoDisplay (Python, Java) stehen zur
+Wahl, werden aber nie von allein Standard, sonst liefe die Datei beim Doppelklick los.
+**Alternativen:** Beim Doppelklick fragen, ob ausgeführt werden soll (verworfen: ein Klick zu viel daneben, und fremder Code
+läuft); Java fest mitliefern (verworfen: groß, die meisten brauchen es nie).
+**Folgen:** KI-FILES-006.
 
 ## D-167 · 2026-12-26 · angenommen · Ton mit Echtzeit-Vorrang über rtkit, Startwerte für Azahar
 **Kontext:** Am Haupt-PC (RTX 5070 Ti) brach der 3DS-Emulator Azahar mit „OpenGL shared contexts are not supported“ ab,
