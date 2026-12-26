@@ -23,6 +23,9 @@ pub struct Store {
     pub keys: BTreeMap<String, Key>,
     /// Welcher Stand der JSON-Datei gelesen ist
     stamp: Stamp,
+    /// Die gelesene Datei bleibt offen: Solange vergibt das Dateisystem ihre Inode-Nummer nicht neu, und eine gleich große
+    /// Fassung aus demselben Augenblick ist immer als neu zu erkennen.
+    held: Option<File>,
     /// So viel vom Protokoll ist schon eingearbeitet
     log: u64,
     /// Das Protokoll endet mitten in einer Zeile (Absturz): beim nächsten Speichern alles neu schreiben
@@ -86,9 +89,11 @@ fn log_file(h: Hive) -> PathBuf {
     file(h).with_extension("log")
 }
 
-/// Hält die Registry für diesen Prozess, bis der Wert verschwindet. `None`, solange es das Verzeichnis nicht gibt.
+/// Hält die Registry für diesen Prozess, bis der Wert verschwindet. Legt das Verzeichnis an, sonst schrieben Prozesse, die
+/// gleichzeitig mit einer leeren Registry beginnen, ohne Sperre. `None` nur, wenn sich dort nichts schreiben lässt.
 pub struct Lock(#[allow(dead_code)] File);
 pub fn lock() -> Option<Lock> {
+    std::fs::create_dir_all(dir()).ok()?;
     let f = OpenOptions::new().create(true).truncate(false).write(true).open(dir().join("lock")).ok()?;
     // SAFETY: gültiger Deskriptor. Ein Signal kann das Warten unterbrechen, dann noch einmal.
     while unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } != 0 {
@@ -112,7 +117,7 @@ impl Store {
     pub fn load(h: Hive) -> Store {
         let mut s = Store::default();
         let f = file(h);
-        s.stamp = stamp(std::fs::metadata(&f));
+        s.hold(h);
         let text = std::fs::read_to_string(&f).ok();
         let v: Option<Value> = text.as_deref().and_then(|t| serde_json::from_str(t).ok());
         match v.as_ref().and_then(|v| v["keys"].as_object()) {
@@ -240,6 +245,11 @@ impl Store {
             ERROR_WRITE_FAULT
         })
     }
+    /// Den jetzigen Stand der JSON-Datei merken; der Aufrufer hält die Sperre
+    fn hold(&mut self, h: Hive) {
+        self.held = File::open(file(h)).ok();
+        self.stamp = self.held.as_ref().and_then(|f| stamp(f.metadata()));
+    }
     fn append(&mut self, h: Hive, lines: &str) -> std::io::Result<()> {
         OpenOptions::new().create(true).append(true).open(log_file(h))?.write_all(lines.as_bytes())?;
         self.log += lines.len() as u64;
@@ -264,7 +274,8 @@ impl Store {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
             _ => {}
         }
-        (self.stamp, self.log, self.torn) = (stamp(std::fs::metadata(&f)), 0, false);
+        self.hold(h);
+        (self.log, self.torn) = (0, false);
         Ok(())
     }
 }

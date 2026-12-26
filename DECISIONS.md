@@ -2014,7 +2014,8 @@ hätten den Kern umgebaut); PDF als Speicherformat (verworfen: Striche ließen s
 Minuten. Schrieben zwei Prozesse gleichzeitig, gewann der letzte, und die Änderung des anderen war weg.
 **Entscheidung:** Ab 32 KB kommt jede Änderung als Zeile in ein Protokoll neben der Datei (`hklm.log`). Wird es lang, wandert
 sein Inhalt in die JSON-Datei. Andere Prozesse lesen nur den neuen Teil. Eine Dateisperre lässt immer nur einen Prozess lesen
-und ändern. Kleine Bestände stehen weiter ganz in der lesbaren JSON-Datei.
+und ändern. Kleine Bestände stehen weiter ganz in der lesbaren JSON-Datei. Die Sperre gilt vom ersten Zugriff an und legt
+dafür das Verzeichnis an (Nachtrag 2026-12-26: Vorher begannen mehrere Programme auf einer leeren Registry ohne Sperre).
 **Alternativen:** SQLite (verworfen: große Abhängigkeit für eine einfache Ablage); ein eigener Registry-Dienst (verworfen:
 noch ein Prozess, der laufen muss); erst beim Ende des Programms schreiben (verworfen: nach einem Absturz fehlt alles).
 **Folgen:** Stirbt ein Prozess mitten beim Schreiben, bleibt höchstens die letzte Zeile unlesbar; sie wird übergangen. Ältere
