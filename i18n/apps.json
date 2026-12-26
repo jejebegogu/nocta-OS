@@ -419,7 +419,7 @@
 "Entfernt": "Removed",
 "Entlädt": "Discharging",
 "Erneut suchen": "Check again",
-"Erscheint beim Antippen eines Textfelds. In Apps, die das nicht melden, öffnet sie der Knopf unten rechts.": "Appears when you tap a text field. In apps that don't report this, the button at the bottom right opens it.",
+"Erscheint beim Antippen eines Textfelds. In Apps, die das nicht melden, öffnet sie ein Knopf am Bildschirmrand. Er lässt sich an eine andere Stelle ziehen.": "Appears when you tap a text field. In apps that don't report this, a button at the edge of the screen opens it. You can drag it somewhere else.",
 "Erscheinungsbild": "Appearance",
 "Ersetzen": "Replace",
 "Ersetzen überschreibt die vorhandene Datei.": "Replacing overwrites the existing file.",

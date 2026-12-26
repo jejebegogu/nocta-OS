@@ -2127,3 +2127,13 @@ Mausereignisse hätte einen ruhenden Finger als Rechtsklick gewertet und damit a
 automatische Drehen, und der Knopf der Bildschirmtastatur verschwindet, auch vom Bild.
 **Alternativen:** Knopf immer zeigen (verworfen: mit Tastatur unnötig); schwebender Knopf (verdeckt Inhalt).
 **Folgen:** Hängt am Umklapp-Schalter des Geräts (KI-INPUT-003).
+
+## D-178 · 2026-12-26 · angenommen · Tastaturknopf verschiebbar, Handballen löst ihn nicht aus
+**Kontext:** Beim Schreiben mit dem Stift liegt die Hand auf dem Knopf der Bildschirmtastatur und öffnet sie ständig.
+**Entscheidung:** Der Knopf lässt sich mit Finger oder Stift an jede Stelle ziehen; gemerkt wird der Platz als Anteil des
+Bildschirms (`button=` in `~/.config/nocta/touch`), er gilt also auch nach dem Drehen. Geöffnet wird erst beim Loslassen.
+Finger zählen auf dem Knopf nicht, solange der Stift da ist und vier Sekunden danach (der Knopf ist dann blasser), ebenso
+wenig, wenn sie liegen bleiben oder ein zweiter Finger dazukommt. Der Stift selbst darf ihn immer antippen.
+**Alternativen:** Größe der Auflagefläche auswerten (libinput gibt sie nicht weiter); Knopf beim Schreiben ganz
+ausblenden (verworfen: Text mitten in einer Notiz tippen ginge nicht mehr).
+**Folgen:** Liegt die Hand kurz auf, bevor je ein Stift in der Nähe war, zählt sie weiter als Finger.

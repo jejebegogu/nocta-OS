@@ -7,7 +7,7 @@
 //! - Zurück im Laptop-Modus gilt wieder die Drehung aus den Bildschirm-Einstellungen.
 //!
 //! Einstellungen in `~/.config/nocta/touch`: `rotate=on|off`, `osk=auto|always|off`,
-//! `dots=on|off` (Kreis unter jedem Finger, touch_fx.rs).
+//! `dots=on|off` (Kreis unter jedem Finger, touch_fx.rs), `button=x,y` (Platz des Tastaturknopfs).
 
 use crate::decorations;
 use crate::outputs::{self, OutputConf};
@@ -50,17 +50,19 @@ impl OskMode {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Config {
     pub rotate: bool,
     pub osk: OskMode,
     /// Kreis zeigen, wo ein Finger den Bildschirm berührt
     pub dots: bool,
+    /// Platz des Tastaturknopfs: Anteil quer und hoch, (1, 1) = unten rechts
+    pub button: (f32, f32),
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { rotate: true, osk: OskMode::Auto, dots: true }
+        Config { rotate: true, osk: OskMode::Auto, dots: true, button: (1.0, 1.0) }
     }
 }
 
@@ -70,6 +72,10 @@ pub fn parse(text: &str) -> Config {
         match k.trim() {
             "rotate" => c.rotate = v.trim() != "off",
             "dots" => c.dots = v.trim() != "off",
+            "button" => {
+                let part = |s: &str| s.trim().parse::<f32>().ok().filter(|v| (0.0..=1.0).contains(v));
+                c.button = v.split_once(',').and_then(|(x, y)| Some((part(x)?, part(y)?))).unwrap_or(c.button);
+            }
             "osk" => c.osk = OskMode::parse(v.trim()).unwrap_or(c.osk),
             _ => {}
         }
@@ -88,13 +94,16 @@ pub fn load() -> Config {
     config_path().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| parse(&t)).unwrap_or_default()
 }
 
-fn save(c: &Config) -> std::io::Result<()> {
+pub fn save(c: &Config) -> std::io::Result<()> {
     let p = config_path().ok_or_else(|| std::io::Error::other("kein Konfigurationsordner"))?;
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d)?;
     }
     let on = |b: bool| if b { "on" } else { "off" };
-    std::fs::write(p, format!("rotate={}\nosk={}\ndots={}\n", on(c.rotate), c.osk.name(), on(c.dots)))
+    std::fs::write(
+        p,
+        format!("rotate={}\nosk={}\ndots={}\nbutton={:.4},{:.4}\n", on(c.rotate), c.osk.name(), on(c.dots), c.button.0, c.button.1),
+    )
 }
 
 #[derive(Default)]
@@ -347,8 +356,12 @@ mod tests {
 
     #[test]
     fn config_roundtrip() {
-        assert_eq!(parse(""), Config { rotate: true, osk: OskMode::Auto, dots: true });
-        assert_eq!(parse("rotate=off\nosk=always\ndots=off\n"), Config { rotate: false, osk: OskMode::Always, dots: false });
+        assert_eq!(parse("button=0.25,2"), Config::default());
+        assert_eq!(parse("button=0.25,0.5").button, (0.25, 0.5));
+        assert_eq!(
+            parse("rotate=off\nosk=always\ndots=off\n"),
+            Config { rotate: false, osk: OskMode::Always, dots: false, ..Config::default() }
+        );
         assert_eq!(parse("osk=quatsch"), Config::default());
     }
 }
