@@ -1,4 +1,4 @@
-// „Eigenschaften“ (D-192): Glaskarte im Fenster mit vollem Namen, Größe, Datum und Ort. Alles lässt sich
+// „Eigenschaften“ (D-195): Glaskarte im Fenster mit vollem Namen, Größe, Datum und Ort. Alles lässt sich
 // markieren und kopieren. Escape, Enter oder ein Klick daneben schließt.
 import QtQuick
 import Nocta.Design

@@ -1,4 +1,4 @@
-// Einstellungen → System: wohin Bildschirmfotos und Fehlerberichte kommen (nocta-ctl folders, D-192)
+// Einstellungen → System: wohin Bildschirmfotos und Fehlerberichte kommen (nocta-ctl folders, D-195)
 import QtQuick
 import QtQuick.Layouts
 import Nocta.Design

@@ -675,7 +675,7 @@ ablegen, aber kein Rahmen ziehen. Keine Vorschaubilder und keine Sortierung per 
 Endung, nicht dem Inhalt. In den Papierkorb geht nur, was auf dem Laufwerk des persönlichen Ordners liegt. Beim
 Kopieren großer Dateien fehlt eine Fortschrittsanzeige. Starter (`.desktop`) ohne Ausführrecht starten nicht.
 
-## KI-FILES-011 · Eigenschaften: erster Umfang (D-192)
+## KI-FILES-011 · Eigenschaften: erster Umfang (D-195)
 Auf echter Hardware nicht geprüft. Nur ansehen: Rechte, Besitzer und Standard-App lassen sich dort nicht ändern. Mit dem
 Finger klappt ein Name nur durch Antippen aus. Vom Desktop aus geht für die Karte ein Fenster von Dateien auf.
 

@@ -1,4 +1,4 @@
-//! Wohin Nocta selbst Dateien legt (D-192): Bildschirmfotos und Fehlerberichte. Ohne eigene Wahl in
+//! Wohin Nocta selbst Dateien legt (D-195): Bildschirmfotos und Fehlerberichte. Ohne eigene Wahl in
 //! die üblichen Ordner; gewählt wird in den Einstellungen oder mit `nocta-ctl folders`.
 //! `~/.config/nocta/save-folders`, je Zeile `schluessel=/pfad`.
 

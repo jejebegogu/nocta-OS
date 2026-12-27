@@ -1,4 +1,4 @@
-// „Eigenschaften“ (D-192): alles, was sich über Dateien und Ordner sagen lässt. Ordnergrößen zählt ein
+// „Eigenschaften“ (D-195): alles, was sich über Dateien und Ordner sagen lässt. Ordnergrößen zählt ein
 // eigener Thread, damit große Ordner und langsame Laufwerke das Fenster nicht anhalten.
 #pragma once
 #include <QObject>

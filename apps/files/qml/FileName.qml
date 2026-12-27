@@ -1,5 +1,5 @@
 // Name unter dem Symbol: zwei Zeilen, dann „…“. Mit open klappt er ganz aus und liegt über den
-// Nachbarn; die Kachel zeichnet dafür ihren Hintergrund bis nameBottom (D-192).
+// Nachbarn; die Kachel zeichnet dafür ihren Hintergrund bis nameBottom (D-195).
 import QtQuick
 import Nocta.Design
 

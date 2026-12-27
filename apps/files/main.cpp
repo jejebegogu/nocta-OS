@@ -25,7 +25,7 @@ int main(int argc, char *argv[]) {
     QString start = QDir::homePath();
     // Vom Desktop (D-169): nocta-files --open DATEI öffnet mit der Standard-App, --open-with fragt
     // immer. Gibt es keine Standard-App, geht der Ordner auf und fragt dort.
-    // --properties DATEI…: Eigenschaften (D-192)
+    // --properties DATEI…: Eigenschaften (D-195)
     QString ask;
     QStringList askProperties;
     const QByteArray flag = argc > 2 ? QByteArray(argv[1]) : QByteArray();

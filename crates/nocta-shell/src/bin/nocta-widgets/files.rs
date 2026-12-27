@@ -255,7 +255,7 @@ impl Files {
         }
     }
 
-    /// Die eine ausgewählte Datei, deren Name nicht in zwei Zeilen passt: Karte mit allen Zeilen (D-192).
+    /// Die eine ausgewählte Datei, deren Name nicht in zwei Zeilen passt: Karte mit allen Zeilen (D-195).
     /// Unten am Rand rückt sie nach oben über das Symbol.
     fn full_name(&self) -> Option<(Rect, Vec<String>)> {
         let name = self.sel.first().filter(|_| self.sel.len() == 1 && self.rename.is_none())?;

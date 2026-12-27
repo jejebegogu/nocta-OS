@@ -1,5 +1,5 @@
 #!/bin/bash
-# Speicherorte (D-192): nocta-screenshot und nocta-ctl landen im gewählten Ordner, und im üblichen,
+# Speicherorte (D-195): nocta-screenshot und nocta-ctl landen im gewählten Ordner, und im üblichen,
 # wenn der gewählte fehlt. grim und Zwischenablage sind Attrappen, es geht nur um den Ort.
 #   tests/system/test_save_folders.sh [VERZEICHNIS_MIT_PROGRAMMEN]
 set -euo pipefail

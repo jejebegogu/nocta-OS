@@ -2229,7 +2229,7 @@ erfährt man nur über Server im Internet, deshalb fragt Nocta sie erst auf Knop
 bei stärkerem Netz umschalten (verworfen: jede Umschaltung unterbricht Anrufe und Downloads).
 **Folgen:** Neue Abhängigkeit `qrcodegen` (MIT, ohne weitere Abhängigkeiten).
 
-## D-192 · 2026-12-27 · angenommen · Eigenschaften, ganze Dateinamen, wählbare Speicherorte
+## D-195 · 2026-12-27 · angenommen · Eigenschaften, ganze Dateinamen, wählbare Speicherorte
 **Kontext:** In Dateien endeten lange Namen mit „…“ und ließen sich nirgends ganz lesen, auch das Datum eines
 Fehlerberichts nicht. „Eigenschaften“ fehlte, und Bildschirmfotos und Berichte lagen fest in Bilder und Dokumente.
 **Entscheidung:** Der Name klappt aus, wenn die Datei allein ausgewählt ist oder der Zeiger kurz darauf ruht; auf dem
