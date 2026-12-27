@@ -14,6 +14,7 @@ use nocta_shell::canvas;
 use nocta_shell::desktop::{self, App};
 use nocta_shell::dock::{self, Edge, Entry, Hide, Layout, Look, Running, Settings, Tile, Win, Windows};
 use nocta_shell::dock_edit::{self, Panel};
+use nocta_shell::dock_preview::{self, Cell, Grid};
 use nocta_shell::dock_widgets::{self, Kind};
 use nocta_shell::icons;
 use nocta_shell::live::Live;
@@ -49,11 +50,18 @@ use tiny_skia::Pixmap;
 
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
+const BTN_MIDDLE: u32 = 0x112;
 /// So weit muss der Zeiger gehen, bis aus einem Klick ein Verschieben wird
 const DRAG: f64 = 8.0;
 
 /// So lange muss der Zeiger auf einer Kachel stehen, bis ihr Name erscheint
 const TIP_WAIT: Duration = Duration::from_millis(250);
+/// Bei laufenden Apps: bis die Vorschau ihrer Fenster erscheint
+const PREVIEW_WAIT: Duration = Duration::from_millis(400);
+/// Bei offener Vorschau, bis sie zur Nachbarkachel wechselt (der Weg zu ihr führt oft schräg darüber)
+const PREVIEW_NEXT: Duration = Duration::from_millis(120);
+/// So lange bleibt die Vorschau stehen, nachdem der Zeiger Kachel oder Vorschau verlassen hat
+const PREVIEW_LINGER: Duration = Duration::from_millis(300);
 
 /// Name der Kachel unter dem Zeiger (Layer-Fläche `nocta-dock-tip`, lässt Klicks durch)
 struct Tip {
@@ -64,6 +72,32 @@ struct Tip {
     pos: (i32, i32),
     requested: (u32, u32),
     configured: Option<(u32, u32)>,
+}
+
+/// Vorschau der Fenster einer laufenden App (Layer-Fläche `nocta-dock-preview`)
+struct Preview {
+    layer: LayerSurface,
+    screen: String,
+    /// Kachel, zu der sie gehört
+    key: String,
+    cells: Vec<Cell>,
+    grid: Grid,
+    icon: Option<Pixmap>,
+    scale: i32,
+    pos: (i32, i32),
+    requested: (u32, u32),
+    configured: Option<(u32, u32)>,
+    frame_pending: bool,
+    hover: Option<dock_preview::Hit>,
+    pressed: Option<dock_preview::Hit>,
+    /// Hover-Anteil je Fenster
+    glow: HashMap<u64, Anim>,
+    /// Zeiger auf der Vorschau
+    inside: bool,
+    /// Seit wann er weder auf ihr noch auf der Kachel steht
+    left: Option<Instant>,
+    /// Zuletzt gemeldete Felder
+    sent: Option<serde_json::Value>,
 }
 
 /// Offenes Kontextmenü (eigene Layer-Fläche `nocta-dock-menu`; der Compositor schließt sie bei
@@ -192,6 +226,9 @@ struct Dock {
     menu: Option<Menu>,
     edit: Option<Edit>,
     tip: Option<Tip>,
+    preview: Option<Preview>,
+    /// Angeklickte Kachel: Name und Vorschau erst wieder, wenn der Zeiger sie verlassen hat
+    quiet: Option<String>,
     /// Kachel unter dem Zeiger (Bildschirm, Schlüssel) und seit wann
     pointed: Option<(String, String, Instant)>,
     drag: Option<Drag>,
@@ -304,6 +341,7 @@ impl Dock {
                 .into_iter()
                 .flatten()
                 .map(|w| Win {
+                    id: w["id"].as_u64().unwrap_or(0),
                     app_id: w["app_id"].as_str().unwrap_or("").to_string(),
                     focused: w["focused"].as_bool().unwrap_or(false),
                     minimized: w["minimized"].as_bool().unwrap_or(false),
@@ -551,7 +589,8 @@ impl Dock {
         let covered = self.wins.iter().any(|w| !w.minimized && overlap(w.rect, area));
         // Menü, Bearbeiten und Verschieben halten es offen
         let busy = self.editing(v) || self.dragging(v).is_some();
-        let menu = busy || self.menu.as_ref().is_some_and(|m| m.screen == v.name);
+        let menu =
+            busy || self.menu.as_ref().is_some_and(|m| m.screen == v.name) || self.preview.as_ref().is_some_and(|p| p.screen == v.name);
         let v = &mut self.views[i];
         v.covered = covered;
         let held = menu || v.reveal.held();
@@ -810,39 +849,70 @@ impl Dock {
         }
     }
 
-    // ---- Name unter dem Zeiger ---------------------------------------------------------------
+    // ---- Name und Vorschau unter dem Zeiger --------------------------------------------------
 
-    /// Namensschild zeigen, versetzen oder wegnehmen, je nachdem, wo der Zeiger steht
-    fn update_tip(&mut self) {
-        let busy = self.menu.is_some() || self.drag.is_some();
-        let at = self.views.iter().find_map(|v| {
-            let j = v.hover.filter(|_| !busy && !v.reveal.hidden())?;
-            Some((v, j, v.entries.get(j).filter(|e| !e.label.is_empty())?))
+    /// In `wait` noch einmal nach dem Zeiger sehen
+    fn look_again(&self, wait: Duration) {
+        let timer = Timer::from_duration(wait + Duration::from_millis(5));
+        let _ = self.handle.insert_source(timer, |_, _, d: &mut Dock| {
+            d.update_tip();
+            TimeoutAction::Drop
         });
-        let Some((v, j, e)) = at else {
-            (self.tip, self.pointed) = (None, None);
-            return;
+    }
+
+    /// Namensschild bzw. Fenstervorschau zeigen, versetzen oder wegnehmen, je nachdem, wo der
+    /// Zeiger steht: laufende Apps zeigen ihre Fenster, alles andere seinen Namen
+    fn update_tip(&mut self) {
+        let editing = self.edit.is_some();
+        let busy = self.menu.is_some() || self.drag.is_some();
+        let at = self.views.iter().enumerate().find_map(|(i, v)| {
+            let j = v.hover.filter(|_| !busy && !v.reveal.hidden())?;
+            Some((i, j, v.entries.get(j).filter(|e| !e.label.is_empty())?))
+        });
+        let Some((i, j, e)) = at else {
+            (self.tip, self.pointed, self.quiet) = (None, None, None);
+            return self.keep_preview(busy);
         };
-        let (screen, label, scale) = (v.name.clone(), e.label.clone(), v.scale);
-        // Zum Nachbarn wandert ein sichtbares Schild sofort mit, das erste wartet kurz
-        if self.tip.as_ref().is_none_or(|t| t.screen != screen) {
-            match &self.pointed {
-                Some((s, k, since)) if *s == screen && *k == e.key => {
-                    if since.elapsed() < TIP_WAIT {
-                        return;
-                    }
-                }
-                _ => {
-                    self.pointed = Some((screen, e.key.clone(), Instant::now()));
-                    let timer = Timer::from_duration(TIP_WAIT + Duration::from_millis(5));
-                    let _ = self.handle.insert_source(timer, |_, _, d: &mut Dock| {
-                        d.update_tip();
-                        TimeoutAction::Drop
-                    });
-                    return;
-                }
-            }
+        if self.quiet.as_ref().is_some_and(|k| *k != e.key) {
+            self.quiet = None;
         }
+        if self.quiet.is_some() {
+            self.tip = None;
+            return self.close_preview();
+        }
+        let v = &self.views[i];
+        let (screen, label, scale) = (v.name.clone(), e.label.clone(), v.scale);
+        let (key, windows) = (e.key.clone(), e.tile == Tile::App && !e.ids.is_empty() && !editing);
+        let known = self.pointed.as_ref().filter(|(s, k, _)| *s == screen && *k == key).map(|p| p.2);
+        let since = known.unwrap_or_else(Instant::now);
+        self.pointed = Some((screen.clone(), key.clone(), since));
+        // Das erste wartet kurz, zum Nachbarn wandert ein sichtbares Schild sofort mit
+        let wait = if let Some(p) = self.preview.as_ref().filter(|p| p.screen == screen) {
+            if p.key == key {
+                Duration::ZERO
+            } else {
+                PREVIEW_NEXT
+            }
+        } else if self.tip.as_ref().is_some_and(|t| t.screen == screen) {
+            Duration::ZERO
+        } else if windows {
+            PREVIEW_WAIT
+        } else {
+            TIP_WAIT
+        };
+        if let Some(rest) = wait.checked_sub(since.elapsed()).filter(|r| !r.is_zero()) {
+            // Ein Wecker je Kachel genügt, der Zeiger meldet sich bei jeder Bewegung
+            if known.is_none() {
+                self.look_again(rest);
+            }
+            return;
+        }
+        if windows {
+            self.tip = None;
+            return self.show_preview(i, j);
+        }
+        self.close_preview();
+        let Some(v) = self.views.get(i) else { return };
         let (w, h) = dock::tip_size(&label);
         let (sx, sy, sw, sh) = self.screen(&v.output);
         let (dx, dy, dw, _) = self.rect(v);
@@ -879,6 +949,215 @@ impl Dock {
         if same {
             self.draw_tip(); // gleiche Größe: Es kommt kein Configure
         }
+    }
+
+    /// Vorschau der Fenster von Kachel `j` öffnen, versetzen oder auffrischen
+    fn show_preview(&mut self, i: usize, j: usize) {
+        let v = &self.views[i];
+        let Some(e) = v.entries.get(j) else { return };
+        let mut cells: Vec<Cell> = self
+            .wins
+            .iter()
+            .filter(|w| e.ids.contains(&w.id))
+            .map(|w| Cell {
+                id: w.id,
+                title: if w.title.trim().is_empty() { e.label.clone() } else { w.title.clone() },
+                minimized: w.minimized,
+            })
+            .collect();
+        // In der Reihenfolge des Öffnens: Beim Anklicken soll nichts den Platz tauschen
+        cells.sort_by_key(|c| c.id);
+        if cells.is_empty() {
+            return self.close_preview();
+        }
+        let (sx, sy, sw, sh) = self.screen(&v.output);
+        let (dx, dy, dw, _) = self.rect(v);
+        let (dx, dy, tile) = (dx - sx, dy - sy, v.layout.tiles[j]);
+        let gap = nocta_design::tokens().spacing("sm") as i32;
+        let top = if self.bar_reserves { bar::margin() + bar::height() } else { 0 } + gap;
+        let room = match v.look.edge {
+            Edge::Bottom => (sw - 2 * gap, dy - gap - top),
+            Edge::Left => (sw - dx - dw - 2 * gap, sh - gap - top),
+            Edge::Right => (dx - 2 * gap, sh - gap - top),
+        };
+        let grid = Grid::new(cells.len(), room, v.upright());
+        let (w, h) = grid.size;
+        let (cx, cy) = (dx + tile.cx() as i32, dy + tile.cy() as i32);
+        let (x, y) = match v.look.edge {
+            Edge::Bottom => (cx - w / 2, dy - gap - h),
+            Edge::Left => (dx + dw + gap, cy - h / 2),
+            Edge::Right => (dx - gap - w, cy - h / 2),
+        };
+        let pos = (x.clamp(gap, (sw - w - gap).max(gap)), y.clamp(gap, (sh - h - gap).max(gap)));
+        let (screen, key, scale) = (v.name.clone(), e.key.clone(), v.scale);
+        if self.preview.as_ref().is_some_and(|p| p.screen != screen) {
+            self.close_preview();
+        }
+        let v = &self.views[i];
+        let Some(e) = v.entries.get(j) else { return };
+        let icon = || Some(icons::for_app(&e.icon, &e.label, (dock_preview::ICON * scale) as u32));
+        if self.preview.is_none() {
+            let surface = self.compositor.create_surface(&self.qh);
+            let ns = Some("nocta-dock-preview");
+            let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Overlay, ns, Some(&v.output));
+            layer.set_anchor(Anchor::TOP | Anchor::LEFT);
+            layer.set_exclusive_zone(-1);
+            layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+            self.preview = Some(Preview {
+                layer,
+                screen,
+                key: key.clone(),
+                cells: Vec::new(),
+                grid,
+                icon: icon(),
+                scale,
+                pos: (0, 0),
+                requested: (0, 0),
+                configured: None,
+                frame_pending: false,
+                hover: None,
+                pressed: None,
+                glow: HashMap::new(),
+                inside: false,
+                left: None,
+                sent: None,
+            });
+        }
+        let Some(p) = &mut self.preview else { return };
+        if !p.inside {
+            p.left = None;
+        }
+        if p.key != key || p.scale != scale {
+            p.icon = icon();
+        }
+        let want = (w as u32, h as u32);
+        if p.key == key && p.cells == cells && p.pos == pos && p.requested == want && p.scale == scale {
+            return;
+        }
+        // Andere Fenster unter dem Zeiger als eben: Hervorhebung und Druck gelten nicht mehr
+        if p.cells.iter().map(|c| c.id).ne(cells.iter().map(|c| c.id)) {
+            (p.hover, p.pressed) = (None, None);
+            p.glow.retain(|id, _| cells.iter().any(|c| c.id == *id));
+        }
+        let same = p.requested == want;
+        (p.key, p.cells, p.grid, p.pos, p.scale, p.requested) = (key, cells, grid, pos, scale, want);
+        p.layer.set_margin(pos.1, 0, 0, pos.0);
+        p.layer.set_size(want.0, want.1);
+        p.layer.commit();
+        if same {
+            self.draw_preview(); // gleiche Größe: Es kommt kein Configure
+        }
+    }
+
+    /// Kein Zeiger auf einer Kachel: Die Vorschau bleibt, solange er auf ihr steht oder gerade
+    /// zu ihr unterwegs ist
+    fn keep_preview(&mut self, busy: bool) {
+        let Some(p) = &mut self.preview else { return };
+        if busy {
+            return self.close_preview();
+        }
+        if !p.inside {
+            match p.left {
+                None => {
+                    p.left = Some(Instant::now());
+                    return self.look_again(PREVIEW_LINGER);
+                }
+                Some(t) if t.elapsed() < PREVIEW_LINGER => return,
+                Some(_) => return self.close_preview(),
+            }
+        }
+        p.left = None;
+        // Titel, neue und geschlossene Fenster nachführen
+        let at = self.views.iter().position(|v| v.name == p.screen);
+        let tile = at.and_then(|i| Some((i, self.views[i].entries.iter().position(|e| e.key == p.key && !e.ids.is_empty())?)));
+        match tile {
+            Some((i, j)) => self.show_preview(i, j),
+            None => self.close_preview(),
+        }
+    }
+
+    fn close_preview(&mut self) {
+        let Some(p) = self.preview.take() else { return };
+        nocta_shell::ipc(&serde_json::json!({"cmd": "dock_preview", "thumbs": []}));
+        // Ein verstecktes Dock darf jetzt wieder einklappen
+        if let Some(i) = self.views.iter().position(|v| v.name == p.screen) {
+            self.settle(i);
+        }
+    }
+
+    fn draw_preview(&mut self) {
+        let Some(p) = self.preview.as_mut().filter(|p| p.configured == Some(p.requested)) else { return };
+        let m = &nocta_design::tokens().motion;
+        let on = p.hover.map(|h| h.cell());
+        let glow: Vec<f32> = p
+            .cells
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let a = p.glow.entry(c.id).or_insert_with(|| Anim::still(0.0));
+                a.retarget(if on == Some(i) { 1.0 } else { 0.0 }, m.hover, m.ease_out);
+                a.value()
+            })
+            .collect();
+        let c = dock_preview::render(&p.cells, &p.grid, p.hover, &glow, p.icon.as_ref(), p.scale as f32);
+        let (w, h) = (c.pm.width() as i32, c.pm.height() as i32);
+        let px = c.into_argb();
+        let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
+        canvas[..px.len()].copy_from_slice(&px);
+        let thumbs: Vec<_> =
+            p.cells.iter().take(p.grid.n).enumerate().map(|(i, c)| serde_json::json!({"id": c.id, "rect": p.grid.thumb(i)})).collect();
+        let fields =
+            serde_json::json!({"cmd": "dock_preview", "output": p.screen, "size": [p.grid.size.0, p.grid.size.1], "thumbs": thumbs});
+        if p.sent.as_ref() != Some(&fields) && nocta_shell::ipc(&fields).is_some() {
+            p.sent = Some(fields);
+        }
+        let s = p.layer.wl_surface();
+        s.set_buffer_scale(p.scale);
+        s.damage_buffer(0, 0, w, h);
+        if !p.frame_pending && p.glow.values().any(|a| !a.done()) {
+            s.frame(&self.qh, s.clone());
+            p.frame_pending = true;
+        }
+        if buffer.attach_to(s).is_ok() {
+            p.layer.commit();
+        }
+    }
+
+    fn preview_pointer(&mut self, ev: &PointerEvent) {
+        use dock_preview::Hit;
+        let Some(p) = &mut self.preview else { return };
+        let at = p.grid.hit(ev.position.0, ev.position.1);
+        match ev.kind {
+            PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                (p.inside, p.left) = (true, None);
+                if p.hover == at {
+                    return;
+                }
+                p.hover = at;
+            }
+            PointerEventKind::Leave { .. } => {
+                (p.inside, p.hover, p.pressed) = (false, None, None);
+                self.draw_preview();
+                return self.update_tip();
+            }
+            PointerEventKind::Press { button: BTN_LEFT | BTN_MIDDLE, .. } => p.pressed = at,
+            PointerEventKind::Release { button: button @ (BTN_LEFT | BTN_MIDDLE), .. } => {
+                let Some(hit) = p.pressed.take().filter(|h| at == Some(*h)) else { return };
+                let Some(id) = p.cells.get(hit.cell()).map(|c| c.id) else { return };
+                // × oder Mausrad-Klick schließt das Fenster, sonst kommt es nach vorn
+                let close = button == BTN_MIDDLE || matches!(hit, Hit::Close(_));
+                let cmd = if close { "close_window" } else { "activate_window" };
+                if nocta_shell::ipc(&serde_json::json!({"cmd": cmd, "id": id})).is_none() {
+                    eprintln!("nocta-dock: Compositor nicht erreichbar");
+                }
+                if !close {
+                    self.close_preview();
+                }
+                return self.refresh();
+            }
+            _ => return,
+        }
+        self.draw_preview();
     }
 
     fn draw_tip(&mut self) {
@@ -1433,6 +1712,7 @@ impl Dock {
             PointerEventKind::Press { button: BTN_LEFT, .. } => {
                 (v.pressed, v.badge) = (tile, badge);
                 v.grabbed = any.filter(|_| badge.is_none()).map(|j| (j, ev.position));
+                self.quiet = tile.and_then(|j| v.entries.get(j)).filter(|e| e.tile == Tile::App).map(|e| e.key.clone());
                 self.close_menu();
             }
             PointerEventKind::Press { button: BTN_RIGHT, .. } if !editing && self.drag.is_none() => self.open_menu(i, tile, ev.position),
@@ -1483,6 +1763,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         menu: None,
         edit: None,
         tip: None,
+        preview: None,
+        quiet: None,
         pointed: None,
         drag: None,
         pointer: None,
@@ -1545,6 +1827,9 @@ impl LayerShellHandler for Dock {
             self.tip = None;
             return;
         }
+        if self.preview.as_ref().is_some_and(|p| &p.layer == l) {
+            return self.close_preview();
+        }
         // Bildschirm weg: `refresh` öffnet das Dock dort, wo es jetzt hingehört
         self.views.retain(|v| &v.layer != l && &v.strip != l);
     }
@@ -1558,6 +1843,11 @@ impl LayerShellHandler for Dock {
         if let Some(t) = self.tip.as_mut().filter(|t| &t.layer == l) {
             t.configured = Some(if c.new_size.0 == 0 || c.new_size.1 == 0 { t.requested } else { c.new_size });
             self.draw_tip();
+            return;
+        }
+        if let Some(p) = self.preview.as_mut().filter(|p| &p.layer == l) {
+            p.configured = Some(if c.new_size.0 == 0 || c.new_size.1 == 0 { p.requested } else { c.new_size });
+            self.draw_preview();
             return;
         }
         if let Some(e) = self.edit.as_mut().filter(|e| &e.layer == l) {
@@ -1589,6 +1879,8 @@ impl PointerHandler for Dock {
                 self.menu_pointer(ev);
             } else if self.edit.as_ref().is_some_and(|e| e.layer.wl_surface() == &ev.surface) {
                 self.edit_pointer(ev);
+            } else if self.preview.as_ref().is_some_and(|p| p.layer.wl_surface() == &ev.surface) {
+                self.preview_pointer(ev);
             } else if let Some(i) = self.views.iter().position(|v| v.strip.wl_surface() == &ev.surface) {
                 self.strip_pointer(i, ev);
             } else if let Some(i) = self.views.iter().position(|v| v.layer.wl_surface() == &ev.surface) {
@@ -1632,6 +1924,11 @@ impl CompositorHandler for Dock {
         if let Some(m) = self.menu.as_mut().filter(|m| m.layer.wl_surface() == surface) {
             m.frame_pending = false;
             self.draw_menu();
+            return;
+        }
+        if let Some(p) = self.preview.as_mut().filter(|p| p.layer.wl_surface() == surface) {
+            p.frame_pending = false;
+            self.draw_preview();
             return;
         }
         if let Some(e) = self.edit.as_mut().filter(|e| e.layer.wl_surface() == surface) {
