@@ -78,6 +78,8 @@ enum Action {
     Project(i32),
     /// Taste bei offener Karte oder Nachfrage
     ProjectKey(crate::projection::Key),
+    /// Nachfrage zu einem hängenden Programm (hang.rs)
+    HangKey(crate::hang::Key),
     /// Eigenes oder umbelegtes Kürzel (shortcuts.rs)
     Custom(crate::shortcuts::Target),
 }
@@ -436,6 +438,21 @@ impl Nocta {
                     st.projection_dismiss();
                 }
             }
+            // Das Programm mit der Tastatur hängt: Pfeile wählen, Eingabe übernimmt, Esc wartet weiter
+            if pressed && !mods.logo && !mods.ctrl && !mods.alt && st.switcher.is_none() && st.hang_showing() {
+                use crate::hang::Key;
+                let key = match raw {
+                    Some(keysyms::KEY_Escape) => Some(Key::Cancel),
+                    Some(keysyms::KEY_Return | keysyms::KEY_KP_Enter) => Some(Key::Commit),
+                    Some(keysyms::KEY_Left | keysyms::KEY_ISO_Left_Tab) => Some(Key::Step(-1)),
+                    Some(keysyms::KEY_Tab) => Some(Key::Step(if mods.shift { -1 } else { 1 })),
+                    Some(keysyms::KEY_Right) => Some(Key::Step(1)),
+                    _ => None,
+                };
+                if let Some(k) = key {
+                    return FilterResult::Intercept(Action::HangKey(k));
+                }
+            }
             if pressed && handle.modified_sym().raw() == keysyms::KEY_XF86Calculator {
                 return FilterResult::Intercept(Action::Island("calc"));
             }
@@ -533,6 +550,7 @@ impl Nocta {
         self.dnd.icon().is_none()
             && self.cursor_override.is_none()
             && self.pointer_over_client
+            && !self.hang_wants_arrow()
             && matches!(self.cursor_status, smithay::input::pointer::CursorImageStatus::Hidden)
     }
 
@@ -555,6 +573,7 @@ impl Nocta {
         if !frozen {
             self.switch_pointer_motion(pos);
             self.projection_motion(pos);
+            self.hang_motion(pos);
             if self.pip_motion(pos) {
                 return;
             }
@@ -693,6 +712,11 @@ impl Nocta {
         }
         // Super+P-Karte bzw. Nachfrage: Klick wählt oder schließt, das Loslassen geht an niemanden
         if state == ButtonState::Pressed && self.projection_click(pos) {
+            self.switch_swallow_release = Some(button);
+            return;
+        }
+        // Nachfrage zu einem hängenden Programm
+        if state == ButtonState::Pressed && self.hang_click(pos) {
             self.switch_swallow_release = Some(button);
             return;
         }
@@ -859,6 +883,7 @@ impl Nocta {
         match a {
             Action::Project(dir) => return self.projection_press(dir),
             Action::ProjectKey(k) => return self.projection_key(k),
+            Action::HangKey(k) => return self.hang_key(k),
             Action::Switch(dir) => return self.switch_step(dir),
             Action::DragCancel => return self.dnd_cancel(),
             Action::SwitchCancel => return self.switch_cancel(),
@@ -986,7 +1011,8 @@ impl Nocta {
             | Action::Project(_)
             | Action::ProjectKey(_)
             | Action::Terminal
-            | Action::Custom(_) => {}
+            | Action::Custom(_)
+            | Action::HangKey(_) => {}
         }
     }
 }

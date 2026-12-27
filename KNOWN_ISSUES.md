@@ -1114,6 +1114,15 @@ Vorrang“. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werde
   ganz zu füllen (Texturen eine Stufe niedriger). Am Haupt-PC bisher nicht aufgetreten.
 - ntsync fehlt im Kernel 6.12 von Debian 13; Proton nimmt dann fsync.
 
+## KI-GAME-003 · Nachfrage bei hängenden Programmen: Grenzen (2026-12-27)
+- Geprüft mit nachgestellten Programmen (Wayland und X11 im Vollbild) und einem nachgestellten Steam-Prozessbaum, nicht mit
+  einem echten Proton-Spiel. Ob Steam den Neustart 3 Sekunden nach dem Ende annimmt, ist ungeprüft.
+- X11-Programme, die `_NET_WM_PING` nicht anbieten, werden nicht erkannt. Ebenso ein Spiel, das weiter Bilder liefert, aber
+  keine Eingaben mehr annimmt.
+- „Neu starten“ fehlt bei Windows-Programmen, die über Wine außerhalb von Steam laufen, und bei Steam selbst.
+- Friert der Grafiktreiber oder ganz Nocta ein, kann auch die Karte nicht erscheinen.
+- Stürzt ein Spiel ganz ab, sodass sein Fenster verschwindet, kommt keine Meldung.
+
 ## KI-COMP-024 · Fenstergruppen: Grenzen (2026-12-25)
 Headless geprüft (`snapped_windows_switch_and_minimize_as_a_group`), auf echter Hardware noch nicht.
 X11-Fenster rasten nicht ein und gehören deshalb zu keiner Gruppe. Gruppen gelten je Bildschirm und

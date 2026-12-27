@@ -20,6 +20,8 @@ tiny-skia = "0.11"
 miniz_oxide = "0.8"
 resvg = "0.45"
 nocta-text = { path = "../nocta-text" }
+# Welcher Prozess zu einem X11-Fenster gehört (hang.rs); sonst nutzt Nocta x11rb über smithay
+x11rb = { version = "0.13", features = ["res"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [dev-dependencies]
@@ -28,4 +30,3 @@ wayland-protocols = { version = "0.32", features = ["client", "staging", "unstab
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 png = "0.17"
 serde_json = "1"
-x11rb = "0.13"
