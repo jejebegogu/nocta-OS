@@ -71,6 +71,9 @@ Canvas {
             c.arc(9, 9, 2.6, 0, Math.PI * 2); c.stroke(); c.beginPath();
             for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; c.moveTo(9 + Math.cos(a) * 4.8, 9 + Math.sin(a) * 4.8); c.lineTo(9 + Math.cos(a) * 7.2, 9 + Math.sin(a) * 7.2); }
             c.stroke(); c.beginPath(); c.arc(9, 9, 5, 0, Math.PI * 2); c.stroke(); break;
+        case "terminal":
+            c.roundedRect(2, 3, 14, 12, 2, 2); c.stroke(); c.beginPath();
+            c.moveTo(5, 7); c.lineTo(7.5, 9); c.lineTo(5, 11); c.moveTo(9.5, 11.5); c.lineTo(12.5, 11.5); c.stroke(); break;
         case "keyboard":
             c.roundedRect(2, 5, 14, 9, 2, 2); c.stroke(); c.beginPath();
             for (let i = 0; i < 4; i++) { c.moveTo(5 + i * 2.7, 8); c.lineTo(5.2 + i * 2.7, 8); }

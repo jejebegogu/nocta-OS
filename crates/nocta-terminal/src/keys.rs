@@ -182,6 +182,39 @@ pub fn paste_bytes(text: &str, bracketed: bool) -> Vec<u8> {
     }
 }
 
+/// Mögliche Namen einer gedrückten Taste in der Schreibweise der Kürzel (`ctrl+shift+c`). `name` ist
+/// der xkb-Name (`XK_C`). Zeichen, die auf manchen Tastaturen nur mit Umschalt gehen (Plus auf
+/// US-Tastaturen), treffen auch ohne Umschalt im Kürzel.
+pub fn step_names(name: &str, mods: Mods, logo: bool) -> Vec<String> {
+    let name = name.strip_prefix("XK_").unwrap_or(name).to_lowercase();
+    let key = match name.as_str() {
+        "kp_add" => "plus",
+        "kp_subtract" => "minus",
+        "kp_enter" => "return",
+        "iso_left_tab" => "tab",
+        "page_up" => "prior",
+        "page_down" => "next",
+        n => n.strip_prefix("kp_").filter(|d| d.len() == 1).unwrap_or(n),
+    };
+    let step = |shift: bool, key: &str| {
+        let mut s = String::new();
+        for (on, m) in [(logo, "super+"), (mods.ctrl, "ctrl+"), (mods.alt, "alt+"), (shift, "shift+")] {
+            if on {
+                s.push_str(m);
+            }
+        }
+        s + key
+    };
+    let mut out = vec![step(mods.shift, key)];
+    if mods.shift && matches!(key, "plus" | "underscore" | "question" | "asterisk") {
+        out.push(step(false, key));
+    }
+    if key == "equal" {
+        out.push(step(false, "plus")); // Strg+= vergrößert wie bisher
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -225,5 +258,17 @@ mod tests {
         assert_eq!(encode_key(Key::Backspace, NONE, false), b"\x7f");
         assert_eq!(encode_key(Key::Tab, Mods { shift: true, ..NONE }, false), b"\x1b[Z");
         assert_eq!(encode_text("x", Mods { alt: true, ..NONE }), b"\x1bx");
+    }
+
+    #[test]
+    fn shortcut_names_match_the_settings() {
+        let ctrl = Mods { ctrl: true, ..NONE };
+        let both = Mods { ctrl: true, shift: true, ..NONE };
+        assert_eq!(step_names("XK_c", ctrl, false), ["ctrl+c"]);
+        assert_eq!(step_names("XK_C", both, false), ["ctrl+shift+c"]);
+        assert_eq!(step_names("XK_Page_Up", Mods { shift: true, ..NONE }, false), ["shift+prior"]);
+        assert_eq!(step_names("XK_KP_0", ctrl, false), ["ctrl+0"]);
+        assert!(step_names("XK_plus", both, false).contains(&"ctrl+plus".to_string()));
+        assert_eq!(step_names("XK_k", NONE, true), ["super+k"]);
     }
 }

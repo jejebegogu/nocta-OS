@@ -2208,6 +2208,22 @@ auf die Fingerspitze.
 (verworfen: Lizenz unklar).
 **Folgen:** Animierte Zeiger (`.ani`) werden nicht übernommen, dort zeichnet Nocta weiter selbst.
 
+## D-197 · 2026-12-27 · angenommen · Terminal-Einstellungen, Strg+C nach Auswahl, Aliase ab Werk
+Wunsch des Nutzers: Tab-Leiste ab Werk ausgeklappt, darin ein Zahnrad, eigene Tasten im Terminal
+(Strg+C statt Strg+Umschalt+C) und die Alias-Datei samt fertigen Aliasen.
+- Die Seite liegt in der Einstellungen-App, das Zahnrad öffnet sie dort. Ein zweites
+  Einstellungsfenster im Terminal hätte Bedienelemente doppelt gebraucht.
+- Strg+C kopiert nur mit Auswahl und hebt sie dabei auf; ohne Auswahl bekommt das Programm die Taste.
+  So bleibt Abbrechen erhalten. Strg+V fügt immer ein. Die Fassungen mit Umschalt gelten weiter.
+- Selbst belegte Tasten gewinnen gegen Vorgaben anderer Aktionen. Zeichen ohne Strg, Alt oder Super
+  werden abgelehnt, weil man sie zum Tippen braucht.
+- Aliase stehen in einer eigenen Datei (`conf.d/aliases.fish`, `~/.bash_aliases`), die die Shell von
+  selbst liest. Aliase aus `config.fish` und `.bashrc` erscheinen mit und werden dort geändert.
+- Ab Werk: `..` bis zu 17 Punkten (1 bis 16 Ordner hoch, je ein einziges `cd`, damit `cd -`
+  zurückführt), `ll`, `la`. Sie kommen beim ersten Start einmalig in die Datei des Benutzers, nie über
+  etwas Eigenes. Der Merker `aliases=added` sorgt dafür, dass Gelöschtes gelöscht bleibt. Eine
+  systemweite Datei wäre einfacher, ließe sich aber weder ansehen noch löschen.
+
 ## D-192 · 2026-12-27 · angenommen · Nachfrage, wenn ein Programm nicht mehr reagiert
 **Kontext:** Hängt ein Spiel im Vollbild, soll eine Meldung zur Wahl stellen: warten, neu starten oder schließen.
 **Entscheidung:** Der Compositor fragt das Fenster mit dem Fokus alle 3 Sekunden an (`xdg_wm_base.ping`, `_NET_WM_PING`; Wine
