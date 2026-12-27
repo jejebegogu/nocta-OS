@@ -13,7 +13,9 @@ Item {
     anchors.fill: parent
     function show(text, box) { pill.visible = false; spot = box; line.text = text; card.visible = true; line.forceActiveFocus() }
     function close() { if (!card.visible) return; card.visible = false; canvas.forceActiveFocus() }
-    function said(text, box) { spot = box; note.text = text; pill.visible = true; fade.restart() }
+    property string open: "" // angebotene Gleichung, noch nicht hingeschrieben
+    function said(text, box) { open = ""; spot = box; note.text = text; pill.visible = true; fade.restart() }
+    function offer(line, text, box) { said(text, box); open = line }
     function write(replace) { if (!got.ok) return; const t = line.text; close(); canvas.mathWrite(t, replace) }
 
     MouseArea { anchors.fill: parent; visible: card.visible; acceptedButtons: Qt.AllButtons; onPressed: m.close(); onWheel: (w) => w.accepted = true }
@@ -50,7 +52,7 @@ Item {
     Item {
         id: pill
         visible: false
-        width: Math.min(m.width - 24, note.implicitWidth + 58); height: 36
+        width: Math.min(m.width - 24, note.implicitWidth + 58 + (put.visible ? put.width + 8 : 0)); height: 36
         // Rechts neben dem Ergebnis, dort steht noch nichts; am Rand darunter
         readonly property bool beside: m.spot.x + m.spot.width + 26 + width < m.width - 24
         x: beside ? m.spot.x + m.spot.width + 26 : Math.max(12, m.width - width - 24)
@@ -59,13 +61,15 @@ Item {
         SequentialAnimation {
             id: fade
             NumberAnimation { target: pill; property: "opacity"; from: 0; to: 1; duration: Theme.durationNormal }
-            PauseAnimation { duration: 3600 }
+            PauseAnimation { duration: m.open ? 9000 : 3600 }
             NumberAnimation { target: pill; property: "opacity"; to: 0; duration: Theme.durationNormal }
             PropertyAction { target: pill; property: "visible"; value: false }
         }
         Glass { canvas: m.canvas; radius: 18 }
-        Label { id: note; x: 16; width: parent.width - 54; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter }
+        Label { id: note; x: 16; width: parent.width - 54 - (put.visible ? put.width + 8 : 0); elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter }
+        TextButton { id: put; visible: m.open !== ""; label: qsTr("Hinschreiben"); height: 28; anchors { right: parent.right; rightMargin: 39; verticalCenter: parent.verticalCenter }
+            onClicked: { pill.visible = false; m.canvas.mathWrite(m.open, false) } }
         IconButton { icon: "gel"; iconSize: 15; width: 28; height: 28; tip: qsTr("Falsch gelesen, ändern"); anchors { right: parent.right; rightMargin: 5; verticalCenter: parent.verticalCenter }
-            onClicked: { pill.visible = false; m.canvas.mathCorrect() } }
+            onClicked: { pill.visible = false; if (m.open) m.show(m.open, m.spot); else m.canvas.mathCorrect() } }
     }
 }

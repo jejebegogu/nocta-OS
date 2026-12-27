@@ -76,6 +76,8 @@ pub struct Idle {
     pub screen_off: bool,
     /// Aus, weil der Deckel zu ist (lid.rs): Maus und Berührung schalten dann nicht wieder ein
     pub lid_dark: bool,
+    /// Der Treiber hat das Ausschalten abgelehnt: `idle_tick` versucht es weiter
+    pub off_failed: bool,
     /// Sperre wurde in diesem Leerlauf schon ausgelöst
     locked_this_idle: bool,
     pub notifier: IdleNotifierState<Nocta>,
@@ -92,6 +94,7 @@ impl Idle {
             inhibitors: Vec::new(),
             screen_off: false,
             lid_dark: false,
+            off_failed: false,
             locked_this_idle: false,
             notifier: IdleNotifierState::new(dh, lh),
         }
@@ -118,6 +121,10 @@ impl Nocta {
     }
 
     fn idle_tick(&mut self) {
+        self.lid_tick();
+        if self.idle.screen_off && self.idle.off_failed {
+            crate::drm::screens_off(self);
+        }
         self.idle.inhibitors.retain(|s| s.is_alive());
         if self.idle.inhibited() {
             // Video/Spiel läuft: Uhr läuft nicht weiter

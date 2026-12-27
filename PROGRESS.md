@@ -25,7 +25,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Nachweis: Speichern und Schalter headless (`config_lines`, `touchpad_scroll_direction_is_saved`). Das Tippen selbst
   braucht ein echtes Touchpad und ist offen (KI-INPUT-004).
 
-### 2026-12-26 · Ein Regler fürs Scrollen (D-185)
+### 2026-12-26 · Ein Regler fürs Scrollen (D-187)
 - Eingabe & Geräte → „Scrollen“: eine Scrollgeschwindigkeit für Touchpad und Mausrad statt zwei Reglern; der Abschnitt
   Touchpad steht direkt darunter. `nocta-ctl set wheel_speed` entfällt, ein nur dort verstellter Wert wird übernommen.
 - Der Schalter „Touchpad-Gesten“ zeigt jetzt den echten Stand (stand immer auf aus, weil `nocta-ctl state` ihn nicht meldete).
@@ -52,6 +52,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - OneNote öffnet damit in der Testumgebung sein erstes Fenster, ein Meldungsfenster, noch ohne sichtbaren Inhalt. Offen: KI-PE-054, KI-PE-075, KI-PE-077,
   KI-PE-078.
 - Nachweis: Tests `software_graphics`, `text_layout` und `office_start` in 64 und 32 Bit. Auf dem echten PC noch ungesehen.
+
+### 2026-12-26 · Penumbra: Radierer per Stifttaste, Gleichungen mit x im Nenner
+- Untere Stifttaste kurz halten, loslassen, radieren bis zum Abheben. Antippen löst nichts aus.
+- Radierer nimmt nur das unter dem Kreis, den Teilstrich bis zur nächsten Kreuzung oder den ganzen Strich; Größe und Art auch in
+  den Einstellungen.
+- „324/12=24/x“ wird gelöst, auch mit Bruchstrichen. Die Lösung erscheint von selbst und wird auf Antippen hingeschrieben.
+- Am Framework Laptop 12 noch nicht geprüft.
 
 ### 2026-12-26 · Penumbra: Brüche, Wurzeln, Hochzahlen, sin
 - Vom Framework 12: ³√600 über sin(6²), mal 116, blieb ohne Ergebnis. Gestapelte Brüche, Wurzeln mit Exponent, Hochzahlen
@@ -1247,3 +1254,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   Chromium installiert ist; `NOCTA_PE_CHROMIUM` nennt ein anderes.
 - Im echten OneNote geht nach „Sign in“ das Fenster auf und verlangt Microsofts Anmeldeseite. Die Testumgebung sperrt diesen
   Server, die Seite selbst ist deshalb noch nicht gesehen.
+
+### Laptopdeckel bei schnellem Auf und Zu (2026-12-26, D-185)
+- Es zählt der wirkliche Deckelstand laut ACPI, ein spätes Bild schaltet den Bildschirm nicht wieder ein. Nachweis:
+  `the_real_lid_state_wins_over_lost_and_wrong_reports` in `tests/headless.rs`. VBlank-Teil und Gerät ungeprüft.

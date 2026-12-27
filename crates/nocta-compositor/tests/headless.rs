@@ -2876,12 +2876,59 @@ fn closing_the_lid_turns_the_screen_off_until_it_opens() {
     lid(&c, true);
     tap(&c, KEY_P);
     assert!(!screen_is_off(&c), "Taste schaltet nicht ein");
-    // Umgeklappt liegt das Display außen: ein gemeldeter Deckel zählt nicht
-    ipc(&c, serde_json::json!({"cmd": "tablet", "folded": true}));
+    // Berührung: nur umgeklappt holt sie das Bild zurück, sonst ist es der Deckel selbst
+    let touch = |action: &str| ipc(&c, serde_json::json!({"cmd": "touch", "action": action, "x": 50.0, "y": 60.0}));
     lid(&c, true);
-    assert!(!screen_is_off(&c), "Tablet-Modus wird dunkel");
-    ipc(&c, serde_json::json!({"cmd": "tablet", "folded": false}));
-    assert!(screen_is_off(&c));
+    touch("down");
+    touch("up");
+    assert!(screen_is_off(&c), "Berührung schaltet bei geschlossenem Deckel ein");
+    ipc(&c, serde_json::json!({"cmd": "tablet", "folded": true}));
+    assert!(screen_is_off(&c), "hängender Tablet-Schalter hält den Bildschirm an");
+    touch("down");
+    touch("up");
+    assert!(!screen_is_off(&c), "Tablet bleibt dunkel");
+}
+
+fn wait_screen(c: &Compositor, off: bool, what: &str) {
+    let end = Instant::now() + Duration::from_secs(6);
+    while screen_is_off(c) != off {
+        assert!(Instant::now() < end, "{what}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Zu, ein Stück auf, wieder zu: Meldungen gehen verloren oder stimmen nicht, ACPI entscheidet (D-185)
+#[test]
+fn the_real_lid_state_wins_over_lost_and_wrong_reports() {
+    let file = std::env::temp_dir().join(format!("nocta-lid-{}", std::process::id()));
+    let acpi = |s: &str| std::fs::write(&file, format!("state:      {s}\n")).unwrap();
+    acpi("open");
+    let envs = [("NOCTA_HEADLESS_NAMES", "eDP-1"), ("NOCTA_LID_STATE", file.to_str().unwrap())];
+    let c = start_backend_env("lid-acpi", "headless", "800x600", &envs);
+    // Schnell zu, auf, zu mit allen Meldungen
+    for s in [true, false, true] {
+        acpi(if s { "closed" } else { "open" });
+        lid(&c, s);
+        assert_eq!(screen_is_off(&c), s);
+    }
+    // Falsches „auf“ (libinput nach einem Tastendruck) und eine einzelne gedrückte Taste
+    lid(&c, false);
+    tap(&c, KEY_P);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(screen_is_off(&c), "falsche Meldung schaltet ein");
+    // Meldung „auf“ verloren, danach Meldung „zu“ verloren
+    acpi("open");
+    wait_screen(&c, false, "bleibt nach dem Aufklappen dunkel");
+    acpi("closed");
+    wait_screen(&c, true, "bleibt nach dem Zuklappen an");
+    // Hängt auch der Sensor, holen drei Tasten das Bild zurück, und es bleibt da
+    for _ in 0..3 {
+        tap(&c, KEY_P);
+    }
+    assert!(!screen_is_off(&c));
+    std::thread::sleep(Duration::from_millis(1800));
+    assert!(!screen_is_off(&c), "ACPI schaltet gegen den Nutzer wieder aus");
+    let _ = std::fs::remove_file(&file);
 }
 
 #[test]
