@@ -2118,6 +2118,8 @@ Löschen geht nur in den Papierkorb. Starter laufen nur mit Ausführrecht, sonst
 Beim Umbenennen hält die Fläche die Tastatur, das erlaubt der Compositor unter Fenstern nur ihr. Das Menü des freien
 Desktops beginnt mit den Dateien, die Widgets stehen eine Ebene tiefer. Geöffnet wird über `nocta-files --open`, also mit
 derselben Zuordnung wie im Dateimanager (D-166).
+**Nachtrag 2026-12-27:** Den Rahmen gibt es auch ohne Dateien und auf jedem Bildschirm. Dort fängt `nocta-desktop` die Maus;
+eine Fläche `nocta-files` ohne Eingaben zeichnet ihn und besteht nur, solange gezogen wird.
 **Alternativen:** Fenster von `nocta-files` (Qt) als Desktop (verworfen: LayerShellQt gibt es für das Qt der Bauumgebung
 nicht); eine Fläche je Symbol (verworfen: kein Auswahlrahmen darüber).
 **Folgen:** KI-FILES-009.
