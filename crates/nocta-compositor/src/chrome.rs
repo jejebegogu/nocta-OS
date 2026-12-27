@@ -1510,6 +1510,65 @@ pub fn message_card(title: &str, text: &str, scale: i32) -> Frame {
     Frame { pixels: to_argb8888(&pm), size: (pm.width() as i32, pm.height() as i32), offset: (-pad, -pad) }
 }
 
+// ---- Programm reagiert nicht (hang.rs) --------------------------------------------------------
+
+/// Logische Größe der Karte (ohne Schatten)
+pub const HANG_SIZE: (i32, i32) = (520, 172);
+
+/// Knopf `i` von `n` (x, y, w, h)
+pub fn hang_button(i: usize, n: usize) -> (i32, i32, i32, i32) {
+    let (pad, gap, h, n) = (20, 8, 40, n.max(1) as i32);
+    let w = (HANG_SIZE.0 - 2 * pad - (n - 1) * gap) / n;
+    (pad + i as i32 * (w + gap), HANG_SIZE.1 - pad - h, w, h)
+}
+
+pub fn hang_hit(n: usize, x: f64, y: f64) -> Option<usize> {
+    (0..n).find(|&i| {
+        let (bx, by, w, h) = hang_button(i, n);
+        x >= bx as f64 && x < (bx + w) as f64 && y >= by as f64 && y < (by + h) as f64
+    })
+}
+
+/// Überschrift, zwei Zeilen Text, darunter die Knöpfe (Beschriftung, gefährlich?). Der erste ist
+/// der empfohlene, `sel` trägt den Ring der Tastatur.
+pub fn hang_card(title: &str, lines: [&str; 2], buttons: &[(&str, bool)], sel: usize, hover: Option<usize>, scale: i32) -> Frame {
+    let t = tokens();
+    let k = scale.max(1);
+    let kf = k as f32;
+    let (w, h) = HANG_SIZE;
+    let (mut pm, pad) = floating_card(w, h, k);
+    let tf = Transform::from_scale(kf, kf).pre_translate(pad as f32, pad as f32);
+    let (ox, oy) = (pad as f32 * kf, pad as f32 * kf);
+    let (x0, x1) = (ox + 20.0 * kf, ox + (w as f32 - 20.0) * kf);
+    draw_text(&mut pm, title, 16.0 * kf, x0, x1, oy + 32.0 * kf, t.color("text-primary"), false);
+    for (i, l) in lines.iter().enumerate() {
+        draw_text(&mut pm, l, 13.0 * kf, x0, x1, oy + (60.0 + 20.0 * i as f32) * kf, t.color("text-secondary"), false);
+    }
+    for (i, (label, danger)) in buttons.iter().enumerate() {
+        let (bx, by, bw, bh) = hang_button(i, buttons.len());
+        let (bx, by, bw, bh) = (bx as f32, by as f32, bw as f32, bh as f32);
+        let r = t.radius("md") as f32;
+        let over = hover == Some(i);
+        let (fill, ink) = match (i, danger) {
+            (0, _) => (t.color(if over { "accent-hover" } else { "accent" }), t.color("text-on-accent")),
+            (_, true) if over => (t.color("danger"), t.color("text-on-danger")),
+            (_, true) => (t.color("state-hover"), t.color("danger")),
+            _ => (t.color(if over { "border" } else { "state-hover" }), t.color("text-primary")),
+        };
+        if let Some(p) = rounded_rect(bx, by, bw, bh, [r; 4]) {
+            pm.fill_path(&p, &paint(fill), FillRule::Winding, tf, None);
+        }
+        if sel == i {
+            if let Some(p) = rounded_rect(bx - 3.0, by - 3.0, bw + 6.0, bh + 6.0, [r + 3.0; 4]) {
+                pm.stroke_path(&p, &paint(t.color("accent")), &Stroke { width: 1.5, ..Stroke::default() }, tf, None);
+            }
+        }
+        let (tx0, tx1) = (ox + (bx + 8.0) * kf, ox + (bx + bw - 8.0) * kf);
+        draw_text(&mut pm, label, 13.0 * kf, tx0, tx1, oy + (by + bh / 2.0) * kf, ink, true);
+    }
+    Frame { pixels: to_argb8888(&pm), size: (pm.width() as i32, pm.height() as i32), offset: (-pad, -pad) }
+}
+
 // ---- Bild-in-Bild ----------------------------------------------------------------------------
 
 /// Knopfgröße und Abstand vom Rand (logisch), Durchmesser des Wiedergabe-Knopfs.

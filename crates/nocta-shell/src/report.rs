@@ -213,6 +213,56 @@ fn game_line(l: &str) -> bool {
         && !["token", "ticket", "password", "account", "steamid", "userid", "loginid", "http"].iter().any(|k| l.contains(k))
 }
 
+/// Aufruflisten der Threads, die bei einem Hänger der Unreal Engine zählen: Zeichnen, Spiel und alles, was
+/// gerade im Grafiktreiber oder in DLSS steckt. Der Threadname steht im Bericht erst nach der Liste.
+fn stuck_threads(xml: &str) -> String {
+    let tag = |t: &str, name: &str| -> Option<String> {
+        let rest = t.split_once(&format!("<{name}>"))?.1;
+        Some(rest.split_once(&format!("</{name}>"))?.0.trim().to_string())
+    };
+    let mut out = String::new();
+    for t in xml.split("<Thread>").skip(1) {
+        let t = t.split("</Thread>").next().unwrap_or("");
+        let (name, stack) = (tag(t, "ThreadName").unwrap_or_default(), tag(t, "CallStack").unwrap_or_default());
+        let known = ["GameThread", "RenderThread", "RHIThread", "RHISubmission", "RHIInterrupt"].iter().any(|k| name.contains(k));
+        if known || ["nvngx", "d3d12", "sl.", "winevulkan"].iter().any(|k| stack.contains(k)) {
+            out += &format!("Thread {name}\n");
+            for l in stack.lines().take(25) {
+                out += &format!("  {}\n", l.trim().chars().take(200).collect::<String>());
+            }
+        }
+    }
+    out
+}
+
+/// Startoptionen eines Spiels aus den Steam-Einstellungen, damit klar ist, womit es lief
+fn launch_options(root: &Path, app: &str) -> Option<String> {
+    children(&root.join("userdata")).iter().find_map(|u| {
+        let vdf = std::fs::read_to_string(u.join("config/localconfig.vdf")).ok()?;
+        let mut lines = vdf.lines().map(str::trim);
+        let key = format!("\"{app}\"");
+        // Die Nummer steht in mehreren Listen; nur im Block des Spiels folgen die Optionen
+        while lines.by_ref().any(|l| l == key) {
+            let mut depth = 0;
+            for l in lines.by_ref() {
+                match l {
+                    "{" => depth += 1,
+                    "}" => depth -= 1,
+                    _ => {
+                        if let Some(o) = l.strip_prefix("\"LaunchOptions\"").filter(|_| depth == 1) {
+                            return Some(o.trim().trim_matches('"').replace("\\\"", "\""));
+                        }
+                    }
+                }
+                if depth <= 0 {
+                    break;
+                }
+            }
+        }
+        None
+    })
+}
+
 fn children(p: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).collect()
 }
@@ -246,6 +296,9 @@ fn games(home: &Path) -> String {
             data.file_name().unwrap_or_default().to_string_lossy(),
             version.trim()
         );
+        let app = data.file_name().unwrap_or_default().to_string_lossy();
+        let options = steam_libraries(home).iter().find_map(|r| launch_options(r, &app));
+        out += &tf!("Startoptionen: {}\n", "Launch options: {}\n", options.as_deref().unwrap_or("-"));
         for (_, p) in files.iter().rev().take(3) {
             let text = std::fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
             let lines: Vec<&str> = text.lines().filter(|l| game_line(l)).collect();
@@ -254,6 +307,7 @@ fn games(home: &Path) -> String {
                 out += &l.chars().take(300).collect::<String>();
                 out.push('\n');
             }
+            out += &stuck_threads(&text);
         }
     }
     out
@@ -523,9 +577,24 @@ mod tests {
         std::fs::write(steam.join("libraryfolders.vdf"), format!("\"path\"\t\t\"{}\"\n", lib.display())).unwrap();
         std::fs::write(data.join("version"), "10.0-3\n").unwrap();
         std::fs::write(logs.join("Spiel.log"), "Hang detected on RenderThread\nError: steamid 7656\nLogInit: Hallo\n").unwrap();
+        let crash = data.join("pfx/drive_c/users/steamuser/AppData/Local/Spiel/Saved/Crashes/UECC-1");
+        std::fs::create_dir_all(&crash).unwrap();
+        let thread =
+            |name: &str, stack: &str| format!("<Thread>\n<CallStack>{stack}</CallStack>\n<ThreadName>{name}</ThreadName>\n</Thread>\n");
+        let xml = thread("RenderThread 0", "ntdll 0x1 + 2\nSpiel 0x3 + 4")
+            + &thread("Worker 7", "d3d12core 0x5 + 6\nnvngx_dlss 0x7 + 8")
+            + &thread("Worker 8", "Spiel 0x9 + a");
+        std::fs::write(crash.join("CrashContext.runtime-xml"), xml).unwrap();
+        let user = home.join(".local/share/Steam/userdata/7656/config");
+        std::fs::create_dir_all(&user).unwrap();
+        let vdf = "\"Tools\"\n{\n\"1783560\"\n{\n\"x\" \"1\"\n}\n}\n\"apps\"\n{\n\"5\"\n{\n\"LaunchOptions\"\t\t\"falsch\"\n}\n\"1783560\"\n{\n\"cloud\"\n{\n\"a\" \"b\"\n}\n\"LaunchOptions\"\t\t\"A=1 %command%\"\n}\n}\n";
+        std::fs::write(user.join("localconfig.vdf"), vdf).unwrap();
         let g = games(&home);
         std::fs::remove_dir_all(&home).unwrap();
         assert!(g.contains("Steam-App 1783560, Proton 10.0-3") && g.contains("Hang detected on RenderThread"), "{g}");
+        assert!(g.contains("Startoptionen: A=1 %command%"), "{g}");
+        assert!(g.contains("Thread RenderThread 0\n  ntdll 0x1 + 2") && g.contains("Thread Worker 7\n  d3d12core"), "{g}");
+        assert!(!g.contains("Worker 8"), "{g}");
         assert!(!g.contains("7656") && !g.contains("Hallo"), "{g}");
     }
 

@@ -677,8 +677,8 @@ Windows-Programme nehmen noch nichts an (KI-PE-023). X11-Fenster, die Ablegen nu
 Auf echter Hardware nicht geprüft. Mit dem Finger gibt es keinen Rahmen (Wischen blättert).
 
 ## KI-FILES-009 · Dateien auf dem Desktop: erster Umfang (D-169)
-Auf echter Hardware nicht geprüft. Die Symbole liegen nur auf dem Hauptbildschirm; auf den anderen lassen sich Dateien
-ablegen, aber kein Rahmen ziehen. Keine Vorschaubilder und keine Sortierung per Menü. Die Art einer Datei folgt der
+Die Symbole liegen nur auf dem Hauptbildschirm; auf den anderen lassen sich Dateien ablegen. Ein Rahmen, der dort
+beginnt, endet am Rand dieses Bildschirms und wählt nichts aus. Keine Vorschaubilder und keine Sortierung per Menü. Die Art einer Datei folgt der
 Endung, nicht dem Inhalt. In den Papierkorb geht nur, was auf dem Laufwerk des persönlichen Ordners liegt. Beim
 Kopieren großer Dateien fehlt eine Fortschrittsanzeige. Starter (`.desktop`) ohne Ausführrecht starten nicht.
 
@@ -1063,6 +1063,9 @@ Das Vollbild prüft `tests/x11_games.rs` mit nachgestellten Wine-Fenstern, nicht
 The Last Caretaker meldet außerdem „Application Hang Detected“; Ursache offen. Der
 Fehlerbericht vom Haupt-PC (Treiber 620.70.10) enthält keine Xid-Meldung, die Karte ist also nicht
 gemeldet abgestürzt. Auch ohne Frame Generation und ohne Mesh-Shader hängt es. Der Bericht sammelt jetzt auch die Protokolle der Proton-Spiele.
+Bericht vom 27.12.: schwarzer Bildschirm, nach 120 s meldet die Engine „GameThread timed out waiting for
+RenderThread“. Der GPU-Wachhalter maß keinen Aussetzer (längste Antwort 9,1 ms), kein Xid; ein Thread steckte aus
+nvngx_dlss heraus in d3d12core. Verdacht: DLSS, unbewiesen; Test ohne DLSS (`PROTON_DISABLE_NVAPI=1`) steht aus.
 
 ## KI-PERF-001 · Direkte Ausgabe bei NVIDIA aus, Vorrang nur ohne echte Karte geprüft (2026-12-25)
 Bei NVIDIA kopiert Nocta Spielbilder weiter, statt sie direkt auszugeben (D-139): Auf RTX-50-Karten gibt
@@ -1113,6 +1116,15 @@ Vorrang“. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werde
   DKMS-Patch erreicht ihn nicht. Bis NVIDIA ihn behebt, hilft laut Berichten, den Grafikspeicher nicht
   ganz zu füllen (Texturen eine Stufe niedriger). Am Haupt-PC bisher nicht aufgetreten.
 - ntsync fehlt im Kernel 6.12 von Debian 13; Proton nimmt dann fsync.
+
+## KI-GAME-003 · Nachfrage bei hängenden Programmen: Grenzen (2026-12-27)
+- Geprüft mit nachgestellten Programmen (Wayland und X11 im Vollbild) und einem nachgestellten Steam-Prozessbaum, nicht mit
+  einem echten Proton-Spiel. Ob Steam den Neustart 3 Sekunden nach dem Ende annimmt, ist ungeprüft.
+- X11-Programme, die `_NET_WM_PING` nicht anbieten, werden nicht erkannt. Ebenso ein Spiel, das weiter Bilder liefert, aber
+  keine Eingaben mehr annimmt.
+- „Neu starten“ fehlt bei Windows-Programmen, die über Wine außerhalb von Steam laufen, und bei Steam selbst.
+- Friert der Grafiktreiber oder ganz Nocta ein, kann auch die Karte nicht erscheinen.
+- Stürzt ein Spiel ganz ab, sodass sein Fenster verschwindet, kommt keine Meldung.
 
 ## KI-COMP-024 · Fenstergruppen: Grenzen (2026-12-25)
 Headless geprüft (`snapped_windows_switch_and_minimize_as_a_group`), auf echter Hardware noch nicht.

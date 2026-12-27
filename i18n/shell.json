@@ -757,5 +757,16 @@
 "Öffnen": "Open",
 "Öffnen mit …": "Open with …",
 "Überspringen": "Skip",
-"Überwiegend klar": "Mostly clear"
+"Überwiegend klar": "Mostly clear",
+"Gerade wartet keine solche Nachfrage": "There is no such prompt right now",
+"Das hat nicht geklappt": "That didn't work",
+"Das Programm": "The app",
+"Du kannst warten, neu starten oder schließen.": "You can wait, restart it, or close it.",
+"Bei Neustart und Schließen geht nicht gespeicherter Fortschritt verloren.": "Restarting or closing loses any unsaved progress.",
+"Du kannst warten oder das Programm schließen.": "You can wait or close the app.",
+"Beim Schließen geht nicht gespeicherter Fortschritt verloren.": "Closing loses any unsaved progress.",
+"Warten": "Wait",
+"Neu starten": "Restart",
+"Schließen": "Close",
+"Das Programm lässt sich nicht beenden. Es wartet auf ein Gerät oder den Grafiktreiber.": "The app can't be stopped. It is waiting for a device or the graphics driver."
 }

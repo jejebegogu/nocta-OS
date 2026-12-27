@@ -2118,6 +2118,8 @@ Löschen geht nur in den Papierkorb. Starter laufen nur mit Ausführrecht, sonst
 Beim Umbenennen hält die Fläche die Tastatur, das erlaubt der Compositor unter Fenstern nur ihr. Das Menü des freien
 Desktops beginnt mit den Dateien, die Widgets stehen eine Ebene tiefer. Geöffnet wird über `nocta-files --open`, also mit
 derselben Zuordnung wie im Dateimanager (D-166).
+**Nachtrag 2026-12-27:** Den Rahmen gibt es auch ohne Dateien und auf jedem Bildschirm. Dort fängt `nocta-desktop` die Maus;
+eine Fläche `nocta-files` ohne Eingaben zeichnet ihn und besteht nur, solange gezogen wird.
 **Alternativen:** Fenster von `nocta-files` (Qt) als Desktop (verworfen: LayerShellQt gibt es für das Qt der Bauumgebung
 nicht); eine Fläche je Symbol (verworfen: kein Auswahlrahmen darüber).
 **Folgen:** KI-FILES-009.
@@ -2206,6 +2208,19 @@ auf die Fingerspitze.
 (verworfen: Lizenz unklar).
 **Folgen:** Animierte Zeiger (`.ani`) werden nicht übernommen, dort zeichnet Nocta weiter selbst.
 
+## D-192 · 2026-12-27 · angenommen · Nachfrage, wenn ein Programm nicht mehr reagiert
+**Kontext:** Hängt ein Spiel im Vollbild, soll eine Meldung zur Wahl stellen: warten, neu starten oder schließen.
+**Entscheidung:** Der Compositor fragt das Fenster mit dem Fokus alle 3 Sekunden an (`xdg_wm_base.ping`, `_NET_WM_PING`; Wine
+und Proton antworten darauf, solange das Spiel seine Nachrichten abholt). Weil Spiele beim Laden oft lange nicht antworten,
+zählen auch neue Bilder, Rechenzeit und gelesene Daten: Steht alles still, kommt die Frage nach 12 Sekunden, rechnet oder lädt
+das Programm, erst nach 60. Kommen noch Bilder, kommt sie nicht. Nach „Warten“ ist zwei Minuten Ruhe. Die Karte zeichnet der
+Compositor, damit sie über dem Vollbild liegt; meldet sich das Programm, geht sie weg. Bei Steam-Spielen endet der ganze Zweig
+unter Steams `reaper`, neu gestartet wird über `steam://rungameid/`. Sonst endet nur der Prozess des Fensters und startet mit
+denselben Argumenten. Den Prozess nennt bei X11 der X-Server (X-Resource), weil `_NET_WM_PID` in Containern falsch ist.
+**Alternativen:** Nur die fehlende Antwort werten (verworfen: Fehlalarm bei jedem Ladebildschirm); ein eigenes Programm für
+die Meldung (verworfen: läge unter dem Vollbild und bräuchte Tastatur und Zeiger, die das Spiel festhält).
+**Folgen:** KI-GAME-003.
+
 ## D-182 · 2026-12-26 · angenommen · Anzeigen lösen keine WLAN-Suche aus
 **Kontext:** Am Framework 12 kam das WLAN oft lange nicht zustande, die Einstellungen meldeten zeitweise „nmcli nicht gefunden“
 und „nocta-ctl nicht erreichbar“. `nmcli dev wifi` sucht ohne weitere Angabe neu, sobald die letzte Suche 30 Sekunden her ist,
@@ -2290,6 +2305,17 @@ als die geprüfte); immer die neueste Version laden (verworfen: die hat niemand 
 (verworfen: weiterer Dienst, und ein Fehler dort träfe alle sofort).
 **Folgen:** Neue Versionen kommen erst nach erneuter Prüfung mit einem Nocta-Update. Bringt ein Programm eine eigene
 Aktualisierung mit, ist die nicht geprüft.
+
+## D-196 · 2026-12-27 · angenommen · Umgehungen für Spiele setzt Nocta selbst, nicht der Nutzer in Steam
+**Kontext:** VKD3D-Proton 3.2 (DirectX 12) nutzt Descriptor Heaps von Haus aus. Auf RTX-50-Karten lassen sie
+die Karte hängen, ein Fehler im NVIDIA-Treiber; DXVK 3.2.1 schaltet sie dort deshalb ab
+(https://www.phoronix.com/news/DXVK-3.2.1). Der Auftraggeber will nicht bei jedem Spiel Startoptionen eintragen.
+**Entscheidung:** `game-env` erkennt RTX 50 an der PCI-Kennung, nocta-session setzt dann
+`VKD3D_CONFIG=no_descriptor_heap` für alle Programme der Sitzung. Eigene Werte (Umgebung, Startoptionen) gehen vor.
+**Alternativen:** DLSS für alle Spiele abschalten (verworfen: kostet überall Leistung; höchstens für einzelne
+Spiele, die nachweislich daran hängen). Mesh-Shader und raw_access_chains für alle abschalten (verworfen: bisher
+kein Nachweis, dass es hier hilft).
+**Folgen:** Wieder entfernen, sobald NVIDIA den Fehler behebt. Ob The Last Caretaker damit läuft, ist offen (KI-GAME-001).
 
 ## D-195 · 2026-12-27 · angenommen · Tonpuffer mindestens 21 ms
 **Kontext:** Am Haupt-PC knackten Spiel und Video zugleich, trotz Echtzeit-Vorrang (D-167). PipeWire richtet den Puffer für
