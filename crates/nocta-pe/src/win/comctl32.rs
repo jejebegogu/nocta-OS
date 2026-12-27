@@ -24,8 +24,8 @@ extern "win64" fn InitCommonControls() {}
 /// als vorhanden, weil Programme sie für die übrigen Klassen verlangen. Ein Fenster der beiden
 /// fehlenden Klassen lässt sich nicht erzeugen (KI-PE-057).
 unsafe extern "win64" fn InitCommonControlsEx(icc: *const u32) -> Bool {
-    // Listen, Bäume, Leisten, Register, Drehfeld, Fortschritt, Rebar, Standardklassen
-    const KNOWN: u32 = 0x1 | 0x2 | 0x4 | 0x8 | 0x10 | 0x20 | 0x400 | 0x4000;
+    // Listen, Bäume, Leisten, Register, Drehfeld, Fortschritt, Rebar, ComboBoxEx, Standardklassen, Verweise
+    const KNOWN: u32 = 0x1 | 0x2 | 0x4 | 0x8 | 0x10 | 0x20 | 0x200 | 0x400 | 0x4000 | 0x8000;
     const WIN95: u32 = 0xFF;
     if icc.is_null() || icc.read_unaligned() != 8 {
         return FALSE;

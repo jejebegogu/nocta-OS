@@ -2747,6 +2747,10 @@ pub(crate) mod api {
     pub fn text_color(hdc: usize, c: u32) {
         SetTextColor(hdc, colorref(c));
     }
+    /// Gewählte Textfarbe (0xRRGGBB)
+    pub fn current_text_color(hdc: usize) -> u32 {
+        colorref(GetTextColor(hdc)) // vertauscht Rot und Blau, also auch zurück
+    }
     pub fn transparent(hdc: usize) {
         SetBkMode(hdc, 1);
     }

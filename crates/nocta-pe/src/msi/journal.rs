@@ -208,7 +208,7 @@ impl Registry<'_, '_> {
 
 /// Version aus der Versionsressource einer Datei (VS_FIXEDFILEINFO.dwFileVersion)
 pub fn file_version(win: &str) -> Option<[u16; 4]> {
-    let bytes = std::fs::read(paths::to_unix(win).ok()?).ok()?;
+    let bytes = std::fs::read(paths::to_unix_real(win).ok()?).ok()?;
     let res = crate::win::version::version_resource(&bytes).ok()?;
     let at = res.windows(4).position(|w| w == 0xFEEF_04BDu32.to_le_bytes())?;
     let d = |o: usize| res.get(at + o..at + o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));

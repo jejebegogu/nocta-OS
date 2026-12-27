@@ -9,6 +9,7 @@
 //! belegt, der beim ersten Aufruf mit klarer Meldung abbricht.
 
 mod absent;
+mod accprop;
 mod aclapi;
 pub mod advapi32;
 pub mod aio;
@@ -81,6 +82,7 @@ mod keymap;
 mod knownfolders;
 mod memstream;
 mod mf;
+mod mlang;
 mod mmdevapi;
 mod modhead;
 mod moniker;
@@ -519,6 +521,7 @@ pub fn builtin_exports(dll: &str) -> Option<ExportTable> {
         "hid" => Some(devices::hid_exports()),
         "winusb" => Some(devices::winusb_exports()),
         "shcore" => Some(desktop::shcore_exports()),
+        "mlang" => Some(mlang::exports()),
         "normaliz" => Some(normaliz::exports()),
         "mpr" => Some(mpr::exports()),
         "msxml6" => Some(msxml::exports()),

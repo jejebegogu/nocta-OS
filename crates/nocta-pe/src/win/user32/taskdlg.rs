@@ -106,14 +106,14 @@ enum Role {
     Progress,
 }
 /// Ein Stück Text in einer Zeile
-struct Piece {
-    x: i32,
-    y: i32,
-    text: String,
+pub(super) struct Piece {
+    pub(super) x: i32,
+    pub(super) y: i32,
+    pub(super) text: String,
     font: usize,
-    color: u32,
+    pub(super) color: u32,
     /// Ziel eines Verweises und Breite und Höhe zum Anklicken
-    href: Option<(String, i32, i32)>,
+    pub(super) href: Option<(String, i32, i32)>,
 }
 struct State {
     page: Page,
@@ -321,13 +321,17 @@ fn flow(dc: usize, text: &str, hyper: bool, width: i32, font: usize, color: u32)
     if text.is_empty() {
         return (Vec::new(), 0, 0);
     }
+    let runs = if hyper { links(&text) } else { vec![(text, None)] };
+    flow_runs(dc, &runs, width, font, color)
+}
+/// Wie [`flow`], aber mit schon zerlegtem Text (ohne `\r` und Tabulatoren)
+pub(super) fn flow_runs(dc: usize, runs: &[(String, Option<String>)], width: i32, font: usize, color: u32) -> (Vec<Piece>, i32, i32) {
     g::select(dc, font);
     let line = g::text_size(dc, "Ag").1;
     let wide = |s: &str| g::text_size(dc, s).0;
-    let runs = if hyper { links(&text) } else { vec![(text, None)] };
     let mut out: Vec<Piece> = Vec::new();
     let (mut x, mut y, mut most) = (0, 0, 0);
-    for (run, href) in &runs {
+    for (run, href) in runs {
         // Offenes Stück dieser Zeile: Anfang und Text
         let mut open: Option<(i32, String)> = None;
         let mut close = |open: &mut Option<(i32, String)>, y: i32| {

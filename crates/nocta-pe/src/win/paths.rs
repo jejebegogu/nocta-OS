@@ -103,6 +103,12 @@ pub fn to_unix(win: &str) -> Result<PathBuf, UnknownDrive> {
     Ok(resolve_case(&to_unix_raw(win)?))
 }
 
+/// Wie [`to_unix`], aber ohne die Dateien des Pakets, aus dem das Programm stammt. So sieht es ein Dienst wie der
+/// Windows Installer: Für ihn gelten die echten Systemordner, auch wenn ihn ein Programm aus einem Paket ruft.
+pub fn to_unix_real(win: &str) -> Result<PathBuf, UnknownDrive> {
+    Ok(resolve_real(&to_unix_raw(win)?))
+}
+
 /// Linux-Pfad → Windows-Pfad: unter dem C-Wurzelverzeichnis als `C:\…`, sonst `Z:\…`.
 pub fn to_windows(p: &Path) -> String {
     let abs = if p.is_absolute() { p.to_path_buf() } else { std::env::current_dir().unwrap_or_default().join(p) };

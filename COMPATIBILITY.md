@@ -1474,6 +1474,15 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   DWebBrowserEvents2; Laden samt Kopfzeilen und Formulardaten, Umleitung auf Adressen, die nur das Programm versteht,
   `window.external`, Maus, Tastatur, Zwischenablage, neue Fenster. **ole32:** OleSetContainedObject, OleLockRunning. **urlmon:**
   CoInternetSetFeatureEnabled, CoInternetIsFeatureEnabled (werden gemerkt, ohne Wirkung).
+- **Office-Installer (2026-12-27, Tests `accessibility_annotations` und `link_control`, 64/32 Bit, Grenzen KI-PE-095 und KI-PE-093):**
+  COM-Klasse CAccPropServices mit IAccPropServices. **comctl32:** Klasse `SysLink` mit LM_HITTEST, LM_GETIDEALHEIGHT,
+  LM_GETIDEALSIZE, LM_SETITEM, LM_GETITEM, NM_CLICK, NM_RETURN, LWS_RIGHT und LWS_IGNORERETURN; ICC_LINK_CLASS.
+  **user32:** Knöpfe und STATIC-Felder, die das Programm selbst malt (BS_OWNERDRAW, SS_OWNERDRAW mit WM_DRAWITEM).
+  WM_CHANGEUISTATE, WM_UPDATEUISTATE, WM_QUERYUISTATE (Fokusrahmen erst nach Tastaturbedienung).
+- **Codepages mit MLang (2026-12-27, Test `code_pages_of_mlang`, 64/32 Bit, Grenzen KI-PE-094):** COM-Klasse CMultiLanguage mit
+  IMultiLanguage, IMultiLanguage2, IMultiLanguage3, IMLangConvertCharset, IEnumCodePage und IEnumRfc1766. **mlang:**
+  ConvertINetString, ConvertINetMultiByteToUnicode, ConvertINetUnicodeToMultiByte, IsConvertINetStringAvailable,
+  LcidToRfc1766A/W, Rfc1766ToLcidA/W. **user32:** System-Bitmap OBM_CHECKBOXES (Test `frames_and_dibits`).
 
 | Installer (von Hand, Wegwerf-Umgebung, 2026-12-24) | Art | Installieren | Entfernen |
 |---|---|---|---|

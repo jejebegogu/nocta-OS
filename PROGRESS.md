@@ -1421,3 +1421,16 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   liest Nocta SVG, malt es in der Auflösung des Ziels, und Programme können es umfärben und umbauen (Test `svg_pictures`, 64/32 Bit).
 - Dazu die WinRT-Klasse Windows.Foundation.Uri, die OneNote beim Aufbau dieses Fensters verlangt (Test `modern_runtime`).
 - Nachweis im echten OneNote: Alle vorher leeren Stellen im Fenster zeigen ihr Symbol.
+
+### OneNote einrichten: kein Hänger mehr kurz vor Schluss (2026-12-27)
+- Auf dem PC des Nutzers stand der Balken zehn Minuten bei etwa 90 %. Der Installer rief das Teilpaket `C2RInt.16.msi` aus einem
+  Programm im Office-Paket auf. Nocta hielt Ordner für vorhanden, die es nur im Paket gab, legte sie nicht an und brach mit 1603 ab.
+  Jetzt arbeitet der Windows Installer immer mit den echten Ordnern (Nachtrag zu D-181, Test `installing_from_a_packaged_program`).
+- Nachweis mit Microsofts Installer in der Testumgebung: derselbe Fehler nachgestellt, danach ist dieser Schritt nach 6 Sekunden fertig.
+- Seine Fehlerseite beendete ihn bisher, weil Angaben für Bedienungshilfen und Text mit Verweisen fehlten. Beides ist da
+  (Tests `accessibility_annotations` und `link_control`, KI-PE-095, KI-PE-093).
+- Offen: Auf dem PC des Nutzers beendet sich OneNote direkt nach dem Start. In der Testumgebung startet dieselbe Version. Kurz vor
+  dem Absturz suchte es dort zwei Dinge, die Nocta fehlten: die Codepage-Dienste (CMultiLanguage) und das System-Bitmap
+  OBM_CHECKBOXES. Beides ist jetzt da (Tests `code_pages_of_mlang`, `frames_and_dibits`, KI-PE-094); ob das reicht, zeigt der PC.
+- Fokusrahmen erscheinen in Programmen, die danach fragen, erst nach Tastaturbedienung (WM_CHANGEUISTATE, Test `link_control`).
+- Offen: Das Wellenbild im Fenster des Office-Installers verdeckt einen Teil des Fortschrittsbalkens. Ursache ungeklärt.

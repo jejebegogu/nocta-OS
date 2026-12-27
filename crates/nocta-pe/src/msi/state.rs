@@ -140,12 +140,12 @@ impl Product {
     pub fn load(code: &str) -> Option<Product> {
         // Der Code wird Teil eines Pfads: nur echte GUIDs
         let code = normal_code(code)?;
-        let p = paths::to_unix(&format!("{}\\nocta.json", Self::dir(&code))).ok()?;
+        let p = paths::to_unix_real(&format!("{}\\nocta.json", Self::dir(&code))).ok()?;
         Self::from_json(&serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()?)
     }
 
     pub fn all() -> Vec<Product> {
-        let Some(rd) = paths::to_unix(INSTALLER_DIR).ok().and_then(|d| std::fs::read_dir(d).ok()) else { return vec![] };
+        let Some(rd) = paths::to_unix_real(INSTALLER_DIR).ok().and_then(|d| std::fs::read_dir(d).ok()) else { return vec![] };
         let mut codes: Vec<String> = rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         codes.sort();
         codes.iter().filter_map(|c| Self::load(c)).collect()
@@ -174,9 +174,10 @@ pub fn reg_id(r: &RegItem) -> String {
     format!("{}:{}\u{0}{}", r.machine, r.key, r.name).to_lowercase()
 }
 
-/// Pfad im Linux-Dateisystem; `None` bei unbekanntem Laufwerk
+/// Pfad im Linux-Dateisystem, immer der echte und nie der im Paket des rufenden Programms (D-181);
+/// `None` bei unbekanntem Laufwerk
 pub fn unix(win: &str) -> Option<PathBuf> {
-    paths::to_unix(win).ok()
+    paths::to_unix_real(win).ok()
 }
 
 /// Produktcode in einheitlicher Schreibweise, wenn es eine GUID in Klammern ist

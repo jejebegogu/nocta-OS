@@ -217,6 +217,12 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016).
+- **KI-PE-094** · mlang (seit 2026-12-27): nur UTF-8, UTF-16, US-ASCII, Windows-1252 und ISO 8859-1. Das Raten der Codepage
+  kennt nur diese und liest keine Angabe im HTML. Schriftsysteme (EnumScripts) und IMLangFontLink fehlen.
+- **KI-PE-093** · Text mit Verweisen (SysLink, seit 2026-12-27): `LWS_USEVISUALSTYLE`, `LWS_USECUSTOMTEXT` und `LIS_HOTTRACK` ändern
+  das Aussehen nicht.
+- **KI-PE-095** · Angaben für Bedienungshilfen (IAccPropServices, seit 2026-12-27): werden geprüft, aber nicht aufbewahrt. Nocta hat
+  keine Bedienungshilfe, die in Windows-Fenster hineinsieht.
 - **KI-PE-092** · Auswahlliste mit Symbolen (ComboBoxEx32, seit 2026-12-27): Im Eingabefeld selbst steht kein Symbol, Überlagerungsbilder
   und erweiterte Stile (CBES_EX_*) fehlen, ebenso CBEN_GETDISPINFO und CBEN_DRAGBEGIN. 32-Bit-Programme bekommen kein
   CBEN_ENDEDIT. ImageList_GetIcon und ImageList_ReplaceIcon können Systemsymbole weiter nicht (KI-PE-015).

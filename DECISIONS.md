@@ -2268,6 +2268,8 @@ biegt eine mitgelieferte DLL dafür Funktionen von ntdll um. Bei Nocta gehen Dat
 für Programme, deren EXE in einem Paket liegt. Dateien des Pakets gehen vor, Ordner zeigen beides, Neues landet im echten Ordner.
 **Alternativen:** Alle Dateifunktionen durch die eigenen Nt-Funktionen leiten, damit die DLL von Office sie umbiegen kann
 (verworfen: großer Umbau, hilft MSIX nicht); Dateien beim Einrichten kopieren (verworfen: Updates träfen die Kopien nicht).
+**Nachtrag 2026-12-27:** Der Windows Installer sieht immer die echten Systemordner, auch wenn ihn ein Programm aus einem Paket
+aufruft (`paths::to_unix_real`). Unter Windows ist er ein eigener Dienst außerhalb des Pakets.
 
 ## D-190 · 2026-12-26 · angenommen · Windows-Zeigerpakete einlesen, Hände einzeln tauschbar
 **Kontext:** Der Nutzer will die Handschuh-Hände vom Mac aus einem Windows-Zeigerpaket, sein Nocta-Pfeil soll bleiben. Die README

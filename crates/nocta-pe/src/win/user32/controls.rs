@@ -43,6 +43,7 @@ const BS_AUTO3STATE: u32 = 6;
 const BS_GROUPBOX: u32 = 7;
 const BS_AUTORADIOBUTTON: u32 = 9;
 /// Teilknöpfe (comctl32 6): Druckknopf mit eigenem Pfeilbereich rechts
+const BS_OWNERDRAW: u32 = 0xB;
 const BS_SPLITBUTTON: u32 = 0xC;
 const BS_DEFSPLITBUTTON: u32 = 0xD;
 /// Breite des Pfeilbereichs eines Teilknopfs
@@ -57,6 +58,7 @@ const BCM_GETSPLITINFO: u32 = 0x1608;
 const SS_TYPEMASK: u32 = 0x1F;
 const SS_CENTER: u32 = 1;
 const SS_RIGHT: u32 = 2;
+const SS_OWNERDRAW: u32 = 0xD;
 const SS_NOTIFY: u32 = 0x100;
 const SS_CENTERIMAGE: u32 = 0x200;
 
@@ -341,7 +343,7 @@ pub extern "win64" fn button_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) -
             // DLGC_BUTTON | DLGC_DEFPUSHBUTTON/UNDEFPUSHBUTTON | DLGC_RADIOBUTTON
             match kind {
                 BS_DEFPUSHBUTTON | BS_DEFSPLITBUTTON => 0x2010,
-                BS_PUSHBUTTON | BS_SPLITBUTTON => 0x2020,
+                BS_PUSHBUTTON | BS_SPLITBUTTON | BS_OWNERDRAW => 0x2020,
                 BS_RADIOBUTTON | BS_AUTORADIOBUTTON => 0x2040,
                 _ => 0x2000,
             }
@@ -483,6 +485,34 @@ fn radio_group(hwnd: usize, parent: usize) -> Vec<usize> {
     })
 }
 
+/// Das Elternfenster zeichnen lassen: WM_DRAWITEM mit DRAWITEMSTRUCT (BS_OWNERDRAW, SS_OWNERDRAW)
+fn draw_by_owner(hwnd: usize, dc: usize, i: &Info, kind: u32, pressed: bool) {
+    const WM_DRAWITEM: u32 = 0x002B;
+    const ODA_DRAWENTIRE: i32 = 1;
+    if i.parent == 0 {
+        return;
+    }
+    // ODS_SELECTED, ODS_DISABLED, ODS_FOCUS
+    let hidden = ui(|u| u.wnds.get(&hwnd).map_or(0, |w| w.ui_state)) as i32;
+    // dazu ODS_NOFOCUSRECT, ODS_NOACCEL
+    let state = pressed as i32 | (disabled(i) as i32) << 2 | (i.focused as i32) << 4 | (hidden & 1) << 9 | (hidden & 2) << 7;
+    // CtlType, CtlID, itemID, itemAction, itemState, hwndItem@24, hDC@32, rcItem@40, itemData@56
+    let d = super::nm::Buf::new(64);
+    for (at, v) in [(0, kind as i32), (4, i.id as i32), (12, ODA_DRAWENTIRE), (16, state), (48, i.cw), (52, i.ch)] {
+        d.put_i32(at, v);
+    }
+    d.put_u64(24, hwnd as u64);
+    d.put_u64(32, dc as u64);
+    send(i.parent, WM_DRAWITEM, i.id, d.addr() as isize);
+}
+
+/// Fokusrahmen und Unterstriche gehen an oder aus: selbst gemalte Knöpfe neu zeichnen lassen
+pub(super) fn ui_state_changed(hwnd: usize) {
+    if ui(|u| u.wnds.get(&hwnd).is_some_and(|w| w.class_atom == 0x80 && w.style & BS_TYPEMASK == BS_OWNERDRAW)) {
+        invalidate(hwnd);
+    }
+}
+
 fn paint_button(hwnd: usize, dc: usize, i: &Info) {
     let (pressed, check, dropped) = ctl(hwnd, |c| (c.pressed, c.check, c.dropped));
     let off = disabled(i);
@@ -519,6 +549,11 @@ fn paint_button(hwnd: usize, dc: usize, i: &Info) {
                 g::line(dc, cx - 4, cy - 2, cx, cy + 2, 2, col);
                 g::line(dc, cx, cy + 2, cx + 4, cy - 2, 2, col);
             }
+        }
+        BS_OWNERDRAW => {
+            let bg = ctl_color(i, hwnd, WM_CTLCOLORBTN, dc);
+            g::fill_brush(dc, 0, 0, w, h, bg);
+            draw_by_owner(hwnd, dc, i, 4, pressed); // ODT_BUTTON
         }
         BS_GROUPBOX => {
             let bg = ctl_color(i, hwnd, WM_CTLCOLORSTATIC, dc);
@@ -585,6 +620,10 @@ pub extern "win64" fn static_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) -
             paint(hwnd, |dc, i| {
                 let bg = ctl_color(i, hwnd, WM_CTLCOLORSTATIC, dc);
                 g::fill_brush(dc, 0, 0, i.cw, i.ch, bg);
+                if i.style & SS_TYPEMASK == SS_OWNERDRAW {
+                    draw_by_owner(hwnd, dc, i, 5, false); // ODT_STATIC
+                    return;
+                }
                 if disabled(i) {
                     g::text_color(dc, TEXT_DISABLED);
                 }
@@ -1087,6 +1126,9 @@ pub(super) unsafe fn is_dialog_message(dlg: usize, m: *const MSG) -> bool {
     }
     if msg.message == WM_KEYDOWN {
         let code = send(msg.hwnd, WM_GETDLGCODE, msg.wparam, m as isize);
+        if code & 0x0004 == 0 && matches!(msg.wparam, VK_TAB | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN) {
+            send(msg.hwnd, WM_CHANGEUISTATE, 1 << 16 | 2, 0); // Fokus zeigen: UISF_HIDEFOCUS, UIS_CLEAR
+        }
         match msg.wparam {
             VK_TAB if code & 0x0004 == 0 => {
                 let back = ui(|u| u.shift);
@@ -1359,6 +1401,7 @@ pub(super) fn builtin_classes() -> Vec<(&'static str, u16, usize, i32)> {
         ("rebarwindow32", super::rebar::REBAR_ATOM, super::rebar::rebar_proc as *const () as usize, 0),
         ("msctls_trackbar32", super::trackbar::TRACKBAR_ATOM, super::trackbar::trackbar_proc as *const () as usize, 0),
         ("msctls_updown32", super::updown::UPDOWN_ATOM, super::updown::updown_proc as *const () as usize, 0),
+        ("syslink", super::syslink::SYSLINK_ATOM, super::syslink::syslink_proc as *const () as usize, 0),
         // RichEdit (riched20/msftedit, nur reiner Text – KI-PE-017)
         ("richedit50w", 0xBF10, super::richedit::richedit_proc as *const () as usize, 0),
         ("richedit20w", 0xBF11, super::richedit::richedit_proc as *const () as usize, 0),

@@ -46,6 +46,13 @@ const NMHEADER_L: &[u8] = b"ppwawwp";
 /// iString), cchText, pszText, rcButton
 const NMTOOLBAR_L: &[u8] = b"ppwawawwwppwpwwww";
 
+/// NMLINK: NMHDR, LITEM (nur Zahlen und Text, in beiden Breiten gleich)
+const NMLINK_L: &[u8] = &{
+    let mut l = [b'w'; 4 + syslink::LITEM / 4];
+    (l[0], l[1], l[3]) = (b'p', b'p', b'a');
+    l
+};
+
 /// Vom Programm an Steuerelemente: LVITEM (bis lParam), LVCOLUMN (bis iSubItem),
 /// TVINSERTSTRUCT, TVITEM, TVHITTESTINFO
 const LVITEM_L: &[u8] = b"wwwwwpwwpw";
@@ -163,6 +170,8 @@ fn msg_layout(msg: u32, lp: isize) -> Option<&'static [u8]> {
                 }
             } else if atom == updown::UPDOWN_ATOM && code == updown::UDN_DELTAPOS {
                 NMUPDOWN_L
+            } else if atom == syslink::SYSLINK_ATOM && matches!(code, syslink::NM_CLICK | syslink::NM_RETURN) {
+                NMLINK_L
             } else if atom == 0x80 && code == -1248 {
                 NMBCDROPDOWN_L
             } else if atom == header::HEADER_ATOM {

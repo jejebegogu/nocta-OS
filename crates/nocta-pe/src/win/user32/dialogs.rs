@@ -346,6 +346,7 @@ unsafe fn create_dialog(inst: usize, tpl: usize, owner: usize, proc_: usize, par
         send(c, WM_SETFONT, font, 0);
     }
     set_long(dlg, DWLP_DLGPROC, proc_ as isize, 8);
+    send(dlg, WM_CHANGEUISTATE, 3, 0); // UIS_INITIALIZE
     let first = first_tabstop(dlg);
     if send(dlg, WM_INITDIALOG, first, param) != 0 && first != 0 {
         SetFocus(first);

@@ -196,6 +196,12 @@ static void link_properties(void) {
 }
 
 int main(int argc, char **argv) {
+    // Installieren aus dem eigenen Prozess heraus
+    if (argc == 3 && !strcmp(argv[1], "direkt")) {
+        MsiSetInternalUI(INSTALLUILEVEL_NONE, NULL);
+        printf("direkt=%u\n", MsiInstallProductA(argv[2], ""));
+        return 0;
+    }
     if (argc > 2) {
         admin();
         fflush(stdout);

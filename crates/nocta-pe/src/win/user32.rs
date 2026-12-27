@@ -49,6 +49,7 @@ mod richedit;
 mod scroll;
 mod statusbar;
 mod subclass;
+mod syslink;
 mod tabctl;
 mod taskdlg;
 mod toolbar;
@@ -98,6 +99,9 @@ pub const WM_GETMINMAXINFO: u32 = 0x0024;
 pub const WM_NCCREATE: u32 = 0x0081;
 const WM_NCCALCSIZE: u32 = 0x0083;
 pub const WM_NCDESTROY: u32 = 0x0082;
+const WM_CHANGEUISTATE: u32 = 0x0127;
+const WM_UPDATEUISTATE: u32 = 0x0128;
+const WM_QUERYUISTATE: u32 = 0x0129;
 pub const WM_KEYDOWN: u32 = 0x0100;
 pub const WM_KEYUP: u32 = 0x0101;
 pub const WM_CHAR: u32 = 0x0102;
@@ -181,6 +185,8 @@ pub struct Class {
 
 pub struct Wnd {
     class_atom: u16,
+    /// UISF_HIDEFOCUS, UISF_HIDEACCEL (WM_QUERYUISTATE)
+    ui_state: u32,
     pub wndproc: usize,
     pub title: String,
     pub style: u32,
@@ -298,6 +304,8 @@ struct Ui {
     alt: bool,
     /// Alt wurde ohne weitere Taste gedrückt (Loslassen öffnet das Menü)
     alt_alone: bool,
+    /// Die letzte Eingabe kam von der Tastatur, nicht von der Maus (UIS_INITIALIZE)
+    keys_last: bool,
     /// Letzter Mausklick für Doppelklicks: (Fenster, Taste, Bildschirm-x, -y, Zeitpunkt)
     last_click: Option<(usize, u32, f64, f64, std::time::Instant)>,
     /// Tastenzustand der zuletzt abgeholten Eingabe-Nachricht (siehe Msg::mods)
@@ -953,10 +961,13 @@ unsafe fn create_window(
     let hwnd = ui(|u| {
         let h = u.next_hwnd;
         u.next_hwnd += 2;
+        // Kindfenster übernehmen den Zustand des Elternfensters
+        let ui_state = u.wnds.get(&parent).filter(|_| style & WS_CHILD != 0).map_or(0, |w| w.ui_state);
         u.wnds.insert(
             h,
             Wnd {
                 class_atom: cls.atom,
+                ui_state,
                 wndproc: cls.wndproc,
                 title: title.clone(),
                 style: style & !WS_VISIBLE,
@@ -1217,6 +1228,47 @@ fn destroy(hwnd: usize) -> bool {
 
 // ---- Standardverhalten -----------------------------------------------------------------------
 
+/// WM_CHANGEUISTATE und WM_UPDATEUISTATE: Ob Fokusrahmen und Unterstriche zu sehen sind, gilt für ein
+/// ganzes Hauptfenster. Die Bitte steigt bis zu ihm auf, die Änderung läuft durch alle Kinder.
+fn ui_state_message(hwnd: usize, msg: u32, wp: usize) {
+    const UIS_SET: usize = 1;
+    const UIS_CLEAR: usize = 2;
+    const UIS_INITIALIZE: usize = 3;
+    const HIDE_ALL: usize = 3; // UISF_HIDEFOCUS | UISF_HIDEACCEL
+    let (mut action, mut flags) = (wp & 0xFFFF, wp >> 16 & 7);
+    if action == UIS_INITIALIZE {
+        action = if ui(|u| u.keys_last) { UIS_CLEAR } else { UIS_SET };
+        flags = HIDE_ALL;
+    }
+    if !matches!(action, UIS_SET | UIS_CLEAR) || flags == 0 {
+        return;
+    }
+    let Some((old, parent)) = ui(|u| u.wnds.get(&hwnd).map(|w| (w.ui_state, if w.style & WS_CHILD != 0 { w.parent } else { 0 }))) else {
+        return;
+    };
+    let new = if action == UIS_SET { old | flags as u32 } else { old & !(flags as u32) };
+    if msg == WM_CHANGEUISTATE {
+        if parent != 0 {
+            send(parent, msg, wp, 0);
+        } else if new != old {
+            send(hwnd, WM_UPDATEUISTATE, flags << 16 | action, 0);
+        }
+        return;
+    }
+    let children = ui(|u| {
+        if let Some(w) = u.wnds.get_mut(&hwnd) {
+            w.ui_state = new;
+        }
+        u.wnds.iter().filter(|(_, w)| w.parent == hwnd && w.style & WS_CHILD != 0).map(|(h, _)| *h).collect::<Vec<_>>()
+    });
+    if new != old {
+        controls::ui_state_changed(hwnd);
+    }
+    children.into_iter().for_each(|c| {
+        send(c, msg, wp, 0);
+    });
+}
+
 fn def_window_proc(hwnd: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> isize {
     match msg {
         WM_WINDOWPOSCHANGED if lp != 0 => {
@@ -1264,6 +1316,11 @@ fn def_window_proc(hwnd: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> i
             destroy(hwnd);
             0
         }
+        WM_CHANGEUISTATE | WM_UPDATEUISTATE => {
+            ui_state_message(hwnd, msg, wp);
+            0
+        }
+        WM_QUERYUISTATE => ui(|u| u.wnds.get(&hwnd).map_or(0, |w| w.ui_state)) as isize,
         WM_SYSCOMMAND if wp & 0xFFF0 == menus::SC_KEYMENU => {
             menus::track_key(toplevel_of_hwnd(hwnd), lp as usize);
             0
@@ -1603,6 +1660,7 @@ fn translate_events(u: &mut Ui) {
                     _ => continue,
                 };
                 if pressed {
+                    u.keys_last = false;
                     u.buttons |= flag;
                 } else {
                     u.buttons &= !flag;
@@ -1698,6 +1756,7 @@ fn translate_events(u: &mut Ui) {
                     continue;
                 }
                 let vk = vk_from(keysym, raw);
+                u.keys_last |= pressed;
                 let sys = u.alt && vk != 0x12;
                 let msg = match (pressed, sys) {
                     (true, false) => WM_KEYDOWN,
@@ -2617,7 +2676,7 @@ extern "win64" fn UpdateWindow(hwnd: usize) -> i32 {
 extern "win64" fn DestroyWindow(hwnd: usize) -> i32 {
     destroy(hwnd) as i32
 }
-extern "win64" fn IsWindow(hwnd: usize) -> i32 {
+pub(super) extern "win64" fn IsWindow(hwnd: usize) -> i32 {
     (hwnd == DESKTOP || is_window(hwnd)) as i32
 }
 extern "win64" fn IsWindowVisible(hwnd: usize) -> i32 {

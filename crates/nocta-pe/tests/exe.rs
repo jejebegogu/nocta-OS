@@ -2824,6 +2824,61 @@ fn formats_and_text_search() {
     assert!(out.status.success() && text.contains("alles in Ordnung"), "{text}{}", String::from_utf8_lossy(&out.stderr));
 }
 
+/// Angaben für Bedienungshilfen (IAccPropServices): Kennungen gehen auf, falsche Fenster fallen auf
+#[test]
+fn accessibility_annotations() {
+    let Some(exe) = build("zugang", "zugang", &["-lole32", "-loleaut32", "-luuid"]) else { return };
+    let (code, stdout, stderr) = run(&exe, &[], &[]);
+    let want = "dienst 00000000 1\nfenster 00000000 00000000 falsch 80070578\nkennung 00000000 00000000 1 1 7\n\
+        wert 00000000 kurz 80070057 als_menue 80070057\nweg 00000000 menue 00000000\nfrei 0\n";
+    assert_eq!((code, stdout.replace("\r\n", "\n").as_str()), (0, want), "{stderr}");
+}
+
+/// Text mit Verweisen (SysLink): lesen, ändern, umbrechen, Klick, Tab und Eingabetaste. Dazu Knopf
+/// und Bild, die das Programm selbst malt
+#[test]
+fn link_control() {
+    let Some(exe) = build("verweis", "verweis", &["-lcomctl32", "-lgdi32"]) else { return };
+    let c = start_compositor();
+    let (mut prog, rx) = spawn_gui(&c, &exe);
+    let mut seen = Vec::new();
+    wait_line(&rx, &mut seen, "ende");
+    assert_eq!(prog.0.wait().unwrap().code(), Some(0));
+    let want = [
+        "klasse 1",
+        "lesen 1 erster https://eins.test/ 2",
+        "fehlt 0",
+        "setzen 1",
+        "umbruch 1 1",
+        "treffer 1 0 erster",
+        "daneben 0",
+        "klick 7 von 7: 0 erster https://eins.test/",
+        "eingabe 7 von 7: 1 zweiter https://zwei.test/",
+        "befehl 1 0", // zweiter Verweis gesperrt: Eingabe geht an den Standardknopf des Dialogs
+        "malen 8 art 4 kennung 8 zustand 0 flaeche 60 20 dc 1 fenster 1",
+        "malen 8 art 4 kennung 8 zustand 11 flaeche 60 20 dc 1 fenster 1",
+        "befehl 8 0",
+        "malen 8 art 4 kennung 8 zustand 4 flaeche 60 20 dc 1 fenster 1",
+        "malen 9 art 5 kennung 9 zustand 0 flaeche 30 20 dc 1 fenster 1",
+        "malen 8 art 4 kennung 8 zustand 304 flaeche 60 20 dc 1 fenster 1",
+        "rahmen 0 3 3 3",
+        "rahmen 2",
+        "ende",
+    ];
+    assert_eq!(seen, want);
+}
+
+/// Codepages umsetzen und erkennen über CMultiLanguage und mlang.dll
+#[test]
+fn code_pages_of_mlang() {
+    let Some(exe) = build("mlang", "mlang", &["-lole32", "-loleaut32", "-luuid"]) else { return };
+    let (code, stdout, stderr) = run(&exe, &[], &[]);
+    let want = "dienst 0 1\nseite 0 1252 windows-1252 572\nfehlt 80004005\nname 0 utf-8 65001\nzu_unicode 0 4 | 0 5 4 e4 20ac\n\
+        von_unicode 0 4 e4 80 78 3f\nersatz 0 &#8364;\nunbekannt 1 0\nerkannt 0 1 65001\nsprache 0 en-us | 0 407\n\
+        aufzaehlung 0 2 1200 1201 | 1 4\nsprachen 1\nwandler 0 0 2 | 65001 1200\nstrom 0 3 a?b\nziel 0 2 65001 1200\ndll 0 1\nfrei 0\n";
+    assert_eq!((code, stdout.replace("\r\n", "\n").as_str()), (0, want), "{stderr}");
+}
+
 /// Programme aus einem Paket sehen dessen Ordner VFS über den Systemordnern (D-181)
 #[test]
 fn package_folders_over_system_folders() {
