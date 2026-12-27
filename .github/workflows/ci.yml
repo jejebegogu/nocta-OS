@@ -28,6 +28,8 @@ jobs:
     needs: pc
     if: ${{ !cancelled() && needs.pc.outputs.erledigt != 'true' }}
     runs-on: ubuntu-24.04
+    # Üblich sind 12 Minuten; ein hängender Test soll nicht sechs Stunden blockieren
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/testen
@@ -59,6 +61,7 @@ jobs:
     needs: pc
     if: ${{ !cancelled() && needs.pc.outputs.erledigt != 'true' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Umbra mit Debians Chromium und dem Chrome Web Store (D-145)
