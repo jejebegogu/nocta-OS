@@ -94,6 +94,7 @@ impl CompositorHandler for Nocta {
             }
             if let Some(window) = self.window_for_surface(&root) {
                 window.on_commit();
+                WindowData::get(&window).commits.record(std::time::Instant::now());
                 if !WindowData::get(&window).placed.get() && window.geometry().size.w > 0 {
                     self.place_new_window(&window);
                 }
@@ -160,6 +161,10 @@ smithay::delegate_drm_syncobj!(Nocta);
 // ---- xdg_shell ----------------------------------------------------------------------------
 
 impl XdgShellHandler for Nocta {
+    fn client_pong(&mut self, client: smithay::wayland::shell::xdg::ShellClient) {
+        crate::hang::pong(&client);
+    }
+
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
         &mut self.xdg_shell_state
     }

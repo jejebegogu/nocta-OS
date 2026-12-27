@@ -11,6 +11,8 @@
 //! `{"cmd":"identify_outputs","on":true,"app_id":"nocta-settings"}`.
 //! `{"cmd":"projection"}` (Super+P, projection.rs: lesen; mit `"mode"`: internal, mirror, extend,
 //! external setzen),
+//! `{"cmd":"hang"}` (Nachfrage zu einem hängenden Programm, hang.rs: lesen; mit `"answer"`: wait,
+//! restart, close beantworten),
 //! `{"cmd":"freeze","area":true,"pid":123}` (Standbild fürs Bildschirmfoto, freeze.rs),
 //! `{"cmd":"touchpad"}` (Scrollrichtung und -tempo lesen; mit `"natural_scroll"`, `"speed"`,
 //! `"gestures"`, `"tap"`: setzen),
@@ -355,6 +357,13 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 Err(e) => json!({"ok": false, "error": e}),
             }
         }
+        // Nachfrage zu einem hängenden Programm; mit `"answer"`: beantworten
+        Some("hang") => match req.get("answer").map(|a| a.as_str().and_then(crate::hang::Answer::parse)) {
+            None => state.hang_state(),
+            Some(Some(a)) if state.hang_answer(a) => json!({"ok": true}),
+            Some(Some(_)) => json!({"ok": false, "error": tr("Gerade wartet keine solche Nachfrage")}),
+            Some(None) => json!({"ok": false, "error": "answer: wait, restart, close"}),
+        },
         Some("night_light") => {
             // Ohne Felder: lesen; mit "on"/"temperature"/"from"+"to" (oder "schedule": null): setzen
             let mut c = state.night.conf.clone();

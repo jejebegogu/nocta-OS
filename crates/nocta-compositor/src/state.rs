@@ -160,6 +160,8 @@ pub struct Nocta {
     pub window_homes: Vec<(Window, Output)>,
     /// Bildschirme umschalten mit Super+P (projection.rs)
     pub projection: crate::projection::Projection,
+    /// Nachfrage bei Programmen, die nicht mehr antworten (hang.rs)
+    pub hang: crate::hang::Hang,
     /// Nachtlicht (night.rs)
     pub night: crate::night::NightLight,
     /// Einrasten während des Ziehens (snap.rs)
@@ -316,6 +318,7 @@ impl Nocta {
             outputs_ui: Default::default(),
             window_homes: Vec::new(),
             projection: Default::default(),
+            hang: Default::default(),
             night: Default::default(),
             snap: None,
             touch: Default::default(),
@@ -611,6 +614,7 @@ impl Nocta {
             | crate::osd::animating(self)
             | crate::switcher::animating(self)
             | crate::projection::animating(self)
+            | crate::hang::animating(self)
         {
             self.needs_redraw = true;
         }

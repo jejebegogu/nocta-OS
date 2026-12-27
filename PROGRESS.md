@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-27 · Auswahlrahmen auf jedem Desktop (D-169)
+- Meldung vom Haupt-PC: Beim Ziehen auf dem Desktop erschien kein Rahmen. Er fehlte auf leerem Schreibtisch und auf allen
+  Nebenbildschirmen; jetzt gibt es ihn überall.
+- Nachweis: `test_dnd.py desktop_rahmen_ohne_dateien` und `desktop_rahmen_auf_allen_bildschirmen` (Bildpunkte, headless);
+  beide scheitern mit dem alten Stand. Auf dem echten PC noch ungesehen.
+
 ### 2026-12-27 · Geprüfte Windows-Programme im App-Center (D-189)
 - „Windows-Apps“ zeigt zuerst sieben Programme, die in Nocta wirklich benutzt wurden: Obsidian, Notepad++, 7-Zip, VSCodium,
   draw.io, WinSCP, WinMerge. Installer direkt vom Hersteller, Version und Prüfsumme fest. Der WinGet-Katalog bleibt daneben.
@@ -27,10 +33,20 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Nachweis: jedes Programm von Hand installiert, benutzt, neu gestartet, entfernt; 7-Zip auch über die Oberfläche. Tests
   `app_center_parts`, `app_center_window` (64/32 Bit), `crates/nocta-winget/tests/verified.rs`, `test_winget`. Auf dem echten PC
   noch ungesehen.
+### 2026-12-27 · Fehlerbericht zeigt, wo ein Spiel hängt
+- Bei Unreal-Spielen unter Proton stehen jetzt die Aufruflisten der hängenden Threads und die Startoptionen im Bericht.
+- Nachweis: `game_logs_keep_the_hang_and_drop_accounts` mit nachgestelltem Absturzbericht.
+- RTX 50: Nocta schaltet Descriptor Heaps für DirectX-12-Spiele selbst ab (D-196). Nachweis nur
+  `tests/system/test_game_env.sh` mit nachgestellten Karten, Wirkung auf der echten Karte offen.
 
 ### 2026-12-26 · Schloss für die Bildschirmtastatur (D-187)
 - Schalter neben dem Tastaturknopf: Antippen sperrt, eine Sekunde halten entsperrt, ein Ring zeigt den Fortschritt.
 - Nachweis: `keyboard_lock_closes_by_tap_and_opens_by_holding`. Auf dem Framework Laptop 12 noch ungesehen.
+
+### 2026-12-27 · Nachfrage, wenn ein Programm nicht mehr reagiert (D-192)
+- Karte über dem hängenden Programm, auch im Vollbild: Warten, Neu starten, Schließen. Maus oder Pfeiltasten und Eingabe.
+- Nachweis: `tests/hang.rs` mit echten Prozessen (erscheint, verschwindet von selbst, alle drei Antworten, längere Frist beim
+  Rechnen, X11-Vollbild) und `steam_tree_ends_as_a_whole`. Mit einem echten Spiel noch ungesehen.
 
 ### 2026-12-26 · Fenstervorschau am Dock (D-188)
 - Zeiger auf einer laufenden App: Ihre Fenster erscheinen als Live-Bilder, auch minimierte. Klick holt eines nach vorn,
@@ -161,6 +177,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Hover-Flächen von „+“ und Tabsuche waren abgeschnitten bzw. eckig, jetzt ganze Kreise; ein Tooltip über der
   Adressleiste verschiebt sie nicht mehr. Nachweis: `browser_address_field_is_solid_with_gradient`, Chrome bei 125 und 200 %.
 - Titelleiste, Alt+Tab und Fensterauswahl zeigen „… - Umbra“ statt „… - Chromium“ (`decorations::umbra_title`).
+
+### 2026-12-27 · Umbra: Downloads liegen über den Glas-Leisten
+- Meldung mit Bildschirmfoto: Auf dem Download-Fenster waren die Ränder der Lesezeichen-Pillen zu sehen. Fenster, die über den
+  Leisten aufgehen, zeichnet der Compositor jetzt nach dem Glas (`decorations::is_bubble`).
+- Nachweis: Vorher-nachher-Bilder mit Chromium (headless-gles), Test `bubbles_over_the_bars_are_told_from_the_page`.
 
 ### 2026-12-27 · Umbra: auf Google-Seiten angemeldet bleiben (D-200)
 - Browser-Anmeldung aus, weil sie einen bei jedem Start auf YouTube und Google abmeldete.

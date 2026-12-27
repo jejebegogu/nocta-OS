@@ -117,6 +117,8 @@ pub struct WindowData {
     /// Vorrat eines gerade zerstörten Fensters auf der GPU; das nächste Bild macht daraus `genie`
     pub genie_kept: RefCell<Option<crate::render::KeptFrame>>,
     pub last_frame_at: Cell<Option<std::time::Instant>>,
+    /// Bildzeitpunkte der letzten Sekunde (zeichnet das Programm noch?)
+    pub commits: crate::hang::CommitLog,
     /// Umbra: gerade minimiert oder größtenteils verdeckt (video_window.rs)
     pub left: Cell<bool>,
 }
@@ -139,6 +141,7 @@ impl WindowData {
             last_frame_key: Cell::new(0),
             genie_kept: RefCell::new(None),
             last_frame_at: Cell::new(None),
+            commits: Default::default(),
             left: Cell::new(false),
             restore: Cell::new(None),
             snapped: Cell::new(None),
@@ -705,6 +708,15 @@ fn corner_inset() -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bubbles_over_the_bars_are_told_from_the_page() {
+        let rect = |x, y, w, h| Rectangle::new((x, y).into(), (w, h).into());
+        let window = Size::from((1200, 800));
+        assert!(is_bubble(rect(800, 80, 330, 90), window, 1.0), "Downloads");
+        assert!(!is_bubble(rect(0, 0, 1200, 800), window, 1.0), "Seite");
+        assert!(!is_bubble(rect(400, 300, 300, 200), window, 1.0), "mitten in der Seite");
+    }
 
     #[test]
     fn umbra_shows_its_own_name() {
