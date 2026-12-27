@@ -34,7 +34,7 @@ NGroup {
     NRow {
         title: qsTr("Fehlerbericht"); divider: false
         subtitle: d.busy ? qsTr("Wird gesammelt …") : d.message !== "" ? d.message
-                : qsTr("Schreibt Messwerte zu Rucklern, Grafik, USB und Proton-Spielen in eine Textdatei unter Dokumente. Es wird nichts verschickt.")
+                : qsTr("Schreibt Messwerte zu Rucklern, Grafik, USB und Proton-Spielen in eine Textdatei. Den Ordner legst du unter Speicherorte fest. Es wird nichts verschickt.")
         TextButton {
             text: qsTr("Bericht erstellen"); enabled: !d.busy
             onClicked: { d.busy = true; d.message = ""; ctl.runAsync("report", ["report"]) }

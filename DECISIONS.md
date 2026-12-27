@@ -2244,6 +2244,17 @@ erfährt man nur über Server im Internet, deshalb fragt Nocta sie erst auf Knop
 bei stärkerem Netz umschalten (verworfen: jede Umschaltung unterbricht Anrufe und Downloads).
 **Folgen:** Neue Abhängigkeit `qrcodegen` (MIT, ohne weitere Abhängigkeiten).
 
+## D-195 · 2026-12-27 · angenommen · Eigenschaften, ganze Dateinamen, wählbare Speicherorte
+**Kontext:** In Dateien endeten lange Namen mit „…“ und ließen sich nirgends ganz lesen, auch das Datum eines
+Fehlerberichts nicht. „Eigenschaften“ fehlte, und Bildschirmfotos und Berichte lagen fest in Bilder und Dokumente.
+**Entscheidung:** Der Name klappt aus, wenn die Datei allein ausgewählt ist oder der Zeiger kurz darauf ruht; auf dem
+Desktop beim Auswählen. Die Kachel liegt dann über den Nachbarn, das Raster bleibt stehen. „Eigenschaften“ (Alt+Eingabe)
+ist eine Karte im Fenster; Ordner zählt ein eigener Thread, der Verknüpfungen nicht folgt und auf dem Laufwerk bleibt.
+Speicherorte stehen in `~/.config/nocta/save-folders`, gelesen nur über `nocta-ctl folders`. Fehlt der gewählte Ordner
+gerade (Stick abgezogen), wird in den üblichen gespeichert statt gar nicht.
+**Alternativen:** Höhere Zeilen für alle (verschwendet Platz bei kurzen Namen); XDG-Ordner umbiegen (träfe jede App).
+**Folgen:** Neue Dinge, die Nocta selbst speichert, bekommen einen Schlüssel in `savedirs.rs`.
+
 ## D-188 · 2026-12-26 · angenommen · Fenstervorschau am Dock: Rahmen vom Dock, Bilder vom Compositor
 **Kontext:** Steht der Zeiger auf einer laufenden App, sollen ihre Fenster zu sehen sein. Das Dock ist ein eigener Prozess
 und kennt keine Fensterinhalte.

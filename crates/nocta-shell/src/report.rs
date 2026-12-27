@@ -313,10 +313,6 @@ fn games(home: &Path) -> String {
     out
 }
 
-fn documents() -> PathBuf {
-    run("xdg-user-dir", &["DOCUMENTS"]).map(PathBuf::from).filter(|p| p.is_dir()).unwrap_or_else(home)
-}
-
 /// Alles, woran die Bereitschaft beim Zuklappen hängen kann: Deckelschalter, logind, Sperren
 /// anderer Programme, letzter Fehlschlag des Kernels
 fn power() -> String {
@@ -552,7 +548,11 @@ pub fn create() -> Result<PathBuf, String> {
     section(tr("Proton-Spiele (letzte 24 Stunden)"), games(&home()));
     let host = read("/etc/hostname");
     let text = anonymize(&t, &home().to_string_lossy(), host.trim());
-    let path = documents().join(tf!("nocta-fehlerbericht-{}.txt", "nocta-error-report-{}.txt", now.format("%Y-%m-%d-%H%M%S")));
+    let path = crate::savedirs::dir("reports")?.join(tf!(
+        "nocta-fehlerbericht-{}.txt",
+        "nocta-error-report-{}.txt",
+        now.format("%Y-%m-%d-%H%M%S")
+    ));
     write(&path, &text)?;
     Ok(path)
 }
