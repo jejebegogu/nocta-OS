@@ -27,6 +27,7 @@ use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym};
 use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind};
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer, LayerSurface};
 use smithay_client_toolkit::shell::WaylandSurface;
+use smithay_client_toolkit::shm::slot::SlotPool;
 use std::collections::{BTreeSet, HashMap};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -75,6 +76,48 @@ struct Surface {
     dirty: Option<Rect>,
 }
 
+impl Surface {
+    fn resize(&mut self, size: (u32, u32)) {
+        self.configured = true;
+        self.size = (size.0.max(1) as i32, size.1.max(1) as i32);
+        self.shadow.clear();
+        self.dirty = Some(Rect::new(0.0, 0.0, self.size.0 as f32, self.size.1 as f32));
+    }
+
+    /// Geänderten Ausschnitt mit `paint` zeichnen und zeigen, höchstens einmal je Bild
+    fn flush(&mut self, pool: &mut SlotPool, qh: &QueueHandle<App>, paint: impl FnOnce(Rect, f32) -> (Vec<u8>, usize)) {
+        if !self.configured || self.frame_pending {
+            return;
+        }
+        let Some(d) = self.dirty.take() else { return };
+        let (k, (w, h)) = (self.scale, self.size);
+        // Auf ganze Punkte und den Bildschirm bringen
+        let (x0, y0) = (d.x.floor().max(0.0), d.y.floor().max(0.0));
+        let (x1, y1) = ((d.x + d.w).ceil().min(w as f32), (d.y + d.h).ceil().min(h as f32));
+        if x1 <= x0 || y1 <= y0 {
+            return;
+        }
+        let (px, row) = paint(Rect::new(x0, y0, x1 - x0, y1 - y0), k as f32);
+        let (pw, ph) = ((w * k) as usize, (h * k) as usize);
+        self.shadow.resize(pw * ph * 4, 0);
+        let (ox, oy) = (x0 as usize * k as usize, y0 as usize * k as usize);
+        for (i, line) in px.chunks_exact(row * 4).enumerate() {
+            let to = ((oy + i) * pw + ox) * 4;
+            self.shadow[to..to + row * 4].copy_from_slice(line);
+        }
+        let Ok((buffer, canvas)) = pool.create_buffer(pw as i32, ph as i32, pw as i32 * 4, wl_shm::Format::Argb8888) else { return };
+        canvas[..self.shadow.len()].copy_from_slice(&self.shadow);
+        let wl = self.layer.wl_surface();
+        wl.set_buffer_scale(k);
+        wl.damage_buffer(ox as i32, oy as i32, row as i32, (px.len() / (row * 4)) as i32);
+        wl.frame(qh, wl.clone());
+        self.frame_pending = true;
+        if buffer.attach_to(wl).is_ok() {
+            self.layer.commit();
+        }
+    }
+}
+
 struct Press {
     at: (f64, f64),
     name: Option<String>,
@@ -89,6 +132,14 @@ struct Band {
     at: (f64, f64),
     base: BTreeSet<String>,
     ctrl: bool,
+}
+
+/// Rahmen dort, wo keine Symbole liegen: leerer Desktop und die übrigen Bildschirme. Die Fläche gibt es
+/// nur, solange gezogen wird; die Maus hält derweil die Fläche `nocta-desktop`.
+struct Loose {
+    output: WlOutput,
+    band: Band,
+    surface: Option<Surface>,
 }
 
 struct Rename {
@@ -141,6 +192,7 @@ pub struct Files {
     hover: Option<String>,
     press: Option<Press>,
     band: Option<Band>,
+    loose: Option<Loose>,
     rename: Option<Rename>,
     click: Option<(Instant, String)>,
     pub focused: bool,
@@ -177,6 +229,7 @@ impl Files {
             hover: None,
             press: None,
             band: None,
+            loose: None,
             rename: None,
             click: None,
             focused: false,
@@ -395,11 +448,7 @@ impl Files {
             }
         }
         if let Some(b) = &self.band {
-            let b = band_rect(b);
-            let b = Rect::new(b.x - r.x, b.y - r.y, b.w, b.h);
-            let (radius, accent) = ((t.radius("sm") as f32).min(b.w / 2.0).min(b.h / 2.0), t.color("accent"));
-            c.rrect(b, radius, Color { a: 36, ..accent });
-            c.outline(b, radius, 1.0, Color { a: 178, ..accent });
+            draw_band(&mut c, b, r);
         }
         let w = c.pm.width() as usize;
         (c.into_argb(), w)
@@ -418,6 +467,15 @@ fn touches(a: Rect, b: Rect) -> bool {
 fn band_rect(b: &Band) -> Rect {
     let (x, y) = (b.start.0.min(b.at.0), b.start.1.min(b.at.1));
     Rect::new(x as f32, y as f32, (b.start.0 - b.at.0).abs().max(1.0) as f32, (b.start.1 - b.at.1).abs().max(1.0) as f32)
+}
+
+/// Rahmen wie in Dateien (SelectionBand.qml), im Ausschnitt `r`
+fn draw_band(c: &mut Canvas, b: &Band, r: Rect) {
+    let (b, t) = (band_rect(b), tokens());
+    let b = Rect::new(b.x - r.x, b.y - r.y, b.w, b.h);
+    let (radius, accent) = ((t.radius("sm") as f32).min(b.w / 2.0).min(b.h / 2.0), t.color("accent"));
+    c.rrect(b, radius, Color { a: 36, ..accent });
+    c.outline(b, radius, 1.0, Color { a: 178, ..accent });
 }
 
 /// Länge des Namens ohne Endung, in Zeichen
@@ -549,6 +607,11 @@ impl App {
     }
 
     fn files_open(&mut self, output: WlOutput) {
+        self.files.icons.clear();
+        self.files.surface = Some(self.files_surface(output));
+    }
+
+    fn files_surface(&self, output: WlOutput) -> Surface {
         let surface = self.compositor.create_surface(&self.qh);
         let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Background, Some("nocta-files"), Some(&output));
         layer.set_anchor(Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
@@ -556,17 +619,72 @@ impl App {
         layer.set_keyboard_interactivity(KeyboardInteractivity::OnDemand);
         layer.commit();
         let scale = self.output_state.info(&output).map_or(1, |o| o.scale_factor).clamp(1, 2);
-        let size = (0, 0);
-        self.files.icons.clear();
-        self.files.surface =
-            Some(Surface { output, layer, scale, size, configured: false, frame_pending: false, shadow: Vec::new(), dirty: None });
+        Surface { output, layer, scale, size: (0, 0), configured: false, frame_pending: false, shadow: Vec::new(), dirty: None }
+    }
+
+    /// Linke Maustaste auf der Fläche `nocta-desktop`, also neben allen Symbolen und Widgets
+    pub fn loose_pointer(&mut self, output: &WlOutput, ev: &PointerEvent) {
+        match ev.kind {
+            PointerEventKind::Press { button: BTN_LEFT, .. } => {
+                self.files_rename_end(true);
+                let (ctrl, at) = (self.ctrl, ev.position);
+                if !ctrl && !self.files.shift {
+                    self.files.set_sel(BTreeSet::new());
+                    (self.files.anchor, self.files.cursor) = (None, None);
+                    self.files_draw();
+                }
+                let band = Band { start: at, at, base: BTreeSet::new(), ctrl };
+                self.files.loose = Some(Loose { output: output.clone(), band, surface: None });
+            }
+            PointerEventKind::Press { .. } | PointerEventKind::Release { button: BTN_LEFT, .. } => self.files.loose = None,
+            PointerEventKind::Motion { .. } => {
+                let Some(l) = self.files.loose.as_mut().filter(|l| &l.output == output) else { return };
+                let (old, start) = (band_rect(&l.band), l.band.start);
+                l.band.at = ev.position;
+                let new = band_rect(&l.band);
+                if let Some(s) = &mut l.surface {
+                    let d = union(old, new).grow(2.0);
+                    s.dirty = Some(s.dirty.map_or(d, |o| union(o, d)));
+                    self.loose_draw();
+                } else if (ev.position.0 - start.0).hypot(ev.position.1 - start.1) >= DRAG {
+                    let s = self.files_surface(output.clone());
+                    // Die Maus bleibt bei der Fläche darunter
+                    if let Ok(r) = Region::new(&self.compositor) {
+                        s.layer.wl_surface().set_input_region(Some(r.wl_region()));
+                    }
+                    s.layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+                    s.layer.commit();
+                    if let Some(l) = &mut self.files.loose {
+                        l.surface = Some(s);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn loose_draw(&mut self) {
+        let Some(Loose { band, surface: Some(s), .. }) = &mut self.files.loose else { return };
+        s.flush(&mut self.pool, &self.qh, |r, k| {
+            let mut c = Canvas::new(r.w, r.h, k);
+            draw_band(&mut c, band, r);
+            let w = c.pm.width() as usize;
+            (c.into_argb(), w)
+        });
+    }
+
+    fn loose_surface(&mut self) -> Option<&mut Surface> {
+        self.files.loose.as_mut()?.surface.as_mut()
     }
 
     pub fn files_configure(&mut self, layer: &LayerSurface, size: (u32, u32)) -> bool {
+        if let Some(s) = self.loose_surface().filter(|s| &s.layer == layer) {
+            s.resize(size);
+            self.loose_draw();
+            return true;
+        }
         let Some(s) = self.files.surface.as_mut().filter(|s| &s.layer == layer) else { return false };
-        s.configured = true;
-        s.size = (size.0.max(1) as i32, size.1.max(1) as i32);
-        s.shadow.clear();
+        s.resize(size);
         self.files_layout();
         self.files.mark_all();
         self.files_draw();
@@ -583,6 +701,11 @@ impl App {
     }
 
     pub fn files_frame(&mut self, surface: &WlSurface) -> bool {
+        if let Some(s) = self.loose_surface().filter(|s| s.layer.wl_surface() == surface) {
+            s.frame_pending = false;
+            self.loose_draw();
+            return true;
+        }
         let Some(s) = self.files.surface.as_mut().filter(|s| s.layer.wl_surface() == surface) else { return false };
         s.frame_pending = false;
         self.files_draw();
@@ -591,10 +714,12 @@ impl App {
 
     pub fn files_closed(&mut self, layer: &LayerSurface) {
         self.files.surface.take_if(|s| &s.layer == layer);
+        self.files.loose.take_if(|l| l.surface.as_ref().is_some_and(|s| &s.layer == layer));
     }
 
     /// Bildschirm weg: Fläche schließen, der nächste Blick legt sie auf dem neuen Hauptbildschirm an
     pub fn files_output_gone(&mut self, output: &WlOutput) {
+        self.files.loose.take_if(|l| &l.output == output);
         if self.files.surface.take_if(|s| &s.output == output).is_some() {
             self.files.looked = None;
         }
@@ -603,41 +728,19 @@ impl App {
     /// Geänderten Ausschnitt zeichnen, höchstens einmal je Bild
     fn files_draw(&mut self) {
         let f = &mut self.files;
-        let Some((k, (w, h))) = f.surface.as_ref().filter(|s| s.configured && !s.frame_pending).map(|s| (s.scale, s.size)) else { return };
-        let Some(d) = f.surface.as_mut().and_then(|s| s.dirty.take()) else { return };
-        for e in &f.entries {
-            let key = (e.name.clone(), e.folder);
-            if !f.icons.contains_key(&key) {
-                if let Some(pm) = deskfiles::icon(e, (ICON * k) as u32) {
-                    f.icons.insert(key, pm);
+        let Some(mut s) = f.surface.take() else { return };
+        if s.configured && !s.frame_pending && s.dirty.is_some() {
+            for e in &f.entries {
+                let key = (e.name.clone(), e.folder);
+                if !f.icons.contains_key(&key) {
+                    if let Some(pm) = deskfiles::icon(e, (ICON * s.scale) as u32) {
+                        f.icons.insert(key, pm);
+                    }
                 }
             }
+            s.flush(&mut self.pool, &self.qh, |r, k| f.paint(r, k));
         }
-        // Auf ganze Punkte und den Bildschirm bringen
-        let (x0, y0) = (d.x.floor().max(0.0), d.y.floor().max(0.0));
-        let (x1, y1) = ((d.x + d.w).ceil().min(w as f32), (d.y + d.h).ceil().min(h as f32));
-        if x1 <= x0 || y1 <= y0 {
-            return;
-        }
-        let (px, row) = f.paint(Rect::new(x0, y0, x1 - x0, y1 - y0), k as f32);
-        let (pw, ph) = ((w * k) as usize, (h * k) as usize);
-        let s = f.surface.as_mut().expect("eben geprüft");
-        s.shadow.resize(pw * ph * 4, 0);
-        let (ox, oy) = (x0 as usize * k as usize, y0 as usize * k as usize);
-        for (i, line) in px.chunks_exact(row * 4).enumerate() {
-            let to = ((oy + i) * pw + ox) * 4;
-            s.shadow[to..to + row * 4].copy_from_slice(line);
-        }
-        let Ok((buffer, canvas)) = self.pool.create_buffer(pw as i32, ph as i32, pw as i32 * 4, wl_shm::Format::Argb8888) else { return };
-        canvas[..s.shadow.len()].copy_from_slice(&s.shadow);
-        let wl = s.layer.wl_surface();
-        wl.set_buffer_scale(k);
-        wl.damage_buffer(ox as i32, oy as i32, row as i32, (px.len() / (row * 4)) as i32);
-        wl.frame(&self.qh, wl.clone());
-        s.frame_pending = true;
-        if buffer.attach_to(wl).is_ok() {
-            s.layer.commit();
-        }
+        f.surface = Some(s);
     }
 
     // ---- Zeiger ----------------------------------------------------------------------------

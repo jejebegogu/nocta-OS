@@ -25,6 +25,8 @@ grep -qsF '[remote "flathub"]' "${XDG_DATA_HOME:-$HOME/.local/share}/flatpak/rep
 # NVIDIA: Übersetzte Shader bis 10 GB aufheben. Der Treiber räumt sonst schon bei 1 GB auf; große
 # Spiele übersetzen dann bei jedem Start neu und ruckeln dabei (D-139).
 export __GL_SHADER_DISK_CACHE_SIZE="${__GL_SHADER_DISK_CACHE_SIZE:-10737418240}"
+# Bekannte Hänger von Spielen je nach Grafikkarte umgehen (D-196)
+[ ! -x /usr/lib/nocta/game-env ] || eval "$(/usr/lib/nocta/game-env)"
 mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/nocta"
 # Protokoll der vorigen Sitzung aufheben (Fehlerbericht: der Fehler war oft vor dem Neustart)
 SLOG="${XDG_STATE_HOME:-$HOME/.local/state}/nocta/session.log"

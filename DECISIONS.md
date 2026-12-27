@@ -2118,6 +2118,8 @@ Löschen geht nur in den Papierkorb. Starter laufen nur mit Ausführrecht, sonst
 Beim Umbenennen hält die Fläche die Tastatur, das erlaubt der Compositor unter Fenstern nur ihr. Das Menü des freien
 Desktops beginnt mit den Dateien, die Widgets stehen eine Ebene tiefer. Geöffnet wird über `nocta-files --open`, also mit
 derselben Zuordnung wie im Dateimanager (D-166).
+**Nachtrag 2026-12-27:** Den Rahmen gibt es auch ohne Dateien und auf jedem Bildschirm. Dort fängt `nocta-desktop` die Maus;
+eine Fläche `nocta-files` ohne Eingaben zeichnet ihn und besteht nur, solange gezogen wird.
 **Alternativen:** Fenster von `nocta-files` (Qt) als Desktop (verworfen: LayerShellQt gibt es für das Qt der Bauumgebung
 nicht); eine Fläche je Symbol (verworfen: kein Auswahlrahmen darüber).
 **Folgen:** KI-FILES-009.
@@ -2314,3 +2316,14 @@ als die geprüfte); immer die neueste Version laden (verworfen: die hat niemand 
 (verworfen: weiterer Dienst, und ein Fehler dort träfe alle sofort).
 **Folgen:** Neue Versionen kommen erst nach erneuter Prüfung mit einem Nocta-Update. Bringt ein Programm eine eigene
 Aktualisierung mit, ist die nicht geprüft.
+
+## D-196 · 2026-12-27 · angenommen · Umgehungen für Spiele setzt Nocta selbst, nicht der Nutzer in Steam
+**Kontext:** VKD3D-Proton 3.2 (DirectX 12) nutzt Descriptor Heaps von Haus aus. Auf RTX-50-Karten lassen sie
+die Karte hängen, ein Fehler im NVIDIA-Treiber; DXVK 3.2.1 schaltet sie dort deshalb ab
+(https://www.phoronix.com/news/DXVK-3.2.1). Der Auftraggeber will nicht bei jedem Spiel Startoptionen eintragen.
+**Entscheidung:** `game-env` erkennt RTX 50 an der PCI-Kennung, nocta-session setzt dann
+`VKD3D_CONFIG=no_descriptor_heap` für alle Programme der Sitzung. Eigene Werte (Umgebung, Startoptionen) gehen vor.
+**Alternativen:** DLSS für alle Spiele abschalten (verworfen: kostet überall Leistung; höchstens für einzelne
+Spiele, die nachweislich daran hängen). Mesh-Shader und raw_access_chains für alle abschalten (verworfen: bisher
+kein Nachweis, dass es hier hilft).
+**Folgen:** Wieder entfernen, sobald NVIDIA den Fehler behebt. Ob The Last Caretaker damit läuft, ist offen (KI-GAME-001).
