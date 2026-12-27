@@ -359,4 +359,53 @@ QVector<Points> cut(const Points &pts, QPointF a, QPointF b, double radius) {
     return out;
 }
 
+// Stellen auf pts (Index + Anteil), an denen q es kreuzt. Dieselbe Linie: nur Stücke, die nicht aneinanderhängen
+static void crossings(const Points &pts, const Points &q, QVector<double> *out) {
+    const bool self = &pts == &q;
+    const QRectF all = bounds(q);
+    for (int i = 1; i < pts.size(); i++) {
+        const QLineF s(pts[i - 1].pos(), pts[i].pos());
+        const QRectF box = QRectF(s.p1(), s.p2()).normalized().adjusted(-1e-3, -1e-3, 1e-3, 1e-3);
+        if (!self && !box.intersects(all)) continue;
+        for (int k = 1; k < q.size(); k++) {
+            if (self && std::abs(k - i) < 2) continue;
+            const QPointF c = q[k - 1].pos(), d = q[k].pos();
+            if (std::max(c.x(), d.x()) < box.left() || std::min(c.x(), d.x()) > box.right() || std::max(c.y(), d.y()) < box.top() || std::min(c.y(), d.y()) > box.bottom()) continue;
+            QPointF at;
+            if (s.intersects(QLineF(c, d), &at) == QLineF::BoundedIntersection) *out << i - 1 + len(at - s.p1()) / std::max(1e-9, s.length());
+        }
+    }
+}
+
+QVector<Points> cutToCrossings(const Points &pts, const QVector<const Points *> &others, QPointF a, QPointF b, double radius) {
+    if (pts.size() < 2 || !hits(pts, a, b, radius)) return hits(pts, a, b, radius) ? QVector<Points>{} : QVector<Points>{pts};
+    QVector<double> at{0, double(pts.size() - 1)};
+    crossings(pts, pts, &at);
+    for (const Points *o : others) crossings(pts, *o, &at);
+    std::sort(at.begin(), at.end());
+    const auto point = [&](double t) {
+        const int i = std::min(int(t), int(pts.size()) - 2);
+        const float f = float(t - i);
+        const Point &p = pts[i], &q = pts[i + 1];
+        return Point{p.x + (q.x - p.x) * f, p.y + (q.y - p.y) * f, p.r + (q.r - p.r) * f};
+    };
+    QVector<Points> out;
+    Points run;
+    for (int k = 1; k < at.size(); k++) {
+        if (at[k] - at[k - 1] < 1e-6) continue;
+        Points piece{point(at[k - 1])};
+        for (int i = int(at[k - 1]) + 1; i < at[k]; i++) piece << pts[i];
+        piece << point(at[k]);
+        if (hits(piece, a, b, std::max(0.05, radius - piece[0].r))) { // die Kreuzung selbst berührt beide Seiten
+            if (run.size() > 1) out << run;
+            run.clear();
+        } else {
+            if (!run.isEmpty()) piece.removeFirst();
+            run += piece;
+        }
+    }
+    if (run.size() > 1) out << run;
+    return out;
+}
+
 } // namespace ink

@@ -1996,7 +1996,11 @@ Dateien. Am wichtigsten ist der Handballen-Schutz.
   liegen als Kacheln bereit und werden in Nebenfäden gerechnet, nur der laufende Strich kommt je Bild neu.
 - **Handballen:** Solange der Stift in der Nähe ist und kurz danach zählt kein Finger. Kam die Hand vor dem Stift, wird ihr
   Schubser zurückgenommen. Drei Berührungen auf einmal sind eine Hand, keine Geste.
-- **Stift:** Radierende bzw. untere Taste radiert, solange sie gilt; die obere (BTN_STYLUS) öffnet das Waffenrad.
+- **Stift:** Die untere Taste 0,18 s über dem Blatt halten schaltet auf Radieren, bis der Stift nach dem Radieren abhebt (Wunsch
+  des Nutzers: Halten beim Radieren strengt an, bloßes Antippen soll nichts auslösen). Nochmal halten nimmt es zurück, nach 5 s
+  ohne Stift verfällt es. Mit gedrückter Taste aufsetzen radiert sofort. Die obere (BTN_STYLUS) öffnet das Waffenrad.
+- **Radierer:** Größe und Art gelten für Werkzeug und Stifttaste: nur unter dem Kreis, Teilstrich bis zur nächsten Kreuzung oder
+  ganzer Strich.
 - **Text:** Zeilenabstand und Grundlinie kommen vom Papier; unter dem Eingabefeld liegt dieselbe Satzberechnung wie im Blatt.
 - **Glas:** Leiste, Waffenrad und kleine Menüs schweben über dem Blatt. Das Glas des Compositors gilt nur für ganze Fenster,
   deshalb rechnet `GlassItem` den Grund verkleinert auf dem Prozessor weich. Das geht auch ohne Grafikchip.
@@ -2062,7 +2066,9 @@ Prüfsumme und Kette zu einer vertrauten Wurzel ist nichts gültig. KI-PE-037, K
   Zahl fängt keine Rechnung an.
 - **Ausfüllen:** 0,65 s nach dem „=“ steht das Ergebnis in der Tinte der Rechnung daneben. `<…=>` wird ganz ersetzt. Ein
   Schild sagt kurz, was gelesen wurde, und lässt es ändern. Jeder Schritt ist ein Rückgängig.
-- **Gleichungen:** nur auf Nachfrage, durch Halten auf dem „=“. Bis x².
+- **Gleichungen:** bis x², x darf im Nenner stehen. Steht etwa eine Sekunde nach dem letzten Strich eine lösbare Gleichung da,
+  zeigt das Schild die Lösung; hingeschrieben wird sie erst auf Antippen, denn es könnte noch eine Ziffer folgen. Halten auf dem
+  „=“ öffnet weiter die Karte.
 - **Brüche, Wurzeln, Hochzahlen** (`formula.cpp`): Bruchstrich und Wurzel erkennt die Form des Strichs, nicht das Netz. Was
   darüber, darunter oder hochgestellt steht, wird für sich gelesen und kommt als ein Zeichen in die Zeile zurück. sin, cos,
   tan, ln und log lernt das Netz als ganze Wörter, einzelne Buchstaben gäben Verwechslungen (s und 5, l und 1). Winkel in
@@ -2221,3 +2227,15 @@ eigenen bleiben nicht liegen.
 Windows-Programm); die Seite in Umbra öffnen (das Programm bekäme die Antwort der Anmeldung nie).
 **Folgen:** Ohne Chromium meldet die Komponente einen Ladefehler. Seiten, die den alten Internet Explorer brauchen (ActiveX,
 VBScript, eigene Kompatibilitätsmodi), laufen nicht. Grenzen: KI-PE-091.
+
+## D-185 · 2026-12-26 · angenommen · Deckel: der wirkliche Stand laut ACPI zählt, nicht die Meldung
+**Kontext:** Nach D-159 blieb der Bildschirm am Framework Laptop 12 bei „zu, ein Stück auf, wieder zu“ an. Im Code
+gefunden: Das VBlank-Ereignis eines kurz vor dem Ausschalten übergebenen Bildes zeichnete ein weiteres und schaltete den
+Bildschirm damit wieder ein. Dazu kann der Kernel bei schnellem Wechsel Meldungen auslassen, libinput erklärt den Deckel
+beim ersten Tastendruck für offen, und ein hängender Tablet-Schalter hob das Ausschalten auf.
+**Entscheidung:** Nach dem Ausschalten zeichnet auch VBlank nichts mehr; lehnt der Treiber das Ausschalten ab, wird es
+wiederholt. Ein eigener Faden liest zweimal je Sekunde `/proc/acpi/button/lid/*/state`; widerspricht das der letzten
+Meldung länger als 0,7 s, gilt ACPI. Einschalten gegen ACPI geht nur mit drei Tasten in 2 s oder, umgeklappt, mit einer
+Berührung. Der Tablet-Modus hebt den Deckel sonst nicht mehr auf.
+**Alternativen:** Nur den VBlank-Fehler beheben (verworfen: verlorene Meldungen blieben).
+**Folgen:** KI-POWER-001.

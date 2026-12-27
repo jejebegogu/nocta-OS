@@ -181,6 +181,9 @@ impl Nocta {
         if matches!(&event, InputEvent::Keyboard { event } if event.state() == KeyState::Pressed) {
             self.lid_key();
         }
+        if matches!(event, InputEvent::TouchDown { .. } | InputEvent::TabletToolTip { .. }) {
+            self.lid_touch();
+        }
         // Maus oder Touchpad: Zeiger wieder zeigen
         let mouse = matches!(
             event,
