@@ -49,6 +49,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - RTX 50: Nocta schaltet Descriptor Heaps für DirectX-12-Spiele selbst ab (D-196). Nachweis nur
   `tests/system/test_game_env.sh` mit nachgestellten Karten, Wirkung auf der echten Karte offen.
 
+### 2026-12-27 · Terminal: Einstellungen, Tasten, Aliase (D-197)
+- Tab-Leiste ab Werk ausgeklappt, Zahnrad darin öffnet die neue Seite Einstellungen → Terminal: Leiste, Schriftgröße, alle
+  Tasten des Terminals, Aliase anlegen, ändern, löschen und die Datei im Editor öffnen.
+- Strg+C kopiert bei Auswahl, sonst bricht es ab; Strg+V fügt ein. `..` bis 17 Punkte, `ll` und `la` sind vorbelegt.
+- Nachweis: Tests in nocta-design, nocta-shell (mit echter fish und bash) und nocta-terminal; im Headless-Compositor
+  durchgeklickt, samt geänderter Taste und neuem Alias in einem neuen Tab. Auf dem echten PC noch nicht gesehen.
+
 ### 2026-12-26 · Schloss für die Bildschirmtastatur (D-187)
 - Schalter neben dem Tastaturknopf: Antippen sperrt, eine Sekunde halten entsperrt, ein Ring zeigt den Fortschritt.
 - Nachweis: `keyboard_lock_closes_by_tap_and_opens_by_holding`. Auf dem Framework Laptop 12 noch ungesehen.

@@ -67,6 +67,7 @@
     { "page": "Animationen", "words": "bewegung effekte übergänge schneller langsamer tempo animation aus flüssig motion effects transitions faster slower smooth off" },
     { "page": "Animationen", "title": "Bewegung reduzieren", "words": "animationen aus ausschalten weniger bewegung barrierefreiheit reduce motion off less accessibility" },
     { "page": "Tastenkürzel", "words": "shortcuts hotkeys tastenkombination tasten belegen strg super terminal kürzel bildschirmfoto screenshot keyboard shortcut keys assign ctrl" },
+    { "page": "Terminal", "words": "konsole shell fish befehlszeile alias aliase aliases abkürzung kopieren einfügen strg+c strg+v tabs tableiste copy paste ctrl+c console command line shortcuts font" },
     { "page": "Über dieses System", "words": "info version nocta kernel hardware grafikkarte gpu cpu speicherplatz festplatte über about graphics card storage disk" }
   ]
 }

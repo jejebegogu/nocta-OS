@@ -50,6 +50,7 @@ pub mod shot;
 pub mod sounds;
 pub mod start;
 pub mod sysinfo;
+pub mod terminal;
 pub mod text;
 pub mod timers;
 pub mod tray;

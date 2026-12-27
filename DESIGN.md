@@ -141,7 +141,8 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
 - **Tab-Anzeige im Nocta-Terminal** (`tabs.rs`): zugeklappt nur ein Griff (74×18 px, `state-hover`,
   „3 Tabs“ mit Pfeil) rechts im oberen Innenabstand. Ausgeklappt eine 40-px-Leiste, die das Terminal
   nach unten schiebt (`open`/`ease-spring`, zu mit `close`): Karten 28 px hoch, höchstens 200 px
-  breit, dahinter ein Plus. Der Griff bleibt beim Klappen unter dem Zeiger. Die Auswahl
+  breit, dahinter ein Plus, links vom Griff ein Zahnrad (dreht sich unter dem Zeiger, öffnet
+  Einstellungen → Terminal). Neue Fenster öffnen ausgeklappt, auch mit einem Tab (D-197). Der Griff bleibt beim Klappen unter dem Zeiger. Die Auswahl
   (`state-selected` mit Akzentstrich) dehnt sich beim Wechsel, das × füllt sich rund mit `danger`
   und fehlt beim einzigen Tab. Schrift Inter `size-caption`, unabhängig von Strg+Plus.
 - **Systemleiste** (`nocta-panel`): schwebende Glaspille oben, Abstand `spacing.sm` zu Rand und
