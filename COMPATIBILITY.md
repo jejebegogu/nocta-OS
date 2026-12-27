@@ -1450,6 +1450,10 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   DWebBrowserEvents2; Laden samt Kopfzeilen und Formulardaten, Umleitung auf Adressen, die nur das Programm versteht,
   `window.external`, Maus, Tastatur, Zwischenablage, neue Fenster. **ole32:** OleSetContainedObject, OleLockRunning. **urlmon:**
   CoInternetSetFeatureEnabled, CoInternetIsFeatureEnabled (werden gemerkt, ohne Wirkung).
+- **Office-Installer (2026-12-27, Tests `accessibility_annotations` und `link_control`, 64/32 Bit, Grenzen KI-PE-092 und KI-PE-093):**
+  COM-Klasse CAccPropServices mit IAccPropServices. **comctl32:** Klasse `SysLink` mit LM_HITTEST, LM_GETIDEALHEIGHT,
+  LM_GETIDEALSIZE, LM_SETITEM, LM_GETITEM, NM_CLICK, NM_RETURN, LWS_RIGHT und LWS_IGNORERETURN; ICC_LINK_CLASS.
+  **user32:** Knöpfe und STATIC-Felder, die das Programm selbst malt (BS_OWNERDRAW, SS_OWNERDRAW mit WM_DRAWITEM).
 
 | Installer (von Hand, Wegwerf-Umgebung, 2026-12-24) | Art | Installieren | Entfernen |
 |---|---|---|---|

@@ -48,6 +48,7 @@ mod richedit;
 mod scroll;
 mod statusbar;
 mod subclass;
+mod syslink;
 mod tabctl;
 mod taskdlg;
 mod toolbar;
@@ -2613,7 +2614,7 @@ extern "win64" fn UpdateWindow(hwnd: usize) -> i32 {
 extern "win64" fn DestroyWindow(hwnd: usize) -> i32 {
     destroy(hwnd) as i32
 }
-extern "win64" fn IsWindow(hwnd: usize) -> i32 {
+pub(super) extern "win64" fn IsWindow(hwnd: usize) -> i32 {
     (hwnd == DESKTOP || is_window(hwnd)) as i32
 }
 extern "win64" fn IsWindowVisible(hwnd: usize) -> i32 {

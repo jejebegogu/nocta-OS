@@ -216,6 +216,10 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016).
+- **KI-PE-093** · Text mit Verweisen (SysLink, seit 2026-12-27): `LWS_USEVISUALSTYLE`, `LWS_USECUSTOMTEXT` und `LIS_HOTTRACK` ändern
+  das Aussehen nicht.
+- **KI-PE-092** · Angaben für Bedienungshilfen (IAccPropServices, seit 2026-12-27): werden geprüft, aber nicht aufbewahrt. Nocta hat
+  keine Bedienungshilfe, die in Windows-Fenster hineinsieht.
 - **KI-PE-091** · Eingebettete Browser-Komponente (WebBrowser, seit 2026-12-26, D-184): Vom Dokument (IHTMLDocument2) gibt es nur
   Titel, Adresse, Zustand und Hineinschreiben; Elemente, Skriptobjekt, Fensterobjekt und Rahmen fehlen, ebenso Drucken, Downloads,
   `res:`-Adressen und `mk:`. Der Mauszeiger ändert sich über Links nicht, Rechtsklick zeigt kein Menü, eine

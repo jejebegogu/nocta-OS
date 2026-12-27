@@ -359,3 +359,23 @@ fn msi_dll_and_msiexec_from_programs() {
         assert!(out.replace("\r\n", "\n").contains(want), "fehlt {want:?} in:\n{out}");
     }
 }
+
+/// Installiert ein Programm aus einem Paket (D-181), gelten trotzdem die echten Systemordner: Was es nur in seinem
+/// Ordner VFS gibt, fehlt dort und muss angelegt werden
+#[test]
+fn installing_from_a_packaged_program() {
+    let e = Env::new("paket");
+    let app = e.c("Program Files/Paket");
+    let package = app.join("VFS/ProgramFilesX64/Nocta Test");
+    for d in [&package, &app.join("Programm")] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let exe = app.join("Programm/msiapi.exe");
+    if build_api_program(&exe).is_none() {
+        return;
+    }
+    let (code, out) = e.run(&[exe.to_str().unwrap(), "direkt", "eins.msi"]);
+    assert!(code == 0 && out.contains("direkt=0"), "{out}");
+    assert!(e.c(FILE).is_file(), "{out}");
+    assert_eq!(std::fs::read_dir(&package).unwrap().count(), 0);
+}
