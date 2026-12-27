@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-27 · Auswahlrahmen auf jedem Desktop (D-169)
+- Meldung vom Haupt-PC: Beim Ziehen auf dem Desktop erschien kein Rahmen. Er fehlte auf leerem Schreibtisch und auf allen
+  Nebenbildschirmen; jetzt gibt es ihn überall.
+- Nachweis: `test_dnd.py desktop_rahmen_ohne_dateien` und `desktop_rahmen_auf_allen_bildschirmen` (Bildpunkte, headless);
+  beide scheitern mit dem alten Stand. Auf dem echten PC noch ungesehen.
+
 ### 2026-12-27 · Geprüfte Windows-Programme im App-Center (D-189)
 - „Windows-Apps“ zeigt zuerst sieben Programme, die in Nocta wirklich benutzt wurden: Obsidian, Notepad++, 7-Zip, VSCodium,
   draw.io, WinSCP, WinMerge. Installer direkt vom Hersteller, Version und Prüfsumme fest. Der WinGet-Katalog bleibt daneben.

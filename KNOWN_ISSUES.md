@@ -677,8 +677,8 @@ Windows-Programme nehmen noch nichts an (KI-PE-023). X11-Fenster, die Ablegen nu
 Auf echter Hardware nicht geprüft. Mit dem Finger gibt es keinen Rahmen (Wischen blättert).
 
 ## KI-FILES-009 · Dateien auf dem Desktop: erster Umfang (D-169)
-Auf echter Hardware nicht geprüft. Die Symbole liegen nur auf dem Hauptbildschirm; auf den anderen lassen sich Dateien
-ablegen, aber kein Rahmen ziehen. Keine Vorschaubilder und keine Sortierung per Menü. Die Art einer Datei folgt der
+Die Symbole liegen nur auf dem Hauptbildschirm; auf den anderen lassen sich Dateien ablegen. Ein Rahmen, der dort
+beginnt, endet am Rand dieses Bildschirms und wählt nichts aus. Keine Vorschaubilder und keine Sortierung per Menü. Die Art einer Datei folgt der
 Endung, nicht dem Inhalt. In den Papierkorb geht nur, was auf dem Laufwerk des persönlichen Ordners liegt. Beim
 Kopieren großer Dateien fehlt eine Fortschrittsanzeige. Starter (`.desktop`) ohne Ausführrecht starten nicht.
 
