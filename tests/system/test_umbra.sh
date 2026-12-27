@@ -85,6 +85,10 @@ def pages():
     return [t for t in json.load(urllib.request.urlopen("http://127.0.0.1:9333/json")) if t["type"] == "page"]
 
 
+def tab(url):
+    return json.load(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:9333/json/new?{url}", method="PUT")))
+
+
 def run(page, code):
     ws = create_connection(page["webSocketDebuggerUrl"])
     ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": code, "returnByValue": True}}))
@@ -101,7 +105,7 @@ wait("Suche geht an DuckDuckGo", lambda: [p for p in pages() if p["url"].startsw
 
 
 # requestMediaKeySystemAccess gibt es nur auf sicheren Seiten
-secure = tab("chrome://version")
+secure = tab("http://127.0.0.1:8095/")
 run(secure, """navigator.requestMediaKeySystemAccess('com.widevine.alpha', [{initDataTypes: ['cenc'], videoCapabilities:
     [{contentType: 'video/mp4; codecs="avc1.640028"', robustness: 'SW_SECURE_DECODE'}]}])
     .then((a) => a.createMediaKeys()).then(() => { window.drm = 'ja' }, (e) => { window.drm = String(e) })""")
@@ -110,10 +114,6 @@ wait("Kopierschutz für Netflix geht", lambda: run(secure, "window.drm") == "ja"
 
 # Schwebende Videos (D-198): beim Tabwechsel macht es Chromium selbst, beim Verlassen von Umbra die
 # Erweiterung Umbra-Video auf Tastendruck von Nocta
-def tab(url):
-    return json.load(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:9333/json/new?{url}", method="PUT")))
-
-
 def floating(film):
     return run(film, "!!document.pictureInPictureElement")
 
