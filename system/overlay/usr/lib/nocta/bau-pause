@@ -1,0 +1,22 @@
+#!/bin/sh
+# Hält die Bau-VM dieses PCs an, solange ein Spiel offen ist (D-203). Der Compositor ruft es auf.
+#   bau-pause an    VM herunterfahren, falls sie läuft; GitHub merkt es und baut selbst weiter
+#   bau-pause aus   VM wieder starten, aber nur, wenn „an“ sie angehalten hat
+# ~/.config/nocta/bau-spielpause mit „aus“ schaltet es ab. Den Merker liest auch das Widget „Nocta-Bau“.
+unit=nocta-bau.service
+mark="${XDG_RUNTIME_DIR:?}/nocta-bau-spiel"
+case "${1:-}" in
+an)
+    [ -f "$HOME/.config/systemd/user/$unit" ] || exit 0
+    [ "$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/nocta/bau-spielpause" 2>/dev/null)" = aus ] && exit 0
+    case "$(systemctl --user is-active "$unit")" in active | activating) ;; *) exit 0 ;; esac
+    : > "$mark"
+    systemctl --user --no-block stop "$unit"
+    ;;
+aus)
+    [ -e "$mark" ] || exit 0
+    rm -f "$mark"
+    systemctl --user --no-block start "$unit"
+    ;;
+*) sed -n '3,4p' "$0" >&2; exit 2 ;;
+esac

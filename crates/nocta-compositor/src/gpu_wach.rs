@@ -1,4 +1,5 @@
-//! Startet `nocta-gpu-wach`, solange ein Proton-Spiel offen ist (D-143, NVIDIA-Fehler #880).
+//! Startet `nocta-gpu-wach`, solange ein Proton-Spiel offen ist (D-143, NVIDIA-Fehler #880), und hält
+//! so lange die Bau-VM an (D-203).
 //!
 //! Das Programm prüft selbst, ob die Karte betroffen ist, und endet sonst sofort. Es wird deshalb je
 //! Spielrunde nur einmal gestartet.
@@ -50,9 +51,11 @@ impl Wach {
 
 pub fn init(event_loop: &mut EventLoop<'static, Nocta>) {
     let mut wach = Wach::default();
+    let mut bau = crate::bau_pause::BauPause::new();
     let r = event_loop.handle().insert_source(Timer::from_duration(TICK), move |_, _, state: &mut Nocta| {
         let game = state.space.elements().chain(state.minimized.iter().map(|(w, _)| w)).any(|w| is_game(&Nocta::app_id_of(w)));
         wach.tick(game, Instant::now());
+        bau.tick(game, Instant::now());
         TimeoutAction::ToDuration(TICK)
     });
     if let Err(e) = r {

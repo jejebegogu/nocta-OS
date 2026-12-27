@@ -10,6 +10,7 @@ mod activation;
 mod anim;
 mod app_icon;
 mod background;
+mod bau_pause;
 mod capture;
 mod chrome;
 mod constraints;

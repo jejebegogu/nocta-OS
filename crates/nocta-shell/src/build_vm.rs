@@ -57,6 +57,35 @@ pub struct Job {
 pub struct State {
     pub vm: Vm,
     pub job: Option<Job>,
+    /// Ein offenes Spiel hat sie angehalten (`/usr/lib/nocta/bau-pause`, D-203)
+    pub game: bool,
+}
+
+fn game_mark() -> Option<PathBuf> {
+    std::env::var_os("XDG_RUNTIME_DIR").map(|d| Path::new(&d).join("nocta-bau-spiel"))
+}
+
+fn game_setting() -> Option<PathBuf> {
+    let dir =
+        std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| Some(Path::new(&std::env::var_os("HOME")?).join(".config")))?;
+    Some(dir.join("nocta/bau-spielpause"))
+}
+
+/// Pausiert die VM von selbst, solange ein Spiel offen ist?
+pub fn game_pause() -> bool {
+    game_setting().and_then(|p| std::fs::read_to_string(p).ok()).is_none_or(|s| s.trim() != "aus")
+}
+
+pub fn set_game_pause(on: bool) {
+    let Some(p) = game_setting() else { return };
+    if let Err(e) = crate::write_atomic(&p, if on { "an\n" } else { "aus\n" }) {
+        eprintln!("nocta: Spielpause der Bau-VM nicht gespeichert: {e}");
+        return;
+    }
+    // Gerade wegen eines Spiels aus: gleich wieder starten
+    if !on && game_mark().is_some_and(|m| m.exists()) {
+        switch(true);
+    }
 }
 
 /// Was das Widget zeigt
@@ -89,7 +118,8 @@ impl State {
             .filter(|_| vm == Vm::On)
             .and_then(|h| tail(&Path::new(&h).join(".local/share/nocta-bau/konsole.log")))
             .and_then(|s| last_job(&s));
-        State { vm, job }
+        let game = matches!(vm, Vm::Off | Vm::Stopping) && game_mark().is_some_and(|m| m.exists());
+        State { vm, job, game }
     }
 
     pub fn show(&self, now: i64) -> Show<'_> {
@@ -171,6 +201,10 @@ pub fn span(secs: i64) -> String {
 
 /// Anhalten oder starten; kommt sofort zurück, die VM fährt danach bis zu 20 Sekunden herunter
 pub fn switch(on: bool) -> bool {
+    // Von Hand geschaltet: Das Ende des Spiels ändert dann nichts mehr
+    if let Some(m) = game_mark() {
+        let _ = std::fs::remove_file(m);
+    }
     crate::live::spawn("systemctl", &["--user", "--no-block", if on { "start" } else { "stop" }, SERVICE])
 }
 
@@ -210,7 +244,7 @@ mod tests {
 
     #[test]
     fn a_build_counts_only_while_the_vm_runs() {
-        let mut s = State { vm: Vm::On, job: last_job(LOG) };
+        let mut s = State { vm: Vm::On, job: last_job(LOG), game: false };
         assert!(matches!(s.show(1200), Show::Building(_)));
         assert_eq!(s.show(1000 + LONGEST), Show::Idle(None), "ein verlorener Lauf bleibt nicht ewig stehen");
         s.job.as_mut().unwrap().end = Some(End::Good);
