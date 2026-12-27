@@ -28,6 +28,8 @@ qt_add_resources(nocta-settings "qml_funk" PREFIX "/" FILES qml/JoinForm.qml qml
 qt_add_resources(nocta-settings "qml_touchpad" PREFIX "/" FILES qml/Touchpad.qml qml/ScrollSpeed.qml)
 # Hand-Zeiger aus Zeigerpaketen (D-190)
 qt_add_resources(nocta-settings "qml_zeiger" PREFIX "/" FILES qml/HandPointer.qml)
+# Speicherorte (D-192)
+qt_add_resources(nocta-settings "qml_ordner" PREFIX "/" FILES qml/SaveFolders.qml)
 # Übersetzungen (D-160)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../shared/i18n.cmake)
 nocta_i18n(nocta-settings)

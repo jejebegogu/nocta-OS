@@ -5,6 +5,7 @@
 #include "fs.h"
 #include "iconprovider.h"
 #include "openwith.h"
+#include "properties.h"
 #include "transfer.h"
 #include "pick.h"
 #include <QDir>
@@ -24,12 +25,17 @@ int main(int argc, char *argv[]) {
     QString start = QDir::homePath();
     // Vom Desktop (D-169): nocta-files --open DATEI öffnet mit der Standard-App, --open-with fragt
     // immer. Gibt es keine Standard-App, geht der Ordner auf und fragt dort.
+    // --properties DATEI…: Eigenschaften (D-192)
     QString ask;
+    QStringList askProperties;
     const QByteArray flag = argc > 2 ? QByteArray(argv[1]) : QByteArray();
     if (flag == "--open" || flag == "--open-with") {
         ask = QFileInfo(QString::fromLocal8Bit(argv[2])).absoluteFilePath();
         if (flag == "--open" && Fs().open(ask)) return 0;
         start = QFileInfo(ask).absolutePath();
+    } else if (flag == "--properties") {
+        for (int i = 2; i < argc; ++i) askProperties << QFileInfo(QString::fromLocal8Bit(argv[i])).absoluteFilePath();
+        start = QFileInfo(askProperties.first()).absolutePath();
     } else if (argc > 1 && !picking) { // Pfad oder file://-URL (Exec=nocta-files %U)
         const QString a = QString::fromLocal8Bit(argv[1]);
         const QString p = a.startsWith("file:") ? QUrl(a).toLocalFile() : QFileInfo(a).absoluteFilePath();
@@ -43,10 +49,13 @@ int main(int argc, char *argv[]) {
     engine.addImageProvider("appicon", new AppIconProvider);
     Fs fs;
     OpenWith openWith;
+    Properties properties;
     Transfer transfer;
     Copier copier;
     engine.rootContext()->setContextProperty("fs", &fs);
     engine.rootContext()->setContextProperty("openWith", &openWith);
+    engine.rootContext()->setContextProperty("properties", &properties);
+    engine.rootContext()->setContextProperty("askProperties", askProperties);
     engine.rootContext()->setContextProperty("transfer", &transfer);
     engine.rootContext()->setContextProperty("copier", &copier);
     engine.rootContext()->setContextProperty("startDir", start);

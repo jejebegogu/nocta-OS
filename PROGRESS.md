@@ -30,6 +30,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   mit Dock unten und links. Auf dem echten PC noch ungesehen.
 
 
+### 2026-12-27 · Eigenschaften, ganze Dateinamen, Speicherorte (D-192)
+- Dateien und Desktop: „Eigenschaften“ im Rechtsklick-Menü, lange Namen klappen beim Auswählen aus. Einstellungen → System →
+  Speicherorte: Ordner für Bildschirmfotos und Fehlerberichte.
+- Nachweis: `propertiesShowNameSizeAndDate`, `names_wrap_to_two_lines`, `tests/system/test_save_folders.sh`; dazu im
+  headless-Compositor durchgeklickt, samt Ordnerwahl. Auf dem echten PC noch ungesehen.
+
 ### 2026-12-26 · Tastaturknopf verschiebbar (D-178)
 - Der Knopf der Bildschirmtastatur lässt sich ziehen und merkt sich den Platz; die Hand beim Schreiben löst ihn nicht aus.
 - Nachweis: `keyboard_button_moves_and_ignores_the_palm`. Auf dem Framework Laptop 12 noch ungesehen.
