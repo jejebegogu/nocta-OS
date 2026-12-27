@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Startet ein Nocta-Image in QEMU (UEFI). Ändert das Image nicht (Snapshot-Modus).
 #   image/run-qemu.sh [nocta.img] [--test]
+# NOCTA_KURZ=1 (mit --test): ohne die Installationstests, für Update-Bauten auf einer schon voll getesteten Grundlage (D-199)
 # --test: ohne Fenster (virtio-gpu für den DRM-Test); wartet auf NOCTA-BOOT-OK auf der seriellen Konsole (Exit 0) oder Timeout (Exit 1).
 set -euo pipefail
 # Bricht ein Befehl unter set -e ab, sonst ohne Meldung: Zeile und Befehl nennen
@@ -34,9 +35,17 @@ if [[ "$MODE" == "--test" ]]; then
     STICK="$(mktemp -u)"; mkfs.vfat -C -n NOCTASTICK "$STICK" $((64 * 1024))
     echo "Hallo vom Stick" > "$EPARTS.stick.txt"; MTOOLS_SKIP_CHECK=1 mcopy -i "$STICK" "$EPARTS.stick.txt" ::/hallo.txt; rm -f "$EPARTS.stick.txt"
     trap 'rm -f "$VARS" "${LOG:-}" "$XFER" "$TARGET" "${LOG2:-}" "${VARS2:-}" "$DUAL" "$FREE" "$ESP2" "$STICK" "${LOG3:-}" "${BIG:-}"; rm -rf "$DPARTS" "$FPARTS" "$EPARTS"' EXIT
-    image/make-dual-disk.sh "$DUAL" "$DPARTS"
-    image/make-dual-disk.sh --free "$FREE" "$FPARTS"
-    image/make-dual-disk.sh --two-esp "$ESP2" "$EPARTS"
+    # Ohne Zielplatten lässt boot-check die Installationen von selbst aus
+    PLATTEN=()
+    if [[ "${NOCTA_KURZ:-0}" != 1 ]]; then
+        image/make-dual-disk.sh "$DUAL" "$DPARTS"
+        image/make-dual-disk.sh --free "$FREE" "$FPARTS"
+        image/make-dual-disk.sh --two-esp "$ESP2" "$EPARTS"
+        PLATTEN=(-drive file="$TARGET",format=raw,if=none,id=tgt,snapshot=off -device virtio-blk-pci,drive=tgt,serial=noctatarget
+            -drive file="$DUAL",format=raw,if=none,id=dual,snapshot=off -device virtio-blk-pci,drive=dual,serial=noctadual
+            -drive file="$FREE",format=raw,if=none,id=free,snapshot=off -device virtio-blk-pci,drive=free,serial=noctafree
+            -drive file="$ESP2",format=raw,if=none,id=esp2,snapshot=off -device virtio-blk-pci,drive=esp2,serial=noctaesp2)
+    fi
     # Platz 0–7 Bildschirmfotos, 8 Ergebnis des Live-Starts (Text), 9 Bildschirmfoto der Live-Sitzung,
     # 10 Steam, 11 Claude, 12 Steam-Nachfrage, 13 ChatGPT, 14 Obsidian, 15 ArtCraft (nur mit NOCTA_STEAM_TEST=1), 16 Penumbra
     truncate -s 272M "$XFER"
@@ -55,10 +64,7 @@ if [[ "$MODE" == "--test" ]]; then
     timeout "${NOCTA_BOOT_TIMEOUT:-1800}" qemu-system-x86_64 "${COMMON[@]}" "${STEAM[@]}" -display none -vga none -device virtio-gpu-pci \
         -drive file="$XFER",format=raw,if=none,id=xfer,snapshot=off -device virtio-blk-pci,drive=xfer,serial=noctaxfer \
         -device qemu-xhci,id=xhci -drive file="$STICK",format=raw,if=none,id=stick -device usb-storage,bus=xhci.0,drive=stick,removable=on \
-        -drive file="$TARGET",format=raw,if=none,id=tgt,snapshot=off -device virtio-blk-pci,drive=tgt,serial=noctatarget \
-        -drive file="$DUAL",format=raw,if=none,id=dual,snapshot=off -device virtio-blk-pci,drive=dual,serial=noctadual \
-        -drive file="$FREE",format=raw,if=none,id=free,snapshot=off -device virtio-blk-pci,drive=free,serial=noctafree \
-        -drive file="$ESP2",format=raw,if=none,id=esp2,snapshot=off -device virtio-blk-pci,drive=esp2,serial=noctaesp2 \
+        "${PLATTEN[@]}" \
         -serial file:"$LOG" -monitor none &
     PID=$!
     while kill -0 "$PID" 2>/dev/null; do
@@ -149,7 +155,9 @@ if [[ "$MODE" == "--test" ]]; then
             done
             echo "$line"
             # Alle Systemprüfungen müssen bestanden sein, nicht nur der Boot selbst.
-            for need in fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok install=ok installboot=ok dual=ok dualkeep=ok dualwin=ok bootmenu=ok dualmenu=ok dualboot=ok free=ok freekeep=ok freewin=ok freemenu=ok freeboot=ok esp2=ok esp2keep=ok esp2win=ok esp2menu=ok esp2boot=ok live=ok livedisks=ok liveinstaller=ok liveshot=ok espsync=ok cleanup=ok sysconf3=ok bootset=ok exe=ok scale=ok terminal=ok lock=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok x11=ok multiarch=ok idle=ok screencopy=ok flatpak=ok usb=ok openwith=ok print=ok suche=ok wlan=ok wlanjoin=ok keyring=ok autostart=ok account=ok; do
+            needs=()
+            [[ "${NOCTA_KURZ:-0}" == 1 ]] || needs=(install=ok installboot=ok {dual,free,esp2}{,keep,win,menu,boot}=ok)
+            for need in "${needs[@]}" fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok bootmenu=ok live=ok livedisks=ok liveinstaller=ok liveshot=ok espsync=ok cleanup=ok sysconf3=ok bootset=ok exe=ok scale=ok terminal=ok lock=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok x11=ok multiarch=ok idle=ok screencopy=ok flatpak=ok usb=ok openwith=ok print=ok suche=ok wlan=ok wlanjoin=ok keyring=ok autostart=ok account=ok; do
                 [[ " $line " == *" $need"* ]] || { echo "Boot-Test: Prüfung fehlt: $need" >&2; exit 1; }
             done
             exit 0
