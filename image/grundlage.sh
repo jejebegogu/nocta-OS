@@ -33,11 +33,12 @@ nehmen() {
 
 # Als eigener Prozess: In einer if-Bedingung wäre „set -e“ abgeschaltet
 einspielen() {
-    local deb=$1 start soll ist
+    local deb=$1 start esp soll ist kver boot
     m=$(mktemp -d)
     trap 'sudo umount -R "$m" 2>/dev/null || true; rmdir "$m" 2>/dev/null || true' EXIT
     start=$(sfdisk --json "$2" | jq -r '.partitiontable.partitions[] | select(.name == "nocta-root") | .start')
-    [[ "$start" =~ ^[0-9]+$ ]]
+    esp=$(sfdisk --json "$2" | jq -r '.partitiontable.partitions[] | select(.name == "ESP") | .start')
+    [[ "$start" =~ ^[0-9]+$ && "$esp" =~ ^[0-9]+$ ]]
     sudo mount -o "loop,offset=$((start * 512)),subvol=@" "$2" "$m"
     sudo mount -t proc proc "$m/proc"
     sudo mount --bind /dev "$m/dev"
@@ -48,7 +49,15 @@ einspielen() {
     soll=$(dpkg-deb -f "$deb" Version)
     ist=$(sudo chroot "$m" dpkg-query -W -f='${Status} ${Version}' nocta-desktop)
     [[ "$ist" == "install ok installed $soll" ]]
+    # Das Paket baut das initramfs neu. Auf den Geräten bringt esp-sync es auf die ESP, im chroot nicht
+    boot=$(mktemp -d)
+    kver=$(find "$m/boot" -name 'vmlinuz-*' -printf '%f\n' | sed 's/^vmlinuz-//' | sort -V | tail -n1)
+    sudo cp "$m/boot/vmlinuz-$kver" "$boot/vmlinuz"
+    sudo cp "$m/boot/initrd.img-$kver" "$boot/initrd.img"
+    sudo chmod a+r "$boot"/*
     sudo umount -R "$m"
+    MTOOLS_SKIP_CHECK=1 mcopy -o -i "$2@@$((esp * 512))" "$boot/vmlinuz" "$boot/initrd.img" ::/nocta/
+    rm -rf "${boot:?}"
     echo "Eingespielt: nocta-desktop $soll"
 }
 

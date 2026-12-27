@@ -157,6 +157,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   angemeldet (`serve_at`). Tests bei GitHub enden außerdem spätestens nach 40 Minuten.
 - Nachweis: `silent_app_neither_blocks_nor_disappears`; 1600 Durchläufe unter Last ohne Hänger.
 
+### 2026-12-27 · Schnellere Updates (D-199)
+- Der PC setzt nicht mehr für jedes Update das ganze Abbild neu zusammen, sondern spielt das neue Paket in das letzte
+  getestete ein und startet es. Gebündelt wird drei statt acht Minuten.
+- Nachweis: bei GitHub mit echtem Abbild und Paket durchgespielt (Paket einspielen, Boot-Test, kaputtes Paket führt zum
+  vollen Bau). Dauer am PC noch nicht gemessen.
+
 ### 2026-12-26 · Desktop-Widget „Nocta-Bau“ (D-162)
 - Zeigt, ob die Bau-VM läuft, welche Änderung sie baut, Schritt und Dauer, danach das Ergebnis. Pausieren, Weitermachen
   und der Lauf bei GitHub per Knopf. Starter in der App-Übersicht heißen jetzt auch englisch.

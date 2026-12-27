@@ -1756,6 +1756,21 @@ Stand schon im veröffentlichten Update steckt, endet ohne Bau; seine Jobs `pc` 
 **Alternativen:** Fester Zeitplan (Fixes kämen immer verzögert an); Warten ohne Obergrenze (viele Änderungen
 hintereinander würden ein Update beliebig aufschieben).
 
+## D-199 · 2026-12-27 · angenommen · Update-Bau am PC nimmt das letzte getestete Abbild und spielt nur das Paket ein
+**Kontext:** Dem Nutzer dauern Updates zu lange. Von rund 25 Minuten am PC gingen 13 ins Zusammensetzen des Abbilds und
+9 in den Boot-Test, davor wartete `sammeln.sh` 8 bis 20 Minuten. Geräte bekommen aber nur das Paket `nocta-desktop`.
+Sein Vorschlag: ein fertiges Nocta in der VM behalten, die neuen Teile einspielen, neu starten.
+**Entscheidung:** Nach einem vollen, bestandenen Bau behält der PC das Abbild (`image/grundlage.sh`). Der nächste Bau
+nimmt eine Kopie, installiert das neue Paket mit `dpkg` und fährt den Boot-Test ohne die vier Installationstests. Jeder
+Lauf beginnt bei derselben Grundlage, nichts schleift sich mit. Voll gebaut wird, wenn sich etwas ändert, das nicht über
+das Paket kommt (`image/`, `/etc`-Vorgaben, Abhängigkeiten) oder das Installer und Startmenü betrifft, wenn die Grundlage
+sieben Tage alt ist, das Einspielen scheitert oder der kurze Test durchfällt. GitHub und ISO bauen immer voll.
+**Außerdem:** `sammeln.sh` wartet drei statt acht ruhige Minuten, höchstens zehn (D-150); was während eines Baus landet,
+kommt ohnehin gemeinsam ins nächste. Tests von `main` laufen bei GitHub, sonst belegen sie den PC vor dem Update-Bau.
+**Alternativen:** Zwei Runner zugleich (verworfen: doppelte Last auf dem PC des Nutzers). Grundlage fortschreiben statt
+kopieren (verworfen: ein schlechtes Paket verdirbt alle folgenden Tests).
+**Grenzen:** Neue Debian-Pakete im Abbild prüft der kurze Weg erst mit der nächsten vollen Grundlage.
+
 ## D-151 · 2026-12-25 · angenommen · Der Bau-Helfer läuft in einer VM unter Nocta
 **Kontext:** Der PC des Nutzers startet Nocta neben Windows. Der Nutzer möchte den Bau-Helfer aus D-149
 lieber unter Nocta und in einer VM.
