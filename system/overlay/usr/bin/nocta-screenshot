@@ -5,14 +5,26 @@
 # Bild in die Zwischenablage. Nutzt grim über wlr-screencopy.
 # Der Compositor hält alle Bildschirme beim Tastendruck an und liefert grim genau diese Pixel
 # (D-103); ohne Kürzel gestartet, bittet das Skript selbst darum.
+# Format PNG, JPEG oder GIF aus der Leiste, Vorgabe aus den Einstellungen (D-199). Läuft gerade ein
+# GIF, beendet dasselbe Kürzel die Aufnahme.
 set -u
+laufzeit="${XDG_RUNTIME_DIR:-/tmp}"
+if [ "${1:-}" = "--bereich" ] && pid=$(cat "$laufzeit/nocta-gif.pid" 2>/dev/null) \
+    && [ "$(cat "/proc/${pid:-x}/comm" 2>/dev/null)" = nocta-shot ]; then
+    : >"$laufzeit/nocta-gif.stop"
+    exit 0
+fi
 # shellcheck source=system/overlay/usr/lib/nocta/i18n.sh
 . "${0%/*}/../lib/nocta/i18n.sh"
 # Einstellungen → System → Speicherorte (D-195)
 dir=$(nocta-ctl folders path screenshots) \
     || dir="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Bilder")/$(t Bildschirmfotos Screenshots)"
 mkdir -p "$dir" || exit 1
-file="$dir/$(t Bildschirmfoto Screenshot) $(date '+%Y-%m-%d %H-%M-%S').png"
+name="$dir/$(t Bildschirmfoto Screenshot) $(date '+%Y-%m-%d %H-%M-%S')"
+file="$name.png"
+# „png 5“: Format und Dauer
+vorgabe=$(nocta-ctl screenshot default 2>/dev/null) || vorgabe="png 5"
+format=${vorgabe%% *}
 area=false
 [ "${1:-}" = "--bereich" ] && area=true
 if [ -z "${NOCTA_FROZEN:-}" ] && [ -n "${NOCTA_IPC:-}" ]; then
@@ -20,13 +32,29 @@ if [ -z "${NOCTA_FROZEN:-}" ] && [ -n "${NOCTA_IPC:-}" ]; then
 fi
 if [ "$area" = true ]; then
     # Leiste oben: Ausschnitt, Fenster, Bildschirm, alle Bildschirme, freie Form (D-111).
-    # Leere Antwort: abgebrochen. Kann nocta-shot nicht starten, bleibt slurp für den Ausschnitt.
+    # Davor stehen Format und Dauer. Leere Antwort: abgebrochen. Kann nocta-shot nicht starten, bleibt slurp für den Ausschnitt.
     # Abdunkelung und Rahmen wie dort (overlay und accent in tokens.toml); das Foto kommt aus dem
     # Standbild und bleibt davon unberührt.
-    wahl=$(nocta-shot) || wahl="bereich $(slurp -d -b 0000008C -s 00000000 -c 5EE8D2FF -w 2 </dev/null)"
+    wahl=$(nocta-shot) || wahl="$vorgabe bereich $(slurp -d -b 0000008C -s 00000000 -c 5EE8D2FF -w 2 </dev/null)"
+    [ -n "$wahl" ] || exit 0
+    format=${wahl%% *}
+    wahl=${wahl#* }
+    dauer=${wahl%% *}
+    wahl=${wahl#* }
     was=${wahl%% *}
     rest=${wahl#* }
+    if [ "$format" = gif ]; then
+        [ -n "$rest" ] || exit 0
+        file="$name.gif"
+        # shellcheck disable=SC2086 # Die Wahl sind absichtlich einzelne Argumente
+        if ! nocta-shot --gif "$file" "$dauer" $wahl; then
+            notify-send -u critical -a "$(t Bildschirmfoto Screenshot)" "$(t "GIF nicht gespeichert" "GIF not saved")" 2>/dev/null
+            exit 1
+        fi
+        was=gif
+    fi
     case "$was" in
+        gif) ;;
         teil)
             # Bildschirm in voller Auflösung, zuschneiden ohne Umrechnen: NAME X Y B H [Punkte]
             out=${rest%% *}
@@ -49,8 +77,21 @@ else
         | grep -o '"name":"[^"]*","pointer":true' | sed 's/"name":"//; s/",.*//')
     if [ -n "$out" ]; then grim -o "$out" "$file" || exit 1; else grim "$file" || exit 1; fi
 fi
+# Ein GIF geht als Datei in die Zwischenablage, denn als Bild nehmen es die wenigsten Programme an
+if [ "$format" = gif ] && [ "$file" = "$name.gif" ]; then
+    nocta-ctl screenshot uri "$file" | wl-copy --type text/uri-list 2>/dev/null &
+else
+    # Eingefügt wird immer das PNG: Fast alle Programme verstehen nur das. Hier geöffnet,
+    # damit das Löschen nach dem Umwandeln wl-copy nicht zuvorkommt.
+    exec 3<"$file"
+    wl-copy --type image/png <&3 2>/dev/null &
+    exec 3<&-
+    if [ "$format" = jpeg ] && nocta-shot --jpeg "$file" "$name.jpg"; then
+        rm -f "$file"
+        file="$name.jpg"
+    fi
+fi
 nocta-ctl sound play screenshot &
-wl-copy --type image/png < "$file" 2>/dev/null &
 notify-send -h boolean:suppress-sound:true -a "$(t Bildschirmfoto Screenshot)" -i "$file" \
     "$(t "Bildschirmfoto gespeichert" "Screenshot saved")" \
     "$(basename "$file") – $(t "auch in der Zwischenablage" "also on the clipboard")" 2>/dev/null

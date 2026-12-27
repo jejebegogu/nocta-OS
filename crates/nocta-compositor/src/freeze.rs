@@ -29,6 +29,9 @@ const FULL_HOLD: Duration = Duration::from_millis(300);
 const SELECTION_TIMEOUT: Duration = Duration::from_secs(5);
 /// Layer-Namensraum der Auswahl (nocta-shot, ersatzweise slurp)
 const SELECTION: &str = "selection";
+/// Layer-Namensraum der GIF-Aufnahme (Rahmen und Restzeit, `nocta-shot --gif`): zu sehen, aber auf
+/// keiner Aufnahme des Bildschirms
+const RECORDER: &str = "recorder";
 
 /// Aufnahme eines Bildschirms
 struct Shot {
@@ -53,6 +56,10 @@ pub struct Freeze {
     shown: bool,
     /// Programm, das die Aufnahme braucht
     pid: Option<u32>,
+}
+
+pub fn is_recorder(l: &LayerSurface) -> bool {
+    l.namespace() == RECORDER
 }
 
 pub fn is_selection(l: &LayerSurface) -> bool {
@@ -224,6 +231,11 @@ impl Nocta {
             // Inzwischen gedreht? Das Drehen hat auf das Foto gewartet
             self.apply_rotation();
         }
+    }
+
+    /// Steht gerade die Anzeige einer GIF-Aufnahme auf einem Bildschirm?
+    pub fn recorder_shown(&self) -> bool {
+        self.space.outputs().any(|o| layer_map_for_output(o).layers().any(is_recorder))
     }
 
     /// Alle 16 ms (Uhr in screencopy.rs): Ist die Auswahl vorbei, das Programm fertig?

@@ -47,6 +47,7 @@ pub mod reveal;
 pub mod savedirs;
 pub mod shortcuts;
 pub mod shot;
+pub mod shotfile;
 pub mod sounds;
 pub mod start;
 pub mod sysinfo;

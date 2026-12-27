@@ -33,6 +33,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Nachweis: jedes Programm von Hand installiert, benutzt, neu gestartet, entfernt; 7-Zip auch über die Oberfläche. Tests
   `app_center_parts`, `app_center_window` (64/32 Bit), `crates/nocta-winget/tests/verified.rs`, `test_winget`. Auf dem echten PC
   noch ungesehen.
+### 2026-12-27 · Bildschirmfoto als PNG, JPEG oder GIF (D-199)
+- Rechts in der Aufnahmeleiste: Format, beim GIF auch die Dauer. Vorgabe unter Einstellungen → System → Bildschirmfotos. Die
+  zuletzt benutzte Aufnahmeart ist beim nächsten Foto vorausgewählt.
+- Nachweis: Einheitentests (Leiste, GIF, JPEG), `recorder_pill_is_not_recorded_and_unfreeze_resumes`,
+  `tests/system/test_save_folders.sh`. Headless durchgespielt mit einem und zwei Bildschirmen und 150 %: PNG pixelgleich, GIF
+  ohne Rahmen und Anzeige, Dauer stimmt. Tempo ohne Grafikkarte: Ausschnitt 12,7 Bilder je Sekunde, 1920×1080 12, 3440×1440
+  rund 7. Auf dem echten PC noch ungesehen.
+
 ### 2026-12-27 · Fehlerbericht zeigt, wo ein Spiel hängt
 - Bei Unreal-Spielen unter Proton stehen jetzt die Aufruflisten der hängenden Threads und die Startoptionen im Bericht.
 - Nachweis: `game_logs_keep_the_hang_and_drop_accounts` mit nachgestelltem Absturzbericht.

@@ -29,6 +29,7 @@
     { "page": "System", "title": "Automatisch anmelden", "words": "autologin ohne passwort starten anmeldung automatic sign in without password" },
     { "page": "System", "title": "Tastaturbelegung", "words": "keyboard layout deutsch englisch qwertz qwerty sprache tastatur german english language" },
     { "page": "System", "title": "Sprache und Formate", "words": "language deutsch englisch datum format währung german english currency" },
+    { "page": "System", "title": "Bildschirmfotos", "words": "screenshot format png jpeg jpg gif dauer sekunden aufnahme bildschirmfoto druck record duration seconds default standard" },
     { "page": "System", "title": "Speicherorte", "words": "speicherort ordner pfad ziel bildschirmfoto screenshot fehlerbericht speichern save location folder path directory error report" },
     { "page": "System", "title": "Zeitzone", "words": "uhrzeit uhr zeit datum sommerzeit time clock date daylight saving" },
     { "page": "Eingabe & Geräte", "words": "maus tastatur touchpad trackpad drucker scanner logitech gamepad controller usb geräte zeiger mouse keyboard printer devices pointer" },

@@ -564,6 +564,12 @@ Window {
                     active: visible && win.visible
                     Layout.fillWidth: true
                 }
+                ScreenshotFormat {
+                    objectName: "System" // Seite für die Suche (D-097)
+                    visible: win.pages[win.page].name === "System"
+                    active: visible && win.visible
+                    Layout.fillWidth: true
+                }
                 SaveFolders {
                     objectName: "System" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "System"

@@ -64,6 +64,7 @@
 
 use nocta_design::look::{Look, Tint};
 use nocta_i18n::{tf, tr};
+use nocta_shell::shotfile::Prefs;
 use nocta_shell::{audio, control, notify, sysinfo};
 use serde_json::json;
 
@@ -536,6 +537,22 @@ fn main() {
         },
         ["folders", "set", key, path] => report(nocta_shell::savedirs::set(key, Some(path))),
         ["folders", "reset", key] => report(nocta_shell::savedirs::set(key, None)),
+        // Format und Dauer von Bildschirmfotos (Einstellungen → System, D-199)
+        ["screenshot"] => {
+            println!("{}", Prefs::state());
+            true
+        }
+        ["screenshot", "default"] => {
+            let p = Prefs::load();
+            println!("{} {}", p.format.key(), p.seconds);
+            true
+        }
+        ["screenshot", "set", key, value] => report(Prefs::set(key, value)),
+        // Datei als Verweis für die Zwischenablage
+        ["screenshot", "uri", path] => {
+            println!("file://{}\r", nocta_shell::deskfiles::encode(std::path::Path::new(path)));
+            true
+        }
         ["report", "status"] => {
             println!("{}", nocta_shell::report::status());
             true

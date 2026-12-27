@@ -18,7 +18,7 @@
 //! `"gestures"`, `"tap"`: setzen),
 //! `{"cmd":"leds"}` (Lämpchen der Tastatur lesen),
 //! `{"cmd":"wallpaper"}` (Hintergrundbild neu lesen),
-//! `{"cmd":"freeze_windows"}` (Fenster darauf, oberstes zuerst),
+//! `{"cmd":"freeze_windows"}` (Fenster darauf, oberstes zuerst), `{"cmd":"unfreeze"}` (verwerfen),
 //! `{"cmd":"activate_window","id":3}`, `{"cmd":"close_window","id":3}` (Kennung aus `windows`),
 //! `{"cmd":"dock_preview","output":"DP-1","size":[b,h],"thumbs":[{"id":3,"rect":[x,y,b,h]}]}`
 //! (Miniaturen über der Vorschaufläche des Docks, dock_preview.rs),
@@ -438,6 +438,11 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 return json!({"ok": false, "error": "pid fehlt"});
             };
             json!({"ok": state.freeze_screens(req.get("area").and_then(Value::as_bool).unwrap_or(false), Some(pid as u32))})
+        }
+        // Ein GIF zeigt, was ab jetzt geschieht: Aufnahme verwerfen, obwohl das Programm noch läuft
+        Some("unfreeze") => {
+            state.end_freeze();
+            json!({"ok": true})
         }
         Some("freeze_windows") => json!({"ok": true, "windows": state.frozen_windows()}),
         // Eingabe-Injektion für automatisierte UI-Tests (headless): Zeiger bewegen/klicken.

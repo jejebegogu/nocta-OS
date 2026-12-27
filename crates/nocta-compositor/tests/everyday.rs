@@ -623,6 +623,44 @@ fn screenshot_shortcut_freezes_the_screen_at_the_key_press() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// GIF-Aufnahme (D-199): Die Anzeige mit Restzeit steht auf dem Bildschirm, aber nicht in der
+/// Aufnahme, und mit `unfreeze` läuft der Bildschirm weiter, obwohl das Werkzeug noch arbeitet.
+#[test]
+fn recorder_pill_is_not_recorded_and_unfreeze_resumes() {
+    let c = start("aufnahme");
+    let mut a = open_app(&c, "video");
+    let before = settled(&c);
+    let copy_before = copy_output(&c, &mut a);
+
+    let qh = a.q.handle();
+    let pill = a.st.compositor.clone().unwrap().create_surface(&qh, ());
+    let shell = a.st.layer_shell.clone().expect("layer-shell");
+    let layer = shell.get_layer_surface(&pill, None, zwlr_layer_shell_v1::Layer::Overlay, "recorder".into(), &qh, ());
+    layer.set_size(100, 40);
+    pill.commit();
+    a.sync();
+    let path = c.runtime.join("pille");
+    std::fs::write(&path, vec![200u8; 100 * 40 * 4]).unwrap();
+    let file = std::fs::File::options().read(true).write(true).open(&path).unwrap();
+    let pool = a.st.shm.clone().unwrap().create_pool(file.as_fd(), 100 * 40 * 4, &qh, ());
+    let buf = pool.create_buffer(0, 100, 40, 400, wl_shm::Format::Xrgb8888, &qh, ());
+    pill.attach(Some(&buf), 0, 0);
+    pill.commit();
+    a.sync();
+    assert!(settled(&c) != before, "Anzeige muss zu sehen sein");
+    assert!(copy_output(&c, &mut a) == copy_before, "Anzeige darf nicht in die Aufnahme");
+
+    let mut owner = Command::new("sleep").arg("30").spawn().unwrap();
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "freeze", "area": true, "pid": owner.id()}))["ok"], true);
+    repaint(&c, &mut a, 0);
+    assert!(copy_output(&c, &mut a) == copy_before, "Standbild");
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "unfreeze"}))["ok"], true);
+    settled(&c);
+    assert!(copy_output(&c, &mut a) != copy_before, "Bildschirm muss weiterlaufen");
+    owner.kill().unwrap();
+    owner.wait().unwrap();
+}
+
 /// Gedrehte Bildschirme: Das Standbild liefert dieselbe Ausrichtung wie die laufende Aufnahme.
 #[test]
 fn frozen_pixels_match_live_capture_on_rotated_screens() {

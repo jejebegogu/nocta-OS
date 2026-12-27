@@ -768,7 +768,8 @@ fn shell_elements<R>(
     for &layer in layers {
         let ls: Vec<_> = map.layers_on(layer).cloned().collect();
         // Klickfläche des Schreibtischs und Randstreifen sind unsichtbar: gar nicht erst zeichnen
-        for l in ls.iter().filter(|l| !decorations::invisible(l.namespace())) {
+        let unseen = |l: &smithay::desktop::LayerSurface| (state.capturing || state.freezing) && crate::freeze::is_recorder(l);
+        for l in ls.iter().filter(|l| !decorations::invisible(l.namespace()) && !unseen(l)) {
             let Some(geo) = map.layer_geometry(l) else { continue };
             // Ganz aus dem Bild geschoben (verstecktes Dock), auch der Schatten: kein Glas rechnen
             let screen = Rectangle::<i32, smithay::utils::Logical>::from_size(phys.to_f64().to_logical(scale).to_i32_ceil());
