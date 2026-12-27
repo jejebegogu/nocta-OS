@@ -71,6 +71,7 @@ mod watchdog;
 mod winit;
 mod xdnd;
 mod xwayland;
+mod zoom_pill;
 
 use smithay::reexports::calloop::EventLoop;
 use smithay::reexports::wayland_server::Display;

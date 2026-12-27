@@ -117,6 +117,8 @@ pub struct WindowData {
     /// Vorrat eines gerade zerstörten Fensters auf der GPU; das nächste Bild macht daraus `genie`
     pub genie_kept: RefCell<Option<crate::render::KeptFrame>>,
     pub last_frame_at: Cell<Option<std::time::Instant>>,
+    /// Chromiums Zoom-Blase: seit wann sie da ist und ob Nocta sie ersetzt (zoom_pill.rs)
+    pub zoom_bubble: Cell<Option<(std::time::Instant, bool)>>,
     /// Bildzeitpunkte der letzten Sekunde (zeichnet das Programm noch?)
     pub commits: crate::hang::CommitLog,
     /// Umbra: gerade minimiert oder größtenteils verdeckt (video_window.rs)
@@ -141,6 +143,7 @@ impl WindowData {
             last_frame_key: Cell::new(0),
             genie_kept: RefCell::new(None),
             last_frame_at: Cell::new(None),
+            zoom_bubble: Cell::new(None),
             commits: Default::default(),
             left: Cell::new(false),
             restore: Cell::new(None),
@@ -853,7 +856,7 @@ pub fn is_glass_browser(window: &Window) -> bool {
 }
 
 /// Unterkante der Adressleiste und der Lesezeichenleiste in Chromium (logisch, ab Fensterinhalt)
-const BROWSER_BARS: (i32, i32) = (86, 120);
+pub const BROWSER_BARS: (i32, i32) = (86, 120);
 
 /// Ist diese Fläche im Browserfenster die Vorschlagsliste? Chromium zeichnet sie samt Schatten in eine
 /// eigene Unterfläche, die über den Tabs beginnt (Punkt 25) und unter die Adressleiste reicht.
@@ -867,6 +870,12 @@ fn is_suggestions(r: Rectangle<i32, smithay::utils::Physical>, scale: f64) -> bo
 pub fn is_bubble(r: Rectangle<i32, smithay::utils::Physical>, window: Size<i32, Logical>, scale: f64) -> bool {
     let wide = r.size.w as f64 >= window.w as f64 * scale * 0.95;
     !wide && !is_suggestions(r, scale) && (r.loc.y as f64) < BROWSER_BARS.1 as f64 * scale
+}
+
+/// Chromiums eigene Zoom-Blase („125 %“ mit − und +) rechts unter der Adressleiste; andere Blasen sind höher
+pub fn is_zoom_bubble(r: Rectangle<i32, smithay::utils::Physical>, window: Size<i32, Logical>, scale: f64) -> bool {
+    let (w, h) = (r.size.w as f64 / scale, r.size.h as f64 / scale);
+    is_bubble(r, window, scale) && (200.0..420.0).contains(&w) && (40.0..100.0).contains(&h)
 }
 
 /// Streifen für die Glas-Tabs; Farben wie in design/chromium/generate.py
@@ -1036,6 +1045,53 @@ where
     R: crate::render::SceneCapture,
     R::TextureId: Send + Clone + 'static,
 {
+    owned_glass_elements(renderer, layer.user_data(), loc, size, scale, scene, phys)
+}
+
+/// Schwebende Glas-Pille des Compositors; ohne GPU-Glas eine undurchsichtige Fläche.
+pub fn pill_elements<R>(
+    renderer: &mut R,
+    owner: &smithay::utils::user_data::UserDataMap,
+    loc: Point<i32, Logical>,
+    size: Size<i32, Logical>,
+    scale: f64,
+    scene: &[crate::render::NoctaElement<R>],
+    phys: (i32, i32),
+) -> Vec<crate::render::NoctaElement<R>>
+where
+    R: crate::render::SceneCapture,
+    R::TextureId: Send + Clone + 'static,
+{
+    use crate::render::NoctaElement;
+    if let Some(v) = owned_glass_elements(renderer, owner, loc, size, scale, scene, phys) {
+        return v;
+    }
+    type Solid = RefCell<Option<((i32, i32, i32), MemoryRenderBuffer, Point<i32, Logical>)>>;
+    let k = raster_scale(scale);
+    let mut solid = owner.get_or_insert(Solid::default).borrow_mut();
+    if solid.as_ref().is_none_or(|(key, ..)| *key != (size.w, size.h, k)) {
+        let f = chrome::solid_pill(size.w, size.h, k);
+        let buf = MemoryRenderBuffer::from_slice(&f.pixels, Fourcc::Argb8888, f.size, k, Transform::Normal, None);
+        *solid = Some(((size.w, size.h, k), buf, f.offset.into()));
+    }
+    let Some((_, buf, off)) = solid.as_ref() else { return Vec::new() };
+    element(renderer, loc + *off, buf, scale, "Pille").map(NoctaElement::Memory).into_iter().collect()
+}
+
+/// Glaskörper, Lichtkante und Schatten an einer Stelle; `owner` hält die Zwischenspeicher.
+pub fn owned_glass_elements<R>(
+    renderer: &mut R,
+    owner: &smithay::utils::user_data::UserDataMap,
+    loc: Point<i32, Logical>,
+    size: Size<i32, Logical>,
+    scale: f64,
+    scene: &[crate::render::NoctaElement<R>],
+    phys: (i32, i32),
+) -> Option<Vec<crate::render::NoctaElement<R>>>
+where
+    R: crate::render::SceneCapture,
+    R::TextureId: Send + Clone + 'static,
+{
     use crate::render::NoctaElement;
     if size.w <= 0 || size.h <= 0 {
         return Some(Vec::new());
@@ -1060,13 +1116,13 @@ where
         grain_scale: k as f32 / s,
     };
     let req = crate::gpu_glass::Request { pane, levels: crate::gpu_glass::levels_for((t.blur.radius_panel / 2) as f32 * s), corner: 0 };
-    let out = renderer.gpu_glass(scene, phys, scale, layer.user_data(), &req)?;
+    let out = renderer.gpu_glass(scene, phys, scale, owner, &req)?;
 
-    layer.user_data().insert_if_missing(|| RefCell::new(LayerGlass::default()));
-    let cell = layer.user_data().get::<RefCell<LayerGlass>>().unwrap();
+    owner.insert_if_missing(|| RefCell::new(LayerGlass::default()));
+    let cell = owner.get::<RefCell<LayerGlass>>().unwrap();
     let mut c = cell.borrow_mut();
     struct LayerShadow<T>(RefCell<Option<Shadow<T>>>);
-    let shadow = layer.user_data().get_or_insert(|| LayerShadow::<R::TextureId>(RefCell::new(None)));
+    let shadow = owner.get_or_insert(|| LayerShadow::<R::TextureId>(RefCell::new(None)));
     // Überzug und Schatten hängen nur von Größe und Skalierung ab (Schlüssel ohne Szene)
     let ckey = (size.w, size.h * 8 + k, u64::MAX);
     if c.key != Some(ckey) {

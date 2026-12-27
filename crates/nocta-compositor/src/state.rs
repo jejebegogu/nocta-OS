@@ -73,6 +73,8 @@ pub struct Nocta {
     pub switch_release: bool,
     /// Letzter Klick auf eine Titelleiste (Doppelklick = maximieren)
     pub last_title_click: Option<(smithay::desktop::Window, std::time::Instant, smithay::utils::Point<f64, smithay::utils::Logical>)>,
+    /// Zoom-Anzeige einer App (zoom_pill.rs)
+    pub zoom_pill: Option<crate::zoom_pill::ZoomPill>,
     /// Einblendung nach Medientasten (osd.rs)
     pub osd: Option<crate::osd::Osd>,
     /// Vollbild je Bildschirm (Name), das alles darunter verdeckt; gesetzt beim Zeichnen (render.rs)
@@ -268,6 +270,7 @@ impl Nocta {
             switch_swallow_release: None,
             switch_release: false,
             last_title_click: None,
+            zoom_pill: None,
             osd: None,
             covered: Default::default(),
             desktop_shown: Vec::new(),
@@ -612,6 +615,7 @@ impl Nocta {
         if crate::outputs::animating(self)
             | crate::snap::animating(self)
             | crate::osd::animating(self)
+            | crate::zoom_pill::animating(self)
             | crate::switcher::animating(self)
             | crate::projection::animating(self)
             | crate::hang::animating(self)

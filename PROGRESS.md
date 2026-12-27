@@ -178,6 +178,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   Adressleiste verschiebt sie nicht mehr. Nachweis: `browser_address_field_is_solid_with_gradient`, Chrome bei 125 und 200 %.
 - Titelleiste, Alt+Tab und Fensterauswahl zeigen „… - Umbra“ statt „… - Chromium“ (`decorations::umbra_title`).
 
+### 2026-12-27 · Zoom-Anzeige mit rollenden Zahlen (D-201)
+- Zoomt man in Umbra, stehen oben mittig zwei Glas-Pillen: die Prozentzahl und „Zurücksetzen“. Nach 2,2 s verschwinden sie, unter
+  dem Zeiger bleiben sie. Öffnet man nur eine Seite mit anderem gemerkten Zoom, kommen sie nicht.
+- Nachweis: Test `zoom_pill_resets_the_app_and_goes_away`, Bilder mit Chrome for Testing (Zoomen, Rollen, Klick auf
+  „Zurücksetzen“, Seitenwechsel, Vollbild). Auf echter Hardware ungesehen; andere Apps melden ihren Zoom noch nicht.
+
 ### 2026-12-27 · Umbra: Downloads liegen über den Glas-Leisten
 - Meldung mit Bildschirmfoto: Auf dem Download-Fenster waren die Ränder der Lesezeichen-Pillen zu sehen. Fenster, die über den
   Leisten aufgehen, zeichnet der Compositor jetzt nach dem Glas (`decorations::is_bubble`).

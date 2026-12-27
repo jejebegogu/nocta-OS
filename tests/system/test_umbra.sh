@@ -104,12 +104,19 @@ run(page, "document.getElementById('q').value = 'nocta mond'; document.getElemen
 wait("Suche geht an DuckDuckGo", lambda: [p for p in pages() if p["url"].startswith("https://duckduckgo.com/?q=nocta")])
 
 
-# requestMediaKeySystemAccess gibt es nur auf sicheren Seiten
+# Kopierschutz gibt es nur auf sicheren Seiten, und erst, wenn die Seite wirklich da ist
 secure = tab("http://127.0.0.1:8095/")
+wait("Seite für den Kopierschutz geladen", lambda: "Anmeldung" in run(secure, "document.body.innerText"))
 run(secure, """navigator.requestMediaKeySystemAccess('com.widevine.alpha', [{initDataTypes: ['cenc'], videoCapabilities:
     [{contentType: 'video/mp4; codecs="avc1.640028"', robustness: 'SW_SECURE_DECODE'}]}])
-    .then((a) => a.createMediaKeys()).then(() => { window.drm = 'ja' }, (e) => { window.drm = String(e) })""")
-wait("Kopierschutz für Netflix geht", lambda: run(secure, "window.drm") == "ja", 20)
+    .then((a) => a.createMediaKeys()).then(() => { window.drm = 'ja' }, (e) => { window.drm = String(e) }); 0""")
+wait("Kopierschutz antwortet", lambda: run(secure, "window.drm"), 20)
+if (drm := run(secure, "window.drm")) != "ja":
+    cdm = profile.parent / "WidevineCdm"
+    print("Widevine:", [(str(p.relative_to(cdm)), oct(p.stat().st_mode)) for p in cdm.rglob("*")])
+    print("Hinweisdatei:", (cdm / "latest-component-updated-widevine-cdm").read_text())
+    sys.exit(f"FEHLER: Kopierschutz für Netflix geht nicht: {drm}")
+print("ok: Kopierschutz für Netflix geht")
 
 
 # Schwebende Videos (D-198): beim Tabwechsel macht es Chromium selbst, beim Verlassen von Umbra die

@@ -2340,6 +2340,34 @@ fn quality_gear_on_floating_video_reports_the_choice() {
     assert!(choices.recv(&mut buf).is_err());
 }
 
+/// Zoomt eine App, stehen oben im Fenster Prozentzahl und „Zurücksetzen“; ein Klick darauf drückt Strg+0 (D-201)
+#[test]
+fn zoom_pill_resets_the_app_and_goes_away() {
+    let c = start("zoompille");
+    let (_c1, mut q, mut umbra, _t1) = open_app_window(&c.runtime, &c.socket, "Seite", "umbra", 0xFF00FF00);
+    let _k = umbra.seat.as_ref().unwrap().get_keyboard(&q.handle(), ());
+    q.roundtrip(&mut umbra).unwrap();
+    let v = window_by_title(&c, "Seite");
+    let n = |k: &str| v[k].as_f64().unwrap();
+    // Unter den Leisten (120) mit 12 Abstand, 40 hoch; „Zurücksetzen“ steht rechts neben der Zahl (96 + 8 breit)
+    let reset = (n("x") + n("width") / 2.0 + 52.0, n("y") + 120.0 + 12.0 + 20.0);
+    let mut click = || {
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": reset.0, "y": reset.1}));
+        ipc(&c, serde_json::json!({"cmd": "pointer", "button": "press"}));
+        ipc(&c, serde_json::json!({"cmd": "pointer", "button": "release"}));
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": 1.0, "y": 1.0}));
+        q.roundtrip(&mut umbra).unwrap();
+        std::mem::take(&mut umbra.keys).iter().any(|(_, k)| *k == 11)
+    };
+    assert!(!click(), "ohne Zoom ist nichts da");
+    ipc(&c, serde_json::json!({"cmd": "zoom", "app": "andere", "percent": 125}));
+    assert!(!click(), "eine andere App");
+    ipc(&c, serde_json::json!({"cmd": "zoom", "app": "umbra", "percent": 125}));
+    assert!(click(), "Strg+0 kommt an");
+    std::thread::sleep(Duration::from_millis(3000));
+    assert!(!click(), "nach einer Weile weg");
+}
+
 /// Eigene Tastenkürzel (D-085): lange Folge mit wiederholter Taste startet einen Befehl,
 /// das umbelegte Terminal-Kürzel (Strg+Y) startet das Terminal, die abgeschaltete Vorgabe
 /// (Super+Eingabe) nicht mehr.

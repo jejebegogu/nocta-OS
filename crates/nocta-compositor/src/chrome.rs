@@ -1569,6 +1569,113 @@ pub fn hang_card(title: &str, lines: [&str; 2], buttons: &[(&str, bool)], sel: u
     Frame { pixels: to_argb8888(&pm), size: (pm.width() as i32, pm.height() as i32), offset: (-pad, -pad) }
 }
 
+// ---- Zoom-Anzeige (zoom_pill.rs) --------------------------------------------------------------
+
+/// Undurchsichtige Pille mit Schatten, wenn es kein GPU-Glas gibt
+pub fn solid_pill(w: i32, h: i32, scale: i32) -> Frame {
+    let k = scale.max(1);
+    let r = h as f32 / 2.0;
+    let mut f = panel_shadow(w, h, r, k);
+    let (pad_x, pad_y) = (-f.offset.0 as f32, -f.offset.1 as f32);
+    let Some(mut pm) = Pixmap::new(f.size.0 as u32, f.size.1 as u32) else { return f };
+    let t = tokens();
+    let tf = Transform::from_scale(k as f32, k as f32).pre_translate(pad_x, pad_y);
+    if let Some(p) = rounded_rect(0.5, 0.5, w as f32 - 1.0, h as f32 - 1.0, [r; 4]) {
+        pm.fill_path(&p, &paint(with_alpha(t.color("surface-raised"), 1.0)), FillRule::Winding, tf, None);
+        pm.stroke_path(&p, &paint(t.color("border")), &Stroke { width: 1.0, ..Stroke::default() }, tf, None);
+    }
+    for (d, s) in f.pixels.chunks_exact_mut(4).zip(to_argb8888(&pm).chunks_exact(4)) {
+        let rest = 255 - s[3] as u32;
+        for (d, s) in d.iter_mut().zip(s) {
+            *d = (*s as u32 + *d as u32 * rest / 255).min(255) as u8;
+        }
+    }
+    f
+}
+
+const ZOOM_TEXT: f32 = 15.0;
+const ZOOM_LABEL: f32 = 13.0;
+
+/// Breite der Pille „Zurücksetzen“ (logisch)
+pub fn zoom_reset_width(label: &str) -> i32 {
+    let text = ui_font().map_or(80.0, |f| f.line(label, ZOOM_LABEL, None).width);
+    text.ceil() as i32 + 36
+}
+
+/// Zahl, deren Ziffern gerade von `before` nach `now` rollen (`progress` 0…1)
+pub struct Rolling {
+    pub before: u32,
+    pub now: u32,
+    pub progress: f32,
+}
+
+/// Prozentzahl um (`cx`, `cy`): Geänderte Ziffern rollen wie bei einem Zahlenschloss, die alte wandert hinaus,
+/// wird gestaucht und dunkler, die neue rollt nach (DESIGN.md, Regel 6).
+fn rolling_percent(pm: &mut Pixmap, r: &Rolling, px: f32, cx: f32, cy: f32, color: Color) {
+    let Some(font) = ui_font() else { return };
+    let digit = font.line("0", px, None).width;
+    let (a, b) = (r.before.to_string(), r.now.to_string());
+    let suffix = tf!("{} %", "{}%", b).trim_start_matches(|c: char| c.is_ascii_digit()).to_string();
+    let tail = font.line(&suffix, px, None).width;
+    // Kommt eine Stelle dazu, rückt die Zahl weich zur Seite
+    let places = a.len() as f32 + (b.len() as f32 - a.len() as f32) * r.progress;
+    let end = cx + (places * digit + tail) / 2.0;
+    draw_text(pm, &suffix, px, end - tail, end + px, cy, color, false);
+    let up = if r.now > r.before { 1.0 } else { -1.0 };
+    let place = |s: &str, i: usize| s.chars().rev().nth(i);
+    for i in 0..a.len().max(b.len()) {
+        let x = end - tail - (i + 1) as f32 * digit;
+        let (old, new) = (place(&a, i), place(&b, i));
+        if old == new || r.progress >= 1.0 {
+            if let Some(c) = new {
+                rolling_digit(pm, c, px, (x, cy), digit, 0.0, color);
+            }
+            continue;
+        }
+        for (c, turn) in [(old, -up * r.progress), (new, up * (1.0 - r.progress))] {
+            if let Some(c) = c {
+                rolling_digit(pm, c, px, (x, cy), digit, turn, color);
+            }
+        }
+    }
+}
+
+/// Eine Ziffer auf der Walze: `turn` −1 (oben hinaus) … 0 (Mitte) … 1 (unten)
+fn rolling_digit(pm: &mut Pixmap, c: char, px: f32, (x, cy): (f32, f32), digit: f32, turn: f32, color: Color) {
+    if turn == 0.0 {
+        return draw_text(pm, &c.to_string(), px, x, x + 2.0 * px, cy, color, false);
+    }
+    let (w, h) = ((digit + 4.0).ceil(), (px * 1.8).ceil());
+    let Some(mut tmp) = Pixmap::new(w as u32, h as u32) else { return };
+    draw_text(&mut tmp, &c.to_string(), px, 2.0, w + px, h / 2.0, color, false);
+    let away = turn.abs().min(1.0);
+    let squish = 1.0 - 0.55 * away;
+    let paint =
+        tiny_skia::PixmapPaint { opacity: (1.0 - away).powf(1.5), quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
+    let (x, y) = (x - 2.0, cy + turn * px * 1.25 - h / 2.0 * squish);
+    pm.draw_pixmap(0, 0, tmp.as_ref(), &paint, Transform::from_row(1.0, 0.0, 0.0, squish, x, y), None);
+}
+
+/// Inhalt beider Pillen: Zahl links (`number` breit), nach `gap` die Beschriftung zum Zurücksetzen
+pub fn zoom_text(size: (i32, i32), number: i32, gap: i32, value: &Rolling, label: &str, hover: bool, scale: i32) -> Frame {
+    let t = tokens();
+    let k = scale.max(1);
+    let kf = k as f32;
+    let (mut pm, tf) = canvas(size.0, size.1, k);
+    let (h, left) = (size.1 as f32, (number + gap) as f32);
+    let cy = h / 2.0 * kf;
+    rolling_percent(&mut pm, value, ZOOM_TEXT * kf, number as f32 / 2.0 * kf, cy, t.color("text-primary"));
+    if hover {
+        let w = size.0 as f32 - left;
+        if let Some(p) = rounded_rect(left + 4.0, 4.0, w - 8.0, h - 8.0, [h / 2.0 - 4.0; 4]) {
+            pm.fill_path(&p, &paint(t.color("state-hover")), FillRule::Winding, tf, None);
+        }
+    }
+    let ink = t.color(if hover { "text-primary" } else { "text-secondary" });
+    draw_text(&mut pm, label, ZOOM_LABEL * kf, left * kf, size.0 as f32 * kf, cy, ink, true);
+    Frame { pixels: to_argb8888(&pm), size: (pm.width() as i32, pm.height() as i32), offset: (0, 0) }
+}
+
 // ---- Videoqualität ---------------------------------------------------------------------------
 
 /// Durchmesser des Zahnrads am schwebenden Video (logisch)

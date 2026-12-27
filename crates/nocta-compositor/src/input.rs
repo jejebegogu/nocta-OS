@@ -574,6 +574,7 @@ impl Nocta {
             self.switch_pointer_motion(pos);
             self.projection_motion(pos);
             self.quality_motion(pos);
+            self.zoom_motion(pos);
             self.hang_motion(pos);
             self.update_button_hover(pos);
         }
@@ -715,6 +716,11 @@ impl Nocta {
         }
         // Nachfrage zu einem hängenden Programm
         if state == ButtonState::Pressed && self.hang_click(pos) {
+            self.switch_swallow_release = Some(button);
+            return;
+        }
+        // Zoom-Anzeige
+        if state == ButtonState::Pressed && self.switcher.is_none() && self.zoom_click(pos) {
             self.switch_swallow_release = Some(button);
             return;
         }

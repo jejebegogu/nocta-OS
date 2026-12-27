@@ -1108,6 +1108,14 @@ where
             );
         }
         let mut elems: Vec<WaylandSurfaceRenderElement<R>> = window.render_elements(renderer, render_loc, Scale::from(scale), alpha);
+        let at = |e: &NoctaElement<R>| {
+            let g = e.geometry(scale.into());
+            Rectangle::new(g.loc - render_loc - geo.loc.to_physical_precise_round(scale), g.size)
+        };
+        let zoom: Vec<_> = bubbles.iter().filter(|e| decorations::is_zoom_bubble(at(e), geo.size, scale)).map(|e| e.id().clone()).collect();
+        if state.hides_zoom_bubble(window, !zoom.is_empty()) {
+            elems.retain(|e| !zoom.contains(e.id()));
+        }
         let ids: Vec<_> = bubbles.iter().map(|e| e.id().clone()).collect();
         group.extend(elems.extract_if(.., |e| ids.contains(e.id())).map(NoctaElement::Surface));
         group.extend(above);
@@ -1171,6 +1179,8 @@ where
     shell_elements(renderer, state, output, shell, &mut acc, scale, phys, wp_guard, now);
     acc.splice(0..0, above_shell);
     acc.splice(0..0, crate::video_window::quality_elements(renderer, state, output));
+    let zoom = crate::zoom_pill::elements(renderer, state, output, &acc, (phys.w, phys.h));
+    acc.splice(0..0, zoom);
     // „Bildschirme identifizieren“ liegt über allem
     acc.splice(0..0, identify);
     acc

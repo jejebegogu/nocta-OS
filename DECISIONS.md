@@ -1868,6 +1868,16 @@ Webseiten bleiben angemeldet, die Aufforderung „In Chromium anmelden?“ versc
 **Alternativen:** `signin.allowed_on_next_startup` ins Profil schreiben (gilt erst ab dem übernächsten Start).
 **Folgen:** Mit einem echten Google-Konto ungeprüft. Einmal neu anmelden ist nötig.
 
+## D-201 · 2026-12-27 · angenommen · Zoom-Anzeige als Glas-Pillen des Compositors
+- **Wunsch:** Beim Zoomen soll oben mittig eine schwebende Glas-Pille die Prozentzahl mit rollenden Ziffern zeigen, daneben eine
+  zweite „Zurücksetzen“. Beide verschwinden nach einer Weile.
+- **Entscheidung:** Der Compositor zeichnet beide im Fenster der App (`zoom_pill.rs`) nach dem IPC-Befehl
+  `{"cmd": "zoom", "app": …, "percent": …}`. So ist es echtes Glas, und jede App mit Zoom kann denselben Befehl schicken.
+  Umbra meldet über die Erweiterung Umbra-Video und `nocta-umbra-video`. „Zurücksetzen“ drückt Strg+0 in der App, das versteht
+  auch eine Seite, auf die Erweiterungen nicht dürfen.
+- **Chromiums eigene Zoom-Blase** blendet Nocta aus. Bleibt die Meldung der Erweiterung aus, erscheint sie nach 0,4 s doch.
+- **Verworfen:** Pillen in der Seite zeichnen (Seiten könnten sie sehen und verdecken, auf internen Seiten geht es nicht).
+
 ## D-156 · 2026-12-25 · angenommen · Scrolltempo: Programme angleichen, dann ein Regler
 **Kontext:** Wunsch: globale Scrollgeschwindigkeit; Noctas Oberfläche scrollt zu langsam, Claude viel zu schnell. Wie
 weit eine Seite je libinput-Einheit wandert, legt jedes Toolkit selbst fest. 200 Einheiten mit zwei Fingern ergaben im

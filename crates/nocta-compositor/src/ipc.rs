@@ -258,6 +258,13 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             json!({"ok": true})
         }
         // Stufen des schwebenden Videos (nocta-umbra-video); die Wahl geht als Datagramm an `reply`
+        Some("zoom") => {
+            state.show_zoom(
+                req["app"].as_str().unwrap_or_default(),
+                req["percent"].as_f64().unwrap_or(100.0).round().clamp(1.0, 9999.0) as u32,
+            );
+            json!({"ok": true})
+        }
         Some("video_quality") => {
             let text = |v: &Value, k: &str| v[k].as_str().map(|s| s.chars().take(24).collect::<String>()).unwrap_or_default();
             let levels = req["levels"].as_array().into_iter().flatten().take(16);

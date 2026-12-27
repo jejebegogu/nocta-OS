@@ -103,14 +103,14 @@ impl Nocta {
         seen.extend(self.minimized.iter().filter(|(w, _)| is_umbra(w)).map(|(w, _)| (w.clone(), true)));
         for (window, left) in seen {
             if left != crate::decorations::WindowData::get(&window).left.replace(left) {
-                self.press_for_umbra(&window, if left { LEAVE_KEY } else { RETURN_KEY });
+                self.press_directly(&window, if left { LEAVE_KEY } else { RETURN_KEY }, SHIFT_ALT);
             }
         }
     }
 
-    /// Die Tastenfolge geht direkt an Umbra, ohne dem Programm im Vordergrund den Fokus zu nehmen. Es muss ein
-    /// Tastendruck sein: Ohne ihn erlaubt Chromium keiner Erweiterung, ein Video herauszuholen.
-    fn press_for_umbra(&mut self, window: &Window, key: u32) {
+    /// Tastenfolge direkt an ein Fenster, ohne dem Programm im Vordergrund den Fokus zu nehmen. Für Videos muss es
+    /// ein Tastendruck sein: Ohne ihn erlaubt Chromium keiner Erweiterung, eines herauszuholen.
+    pub fn press_directly(&mut self, window: &Window, key: u32, modifiers: u32) {
         let Some(surface) = window.wl_surface() else { return };
         let (Some(client), Some(keyboard)) = (surface.client(), self.seat.get_keyboard()) else { return };
         let focused = keyboard.current_focus().and_then(|f| f.wl_surface().map(|s| s.into_owned()));
@@ -122,7 +122,7 @@ impl Nocta {
             if elsewhere {
                 kb.enter(serial(), &surface, Vec::new());
             }
-            kb.modifiers(serial(), SHIFT_ALT, 0, 0, real.layout_effective);
+            kb.modifiers(serial(), modifiers, 0, 0, real.layout_effective);
             kb.key(serial(), time, key, KeyState::Pressed);
             kb.key(serial(), time, key, KeyState::Released);
             if elsewhere {

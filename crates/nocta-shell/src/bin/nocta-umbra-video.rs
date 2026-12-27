@@ -3,6 +3,8 @@
 //! Umbra startet das Programm, solange ein Video schwebt, dessen Seite Qualitätsstufen kennt (Native Messaging:
 //! je Nachricht vier Byte Länge, dann JSON). Die Stufen gehen an den Compositor, der das Zahnrad zeichnet; was man
 //! dort wählt, kommt als Datagramm zurück und geht als `{"id": …}` an die Erweiterung.
+//!
+//! Auf demselben Weg meldet Umbra, wie stark eine Seite vergrößert ist: `{"zoom": 125}` (D-201).
 
 use serde_json::{json, Value};
 use std::io::{Read, Write};
@@ -44,12 +46,20 @@ fn main() {
             }
         }
     });
+    let mut quality = false;
     let mut input = std::io::stdin().lock();
     while let Some(m) = read_message(&mut input) {
-        nocta_shell::ipc(&json!({"cmd": "video_quality", "levels": m["levels"], "current": m["current"], "reply": path}));
+        if m["zoom"].is_number() {
+            nocta_shell::ipc(&json!({"cmd": "zoom", "app": "umbra", "percent": m["zoom"]}));
+        } else {
+            quality = true;
+            nocta_shell::ipc(&json!({"cmd": "video_quality", "levels": m["levels"], "current": m["current"], "reply": path}));
+        }
     }
     // Umbra hat das Video zurückgeholt oder ist zu
-    nocta_shell::ipc(&json!({"cmd": "video_quality", "levels": []}));
+    if quality {
+        nocta_shell::ipc(&json!({"cmd": "video_quality", "levels": []}));
+    }
     let _ = std::fs::remove_file(&path);
 }
 

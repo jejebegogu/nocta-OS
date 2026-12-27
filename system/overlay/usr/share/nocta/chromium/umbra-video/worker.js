@@ -39,3 +39,25 @@ chrome.runtime.onConnect.addListener((page) => {
   page.onDisconnect.addListener(() => nocta.disconnect());
   nocta.onDisconnect.addListener(() => { void chrome.runtime.lastError; page.disconnect(); });
 });
+
+// Zoom (D-201): Nocta zeigt die Prozentzahl oben im Fenster und setzt sie mit Strg+0 zurück.
+let zoomPort, zoomIdle;
+const opened = {};
+chrome.tabs.onUpdated.addListener((id, change) => {
+  if (change.status === "loading" || change.url) opened[id] = Date.now();
+});
+chrome.tabs.onRemoved.addListener((id) => delete opened[id]);
+
+chrome.tabs.onZoomChange.addListener(async ({ tabId, oldZoomFactor, newZoomFactor }) => {
+  if (oldZoomFactor === newZoomFactor) return;
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  // Jede Seite merkt sich ihren Zoom. Beim Öffnen einer anderen Seite hat ihn also niemand verstellt
+  if (!tab?.active || Date.now() - (opened[tabId] || 0) < 500) return;
+  if (!zoomPort) {
+    zoomPort = chrome.runtime.connectNative("de.nocta.umbra_video");
+    zoomPort.onDisconnect.addListener(() => { void chrome.runtime.lastError; zoomPort = null; });
+  }
+  zoomPort.postMessage({ zoom: Math.round(newZoomFactor * 100) });
+  clearTimeout(zoomIdle);
+  zoomIdle = setTimeout(() => { zoomPort?.disconnect(); zoomPort = null; }, 5000);
+});
