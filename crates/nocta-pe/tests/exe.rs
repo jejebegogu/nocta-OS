@@ -2357,7 +2357,9 @@ fn modern_runtime() {
         utf16=feff <z /> frei=0 0 0\n\
         speicher=1 87\nwecker=1 0\nlaufzeit=6 1\nfenster=1 2 1 1 1 100,110,150,130 0 0\nschema=1 1 0 2.5\nmehrfach=80012 1 80004002 1\nname=1 0\nsandkasten=1 0 paket=15700\n\
         wert=0 0 4 1 -300 -300 8002000a 7 0 -300 80004002\nname=Windows.Foundation.IReference`1<Int32> 3 1 0\n\
-        komma=2 2.75 text=0 1 80028ca0 guid=0 1 feld=80004001 1\nschlange=0 0 1 auskunft=0 1 0 0 0 nullzeichen=0 1\n\
+        komma=2 2.75 text=0 1 80028ca0 guid=0 1 feld=80004001 1\n\
+        adresse=0 0 https://nocta.example:8443/a/b%20c.svg?x=1#y .svg #y nocta.example /a/b%20c.svg ?x=1 https 8443 0 \
+        https://nocta.example:8443/d falsch=80070057 1\nschlange=0 0 1 auskunft=0 1 0 0 0 nullzeichen=0 1\n\
          pakete=0 0 0 0 ende=8000000b einzeln=0 1 entfernen=80073cf1\n\
         zeile=0 1 4 nummern=5 ram=1 0 87\n";
     assert_eq!(stdout.replace("\r\n", "\n"), want, "{stderr}");
@@ -3401,6 +3403,28 @@ kette 0 0 0 gedreht 2x4, ffff0000 ffff0000
 eigenes geraet 1
 bild frei 0
 am Ende 0 0
+";
+    assert_eq!((code, out.replace('\r', "").as_str()), (0, want), "{err}");
+}
+
+/// SVG in Direct2D: ID2D1DeviceContext5, ID2D1SvgDocument, ID2D1SvgElement, ID2D1SvgPaint
+#[test]
+fn svg_pictures() {
+    let Some(exe) = build("svgbild", "svgbild", &["-ld2d1", "-lole32", "-luuid", "-lwindowscodecs", "-lshlwapi"]) else { return };
+    let (code, out, err) = run(&exe, &[], &[]);
+    let want = "fabrik 0 ziel 0 kontext 0
+dokument 0, kaputt 1 1
+gemalt ff000000 ff0000ff ffffffff ffffffff doppelt ff0000ff
+finden 0 1, marke 8007007a 0 path, kinder 1 0
+davor 0 g
+rot 0 ffff0000 geerbt 1 1, falsch 80070057 zurueck 0 1 0
+farbe 0 0 ff00ff00 lebt ffff0000, objekt 0 art 1
+text 0 0 #00ff00
+neu 0 ffff0000 weg 0 ffffffff kreis 1
+ausgabe 0 1 1
+leer 0 ffffffff
+frei 0
+am Ende 0
 ";
     assert_eq!((code, out.replace('\r', "").as_str()), (0, want), "{err}");
 }

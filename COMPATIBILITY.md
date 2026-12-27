@@ -1264,6 +1264,12 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   IDWriteTextAnalyzer2. **d2d1:** DrawText, DrawTextLayout. Grenzen: KI-PE-054.
 - **Dreiecksnetze (2026-12-26, Test `direct3d10_and_direct2d`, 64/32 Bit, Unit-Test in d2d/mesh.rs):** **d2d1:** CreateMesh,
   ID2D1Mesh, ID2D1TessellationSink, FillMesh, Tessellate aller Geometrien; dazu alle Verrechnungen von DrawImage.
+- **SVG in Direct2D (2026-12-27, Test `svg_pictures`, 64/32 Bit, Unit-Tests in d2d/svg):** **d2d1:** ID2D1DeviceContext1 bis
+  ID2D1DeviceContext5 mit CreateSvgDocument, DrawSvgDocument, CreateFilledGeometryRealization,
+  CreateStrokedGeometryRealization, DrawGeometryRealization, DrawText und DrawTextLayout mit Farbpalette; ID2D1SvgDocument,
+  ID2D1SvgElement, ID2D1SvgPaint. Grenzen: KI-PE-077.
+- **Internetadressen für moderne Programme (2026-12-27, Test `modern_runtime`, 64/32 Bit, Unit-Test in winrturi.rs):** WinRT-Klasse
+  Windows.Foundation.Uri. Grenzen: KI-PE-083.
 - **Zweiter Startbedarf von Office (2026-12-26, Test `office_start`, 64/32 Bit):** **gdi32:** CreatePatternBrush,
   CreateDIBPatternBrushPt, GetTextAlign, GetLayout, GetTextFaceA/W, GetTextCharset, GetTextCharsetInfo. **wininet:** InternetCrackUrlA/W,
   InternetOpenA/W, InternetCloseHandle, InternetSetStatusCallback(A/W). **winhttp:** WinHttpCrackUrl.

@@ -257,7 +257,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-083** · Mitgebrachte WinRT-Klassen (seit 2026-12-26): Windows.Foundation.PropertyValue verpackt einzelne Werte,
   Felder (CreateInt32Array usw.) melden E_NOTIMPL. Windows.System.DispatcherQueue kennt nur GetForCurrentThread und
   antwortet immer mit NULL, weil in Nocta niemand solche Warteschlangen anlegen kann. ApiInformation nennt nur die Klassen,
-  die Nocta selbst hat; nach Methoden, Eigenschaften, Ereignissen und Verträgen gefragt sagt es immer nein.
+  die Nocta selbst hat; nach Methoden, Eigenschaften, Ereignissen und Verträgen gefragt sagt es immer nein. Windows.Foundation.Uri (seit
+  2026-12-27) kennt Domain und QueryParsed nicht, beide melden E_NOTIMPL; Pfade wie `C:\…` nimmt sie nicht an.
 - **KI-PE-082** · Lizenzdienst von Windows (slc, sppc, seit 2026-12-26): meldet absichtlich nie eine gültige Lizenz
   und nimmt keine Produktschlüssel an. Lizenzdokumente (.xrm-ms) legt er nur ab und gibt sie wieder heraus, ihre
   Unterschrift prüft er nicht; Rechte leitet er daraus nie ab, auch Produkte führt er deshalb keine auf. Programme, die nur über ihn freigeschaltet werden (Volumenlizenzen), bleiben gesperrt.
@@ -286,7 +287,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Pixelshader, keine Vertex- und Compute-Shader und keine eigenen Texturen. In Direct2D fehlen außerdem Befehlslisten,
   Farbprofile, Metadateien, Druck und das Verknüpfen und Vergleichen von
   Geometrien. Schrift nur grau geglättet, nicht mit
-  Farbkanten. Direct3D 11 und 12 fehlen ganz.
+  Farbkanten. SVG-Bilder (seit 2026-12-27) gehen, Strichmuster, Punktlisten und Pfaddaten daraus aber nur als Text, nicht als
+  eigene Objekte. ID2D1DeviceContext2 bis 5 sind da, doch Tinte, Verlaufsnetze, Bildquellen, Bilderstapel und farbige Zeichen
+  daraus melden einen Fehler. Direct3D 11 und 12 fehlen ganz.
 - **KI-PE-076** · XML-Leser und -Schreiber (xmllite, seit 2026-12-25): Der Leser zerlegt den ganzen Strom auf einmal, kennt keine
   Entitäten aus einem Dokumenttyp und keinen eigenen Auflöser (IXmlResolver). Beide kennen fünf Kodierungen. Der Schreiber
   übernimmt Knoten nur vom eingebauten Leser, und die Marke am Anfang (BOM) schreibt er nur bei UTF-16.
@@ -295,7 +298,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Text an und zeigt ihn nach einem Neustart wieder. Es meldet sich als nicht lizenziert und sperrt deshalb unter anderem
   neue Notizbücher und die Optionen. „Sign in“ öffnet Microsofts
   Anmeldeseite (KI-PE-091); was nach der E-Mail-Adresse kommt, ist ungeprüft, der Abgleich ebenso. „Sticky Notes“ öffnet sich (seit
-  2026-12-27), einige Symbole darin fehlen, und Notizen verlangen eine Anmeldung. MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
+  2026-12-27), und Notizen verlangen eine Anmeldung. MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
   eine eigene Installationsoberfläche (MsiSetExternalUI) wird gemerkt, aber nie aufgerufen.
 - **KI-PE-074** · ChatGPT und MSIX-Pakete (seit 2026-12-24): Die Windows-Fassung von ChatGPT lässt sich installieren und
   startet bis zur Anmeldung. Die Rückleitung aus dem Browser und das Abholen der Zugangsdaten sind seit 2026-12-25
