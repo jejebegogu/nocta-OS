@@ -2351,13 +2351,13 @@ fn modern_runtime() {
     let want = "klasse=0 4711\nfabrik=0 1 offen=0\nfremd=80040154\n\
         kontext=0 122 1 1 Modern.exe.MANIFEST 1\nbaugruppe=1 1 Modern.exe.MANIFEST\n\
         idn=23 xn--mnchen-3ya.example groesse=23 zurueck=16 1 falsch=0 123\nnormal=2 fc 1 0\n\
-        xml=0 0 0 17:xml:0:0 1:a:0:0[1&2] 8::1:1 1:b:0:1 3::2:2 15:b:0:1 15:a:0:0 ende=1\nfrei=0 0\nkaputt=2 c00cee3b\n\
+        xml=0 0 0 17:xml:0:0 1:a:0:0[1&2] 8::1:1 1:b:0:1 3::2:2 15:b:0:1 15:a:0:0 ende=1\nfrei=0 0\nkaputt=2 c00cee3b\nnur IStream=3 1\n\
         schreiben=0 8000ffff 0 0 c00cef04 0 0 danach=o 1\n\
         [<?xml version=\"1.0\" encoding=\"UTF-8\"?><a xmlns=\"u\" xmlns:p=\"v\" p:x=\"&lt;&quot;ü&quot;\"><b>1 &amp; 2</b><n k=\"1\">a<m /></n></a>]\n\
         utf16=feff <z /> frei=0 0 0\n\
         speicher=1 87\nwecker=1 0\nlaufzeit=6 1\nfenster=1 2 1 1 1 100,110,150,130 0 0\nschema=1 1 0 2.5\nmehrfach=80012 1 80004002 1\nname=1 0\nsandkasten=1 0 paket=15700\n\
         wert=0 0 4 1 -300 -300 8002000a 7 0 -300 80004002\nname=Windows.Foundation.IReference`1<Int32> 3 1 0\n\
-        komma=2 2.75 text=0 1 80028ca0 guid=0 1 feld=80004001 1\nschlange=0 0 1 nullzeichen=0 1\n\
+        komma=2 2.75 text=0 1 80028ca0 guid=0 1 feld=80004001 1\nschlange=0 0 1 auskunft=0 1 0 0 0 nullzeichen=0 1\n\
          pakete=0 0 0 0 ende=8000000b einzeln=0 1 entfernen=80073cf1\n\
         zeile=0 1 4 nummern=5 ram=1 0 87\n";
     assert_eq!(stdout.replace("\r\n", "\n"), want, "{stderr}");
@@ -4181,4 +4181,12 @@ fn web_browser_control() {
     let pages: Vec<&String> = log.iter().filter(|l| !l.contains("favicon")).collect();
     let form = "POST /formular|content-type: application/x-www-form-urlencoded|x-nocta: ja|a=b&c";
     assert_eq!(pages[..], ["GET /|", form, "GET /weiter|"], "{log:?}");
+}
+
+/// Ein immer fälliger Zeitgeber verdrängt andere nicht; Nachsehen und Filter verbrauchen keinen (OneNotes Anmeldefenster)
+#[test]
+fn timers_take_turns() {
+    let Some(exe) = build("zeitgeber", "zeitgeber", &[]) else { return };
+    let out = run_net(&exe, &[], None, None);
+    assert_eq!(out, "langsamer 1, schneller lief 1\nnachsehen 1 gefiltert 0 holen 1 2 danach 0\n");
 }

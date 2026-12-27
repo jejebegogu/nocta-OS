@@ -675,12 +675,11 @@ unsafe extern "win64" fn set_output(this: usize, output: usize) -> i32 {
             if p.is_null() {
                 return hr(0x8007_000E);
             }
-            let iid = wow::low_static(&IID_ISEQUENTIALSTREAM) as usize;
-            let r = crate::win::comrest::method(output, 0, &[iid, p as usize]) as i32;
-            stream = wow::get_ptr(p);
+            let found = stream_of(output, p);
             crate::win::heap::free(p);
-            if r < 0 || stream == 0 {
-                return if r < 0 { r } else { E_NOINTERFACE };
+            match found {
+                Ok(s) => stream = s,
+                Err(e) => return e,
             }
         }
     }

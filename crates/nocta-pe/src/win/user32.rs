@@ -2129,14 +2129,18 @@ fn next_message(hwnd: usize, min: u32, max: u32, remove: bool) -> Option<Msg> {
                 return Some(m);
             }
         }
-        // 4. Zeitgeber
+        // 4. Zeitgeber: der am längsten fällige zuerst, sonst kämen langsame neben einem schnellen nie dran
         let now = Instant::now();
-        if let Some(t) = u.timers.iter_mut().find(|t| t.tid == me && t.next <= now) {
-            t.next = now + t.interval;
-            let m = Msg { hwnd: t.hwnd, message: WM_TIMER, wparam: t.id, lparam: t.proc_ as isize, time: now_ms(), pt: u.pointer, mods: 0 };
-            if filter_ok(&m, hwnd, min, max) {
-                return Some(m);
+        let (time, pt) = (now_ms(), u.pointer);
+        let due = u.timers.iter_mut().filter(|t| t.tid == me && t.next <= now).filter_map(|t| {
+            let m = Msg { hwnd: t.hwnd, message: WM_TIMER, wparam: t.id, lparam: t.proc_ as isize, time, pt, mods: 0 };
+            filter_ok(&m, hwnd, min, max).then_some((t, m))
+        });
+        if let Some((t, m)) = due.min_by_key(|(t, _)| t.next) {
+            if remove {
+                t.next = now + t.interval;
             }
+            return Some(m);
         }
         None
     })
