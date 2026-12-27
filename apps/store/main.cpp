@@ -40,6 +40,15 @@ int main(int argc, char *argv[]) {
     // Entfernen kann nocta-winget nur für selbst installierte Pakete; sonst meldet es den Grund
     winget.setVerbs({"install"}, {"uninstall"}, true);
     engine.rootContext()->setContextProperty("winget", &winget);
+    // Geprüfte Windows-Programme direkt vom Hersteller, ohne WinGet-Katalog (D-185)
+    WinGet verified;
+    verified.setPrefix({"verified"});
+    verified.setVerbs({"verified", "install"}, {"uninstall"}, true);
+    engine.rootContext()->setContextProperty("verified", &verified);
+    for (auto [from, to] : {std::pair{&winget, &verified}, std::pair{&verified, &winget}})
+        QObject::connect(from, &WinGet::finished, to, [from = from, to = to](const QString &a, bool ok) {
+            if (ok && (a == "install" || a == "remove")) to->adopt(*from, from->target(), a == "install");
+        });
     WinGet flathub(nullptr, "nocta-flatpak", "NOCTA_FLATPAK");
     flathub.setVerbs({"install"}, {"uninstall"}, true);
     // Beliebte Apps: nocta-app-install --json ID bzw. --json --remove ID
@@ -53,7 +62,7 @@ int main(int argc, char *argv[]) {
         if (a == "install" || a == "remove" || a == "update") chime(ok);
     });
     // „update“ frischt hier nur das Verzeichnis auf
-    for (WinGet *w : {&winget, &flathub, &appinst})
+    for (WinGet *w : {&winget, &verified, &flathub, &appinst})
         QObject::connect(w, &WinGet::finished, &app, [chime](const QString &a, bool ok) { if (a == "install" || a == "remove") chime(ok); });
     engine.rootContext()->setContextProperty("startPage", app.arguments().contains("--updates") ? 1 : (app.arguments().contains("--windows") ? 2 : (app.arguments().contains("--flathub") ? 3 : 0)));
     engine.load(QUrl("qrc:/qml/Main.qml"));

@@ -13,6 +13,7 @@
 
 mod caret;
 mod clipboard;
+mod comboex;
 mod commctl;
 mod comwait;
 mod controls;
@@ -54,7 +55,9 @@ mod toolbar;
 mod tooltip;
 mod trackbar;
 mod updown;
+pub(crate) use statusbar::{CreateStatusWindowA, CreateStatusWindowW};
 pub use subclass::exports as subclass_exports;
+pub(crate) use toolbar::CreateToolbarEx;
 mod treeview;
 pub mod webview;
 mod wndmisc;
@@ -1292,6 +1295,7 @@ fn def_window_proc(hwnd: usize, msg: u32, wp: usize, lp: isize, wide: bool) -> i
             0
         }
         frame::WM_NCHITTEST => frame::hit_test(hwnd, lp),
+        frame::WM_MOUSEACTIVATE => frame::mouse_activate(hwnd, wp, lp),
         frame::WM_NCLBUTTONDOWN | frame::WM_NCLBUTTONUP | frame::WM_NCLBUTTONDBLCLK => {
             frame::nc_button(hwnd, msg, wp);
             0
@@ -3362,6 +3366,12 @@ extern "win64" fn GetDoubleClickTime() -> u32 {
     500
 }
 
+/// WS_EX_ACCEPTFILES setzen oder löschen
+pub(crate) fn accept_files(hwnd: usize, on: bool) {
+    const WS_EX_ACCEPTFILES: isize = 0x10;
+    let ex = get_long(hwnd, GWL_EXSTYLE);
+    set_long(hwnd, GWL_EXSTYLE, if on { ex | WS_EX_ACCEPTFILES } else { ex & !WS_EX_ACCEPTFILES }, 4);
+}
 pub(crate) fn is_window(hwnd: usize) -> bool {
     ui(|u| u.wnds.contains_key(&hwnd)) || ipc::foreign_slot(hwnd).is_some_and(|n| ipc::info(n, hwnd).is_some())
 }

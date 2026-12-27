@@ -1144,7 +1144,11 @@ fn blocking(h: usize, fd: i32, kind: Kind, buf: Buf) -> (u32, usize) {
                 return if op.reading() { (ERROR_NO_DATA, 0) } else { (0, op.done) };
             }
         }
-        revents(fd, ev, -1);
+        // Ohne Wiederholung bei EINTR (anders als `poll`): das Signal kommt von CancelSynchronousIo.
+        // Node beendet so seine Lesevorgänge und wartet darauf (VS Code blieb sonst nach dem Schließen hängen).
+        let mut p = libc::pollfd { fd, events: ev, revents: 0 };
+        // SAFETY: gültige Struktur auf dem Stapel
+        unsafe { libc::poll(&mut p, 1, -1) };
     }
 }
 

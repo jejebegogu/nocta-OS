@@ -14,12 +14,23 @@ Item {
     property string searchHint: qsTr("Windows-Programme suchen – z. B. notepad, 7zip, inno")
     property string searching: qsTr("Suche im WinGet-Katalog …")
     property string intro: qsTr("Windows-Programme aus dem offiziellen WinGet-Katalog – laufen ohne Wine")
+    // Geprüfte Programme (D-185): kurze Liste ohne Katalog, sofort da, Suche filtert beim Tippen
+    property bool curated: false
     property string query: ""
     property string selected: ""
     readonly property var palette: ["#5EE8D2", "#C4644D", "#B8963A", "#8CCBF2", "#E07A93", "#2A9D8F"]
     function hash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h }
+    function desktopOf(id) { return src === flathub ? actions.desktopForFlatpak(id) : (src.desktops[id] || "") }
+    readonly property var shown: {
+        const all = page.src.results || []
+        const q = page.curated ? page.query.toLowerCase() : ""
+        return q === "" ? all : all.filter(x => (x.name + " " + x.publisher + " " + x.summary).toLowerCase().indexOf(q) >= 0)
+    }
     function mb(b) { return b >= 1048576 ? (b / 1048576).toFixed(1).replace(".", Qt.locale().decimalPoint) + " MB" : Math.max(1, Math.round(b / 1024)) + qsTr(" kB") }
     readonly property var stageText: ({ download: qsTr("Wird geladen"), verify: qsTr("Wird geprüft"), install: qsTr("Wird installiert"), remove: qsTr("Wird entfernt"), done: qsTr("Fertig") })
+
+    onCuratedChanged: if (curated && src.available) src.search("")
+    Component.onCompleted: if (curated && src.available && !src.busy) src.search("")
 
     Connections {
         target: page.src
@@ -51,22 +62,24 @@ Item {
                     anchors.left: wg.right; anchors.leftMargin: 10; anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
                     color: Theme.colorTextPrimary; clip: true; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg
                     Accessible.name: page.searchName
-                    onAccepted: if (text.trim() && !page.src.busy) { page.query = text.trim(); page.src.search(page.query) }
+                    onTextChanged: if (page.curated) page.query = text.trim()
+                    onAccepted: if (!page.curated && text.trim() && !page.src.busy) { page.query = text.trim(); page.src.search(page.query) }
                     Text { visible: !parent.text; text: page.searchHint; color: Theme.colorTextTertiary; font: parent.font }
                 }
             }
             Text {
+                Layout.fillWidth: true; wrapMode: Text.Wrap // sonst schöbe der Satz die Details aus dem Fenster
                 text: page.src.busy && page.src.action === "search" ? page.searching
-                    : page.query ? (page.src.results.length + qsTr(" Treffer für „") + page.query + qsTr("“"))
+                    : page.query ? (page.shown.length + qsTr(" Treffer für „") + page.query + qsTr("“"))
                     : page.intro
                 color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
             }
             ListView {
                 Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 4
-                model: page.src.results
+                model: page.shown
                 // Symbole für Treffer ohne eigenes Bild im Hintergrund holen (Windows-Katalog)
                 onModelChanged: {
-                    const r = page.src.results || []
+                    const r = page.shown
                     siteIcons.want(r.filter(x => !x.icon && x.icon_url).map(x => x.icon_url), "url")
                     siteIcons.want(r.filter(x => !x.icon && !x.icon_url && x.homepage).map(x => x.homepage), "site")
                 }
@@ -124,7 +137,7 @@ Item {
                         readonly property bool installing: page.src.busy && (page.src.action === "install" || page.src.action === "remove") && page.src.target === r.modelData.id
                         readonly property bool done: page.src.installed.indexOf(r.modelData.id) >= 0
                         readonly property string desktop: !done ? "" : (page.src.target === r.modelData.id && page.src.desktop !== "" ? page.src.desktop
-                            : (page.src === flathub ? actions.desktopForFlatpak(r.modelData.id) : ""))
+                            : page.desktopOf(r.modelData.id))
                         anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
                         working: installing
                         installed: done
@@ -151,16 +164,29 @@ Item {
             readonly property bool loading: page.src.busy && page.src.action === "show"
             readonly property bool installing: page.src.busy && (page.src.action === "install" || page.src.action === "remove") && page.src.target === page.selected
             readonly property bool done: page.src.installed.indexOf(page.selected) >= 0
-            // Desktop-Eintrag: von der letzten Installation, bei Flathub aus den Exporten
+            // Desktop-Eintrag: von der letzten Installation, sonst aus der Quelle
             readonly property string desktop: !done ? "" : (page.src.target === page.selected && page.src.desktop !== "" ? page.src.desktop
-                : (page.src === flathub ? actions.desktopForFlatpak(page.selected) : ""))
+                : page.desktopOf(page.selected))
             // nocta-winget meldet installable=false samt Grund (z. B. MSI, nur ARM64)
             readonly property bool blocked: card.d.installable === false
             ColumnLayout {
                 anchors.fill: parent; anchors.margins: Theme.spacingLg; spacing: Theme.spacingMd
                 Text { Layout.fillWidth: true; wrapMode: Text.Wrap; text: card.d.name || page.selected; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeHeadline; font.weight: Font.DemiBold }
                 Text { Layout.fillWidth: true; wrapMode: Text.Wrap; text: card.loading ? qsTr("Details werden geladen …") : (card.d.publisher || "") + (card.d.version ? qsTr(" · Version ") + card.d.version : ""); color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
-                Text { Layout.fillWidth: true; Layout.fillHeight: true; wrapMode: Text.Wrap; elide: Text.ElideRight; text: card.d.description || ""; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; lineHeight: 1.3 }
+                Text { Layout.fillWidth: true; Layout.fillHeight: !card.d.tested; wrapMode: Text.Wrap; elide: Text.ElideRight; text: card.d.description || ""; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; lineHeight: 1.3 }
+                Text { // Was in Nocta ausprobiert wurde
+                    visible: !!card.d.tested
+                    Layout.fillWidth: true; wrapMode: Text.Wrap
+                    text: qsTr("Geprüft am %1 mit Version %2").arg(Qt.formatDate(new Date(card.d.tested_on + "T12:00:00"), Qt.locale().dateFormat(Locale.ShortFormat))).arg(card.d.version || "") + "\n" + (card.d.tested || "")
+                    color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; lineHeight: 1.25
+                }
+                Text {
+                    visible: !!card.d.limits
+                    Layout.fillWidth: true; wrapMode: Text.Wrap
+                    text: card.d.limits || ""
+                    color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1
+                }
+                Item { visible: !!card.d.tested; Layout.fillHeight: true }
                 Repeater {
                     model: [
                         { k: qsTr("Lizenz"), v: card.d.license || "" },

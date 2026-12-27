@@ -1307,6 +1307,9 @@ unsafe fn translate_accel(hwnd: usize, h: usize, m: *const MSG) -> i32 {
             (msg.message == WM_CHAR || msg.message == WM_SYSCHAR) && msg.wparam == a.key as usize && (a.flags & FALT != 0) == alt
         };
         if hit {
+            // Die Taste kommt nicht mehr bei DefWindowProc an: Das Loslassen von Alt darf danach
+            // trotzdem nicht das Menü öffnen (Alt+F4 als Tastenkürzel in Notepad++)
+            ui(|u| u.alt_alone = false);
             send(hwnd, WM_COMMAND, (1 << 16) | a.cmd as usize, 0);
             return 1;
         }

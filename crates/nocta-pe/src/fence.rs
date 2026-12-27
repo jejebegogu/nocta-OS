@@ -46,23 +46,40 @@ fn needs_fence(kind: Browser, args: &[String]) -> bool {
     has("--type=renderer") && (kind == Browser::Cef || has("--enable-sandbox"))
 }
 
+/// Programm aus der Familie von VS Code: Electron mit ausgepackter App samt product.json
+fn vscode(exe: &Path) -> bool {
+    exe.parent().is_some_and(|d| d.join("resources/app/product.json").exists())
+}
+/// Als reines Node gestartet (`code` in der Befehlszeile): kennt den Schalter nicht
+fn as_node() -> bool {
+    std::env::var_os("ELECTRON_RUN_AS_NODE").is_some()
+}
+/// Hauptprozess ohne --no-sandbox
+fn lacks_switch(args: &[String]) -> bool {
+    !args.iter().any(|a| a.starts_with("--type=") || a == "--no-sandbox")
+}
+fn without_sandbox(args: &mut Vec<String>) {
+    args.push("--no-sandbox".into());
+    // Startet ein Windows-Programm den Prozess, zählt die unveränderte Befehlszeile
+    if let Ok(line) = std::env::var(crate::win::process::CMDLINE_ENV) {
+        std::env::set_var(crate::win::process::CMDLINE_ENV, format!("{line} --no-sandbox"));
+    }
+}
+
 /// Vor allem anderen in `main` aufrufen, solange der Prozess nur einen Thread hat: Beide Sperren
 /// gelten nur für den aufrufenden Thread und alles, was er danach startet.
 pub fn prepare(args: &mut Vec<String>) {
     let Some(exe) = args.iter().find(|a| !a.starts_with("--")).map(PathBuf::from) else { return };
     let Some(kind) = browser(&exe) else { return };
     match kind {
+        // VS Code und seine Ableger rufen app.enableSandbox() auf, dann zählt die Umgebungsvariable nicht
+        // mehr. Mit dem Schalter bleibt --enable-sandbox bei den Seitenprozessen und damit der Zaun.
+        Browser::Electron if vscode(&exe) && !as_node() && lacks_switch(args) => without_sandbox(args),
         Browser::Electron if std::env::var_os("ELECTRON_DISABLE_SANDBOX").is_none() => {
             std::env::set_var("ELECTRON_DISABLE_SANDBOX", "1");
         }
         // CEF und Chrome kennen dafür nur den Schalter; Kindprozesse bekommen ihn vom Hauptprozess
-        Browser::Cef if !args.iter().any(|a| a.starts_with("--type=") || a == "--no-sandbox") => {
-            args.push("--no-sandbox".into());
-            // Startet ein Windows-Programm den Prozess, zählt die unveränderte Befehlszeile
-            if let Ok(line) = std::env::var(crate::win::process::CMDLINE_ENV) {
-                std::env::set_var(crate::win::process::CMDLINE_ENV, format!("{line} --no-sandbox"));
-            }
-        }
+        Browser::Cef if lacks_switch(args) => without_sandbox(args),
         _ => {}
     }
     if needs_fence(kind, args) {
@@ -232,7 +249,7 @@ fn filter_syscalls() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{browser, needs_fence, Browser};
+    use super::{browser, lacks_switch, needs_fence, vscode, Browser};
     use std::path::Path;
 
     #[test]
@@ -247,6 +264,10 @@ mod tests {
         std::fs::write(dir.join("resources/app.asar"), "").unwrap();
         std::fs::remove_file(dir.join("libcef.dll")).unwrap();
         assert_eq!(browser(&exe), Some(Browser::Electron));
+        assert!(!vscode(&exe));
+        std::fs::create_dir_all(dir.join("resources/app")).unwrap();
+        std::fs::write(dir.join("resources/app/product.json"), "{}").unwrap();
+        assert!(vscode(&exe));
         std::fs::write(dir.join("chrome.dll"), "").unwrap();
         assert_eq!(browser(&exe), Some(Browser::Cef), "ChatGPT: app.asar über einem ganzen Chrome");
         std::fs::remove_dir_all(dir).unwrap();
@@ -256,6 +277,9 @@ mod tests {
         assert!(!needs_fence(Browser::Electron, &args("app.exe --type=renderer")));
         assert!(needs_fence(Browser::Electron, &args("app.exe --type=renderer --enable-sandbox")));
         assert!(!needs_fence(Browser::Cef, &args("app.exe --type=gpu-process")));
+        assert!(lacks_switch(&args("code.exe --new-window")));
+        assert!(!lacks_switch(&args("code.exe --type=renderer")));
+        assert!(!lacks_switch(&args("code.exe --no-sandbox")));
     }
 
     /// Der Zaun gilt für einen Thread und alles darunter, der Testprozess selbst bleibt frei

@@ -503,7 +503,15 @@ fn new_stub(t: &mut Thunks, target: Target) -> u32 {
 }
 
 /// Funktionen, deren 32-Bit-Fassung andere Argumentbreiten hat als die win64-Signatur
-const SIG32_FIX: &[(&str, &[u8], u8)] = &[("RtlUnwind", b"wwww", b'w'), ("_CxxThrowException", b"ww", b'w')];
+/// oder deren Name kein Rust-Bezeichner ist (operator new und delete)
+const SIG32_FIX: &[(&str, &[u8], u8)] = &[
+    ("RtlUnwind", b"wwww", b'w'),
+    ("_CxxThrowException", b"ww", b'w'),
+    ("??2@YAPAXI@Z", b"w", b'w'),
+    ("??_U@YAPAXI@Z", b"w", b'w'),
+    ("??3@YAXPAX@Z", b"w", b'w'),
+    ("??_V@YAXPAX@Z", b"w", b'w'),
+];
 
 /// C-Laufzeit-DLLs rufen cdecl (Aufrufer räumt ab), alle anderen stdcall.
 fn is_cdecl_dll(dll: &str) -> bool {

@@ -336,6 +336,9 @@ extern "win64" fn CoSetProxyBlanket(
 extern "win64" fn CoDisconnectObject(_obj: usize, _reserved: u32) -> i32 {
     S_OK
 }
+/// Nicht mehr gebrauchte DLLs dürfen, müssen aber nicht entladen werden: Sie bleiben im Speicher
+extern "win64" fn CoFreeUnusedLibraries() {}
+extern "win64" fn CoFreeUnusedLibrariesEx(_delay: u32, _reserved: u32) {}
 /// Andere Prozesse dürfen den Vordergrund nie nehmen; darüber entscheidet der Compositor
 extern "win64" fn CoAllowSetForegroundWindow(_obj: usize, _reserved: usize) -> i32 {
     S_OK
@@ -522,6 +525,8 @@ pub fn exports() -> super::ExportTable {
         CoGetClassObject,
         CoSetProxyBlanket,
         CoAllowSetForegroundWindow,
+        CoFreeUnusedLibraries,
+        CoFreeUnusedLibrariesEx,
         CoMarshalInterThreadInterfaceInStream,
         CoGetInterfaceAndReleaseStream,
         RoGetAgileReference,

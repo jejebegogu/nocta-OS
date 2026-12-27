@@ -1339,6 +1339,7 @@ pub(super) fn builtin_classes() -> Vec<(&'static str, u16, usize, i32)> {
         ("listbox", 0x83, super::lists::listbox_proc as *const () as usize, 0),
         ("scrollbar", super::scroll::SCROLLBAR_ATOM, super::scroll::scrollbar_proc as *const () as usize, 0),
         ("combobox", 0x85, super::lists::combobox_proc as *const () as usize, 0),
+        ("comboboxex32", super::comboex::COMBOEX_ATOM, super::comboex::comboex_proc as *const () as usize, 0),
         ("nocta-msgbox", 0xBFF0, msgbox_proc as *const () as usize, 0),
         ("nocta-taskdialog", super::taskdlg::DIALOG_ATOM, super::taskdlg::dialog_proc as *const () as usize, 0),
         ("nocta-link", super::taskdlg::LINK_ATOM, super::taskdlg::link_proc as *const () as usize, 0),

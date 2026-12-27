@@ -6,9 +6,11 @@
 //! nocta-winget install <Kennung> [--version V] [--download-only]
 //! nocta-winget uninstall <Kennung>  Installiertes Paket still entfernen
 //! nocta-winget list                 Über nocta-winget installierte Pakete
+//! nocta-winget verified [search <Begriff>] | show <Kennung> | install <Kennung>
+//!                                   Geprüfte Programme direkt vom Hersteller, ohne WinGet (D-185)
 //!
 //! `--json`: maschinenlesbar für das Software-Center. search: Liste
-//! [{id, name, publisher, version, summary, homepage, icon_url}] (unbekannt: ""); show: Objekt; update/install: eine JSON-Zeile je Schritt
+//! [{id, name, publisher, version, summary, homepage, icon_url, installed, desktop}] (unbekannt: ""); show: Objekt; update/install: eine JSON-Zeile je Schritt
 //! ({"stage": "index|names|download|verify|install|remove|done", "progress": 0..1, "message": …}),
 //! Fehler als {"error": …}. Die done-Zeile von install trägt zusätzlich "desktop" (Pfad des
 //! Starter-Eintrags) und "exec" (Startbefehl), jeweils null, wenn das Programm keinen anlegt.
@@ -21,11 +23,11 @@ use nocta_i18n::{tf, tr};
 use nocta_winget::*;
 use serde_json::json;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
-    eprintln!("Aufruf: nocta-winget [--json] update | search <Begriff> | show <Kennung> [--version V] | install <Kennung> [--version V] [--download-only] | uninstall <Kennung> | list");
+    eprintln!("Aufruf: nocta-winget [--json] update | search <Begriff> | show <Kennung> [--version V] | install <Kennung> [--version V] [--download-only] | uninstall <Kennung> | list | verified [search <Begriff>] | verified show|install <Kennung>");
     ExitCode::from(2)
 }
 
@@ -45,6 +47,44 @@ impl Out {
             println!("{message}");
         }
     }
+}
+
+/// Installer laden, Prüfsumme vergleichen, still ausführen und merken, was dabei entstanden ist
+fn install(
+    out: &Out,
+    store: &installed::Store,
+    run: &Path,
+    index: &Index,
+    m: &Manifest,
+    inst: &Installer,
+    download_only: bool,
+) -> Result<()> {
+    let cache = index.dir.parent().unwrap_or(&index.dir).join("installer").join(&m.id).join(&m.version);
+    out.step("download", 0.0, &tf!("Lade {} {} ({} {}) …", "Downloading {} {} ({} {}) …", m.id, m.version, inst.arch, inst.kind));
+    let exe = download_with(inst, &cache, |p| out.step("download", p, ""))?;
+    out.step("verify", 1.0, &tf!("Prüfsumme stimmt: {}", "Checksum matches: {}", exe.display()));
+    if download_only {
+        out.step("done", 1.0, tr("Nur heruntergeladen."));
+        return Ok(());
+    }
+    out.step(
+        "install",
+        0.0,
+        &tf!("Installiere still über nocta-pe: {}", "Installing silently through nocta-pe: {}", silent_args(inst).join(" ")),
+    );
+    let before = installed::Snapshot::take(run)?;
+    let code = run_installer(run, &exe, inst)?;
+    let after = installed::Snapshot::take(run)?;
+    let record = installed::record(m, &inst.kind, &before, &after).or_known(store.find(&m.id).ok(), &after);
+    store.save(&record)?;
+    let message = tf!("Fertig: {} {} installiert (Code {code}).", "Done: {} {} installed (code {code}).", m.id, m.version);
+    if out.json {
+        let done = json!({"stage": "done", "progress": 1.0, "message": message, "desktop": record.desktop, "exec": record.exec()});
+        println!("{done}");
+    } else {
+        println!("{message}");
+    }
+    Ok(())
 }
 
 fn main() -> ExitCode {
@@ -67,7 +107,7 @@ fn main() -> ExitCode {
     let r = (|| -> Result<()> {
         let store = installed::Store::default();
         let run = std::env::var_os("NOCTA_RUN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("nocta-run"));
-        if !matches!(cmd.as_str(), "update" | "uninstall" | "list") && !index.exists() {
+        if !matches!(cmd.as_str(), "update" | "uninstall" | "list" | "verified") && !index.exists() {
             eprintln!("Index fehlt – wird geholt (einmalig) …");
             update(&Out { json: false, quiet: true })?;
         }
@@ -85,7 +125,9 @@ fn main() -> ExitCode {
                         .take(200)
                         .map(|e| {
                             let n = n_of(e);
-                            json!({"id": e.id, "name": n.name, "publisher": n.publisher, "version": e.versions.last(), "summary": n.summary, "homepage": n.homepage, "icon_url": n.icon_url})
+                            let have = store.find(&e.id).ok();
+                            json!({"id": e.id, "name": n.name, "publisher": n.publisher, "version": e.versions.last(), "summary": n.summary, "homepage": n.homepage, "icon_url": n.icon_url,
+                                "installed": have.is_some(), "desktop": have.and_then(|r| r.desktop)})
                         })
                         .collect();
                     println!("{}", serde_json::Value::Array(v));
@@ -108,6 +150,7 @@ fn main() -> ExitCode {
                 let chosen = choose(&m);
                 if cmd == "show" {
                     if out.json {
+                        let have = store.find(&m.id).ok();
                         let size = chosen.as_ref().ok().and_then(|i| remote_size(&i.url));
                         println!(
                             "{}",
@@ -120,6 +163,8 @@ fn main() -> ExitCode {
                                 "size": size,
                                 "installable": chosen.is_ok(),
                                 "reason": chosen.as_ref().err(),
+                                "installed": have.is_some(),
+                                "desktop": have.and_then(|r| r.desktop),
                             })
                         );
                         return Ok(());
@@ -150,35 +195,7 @@ fn main() -> ExitCode {
                     return Ok(());
                 }
                 let inst = chosen?;
-                let cache = index.dir.parent().unwrap_or(&index.dir).join("installer").join(&m.id).join(&m.version);
-                out.step(
-                    "download",
-                    0.0,
-                    &tf!("Lade {} {} ({} {}) …", "Downloading {} {} ({} {}) …", m.id, m.version, inst.arch, inst.kind),
-                );
-                let exe = download_with(inst, &cache, |p| out.step("download", p, ""))?;
-                out.step("verify", 1.0, &tf!("Prüfsumme stimmt: {}", "Checksum matches: {}", exe.display()));
-                if args.iter().any(|a| a == "--download-only") {
-                    out.step("done", 1.0, tr("Nur heruntergeladen."));
-                    return Ok(());
-                }
-                out.step(
-                    "install",
-                    0.0,
-                    &tf!("Installiere still über nocta-pe: {}", "Installing silently through nocta-pe: {}", silent_args(inst).join(" ")),
-                );
-                let before = installed::Snapshot::take(&run)?;
-                let code = run_installer(&run, &exe, inst)?;
-                let record = installed::record(&m, &inst.kind, &before, &installed::Snapshot::take(&run)?);
-                store.save(&record)?;
-                let message = tf!("Fertig: {} {} installiert (Code {code}).", "Done: {} {} installed (code {code}).", m.id, m.version);
-                if out.json {
-                    let done =
-                        json!({"stage": "done", "progress": 1.0, "message": message, "desktop": record.desktop, "exec": record.exec()});
-                    println!("{done}");
-                } else {
-                    println!("{message}");
-                }
+                install(&out, &store, &run, &index, &m, inst, args.iter().any(|a| a == "--download-only"))?;
             }
             "uninstall" => {
                 let id = args.get(1).ok_or(tr("Kennung fehlt"))?;
@@ -200,6 +217,32 @@ fn main() -> ExitCode {
                 }
                 for r in all {
                     println!("{:<45} {:<12} {}", r.id, r.version, r.name);
+                }
+            }
+            "verified" => {
+                let id = || args.get(2).ok_or(tr("Kennung fehlt"));
+                match args.get(1).map(String::as_str) {
+                    None | Some("search") => {
+                        let found = verified::list(args.get(2).map(String::as_str), &store)?;
+                        if out.json {
+                            let v: Vec<_> = found.iter().map(|(a, r)| verified::to_json(a, r.as_ref())).collect();
+                            println!("{}", serde_json::Value::Array(v));
+                            return Ok(());
+                        }
+                        for (a, _) in found {
+                            println!("{:<30} {:<12} {}", a.manifest.id, a.manifest.version, a.manifest.name.unwrap_or_default());
+                        }
+                    }
+                    Some("show") => {
+                        let a = verified::find(id()?)?;
+                        let v = verified::to_json(&a, store.find(&a.manifest.id).ok().as_ref());
+                        println!("{}", if out.json { v.to_string() } else { format!("{v:#}") });
+                    }
+                    Some("install") => {
+                        let m = verified::find(id()?)?.manifest;
+                        install(&out, &store, &run, &index, &m, choose(&m)?, args.iter().any(|a| a == "--download-only"))?;
+                    }
+                    Some(other) => return Err(tf!("unbekannter Befehl „{other}“", "unknown command “{other}”")),
                 }
             }
             _ => return Err(tf!("unbekannter Befehl „{cmd}“", "unknown command “{cmd}”")),

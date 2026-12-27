@@ -59,6 +59,16 @@ Window {
         function onFinished(action, ok) { if (action === "install") win.finishedInstall(ok, winget.detail.name || winget.target, ok ? winget.desktop : "") }
     }
 
+    Connections {
+        target: verified
+        function onFinished(action, ok) {
+            const e = verified.results.find(a => a.id === verified.target)
+            const n = e ? e.name : verified.target
+            if (action === "install") win.finishedInstall(ok, n, ok ? verified.desktop : "")
+            if (action === "remove") win.say(ok ? n + qsTr(" entfernt") : qsTr("Entfernen fehlgeschlagen: ") + verified.error)
+        }
+    }
+
     // Drei-Punkte-Menü, geteilt von allen Listen
     property var menuUninstall: null
     function openMenu(anchor, desktop, removable, uninstall) {
@@ -372,10 +382,53 @@ Window {
                 }
             }
 
-            // Windows-Apps (WinGet-Katalog über nocta-winget)
-            WinPage {
+            // Windows-Apps: geprüfte Programme direkt vom Hersteller (D-185), daneben der ganze WinGet-Katalog
+            Item {
+                id: winApps
+                property int tab: 0
                 visible: win.page === 2
                 anchors.fill: parent
+                Rectangle { // Umschalter
+                    id: winTabs
+                    visible: verified.available
+                    x: Theme.spacingXl; y: Theme.spacingXl; z: 1
+                    width: tabRow.width + 6; height: 36; radius: 18
+                    color: Theme.colorSurfaceSunken; border.width: 1; border.color: Theme.colorBorder
+                    Row {
+                        id: tabRow
+                        x: 3; y: 3
+                        Repeater {
+                            model: [qsTr("Geprüft in Nocta"), qsTr("WinGet-Katalog")]
+                            Rectangle {
+                                id: tabItem
+                                required property string modelData
+                                required property int index
+                                readonly property bool sel: winApps.tab === index
+                                width: tabText.implicitWidth + 32; height: 30; radius: 15
+                                color: sel ? Theme.colorAccent : (tabMouse.containsMouse ? Theme.colorStateHover : "transparent")
+                                Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                                Accessible.role: Accessible.PageTab
+                                Accessible.name: modelData
+                                Text { id: tabText; anchors.centerIn: parent; text: tabItem.modelData; color: tabItem.sel ? Theme.colorTextOnAccent : Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
+                                MouseArea { id: tabMouse; anchors.fill: parent; hoverEnabled: true; onClicked: winApps.tab = tabItem.index }
+                            }
+                        }
+                    }
+                }
+                WinPage {
+                    visible: winApps.tab === 0
+                    anchors.fill: parent; anchors.topMargin: verified.available ? winTabs.height + Theme.spacingMd : 0
+                    src: verified
+                    curated: true
+                    searchName: qsTr("Geprüfte Windows-Programme durchsuchen")
+                    searchHint: qsTr("Geprüfte Programme durchsuchen")
+                    searching: qsTr("Liste wird geladen …")
+                    intro: qsTr("In Nocta benutzt und geprüft · Download direkt vom Hersteller")
+                }
+                WinPage {
+                    visible: winApps.tab === 1
+                    anchors.fill: parent; anchors.topMargin: verified.available ? winTabs.height + Theme.spacingMd : 0
+                }
             }
 
             // Flathub-Apps (D-044): Discord, Spotify & Co. über nocta-flatpak ins eigene Konto
