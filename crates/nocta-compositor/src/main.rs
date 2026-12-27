@@ -28,6 +28,8 @@ mod gpu_wach;
 mod grabs;
 mod group;
 mod handlers;
+mod hang;
+mod hang_proc;
 mod headless;
 mod headless_gles;
 mod hole;
@@ -203,6 +205,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     xwayland::start(&mut event_loop, &mut state);
     idle::init(&mut event_loop);
     gpu_wach::init(&mut event_loop);
+    hang::init(&mut event_loop);
     screencopy::init(&state.display_handle.clone(), &mut event_loop);
     night::init(&mut event_loop, &mut state)?;
     {

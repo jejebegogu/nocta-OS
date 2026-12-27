@@ -2192,6 +2192,19 @@ auf die Fingerspitze.
 (verworfen: Lizenz unklar).
 **Folgen:** Animierte Zeiger (`.ani`) werden nicht übernommen, dort zeichnet Nocta weiter selbst.
 
+## D-192 · 2026-12-27 · angenommen · Nachfrage, wenn ein Programm nicht mehr reagiert
+**Kontext:** Hängt ein Spiel im Vollbild, soll eine Meldung zur Wahl stellen: warten, neu starten oder schließen.
+**Entscheidung:** Der Compositor fragt das Fenster mit dem Fokus alle 3 Sekunden an (`xdg_wm_base.ping`, `_NET_WM_PING`; Wine
+und Proton antworten darauf, solange das Spiel seine Nachrichten abholt). Weil Spiele beim Laden oft lange nicht antworten,
+zählen auch neue Bilder, Rechenzeit und gelesene Daten: Steht alles still, kommt die Frage nach 12 Sekunden, rechnet oder lädt
+das Programm, erst nach 60. Kommen noch Bilder, kommt sie nicht. Nach „Warten“ ist zwei Minuten Ruhe. Die Karte zeichnet der
+Compositor, damit sie über dem Vollbild liegt; meldet sich das Programm, geht sie weg. Bei Steam-Spielen endet der ganze Zweig
+unter Steams `reaper`, neu gestartet wird über `steam://rungameid/`. Sonst endet nur der Prozess des Fensters und startet mit
+denselben Argumenten. Den Prozess nennt bei X11 der X-Server (X-Resource), weil `_NET_WM_PID` in Containern falsch ist.
+**Alternativen:** Nur die fehlende Antwort werten (verworfen: Fehlalarm bei jedem Ladebildschirm); ein eigenes Programm für
+die Meldung (verworfen: läge unter dem Vollbild und bräuchte Tastatur und Zeiger, die das Spiel festhält).
+**Folgen:** KI-GAME-003.
+
 ## D-182 · 2026-12-26 · angenommen · Anzeigen lösen keine WLAN-Suche aus
 **Kontext:** Am Framework 12 kam das WLAN oft lange nicht zustande, die Einstellungen meldeten zeitweise „nmcli nicht gefunden“
 und „nocta-ctl nicht erreichbar“. `nmcli dev wifi` sucht ohne weitere Angabe neu, sobald die letzte Suche 30 Sekunden her ist,

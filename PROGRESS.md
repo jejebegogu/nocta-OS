@@ -23,6 +23,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Schalter neben dem Tastaturknopf: Antippen sperrt, eine Sekunde halten entsperrt, ein Ring zeigt den Fortschritt.
 - Nachweis: `keyboard_lock_closes_by_tap_and_opens_by_holding`. Auf dem Framework Laptop 12 noch ungesehen.
 
+### 2026-12-27 · Nachfrage, wenn ein Programm nicht mehr reagiert (D-192)
+- Karte über dem hängenden Programm, auch im Vollbild: Warten, Neu starten, Schließen. Maus oder Pfeiltasten und Eingabe.
+- Nachweis: `tests/hang.rs` mit echten Prozessen (erscheint, verschwindet von selbst, alle drei Antworten, längere Frist beim
+  Rechnen, X11-Vollbild) und `steam_tree_ends_as_a_whole`. Mit einem echten Spiel noch ungesehen.
+
 ### 2026-12-26 · Fenstervorschau am Dock (D-188)
 - Zeiger auf einer laufenden App: Ihre Fenster erscheinen als Live-Bilder, auch minimierte. Klick holt eines nach vorn,
   × oder Mausrad-Klick schließt es. Nebenbei behoben: Minimierte Fenster ließen sich vom Dock aus nicht schließen.
