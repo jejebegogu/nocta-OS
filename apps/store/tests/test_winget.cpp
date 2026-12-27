@@ -45,6 +45,27 @@ private slots:
         QCOMPARE(w.error(), QString("SHA256 stimmt nicht"));
         QVERIFY(!w.installed().contains("Kaputt.Paket"));
     }
+    // Geprüfte Programme (D-189): Vorsatz „verified“, Installationsstand und Starter aus der Liste
+    void verifiedList() {
+        WinGet v, w;
+        v.setPrefix({"verified"});
+        v.setVerbs({"verified", "install"}, {"uninstall"}, true);
+        QSignalSpy done(&v, &WinGet::finished);
+        QVERIFY(v.search(""));
+        QVERIFY(done.wait(5000));
+        QCOMPARE(v.results().size(), 2);
+        QCOMPARE(v.installed(), QStringList{"7zip.7zip"});
+        QCOMPARE(v.desktops().value("7zip.7zip").toString(), QString("/x/nocta-win-7zip.desktop"));
+        QVERIFY(v.install("WinMerge.WinMerge"));
+        QVERIFY(done.wait(5000));
+        QCOMPARE(v.error(), QString());
+        QVERIFY(v.installed().contains("WinMerge.WinMerge"));
+        w.adopt(v, "7zip.7zip", true);
+        QVERIFY(w.installed().contains("7zip.7zip"));
+        QVERIFY(w.desktops().contains("7zip.7zip"));
+        w.adopt(v, "7zip.7zip", false);
+        QVERIFY(w.installed().isEmpty() && w.desktops().isEmpty());
+    }
     void missingBinary() {
         qputenv("NOCTA_WINGET", "");
         qputenv("PATH", "/nonexistent");

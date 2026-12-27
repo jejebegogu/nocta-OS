@@ -14,25 +14,25 @@ const ERROR_INTERNET_UNRECOGNIZED_SCHEME: u32 = 12006;
 
 /// Teile einer Adresse als Bereiche darin
 #[derive(Debug, PartialEq, Default, Clone)]
-struct Parts {
-    scheme: (usize, usize),
-    host: (usize, usize),
-    port: u16,
-    user: (usize, usize),
-    password: (usize, usize),
-    path: (usize, usize),
+pub(super) struct Parts {
+    pub(super) scheme: (usize, usize),
+    pub(super) host: (usize, usize),
+    pub(super) port: u16,
+    pub(super) user: (usize, usize),
+    pub(super) password: (usize, usize),
+    pub(super) path: (usize, usize),
     /// ab `?` oder `#`
-    extra: (usize, usize),
+    pub(super) extra: (usize, usize),
 }
 /// Protokolle mit ihrem üblichen Port und INTERNET_SCHEME
 const SCHEMES: [(&str, u16, i32); 6] =
     [("ftp", 21, 1), ("gopher", 70, 2), ("http", 80, 3), ("https", 443, 4), ("file", 0, 5), ("mailto", 0, 7)];
 
-fn known(scheme: &str) -> Option<&'static (&'static str, u16, i32)> {
+pub(super) fn known(scheme: &str) -> Option<&'static (&'static str, u16, i32)> {
     SCHEMES.iter().find(|s| s.0.eq_ignore_ascii_case(scheme))
 }
 /// `url` besteht aus einzelnen Einheiten (Byte oder UTF-16); alles Wichtige ist ASCII.
-fn split(url: &[u16]) -> Result<Parts, u32> {
+pub(super) fn split(url: &[u16]) -> Result<Parts, u32> {
     let find = |from: usize, to: usize, set: &str| {
         (from..to).find(|i| u8::try_from(url[*i]).is_ok_and(|c| set.as_bytes().contains(&c))).unwrap_or(to)
     };

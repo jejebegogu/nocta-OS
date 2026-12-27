@@ -1191,12 +1191,35 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 | curl 8.24 (Schannel) | HTTPS-Abruf von pypi.org, mit `--ssl-no-revoke` (die Sperrlisten waren aus der Testumgebung nicht erreichbar) | läuft |
 | Doxygen | Start | offen, `iconv.dll` fehlte im Paket |
 
+### Geprüft für das App-Center (2026-12-27, 64 Bit, von Hand, D-189)
+Installiert mit `nocta-winget verified install`, benutzt, neu gestartet und mit `nocta-winget uninstall` wieder entfernt, alles im
+headless-Compositor der Testumgebung. Auf dem echten PC noch ungesehen. Die Liste steht in `crates/nocta-winget/verified.yaml`.
+
+| Programm | Geprüft | Ergebnis |
+|---|---|---|
+| Obsidian 1.16.2 | Notizbuch und Notiz angelegt, neu gestartet, Notiz noch da | läuft; Sync und Erweiterungen ungeprüft |
+| Notepad++ 8.9.9.1 | Text geschrieben, gespeichert, neu gestartet, Datei wieder offen | läuft |
+| 7-Zip 26.06 | Ordner durchgesehen, Datei als 7z gepackt; auch aus dem App-Center installiert, geöffnet und entfernt | läuft; kein Eintrag im Rechtsklick-Menü von Dateien |
+| VSCodium 1.143.17232 | Python-Datei angelegt, gespeichert, geändert, neu gestartet | läuft; Hauptprozess ohne eigene Sandbox |
+| draw.io 33.0.9 | Form gezeichnet, als .drawio gespeichert | läuft |
+| WinSCP 6.7.2 | per SFTP mit Passwort angemeldet, Datei hochgeladen | läuft; Dateityp heißt manchmal „T File“ |
+| WinMerge 2.16.60.2 | zwei Dateien und zwei Ordner verglichen, Unterschied übernommen, gespeichert | läuft |
+
 ### Fehlende Funktionen melden
 `nocta-run` bricht beim Aufruf einer fehlenden Funktion mit `DLL!Name` ab. Diese hier eintragen:
 
 | Funktion | Benötigt von | Priorität |
 |---|---|---|
 | kernel32!GetTapeStatus | Testprogramm (absichtlich) | niedrig |
+- **Bedarf der geprüften Programme (2026-12-27, Tests `app_center_parts` und `app_center_window`, 64/32 Bit):**
+  **comctl32:** Fensterklasse ComboBoxEx32 (KI-PE-092), CreateStatusWindowA/W, CreateToolbarEx, ImageList_GetIcon. Statusleisten
+  übernehmen den Text vom Erzeugen in Abschnitt 0. Listen fragen nie gesetzte Spalten über LVN_GETDISPINFO ab und kürzen lange
+  Texte mit „…“. **user32:** WM_MOUSEACTIVATE vor jedem Klick in ein nicht aktives Fenster, WinHelpA/W (melden Misserfolg, das alte
+  Hilfeformat zeigt Nocta nicht). **msvcrt:** operator new/delete (auch für Felder); Argument- und Umgebungslisten liegen auf dem
+  C-Heap, weil Installer sie freigeben. **oleaut32:** SafeArrayRedim, VarUI4FromStr. **ole32:** IsEqualGUID,
+  CoFreeUnusedLibraries, CoFreeUnusedLibrariesEx. **kernel32:** GetProcessWorkingSetSize(Ex), SetProcessWorkingSetSize(Ex) (ohne
+  Wirkung auf den Speicher), CheckElevationEnabled. Lesen von 0 Bytes aus einer Pipe wartet auf Daten, CancelSynchronousIo
+  bricht es ab. **gdi32:** ResizePalette. **shell32:** DragAcceptFiles (KI-PE-023). **shcore:** CommandLineToArgvW.
 
 ## WinGet
 `nocta-winget` (D-032): `update` (Index aus `microsoft/winget-pkgs`, derzeit 17 463 Pakete),
@@ -1204,6 +1227,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
 `install <Kennung> [--version V] [--download-only]` (Download mit SHA256-Prüfung, stille
 Installation über nocta-pe). Unterstützte Installer-Arten: `inno`, `nullsoft`, `msi`, `wix`, `msix`, `appx`,
 `exe` mit Silent-Schalter. `search` nennt auch Kurzbeschreibung, Webseite und Symboladresse. `--json` für das App-Center (Liste, Objekt, Schritt-Zeilen mit Fortschritt).
+`verified search|show|install` arbeitet mit der eingebauten Liste geprüfter Programme und braucht keinen Index (D-189).
 Grenzen: KI-WG-001. Nachweis: Tests in `crates/nocta-winget/tests/winget.rs`
 (echte Manifeste als Vorlage, lokaler Index-Klon mit Aktualisierung, Prüfsumme); manuell in der
 Wegwerf-Umgebung (2026-12-19): `nocta-winget install JRSoftware.InnoSetup` lädt Inno Setup 6.7.3
@@ -1264,6 +1288,12 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   IDWriteTextAnalyzer2. **d2d1:** DrawText, DrawTextLayout. Grenzen: KI-PE-054.
 - **Dreiecksnetze (2026-12-26, Test `direct3d10_and_direct2d`, 64/32 Bit, Unit-Test in d2d/mesh.rs):** **d2d1:** CreateMesh,
   ID2D1Mesh, ID2D1TessellationSink, FillMesh, Tessellate aller Geometrien; dazu alle Verrechnungen von DrawImage.
+- **SVG in Direct2D (2026-12-27, Test `svg_pictures`, 64/32 Bit, Unit-Tests in d2d/svg):** **d2d1:** ID2D1DeviceContext1 bis
+  ID2D1DeviceContext5 mit CreateSvgDocument, DrawSvgDocument, CreateFilledGeometryRealization,
+  CreateStrokedGeometryRealization, DrawGeometryRealization, DrawText und DrawTextLayout mit Farbpalette; ID2D1SvgDocument,
+  ID2D1SvgElement, ID2D1SvgPaint. Grenzen: KI-PE-077.
+- **Internetadressen für moderne Programme (2026-12-27, Test `modern_runtime`, 64/32 Bit, Unit-Test in winrturi.rs):** WinRT-Klasse
+  Windows.Foundation.Uri. Grenzen: KI-PE-083.
 - **Zweiter Startbedarf von Office (2026-12-26, Test `office_start`, 64/32 Bit):** **gdi32:** CreatePatternBrush,
   CreateDIBPatternBrushPt, GetTextAlign, GetLayout, GetTextFaceA/W, GetTextCharset, GetTextCharsetInfo. **wininet:** InternetCrackUrlA/W,
   InternetOpenA/W, InternetCloseHandle, InternetSetStatusCallback(A/W). **winhttp:** WinHttpCrackUrl.

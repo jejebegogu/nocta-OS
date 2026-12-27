@@ -66,9 +66,15 @@ unsafe extern "win64" fn DragFinish(h: usize) {
     }
 }
 
+/// Merkt den Wunsch am Fenster (WS_EX_ACCEPTFILES). WM_DROPFILES kommt noch nicht, weil Ablegen aus
+/// anderen Programmen Nocta-weit noch nicht an Windows-Fenster zugestellt wird (KI-PE-023).
+extern "win64" fn DragAcceptFiles(hwnd: usize, accept: i32) {
+    super::user32::accept_files(hwnd, accept != 0);
+}
+
 pub fn exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![DragQueryFileW, DragQueryFileA, DragQueryPoint, DragFinish]
+    t![DragAcceptFiles, DragQueryFileW, DragQueryFileA, DragQueryPoint, DragFinish]
 }
