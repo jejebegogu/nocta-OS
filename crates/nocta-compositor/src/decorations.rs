@@ -117,10 +117,8 @@ pub struct WindowData {
     /// Vorrat eines gerade zerstörten Fensters auf der GPU; das nächste Bild macht daraus `genie`
     pub genie_kept: RefCell<Option<crate::render::KeptFrame>>,
     pub last_frame_at: Cell<Option<std::time::Instant>>,
-    /// Bildzeitpunkte der letzten Sekunde (Bild-in-Bild erkennt daran Videos, pip.rs)
-    pub commits: crate::pip::CommitLog,
-    /// Wo im Fenster das Video läuft (video_area.rs)
-    pub video: crate::video_area::VideoArea,
+    /// Umbra: gerade minimiert oder größtenteils verdeckt (video_window.rs)
+    pub left: Cell<bool>,
 }
 
 static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -141,8 +139,7 @@ impl WindowData {
             last_frame_key: Cell::new(0),
             genie_kept: RefCell::new(None),
             last_frame_at: Cell::new(None),
-            commits: Default::default(),
-            video: Default::default(),
+            left: Cell::new(false),
             restore: Cell::new(None),
             snapped: Cell::new(None),
             group: Cell::new(None),

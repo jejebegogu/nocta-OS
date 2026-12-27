@@ -1,0 +1,41 @@
+// Umbra-Video (D-198): Verlässt man Umbra, springt das laufende Video als kleines Fenster heraus; kommt man
+// zurück, geht es wieder in seine Seite. Beim Tabwechsel macht Chromium das selbst.
+
+// Beide Tasten drückt Nocta, wenn Umbra minimiert oder verdeckt wird und wenn es wieder da ist. Ohne Tastendruck
+// erlaubt Chromium keiner Erweiterung, ein Video herauszuholen.
+chrome.commands.onCommand.addListener(async (command, tab) => {
+  if (!tab) return;
+  // Je Fenster der Tab, dessen Video beim Verlassen herausgesprungen ist
+  const key = `out${tab.windowId}`;
+  const run = (id, func) =>
+    chrome.scripting.executeScript({ target: { tabId: id, allFrames: true }, world: "MAIN", func }).catch(() => []);
+  if (command === "leave") {
+    if ((await run(tab.id, popOut)).some((f) => f.result)) await chrome.storage.session.set({ [key]: tab.id });
+  } else {
+    const out = (await chrome.storage.session.get(key))[key];
+    if (!out) return;
+    await chrome.storage.session.remove(key);
+    run(out, () => { if (document.pictureInPictureElement) document.exitPictureInPicture(); });
+  }
+});
+
+// Das größte Video, das gerade mit Ton läuft. Stumme Werbung zählt nicht.
+async function popOut() {
+  if (document.pictureInPictureElement) return false;
+  const area = (v) => { const r = v.getBoundingClientRect(); return r.width * r.height; };
+  const [video] = [...document.querySelectorAll("video")]
+    .filter((v) => !v.paused && !v.ended && !v.muted && v.volume > 0 && v.webkitAudioDecodedByteCount > 0 && area(v) > 200 * 110)
+    .sort((a, b) => area(b) - area(a));
+  if (!video) return false;
+  video.disablePictureInPicture = false;
+  return video.requestPictureInPicture().then(() => true, () => false);
+}
+
+// Qualität: quality.js meldet sich, solange ein YouTube-Video schwebt. Das Zahnrad zeichnet Nocta.
+chrome.runtime.onConnect.addListener((page) => {
+  const nocta = chrome.runtime.connectNative("de.nocta.umbra_video");
+  page.onMessage.addListener((m) => nocta.postMessage(m));
+  nocta.onMessage.addListener((m) => page.postMessage(m));
+  page.onDisconnect.addListener(() => nocta.disconnect());
+  nocta.onDisconnect.addListener(() => { void chrome.runtime.lastError; page.disconnect(); });
+});

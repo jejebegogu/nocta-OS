@@ -1510,125 +1510,85 @@ pub fn message_card(title: &str, text: &str, scale: i32) -> Frame {
     Frame { pixels: to_argb8888(&pm), size: (pm.width() as i32, pm.height() as i32), offset: (-pad, -pad) }
 }
 
-// ---- Bild-in-Bild ----------------------------------------------------------------------------
+// ---- Videoqualität ---------------------------------------------------------------------------
 
-/// Knopfgröße und Abstand vom Rand (logisch), Durchmesser des Wiedergabe-Knopfs.
-pub const PIP_BUTTON: i32 = 28;
-pub const PIP_INSET: i32 = 10;
-pub const PIP_PLAY: i32 = 52;
+/// Durchmesser des Zahnrads am schwebenden Video (logisch)
+pub const QUALITY_GEAR: i32 = 26;
+const QUALITY_ROW: i32 = 28;
+const QUALITY_PAD: i32 = 8;
 
-fn pip_pad() -> i32 {
-    let t = tokens();
-    let (sh, _) = &t.shadows["window-active"];
-    (sh.blur + sh.y.abs()).ceil() as i32 + 2
+/// Größe der Liste mit `n` Stufen (logisch)
+pub fn quality_size(n: usize) -> (i32, i32) {
+    (136, n as i32 * QUALITY_ROW + 2 * QUALITY_PAD)
 }
 
-/// Eckenradius des Bild-in-Bild-Fensters (logisch)
-pub fn pip_radius() -> i32 {
-    tokens().radius("md") as i32
+/// Zeile der Liste in der Höhe `y` ab ihrer Oberkante
+pub fn quality_row(y: f64) -> Option<usize> {
+    let y = y - QUALITY_PAD as f64;
+    (y >= 0.0).then_some((y / QUALITY_ROW as f64) as usize)
 }
 
-/// Unter dem Live-Bild: Schatten und dunkler Grund. Versatz wie bei `pip_overlay`.
-pub fn pip_backdrop(w: i32, h: i32, scale: i32) -> Frame {
-    let t = tokens();
-    let k = scale.max(1);
-    let kf = k as f32;
-    let pad = pip_pad();
-    let mut pm = Pixmap::new(((w + 2 * pad) * k) as u32, ((h + 2 * pad) * k) as u32).expect("Fläche > 0");
-    let r = pip_radius() as f32;
-    let (sh, c) = &t.shadows["window-active"];
-    shadow_layer(&mut pm, pad * k, w, h, r, sh, *c, kf);
-    let tf = Transform::from_scale(kf, kf).pre_translate(pad as f32, pad as f32);
-    if let Some(p) = rounded_rect(0.0, 0.0, w as f32, h as f32, [r; 4]) {
-        let mut clear = Paint::default();
-        clear.blend_mode = tiny_skia::BlendMode::Clear;
-        pm.fill_path(&p, &clear, FillRule::Winding, tf, None);
-        pm.fill_path(&p, &paint(t.color("surface-sunken")), FillRule::Winding, tf, None);
-    }
-    Frame { pixels: to_argb8888(&pm), size: (pm.width() as i32, pm.height() as i32), offset: (-pad, -pad) }
-}
+/// Offene Liste: Lage, Stufen (Beschriftung, gewählt) und die Zeile unter dem Zeiger
+type QualityList<'a> = ((i32, i32), &'a [(&'a str, bool)], Option<usize>);
 
-/// Über dem Live-Bild: feine Lichtkante; mit `hover` (Some: Zeiger über dem Fenster) zusätzlich
-/// ein dunkler Verlauf oben und die Knöpfe Zurück (1), Schließen (2), Wiedergabe/Pause (3).
-/// Der Knopf unter dem Zeiger ist heller.
-pub fn pip_overlay(w: i32, h: i32, hover: Option<u8>, scale: i32) -> Frame {
+/// Zahnrad (bei `gear`) und, falls offen, die Liste in einer Fläche `size` (alles logisch)
+pub fn video_quality(size: (i32, i32), gear: (i32, i32), hover: bool, list: Option<QualityList>, scale: i32) -> Frame {
     let t = tokens();
     let k = scale.max(1);
     let kf = k as f32;
-    let pad = pip_pad();
-    let mut pm = Pixmap::new(((w + 2 * pad) * k) as u32, ((h + 2 * pad) * k) as u32).expect("Fläche > 0");
-    let tf = Transform::from_scale(kf, kf).pre_translate(pad as f32, pad as f32);
-    let (wf, hf) = (w as f32, h as f32);
-    let r = pip_radius() as f32;
-    let hair = Stroke { width: 1.0, ..Stroke::default() };
-    if let Some(sel) = hover {
-        if let Some(p) = rounded_rect(0.0, 0.0, wf, hf.min(72.0), [r, r, 0.0, 0.0]) {
-            pm.fill_path(
-                &p,
-                &vgradient(0.0, hf.min(72.0), with_alpha(t.color("background"), 0.7), with_alpha(t.color("background"), 0.0)),
-                FillRule::Winding,
-                tf,
-                None,
-            );
-        }
-        let b = PIP_BUTTON as f32;
-        let m = PIP_INSET as f32;
-        let glyph = Stroke { width: 1.75, line_cap: tiny_skia::LineCap::Round, line_join: tiny_skia::LineJoin::Round, ..Stroke::default() };
-        let ink = paint(t.color("text-primary"));
-        let disc = |pm: &mut Pixmap, cx: f32, cy: f32, d: f32, on: bool| {
-            if let Some(p) = PathBuilder::from_circle(cx, cy, d / 2.0) {
-                pm.fill_path(&p, &paint(with_alpha(t.color("background"), 0.72)), FillRule::Winding, tf, None);
-                if on {
-                    pm.fill_path(&p, &paint(t.color("state-hover")), FillRule::Winding, tf, None);
-                    pm.fill_path(&p, &paint(t.color("state-hover")), FillRule::Winding, tf, None);
+    let menu = list.map(|(at, rows, row)| {
+        let (w, h) = quality_size(rows.len());
+        let (mut card, pad) = floating_card(w, h, k);
+        for (i, (label, on)) in rows.iter().enumerate() {
+            let y = (QUALITY_PAD + i as i32 * QUALITY_ROW) as f32;
+            if row == Some(i) {
+                let tf = Transform::from_scale(kf, kf).pre_translate(pad as f32, pad as f32);
+                if let Some(p) = rounded_rect(6.0, y, w as f32 - 12.0, QUALITY_ROW as f32, [t.radius("sm") as f32; 4]) {
+                    card.fill_path(&p, &paint(t.color("state-hover")), FillRule::Winding, tf, None);
                 }
-                pm.stroke_path(&p, &paint(t.color("border")), &hair, tf, None);
             }
-        };
-        // Zurück zum Fenster: Pfeil nach oben rechts („vergrößern“)
-        let (bx, by) = (m + b / 2.0, m + b / 2.0);
-        disc(&mut pm, bx, by, b, sel == 1);
-        let mut pb = PathBuilder::new();
-        pb.move_to(bx - 4.0, by + 4.0);
-        pb.line_to(bx + 4.0, by - 4.0);
-        pb.move_to(bx - 1.0, by - 4.0);
-        pb.line_to(bx + 4.0, by - 4.0);
-        pb.line_to(bx + 4.0, by + 1.0);
-        if let Some(p) = pb.finish() {
-            pm.stroke_path(&p, &ink, &glyph, tf, None);
+            let color = if *on { t.color("accent") } else { t.color("text-primary") };
+            let mid = (pad as f32 + y + QUALITY_ROW as f32 / 2.0) * kf;
+            draw_text(&mut card, label, 13.0 * kf, pad as f32 * kf, (pad + w) as f32 * kf, mid, color, true);
         }
-        // Schließen: X
-        let (cx, cy) = (wf - m - b / 2.0, m + b / 2.0);
-        disc(&mut pm, cx, cy, b, sel == 2);
-        let mut pb = PathBuilder::new();
-        pb.move_to(cx - 4.0, cy - 4.0);
-        pb.line_to(cx + 4.0, cy + 4.0);
-        pb.move_to(cx + 4.0, cy - 4.0);
-        pb.line_to(cx - 4.0, cy + 4.0);
-        if let Some(p) = pb.finish() {
-            pm.stroke_path(&p, &ink, &glyph, tf, None);
-        }
-        // Wiedergabe/Pause: Dreieck und zwei Balken (der Zustand der App ist unbekannt)
-        let (px, py) = (wf / 2.0, hf / 2.0);
-        disc(&mut pm, px, py, PIP_PLAY as f32, sel == 3);
-        let mut pb = PathBuilder::new();
-        pb.move_to(px - 10.0, py - 7.0);
-        pb.line_to(px - 1.0, py);
-        pb.line_to(px - 10.0, py + 7.0);
-        pb.close();
-        if let Some(p) = pb.finish() {
-            pm.fill_path(&p, &ink, FillRule::Winding, tf, None);
-        }
-        for x in [px + 3.0, px + 8.0] {
-            if let Some(p) = rounded_rect(x, py - 7.0, 2.5, 14.0, [1.0; 4]) {
-                pm.fill_path(&p, &ink, FillRule::Winding, tf, None);
-            }
+        (at, card, pad)
+    });
+    let pad = menu.as_ref().map_or(0, |(_, _, pad)| *pad);
+    let mut pm = Pixmap::new(((size.0 + 2 * pad) * k) as u32, ((size.1 + 2 * pad) * k) as u32).expect("Fläche > 0");
+    if let Some((at, card, _)) = &menu {
+        pm.draw_pixmap(at.0 * k, at.1 * k, card.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), None);
+    }
+    let r = QUALITY_GEAR as f32 / 2.0;
+    let tf = Transform::from_scale(kf, kf).pre_translate((pad + gear.0) as f32 + r, (pad + gear.1) as f32 + r);
+    if hover || menu.is_some() {
+        if let Some(p) = PathBuilder::from_circle(0.0, 0.0, r) {
+            pm.fill_path(&p, &paint(t.color("state-hover")), FillRule::Winding, tf, None);
         }
     }
-    if let Some(p) = rounded_rect(0.5, 0.5, wf - 1.0, hf - 1.0, [(r - 0.5).max(0.0); 4]) {
-        pm.stroke_path(&p, &paint(t.color("edge-light")), &hair, tf, None);
+    if let Some(p) = gear_path(7.5) {
+        pm.fill_path(&p, &paint(t.color("text-primary")), FillRule::EvenOdd, tf, None);
     }
     Frame { pixels: to_argb8888(&pm), size: (pm.width() as i32, pm.height() as i32), offset: (-pad, -pad) }
+}
+
+/// Zahnrad mit acht Zähnen um den Ursprung, Loch in der Mitte (gerade-ungerade füllen)
+fn gear_path(outer: f32) -> Option<tiny_skia::Path> {
+    let mut pb = PathBuilder::new();
+    let step = std::f32::consts::TAU / 8.0;
+    for i in 0..8 {
+        for (turn, d) in [(-0.32, 0.76), (-0.2, 1.0), (0.2, 1.0), (0.32, 0.76)] {
+            let (sin, cos) = ((i as f32 + turn) * step).sin_cos();
+            let (x, y) = (cos * outer * d, sin * outer * d);
+            if pb.is_empty() {
+                pb.move_to(x, y)
+            } else {
+                pb.line_to(x, y)
+            }
+        }
+    }
+    pb.close();
+    pb.push_circle(0.0, 0.0, outer * 0.38);
+    pb.finish()
 }
 
 // ---- Einblendung für Medientasten ------------------------------------------------------------

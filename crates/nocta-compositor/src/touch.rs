@@ -128,12 +128,9 @@ impl Nocta {
         })
     }
 
-    /// Bedient der Compositor diese Stelle selbst (Umschalter, Bild-in-Bild)?
+    /// Bedient der Compositor diese Stelle selbst (Umschalter, Super+P-Karte, Videoqualität)?
     pub fn compositor_ui_at(&self, pos: Point<f64, Logical>) -> bool {
-        self.switcher.is_some()
-            || self.projection_picking()
-            || self.projection_asking()
-            || self.pip_state().is_some_and(|(_, r)| r.to_f64().contains(pos))
+        self.switcher.is_some() || self.projection_picking() || self.projection_asking() || self.quality_at(pos)
     }
 
     /// Fenster oder Widget unter dem Finger/Stift nach vorn holen, wie bei einem Mausklick

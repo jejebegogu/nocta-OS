@@ -38,7 +38,7 @@ smithay::backend::renderer::element::render_elements! {
     Texture = TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>,
     /// Animiertes Fenster/Panel: skaliert um einen Ursprung, dann verschoben (anim.rs)
     Anim = RelocateRenderElement<RescaleRenderElement<WinElement<R>>>,
-    /// Verkleinerter Ausschnitt eines Fensters (Bild-in-Bild, pip.rs)
+    /// Verkleinerter Ausschnitt eines Fensters (Fenstervorschau am Dock, dock_preview.rs)
     Cropped = CropRenderElement<RescaleRenderElement<WinElement<R>>>,
 }
 
@@ -879,8 +879,8 @@ where
         return still;
     }
     // Vor dem Sperren der Layer-Map berechnen (braucht den nutzbaren Bereich)
-    let mut below_pip = crate::snap::chooser_elements(renderer, state, output);
-    below_pip.extend(crate::outputs::identify_elements(renderer, state, output));
+    let mut above_shell = crate::snap::chooser_elements(renderer, state, output);
+    above_shell.extend(crate::outputs::identify_elements(renderer, state, output));
     let mut identify: Vec<NoctaElement<R>> = Vec::new();
     identify.splice(0..0, crate::switcher::elements(renderer, state, output));
     identify.splice(0..0, crate::osd::elements(renderer, state, output));
@@ -1160,9 +1160,8 @@ where
     let shell: &[Layer] = if state.fullscreen_on(output).is_some() { &[Layer::Overlay] } else { &[Layer::Top, Layer::Overlay] };
     drop(map);
     shell_elements(renderer, state, output, shell, &mut acc, scale, phys, wp_guard, now);
-    acc.splice(0..0, below_pip);
-    // Das Bild-in-Bild braucht für runde Ecken alles, was darunter liegt
-    crate::pip::draw(renderer, state, output, &mut acc, phys);
+    acc.splice(0..0, above_shell);
+    acc.splice(0..0, crate::video_window::quality_elements(renderer, state, output));
     // „Bildschirme identifizieren“ liegt über allem
     acc.splice(0..0, identify);
     acc
@@ -1293,7 +1292,6 @@ pub fn send_frames(state: &Nocta, output: &Output) {
     }
     state.switch_send_frames(output, time);
     state.dock_preview_send_frames(output, time);
-    state.pip_send_frames(output, time);
     state.capture_send_frames(output, time);
     for layer in smithay::desktop::layer_map_for_output(output).layers() {
         if !(hidden.is_some() && under_windows(layer)) {

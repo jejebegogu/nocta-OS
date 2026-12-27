@@ -899,17 +899,8 @@ Live-Oberflächen nicht maskiert werden. Popups und Unteroberflächen außerhalb
 können über den Rand der Vorschaufläche ragen. Auf echter GPU (GLES) und mit Xwayland-Fenstern
 noch nicht angesehen.
 
-## KI-COMP-015 · Bild-in-Bild: erster Umfang (2026-12-24)
-Headless geprüft: Test (ruhiges Fenster → nichts, Fenster mit 30 Bildern → Bild-in-Bild unten
-rechts, Pixel, Ziehen, Zurück-Knopf, Abschalten) und von Hand mit mpv (Video läuft im kleinen Bild
-weiter, Größe ändern). Grenzen: Nur das Video zeigt es seit D-163; ändert die Seite
-in jedem Bild mehr als das Video (z. B. dauernd laufender Farbschein drumherum), ist dieser Rand mit im Bild, und
-kurz nach dem Scrollen kann es das ganze Fenster sein, bis die Lage feststeht. Geprüft mit Chrome und einer
-nachgebauten Videoseite, nicht mit YouTube selbst. Spiele und Animationen
-lösen es ebenfalls aus, Musik-Apps nicht. Wiedergabe/Pause trifft den aktiven MPRIS-Spieler, nicht
-zwingend dieses Fenster, und der Knopf zeigt den Zustand nicht. Ohne GPU hat das Bild eckige
-Kanten auf rundem Grund. Firefox drosselt minimierte Fenster eventuell trotzdem; auf echter Hardware und mit
-Firefox/YouTube noch nicht ausprobiert.
+## KI-COMP-015 · Bild-in-Bild beim Minimieren (erledigt 2026-12-27)
+Die Funktion ist entfernt (D-198), schwebende Videos gibt es nur noch vom Browser: KI-BROWSER-003.
 
 ## KI-APPS-003 · Discord, Spotify, Obsidian, WhatsApp: erster Umfang (2026-12-24)
 Karten in Software headless angesehen. Installation und Start prüft der Boot-Test mit
@@ -1078,7 +1069,12 @@ Vorrang“. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werde
 ## KI-BROWSER-003 · Umbra: Grenzen von Bild-in-Bild (2026-12-25)
 - Videos, die eine Seite aus einer anderen einbettet (z. B. YouTube in einem Blog), erreicht der Knopf nicht. Dort
   hilft Rechtsklick auf das Video → „Bild im Bild“, bei YouTube zweimal rechtsklicken.
-- Mit echten Seiten (YouTube, Netflix) und mit Firefox noch nicht ausprobiert, nur mit einem Testvideo.
+- Mit dem echten YouTube und mit Firefox noch nicht ausprobiert, nur mit einem Testvideo und einem nachgestellten
+  YouTube-Player. Die Qualität schaltet eine Funktion von YouTube um, die nicht dokumentiert ist.
+- Netflix, Disney+ und andere mit Kopierschutz spielen in Umbra gar nicht: Debians Chromium fehlt Googles Widevine.
+- Das Zahnrad gibt es nur bei YouTube. Andere Seiten bieten Erweiterungen keinen Weg, die Qualität zu wählen.
+- Von selbst springen nur Videos mit Ton heraus. Aus eingebetteten Seiten klappt es beim Tabwechsel nicht.
+- Chromium zeigt Umbra-Video unter den Erweiterungen; wer sie dort abschaltet, verliert Zahnrad und Herausspringen.
 - Das Fenster erkennt Nocta am deutschen oder englischen Titel. In anderen Sprachen öffnet es normal in der Mitte.
 - Es öffnet immer unten rechts; Lage vom letzten Mal merkt Nocta sich nicht.
 

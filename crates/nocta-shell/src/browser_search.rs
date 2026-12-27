@@ -150,6 +150,10 @@ fn state(profile: &Path) -> Result<Value, String> {
 fn write(profile: &Path, engine: &Engine) -> Result<(), String> {
     let mut prefs = read(profile)?;
     prefs["default_search_provider_data"] = json!({"template_url_data": engine.data()});
+    save(profile, &prefs)
+}
+
+fn save(profile: &Path, prefs: &Value) -> Result<(), String> {
     let path = prefs_path(profile);
     let dir = path.parent().unwrap_or(profile);
     let private = |p: &Path, mode| {
@@ -163,6 +167,21 @@ fn write(profile: &Path, engine: &Engine) -> Result<(), String> {
         .and_then(|()| private(&tmp, 0o600))
         .and_then(|()| std::fs::rename(&tmp, &path))
         .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Profile von vor D-198: Laufende Videos dürfen beim Tabwechsel ohne Nachfrage herausspringen. Steht dort schon
+/// etwas, hat der Nutzer in Umbra selbst gewählt.
+fn allow_floating_videos(profile: &Path) -> Result<(), String> {
+    const NAME: &str = "auto_picture_in_picture";
+    if !prefs_path(profile).exists() || running(profile).is_some() {
+        return Ok(());
+    }
+    let mut prefs = read(profile)?;
+    if !prefs["profile"]["default_content_setting_values"][NAME].is_null() {
+        return Ok(());
+    }
+    prefs["profile"]["default_content_setting_values"][NAME] = json!(1);
+    save(profile, &prefs)
 }
 
 /// Umbra beenden, ohne Tabs zu verlieren: Chromium schreibt Änderungen an der Sitzung erst nach
@@ -245,7 +264,7 @@ pub fn command(args: &[&str]) -> Value {
     let profile = profile();
     let r = match args {
         [] => state(&profile),
-        ["offer"] => offer(&profile),
+        ["offer"] => allow_floating_videos(&profile).and_then(|()| offer(&profile)),
         ["set", id] => set(&profile, id, false),
         ["set", id, "restart"] => set(&profile, id, true),
         _ => Err(tr("Aufruf: nocta-ctl browser search [offer | set own|duckduckgo|google|bing [restart]]").into()),
@@ -286,6 +305,17 @@ mod tests {
         assert!(write(&dir, &engines()[1]).is_err());
         assert_eq!(std::fs::read_to_string(prefs_path(&dir)).unwrap(), "{ halb");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn floating_videos_are_allowed_unless_chosen_otherwise() {
+        for (old, new) in [(json!({}), 1), (json!({"auto_picture_in_picture": 2}), 2)] {
+            let dir = profile("videos", &json!({"profile": {"name": "Ich", "default_content_setting_values": old}}));
+            allow_floating_videos(&dir).unwrap();
+            let p = &read(&dir).unwrap()["profile"];
+            assert_eq!((&p["name"], &p["default_content_setting_values"]["auto_picture_in_picture"]), (&json!("Ich"), &json!(new)));
+            std::fs::remove_dir_all(dir).unwrap();
+        }
     }
 
     #[test]

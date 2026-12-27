@@ -8,7 +8,7 @@ R="$(cd "$(dirname "$0")/../.." && pwd)"
 if [ "$(id -u)" = 0 ]; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
-    apt-get install -y -qq --no-install-recommends chromium chromium-l10n xvfb xauth x11-utils procps dbus python3-websocket ca-certificates >/dev/null
+    apt-get install -y -qq --no-install-recommends chromium chromium-l10n xvfb xauth x11-utils procps dbus python3-websocket xdotool ca-certificates >/dev/null
     cp -r "$R/system/overlay/usr/share/nocta" /usr/share/
     cp -r "$R/system/overlay/usr/lib/chromium/extensions" /usr/lib/chromium/
     # Eine Erweiterung aus dem Web Store, wie sie der Nutzer dort anklickt: uBlock Origin Lite
@@ -44,12 +44,13 @@ if listed["jammbcohlmdoggbnmbolehjkleoeelcp"]["external_version"] != version:
 sys.exit(f"veraltet: {', '.join(old)}" if old else 0)
 P
 # Im Container gibt es keine Namensräume für die Sandbox; auf Nocta bleibt sie an
-printf '#!/bin/sh\nexec chromium --no-sandbox --remote-debugging-port=9333 "--remote-allow-origins=*" "$@"\n' >"$T/chromium"
+printf '#!/bin/sh\nexec chromium --no-sandbox --autoplay-policy=no-user-gesture-required --remote-debugging-port=9333 "--remote-allow-origins=*" "$@"\n' >"$T/chromium"
 chmod +x "$T/chromium"
 chromium --version
+printf '<title>Film</title><video id=v src="file://%s/tests/system/umbra-video.webm" width=640 autoplay loop></video>' "$R" >"$T/film.html"
 UMBRA_CHROMIUM="$T/chromium" "$R/system/overlay/usr/bin/umbra" >"$T/log" 2>&1 &
-python3 - "$T/.config/umbra/Default" <<'P' || fail "siehe oben"
-import json, sys, time, urllib.request
+python3 - "$T/.config/umbra/Default" "$T/film.html" <<'P' || fail "siehe oben"
+import json, subprocess, sys, time, urllib.request
 from pathlib import Path
 from websocket import create_connection
 
@@ -92,6 +93,34 @@ wait("Thema eingerichtet", lambda: any((profile / "Extensions" / THEME).glob("*/
 wait("Erweiterung aus dem Web Store eingerichtet", lambda: any((profile / "Extensions" / STORE).glob("*/manifest.json")), 90)
 run(page, "document.getElementById('q').value = 'nocta mond'; document.getElementById('search').requestSubmit()")
 wait("Suche geht an DuckDuckGo", lambda: [p for p in pages() if p["url"].startswith("https://duckduckgo.com/?q=nocta")])
+
+
+# Schwebende Videos (D-198): beim Tabwechsel macht es Chromium selbst, beim Verlassen von Umbra die
+# Erweiterung Umbra-Video auf Tastendruck von Nocta
+def tab(url):
+    return json.load(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:9333/json/new?{url}", method="PUT")))
+
+
+def floating(film):
+    return run(film, "!!document.pictureInPictureElement")
+
+
+film = tab(f"file://{sys.argv[2]}")
+wait("Video läuft mit Ton", lambda: run(film, "!v.paused && v.webkitAudioDecodedByteCount > 0"))
+time.sleep(3)
+other = tab("about:blank")
+wait("Video springt beim Tabwechsel heraus", lambda: floating(film), 15)
+urllib.request.urlopen(f"http://127.0.0.1:9333/json/activate/{film['id']}")
+wait("Video ist zurück in der Seite", lambda: not floating(film), 15)
+subprocess.run(["xdotool", "search", "--name", "^Film", "windowfocus", "--sync"], check=True)
+subprocess.run(["xdotool", "key", "alt+shift+Insert"], check=True)
+wait("Video springt beim Verlassen heraus", lambda: floating(film), 15)
+subprocess.run(["xdotool", "search", "--name", "^Film", "windowfocus", "--sync", "key", "alt+shift+Delete"], check=True)
+wait("Video geht beim Zurückkommen in die Seite", lambda: not floating(film), 15)
+# Das × hält das Video an, sobald das Fenster zu ist
+run(film, "v.dispatchEvent(new Event('leavepictureinpicture', {bubbles: true})); v.pause()")
+time.sleep(1)
+wait("Nach dem × läuft das Video weiter", lambda: run(film, "!v.paused"), 5)
 P
 # Unter diesem Namen findet Nocta Symbol und Dock-Eintrag
 xwininfo -root -tree | grep -F '"umbra")' || { xwininfo -root -tree; fail "Fenster heißt nicht umbra"; }

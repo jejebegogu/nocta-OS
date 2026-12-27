@@ -39,4 +39,11 @@ nocta-ctl browser search offer >/dev/null 2>&1 || true
 export CHROME_DESKTOP=umbra.desktop
 # Ohne Willkommensseite mit Google-Anmeldung und ohne ständige Frage nach dem Standardbrowser
 # (dafür gibt es Einstellungen → Browser)
-exec "$browser" --class=umbra --user-data-dir="$profile" --no-first-run --no-default-browser-check "$@"
+# Umbra-Video (D-198) darf auf alle Seiten, deshalb kommt es über die Befehlszeile: Über external_extensions.json
+# bliebe es aus, bis man zustimmt. Der Schalter ersetzt den von Debians Startskript, also dessen Ordner mitgeben.
+extensions=$(cd "${0%/*}/../share/nocta/chromium/umbra-video" && pwd)
+for dir in /usr/share/chromium/extensions/*/; do
+    [ ! -e "${dir}manifest.json" ] || extensions="$extensions,${dir%/}"
+done
+exec "$browser" --class=umbra --user-data-dir="$profile" --no-first-run --no-default-browser-check \
+    --enable-features=BrowserInitiatedAutomaticPictureInPicture --load-extension="$extensions" "$@"

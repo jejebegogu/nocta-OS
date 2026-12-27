@@ -153,7 +153,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   Adressleiste verschiebt sie nicht mehr. Nachweis: `browser_address_field_is_solid_with_gradient`, Chrome bei 125 und 200 %.
 - Titelleiste, Alt+Tab und Fensterauswahl zeigen „… - Umbra“ statt „… - Chromium“ (`decorations::umbra_title`).
 
-### 2026-12-25 · Bild-in-Bild beim Minimieren: nur das Video (D-163)
+### 2026-12-27 · Videos schweben nur noch aus Umbra (D-198)
+- Noctas Bild-in-Bild beim Minimieren samt Einstellungen entfernt. In Umbra springt ein laufendes Video beim Tabwechsel,
+  Minimieren und Verdecken von selbst heraus und kehrt zurück. × lässt es weiterlaufen, Zahnrad für die Qualität bei YouTube.
+- Nachweis: `umbra_learns_when_it_is_left_and_when_it_is_back`, `quality_gear_on_floating_video_reports_the_choice`,
+  `tests/system/test_umbra.sh` mit Debians Chromium, dazu von Hand mit Chrome for Testing und einem nachgestellten
+  YouTube-Player (Stufe gewählt, Weiter, ×, Pause über MPRIS). Mit dem echten YouTube noch ungesehen.
+
+### 2026-12-25 · Bild-in-Bild beim Minimieren: nur das Video (D-163, entfernt mit D-198)
 - Statt des ganzen Browserfensters schwebt nur noch das Video, mit runden Ecken; wandert es in der Seite, zieht der
   Ausschnitt nach.
 - Nachweis: `picture_in_picture_shows_only_the_video_of_a_page`, Zähltests in `video_area.rs`; Chrome mit nachgebauter

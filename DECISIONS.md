@@ -678,7 +678,7 @@ nur hervor (state-hover), ein Klick übernimmt sofort, ein Klick daneben bricht 
 bleibt auf dem Bildschirm, auf dem es geöffnet wurde. Gestaltung nach Vorgabe des Design-Threads.
 **Folgen:** KI-COMP-014.
 
-## D-056 · 2026-12-24 · angenommen · Bild-in-Bild beim Minimieren von Videos
+## D-056 · 2026-12-24 · ersetzt durch D-198 · Bild-in-Bild beim Minimieren von Videos
 **Kontext:** Wunsch: Läuft ein Video (z. B. YouTube) und man minimiert, soll es klein weiterlaufen.
 **Entscheidung:** Der Compositor zählt je Fenster die Bilder der letzten Sekunde. Hat ein Fenster
 beim Minimieren mindestens 15 geliefert, bleibt es als schwebendes Live-Bild unten rechts über
@@ -1433,7 +1433,7 @@ laufen, wenn Bildschirme verschwinden).
 Qt 6.4 ab: `leave` geht vorher raus, duplizierte Bildschirme bekommen einen neuen `Output`, und ein
 Ausgang bleibt den Apps mindestens 1 s erhalten. Das galt ebenso beim Abstecken.
 
-## D-106 · 2026-12-24 · angenommen · Bild-in-Bild: Vorgabe je App, Musik-Player und Spiele aus
+## D-106 · 2026-12-24 · ersetzt durch D-198 · Bild-in-Bild: Vorgabe je App, Musik-Player und Spiele aus
 **Kontext:** Spotify bekam beim Minimieren ein Bild-in-Bild: Seine Animationen liefern mehr als
 15 Bilder je Sekunde (D-056 zählt nur die Bildrate). Vorschlag, Videos am Herunterladen zu
 erkennen: geht nicht, die Verbindungen sind verschlüsselt, und Spotify lädt auch kurze Videos.
@@ -1824,11 +1824,29 @@ Fenster, nicht nur das Video.
 bekommt dafür einen Knopf in der Leiste und Alt+P (design/chromium/start/first.js, größtes laufendes Video der
 Seite). Sie darf nur auf die Seite zugreifen, auf der man den Knopf drückt (`activeTab`), deshalb fragt Chromium
 nach keinem neuen Recht. Wayland kennt keine eigene Fensterart dafür: Nocta erkennt das Fenster an Titel und
-Kennung (`pip::is_video_window`, auch Firefox), öffnet es unten rechts, heftet es oben an und gibt ihm den Fokus
+Kennung (`video_window::is_video_window`, auch Firefox), öffnet es unten rechts, heftet es oben an und gibt ihm den Fokus
 nicht. Minimiert man Umbra, bleibt nur das Video; das Bild-in-Bild aus D-056 kommt nicht dazu.
 **Alternativen:** Knopf direkt auf jedem Video wie in Firefox (bräuchte Zugriff auf alle Seiten, Chromium würde
 die Erweiterung bis zur Zustimmung abschalten).
 **Folgen:** KI-BROWSER-003.
+
+## D-198 · 2026-12-27 · angenommen · Noctas Bild-in-Bild fällt weg, Umbras Videos springen selbst heraus
+**Kontext:** Der Nutzer will das Bild-in-Bild beim Minimieren (D-056) komplett weg haben. Stattdessen soll ein laufendes
+Video in Umbra von selbst als reines Video schweben, auch wenn man den Browser verlässt. Das × soll nicht pausieren,
+dazu Weiter-Pfeil, Fortschrittsleiste und ein Zahnrad für die Qualität.
+**Entscheidung:** D-056, D-106 und D-163 sind samt Einstellungen entfernt. Das Fenster zeichnet Chromium, es bringt
+Leiste und Weiter-Pfeil mit. Beim Tabwechsel springt das Video durch Chromium selbst heraus
+(`BrowserInitiatedAutomaticPictureInPicture`, Erlaubnis im Profil voreingestellt). Vom Verlassen des Browsers erfährt
+Chromium unter Wayland nichts (`suspended` aus xdg-shell wertet es dafür nicht aus, ausprobiert). Deshalb drückt der
+Compositor in Umbra eine Tastenfolge, sobald das Fenster minimiert oder mehr als halb verdeckt ist, und eine zweite, wenn
+es wieder da ist; das Programm davor behält den Fokus. Die neue Erweiterung Umbra-Video holt darauf das größte
+Video heraus, das mit Ton läuft. Sie lässt es nach dem × weiterlaufen und meldet bei YouTube die Qualitätsstufen über
+`nocta-umbra-video` (Native Messaging) an den Compositor, der das Zahnrad zeichnet.
+Weil sie auf alle Seiten darf, lädt `/usr/bin/umbra` sie über `--load-extension`: Über external_extensions.json
+bliebe sie aus, bis man zustimmt.
+**Alternativen:** Document Picture-in-Picture mit eigenen Knöpfen (verworfen: Chromium setzt eine Titelleiste darüber);
+eigener Chromium-Bau (D-145).
+**Folgen:** KI-BROWSER-003. KI-COMP-015 ist erledigt.
 
 ## D-156 · 2026-12-25 · angenommen · Scrolltempo: Programme angleichen, dann ein Regler
 **Kontext:** Wunsch: globale Scrollgeschwindigkeit; Noctas Oberfläche scrollt zu langsam, Claude viel zu schnell. Wie
@@ -1891,7 +1909,7 @@ und den letzten Fehlschlag der Bereitschaft.
 **Alternativen:** Bereitschaft selbst auslösen (verworfen: zwei Stellen entscheiden, „Nichts tun“ würde übergangen).
 **Folgen:** KI-POWER-001.
 
-## D-163 · 2026-12-25 · angenommen · Bild-in-Bild beim Minimieren zeigt nur das Video
+## D-163 · 2026-12-25 · ersetzt durch D-198 · Bild-in-Bild beim Minimieren zeigt nur das Video
 **Kontext:** Rückmeldung mit Foto: Minimiert man YouTube, schwebt das ganze Browserfenster samt Leiste und Vorschlägen
 (D-056), das Video darin ist winzig.
 **Entscheidung:** Programme melden mit jedem Bild, welche Fläche sich geändert hat (Wayland-Damage). Läuft ein Video, ist

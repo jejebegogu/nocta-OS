@@ -263,7 +263,7 @@ ColumnLayout {
                     visible: page.newAction === "command" || page.newAction === "setting"
                     Layout.fillWidth: true
                     onActiveFocusChanged: if (activeFocus && page.recording === "new") page.recording = ""
-                    placeholderText: page.newAction === "setting" ? qsTr("z. B. dnd on, pip off, wifi off") : qsTr("z. B. nocta-terminal -e htop")
+                    placeholderText: page.newAction === "setting" ? qsTr("z. B. dnd on, grain 40, wifi off") : qsTr("z. B. nocta-terminal -e htop")
                 }
             }
             RowLayout {
