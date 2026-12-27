@@ -1,0 +1,17 @@
+#!/bin/sh
+# Umgehungen für Spiele, die an der Grafikkarte hängen; nocta-session liest die Ausgabe ein (D-189).
+# RTX 50 (Blackwell): Descriptor Heaps lassen die Karte hängen, ein Fehler im NVIDIA-Treiber. DXVK schaltet
+# sie dort ab 3.2.1 selbst ab, VKD3D-Proton (DirectX 12) nutzt sie ab 3.2 von Haus aus.
+# Eigene Werte gehen vor: aus der Umgebung oder aus den Startoptionen in Steam.
+pci="${NOCTA_PCI:-/sys/bus/pci/devices}"
+for d in "$pci"/*; do
+    [ "$(cat "$d/vendor" 2>/dev/null)" = 0x10de ] || continue
+    case "$(cat "$d/class" 2>/dev/null)" in 0x03*) ;; *) continue ;; esac
+    # GB202, GB203, GB206/GB207, GB205
+    case "$(cat "$d/device" 2>/dev/null)" in
+        0x2[bcdfBCDF]*)
+            [ -n "${VKD3D_CONFIG+x}" ] || echo "export VKD3D_CONFIG=no_descriptor_heap"
+            exit 0 ;;
+    esac
+done
+exit 0

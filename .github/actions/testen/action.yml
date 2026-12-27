@@ -68,6 +68,9 @@ runs:
     - name: Zwischenablage-Verlauf mit Bild über 5 MB (D-136)
       shell: bash
       run: tests/system/test_clipboard.sh
+    - name: Umgehung für RTX-50-Karten in Spielen (D-189)
+      shell: bash
+      run: tests/system/test_game_env.sh
     - name: Eigene Suche von Umbra in Debian, mit Umstellen im echten Chromium (D-154)
       shell: bash
       run: |

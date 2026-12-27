@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-27 · Fehlerbericht zeigt, wo ein Spiel hängt
+- Bei Unreal-Spielen unter Proton stehen jetzt die Aufruflisten der hängenden Threads und die Startoptionen im Bericht.
+- Nachweis: `game_logs_keep_the_hang_and_drop_accounts` mit nachgestelltem Absturzbericht.
+- RTX 50: Nocta schaltet Descriptor Heaps für DirectX-12-Spiele selbst ab (D-189). Nachweis nur
+  `tests/system/test_game_env.sh` mit nachgestellten Karten, Wirkung auf der echten Karte offen.
+
 ### 2026-12-26 · Schloss für die Bildschirmtastatur (D-187)
 - Schalter neben dem Tastaturknopf: Antippen sperrt, eine Sekunde halten entsperrt, ein Ring zeigt den Fortschritt.
 - Nachweis: `keyboard_lock_closes_by_tap_and_opens_by_holding`. Auf dem Framework Laptop 12 noch ungesehen.

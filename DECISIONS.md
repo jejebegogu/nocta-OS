@@ -2262,3 +2262,14 @@ Auf dem Sperrbildschirm gilt das Schloss nicht, sonst ließe sich umgeklappt kei
 **Alternativen:** Nur in den Einstellungen abschalten (gab es schon, zu weit weg); zweimal antippen zum Entsperren
 (verworfen, der Nutzer will Halten).
 **Folgen:** Handballenregeln aus D-178 gelten auch fürs Schloss.
+
+## D-189 · 2026-12-27 · angenommen · Umgehungen für Spiele setzt Nocta selbst, nicht der Nutzer in Steam
+**Kontext:** VKD3D-Proton 3.2 (DirectX 12) nutzt Descriptor Heaps von Haus aus. Auf RTX-50-Karten lassen sie
+die Karte hängen, ein Fehler im NVIDIA-Treiber; DXVK 3.2.1 schaltet sie dort deshalb ab
+(https://www.phoronix.com/news/DXVK-3.2.1). Der Auftraggeber will nicht bei jedem Spiel Startoptionen eintragen.
+**Entscheidung:** `game-env` erkennt RTX 50 an der PCI-Kennung, nocta-session setzt dann
+`VKD3D_CONFIG=no_descriptor_heap` für alle Programme der Sitzung. Eigene Werte (Umgebung, Startoptionen) gehen vor.
+**Alternativen:** DLSS für alle Spiele abschalten (verworfen: kostet überall Leistung; höchstens für einzelne
+Spiele, die nachweislich daran hängen). Mesh-Shader und raw_access_chains für alle abschalten (verworfen: bisher
+kein Nachweis, dass es hier hilft).
+**Folgen:** Wieder entfernen, sobald NVIDIA den Fehler behebt. Ob The Last Caretaker damit läuft, ist offen (KI-GAME-001).

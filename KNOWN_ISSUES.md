@@ -1054,6 +1054,9 @@ Das Vollbild prüft `tests/x11_games.rs` mit nachgestellten Wine-Fenstern, nicht
 The Last Caretaker meldet außerdem „Application Hang Detected“; Ursache offen. Der
 Fehlerbericht vom Haupt-PC (Treiber 620.70.10) enthält keine Xid-Meldung, die Karte ist also nicht
 gemeldet abgestürzt. Auch ohne Frame Generation und ohne Mesh-Shader hängt es. Der Bericht sammelt jetzt auch die Protokolle der Proton-Spiele.
+Bericht vom 27.12.: schwarzer Bildschirm, nach 120 s meldet die Engine „GameThread timed out waiting for
+RenderThread“. Der GPU-Wachhalter maß keinen Aussetzer (längste Antwort 9,1 ms), kein Xid; ein Thread steckte aus
+nvngx_dlss heraus in d3d12core. Verdacht: DLSS, unbewiesen; Test ohne DLSS (`PROTON_DISABLE_NVAPI=1`) steht aus.
 
 ## KI-PERF-001 · Direkte Ausgabe bei NVIDIA aus, Vorrang nur ohne echte Karte geprüft (2026-12-25)
 Bei NVIDIA kopiert Nocta Spielbilder weiter, statt sie direkt auszugeben (D-139): Auf RTX-50-Karten gibt
