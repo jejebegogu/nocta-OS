@@ -162,6 +162,16 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   Adressleiste verschiebt sie nicht mehr. Nachweis: `browser_address_field_is_solid_with_gradient`, Chrome bei 125 und 200 %.
 - Titelleiste, Alt+Tab und Fensterauswahl zeigen „… - Umbra“ statt „… - Chromium“ (`decorations::umbra_title`).
 
+### 2026-12-27 · Umbra: auf Google-Seiten angemeldet bleiben (D-200)
+- Browser-Anmeldung aus, weil sie einen bei jedem Start auf YouTube und Google abmeldete.
+- Nachweis: `tests/system/test_umbra.sh`: Cookie übersteht Schließen und Neustart, `signin.allowed` ist aus. Mit echtem
+  Google-Konto ungeprüft.
+
+### 2026-12-27 · Netflix in Umbra: Widevine auf Knopfdruck (D-199)
+- Einstellungen → Browser → „Netflix und andere geschützte Videos“ lädt Widevine bei Google, geprüft per SHA-512.
+- Nachweis: `installs_checked_archive_updates_and_removes`; `tests/system/test_umbra.sh` lädt es echt und lässt Debians
+  Chromium damit Schlüssel anlegen. Mit einem Netflix-Konto ungeprüft.
+
 ### 2026-12-27 · Videos schweben nur noch aus Umbra (D-198)
 - Noctas Bild-in-Bild beim Minimieren samt Einstellungen entfernt. In Umbra springt ein laufendes Video beim Tabwechsel,
   Minimieren und Verdecken von selbst heraus und kehrt zurück. × lässt es weiterlaufen, Zahnrad für die Qualität bei YouTube.

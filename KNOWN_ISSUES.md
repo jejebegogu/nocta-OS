@@ -1080,7 +1080,9 @@ Vorrang“. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werde
   hilft Rechtsklick auf das Video → „Bild im Bild“, bei YouTube zweimal rechtsklicken.
 - Mit dem echten YouTube und mit Firefox noch nicht ausprobiert, nur mit einem Testvideo und einem nachgestellten
   YouTube-Player. Die Qualität schaltet eine Funktion von YouTube um, die nicht dokumentiert ist.
-- Netflix, Disney+ und andere mit Kopierschutz spielen in Umbra gar nicht: Debians Chromium fehlt Googles Widevine.
+- Netflix, Disney+ und andere mit Kopierschutz spielen erst, wenn man unter Einstellungen → Browser Widevine einrichtet
+  (D-199, nur x86-64). Mit einem Netflix-Konto ungeprüft. Netflix nennt für Linux höchstens Full HD, und das nur für Chrome,
+  Firefox und Opera; in Umbra kann es weniger sein.
 - Das Zahnrad gibt es nur bei YouTube. Andere Seiten bieten Erweiterungen keinen Weg, die Qualität zu wählen.
 - Von selbst springen nur Videos mit Ton heraus. Aus eingebetteten Seiten klappt es beim Tabwechsel nicht.
 - Chromium zeigt Umbra-Video unter den Erweiterungen; wer sie dort abschaltet, verliert Zahnrad und Herausspringen.

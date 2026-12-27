@@ -540,6 +540,12 @@ fn main() {
             println!("{r}");
             r["ok"].as_bool() == Some(true)
         }
+        // Kopierschutz für Netflix in Umbra (Einstellungen → Browser, D-199)
+        ["browser", "widevine", rest @ ..] => {
+            let r = nocta_shell::widevine::command(rest);
+            println!("{r}");
+            r["ok"].as_bool() == Some(true)
+        }
         ["autostart"] => {
             println!("{}", nocta_shell::apps::autostart_json());
             true

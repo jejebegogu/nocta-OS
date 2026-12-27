@@ -48,7 +48,12 @@ printf '#!/bin/sh\nexec chromium --no-sandbox --autoplay-policy=no-user-gesture-
 chmod +x "$T/chromium"
 chromium --version
 printf '<title>Film</title><video id=v src="file://%s/tests/system/umbra-video.webm" width=640 autoplay loop></video>' "$R" >"$T/film.html"
-UMBRA_CHROMIUM="$T/chromium" "$R/system/overlay/usr/bin/umbra" >"$T/log" 2>&1 &
+# Googles Kopierschutz (D-199) wie über den Knopf in den Einstellungen, echt geladen
+python3 -I "$R/crates/nocta-shell/src/widevine.py" "$T/.config/umbra" install || fail "Widevine ließ sich nicht laden"
+mkdir "$T/web" && echo Anmeldung >"$T/web/index.html"
+python3 -m http.server 8095 --bind 127.0.0.1 --directory "$T/web" >/dev/null 2>&1 &
+start() { UMBRA_CHROMIUM="$T/chromium" "$R/system/overlay/usr/bin/umbra" "$@" >>"$T/log" 2>&1 & }
+start
 python3 - "$T/.config/umbra/Default" "$T/film.html" <<'P' || fail "siehe oben"
 import json, subprocess, sys, time, urllib.request
 from pathlib import Path
@@ -95,6 +100,14 @@ run(page, "document.getElementById('q').value = 'nocta mond'; document.getElemen
 wait("Suche geht an DuckDuckGo", lambda: [p for p in pages() if p["url"].startswith("https://duckduckgo.com/?q=nocta")])
 
 
+# requestMediaKeySystemAccess gibt es nur auf sicheren Seiten
+secure = tab("chrome://version")
+run(secure, """navigator.requestMediaKeySystemAccess('com.widevine.alpha', [{initDataTypes: ['cenc'], videoCapabilities:
+    [{contentType: 'video/mp4; codecs="avc1.640028"', robustness: 'SW_SECURE_DECODE'}]}])
+    .then((a) => a.createMediaKeys()).then(() => { window.drm = 'ja' }, (e) => { window.drm = String(e) })""")
+wait("Kopierschutz für Netflix geht", lambda: run(secure, "window.drm") == "ja", 20)
+
+
 # Schwebende Videos (D-198): beim Tabwechsel macht es Chromium selbst, beim Verlassen von Umbra die
 # Erweiterung Umbra-Video auf Tastendruck von Nocta
 def tab(url):
@@ -124,4 +137,37 @@ wait("Nach dem × läuft das Video weiter", lambda: run(film, "!v.paused"), 5)
 P
 # Unter diesem Namen findet Nocta Symbol und Dock-Eintrag
 xwininfo -root -tree | grep -F '"umbra")' || { xwininfo -root -tree; fail "Fenster heißt nicht umbra"; }
+# Angemeldet bleiben (D-200): Cookie setzen, Umbra beenden, neu starten
+cookie() {
+    python3 - "$1" <<'P'
+import json, sys, time, urllib.request
+from websocket import create_connection
+
+def ask(ws, method, **params):
+    ws.send(json.dumps({"id": 1, "method": method, "params": params}))
+    while (m := json.loads(ws.recv())).get("id") != 1:
+        pass
+    return m["result"]
+
+for _ in range(60):
+    try:
+        new = urllib.request.Request("http://127.0.0.1:9333/json/new?http://127.0.0.1:8095/", method="PUT")
+        ws = create_connection(json.load(urllib.request.urlopen(new))["webSocketDebuggerUrl"])
+        break
+    except OSError:
+        time.sleep(0.5)
+time.sleep(2)
+value = ask(ws, "Runtime.evaluate", expression=sys.argv[1], returnByValue=True)["result"].get("value")
+print(value)
+if sys.argv[1] != "document.cookie":
+    ask(ws, "Browser.close")
+P
+}
+cookie "document.cookie = 'angemeldet=ja; max-age=999999'"
+for _ in $(seq 60); do pgrep -u "$(id -u)" -f -- "--user-data-dir=$T/.config/umbra" >/dev/null || break; sleep 0.5; done
+start about:blank
+[ "$(cookie document.cookie)" = "angemeldet=ja" ] || fail "Cookie ist nach dem Neustart weg"
+echo "ok: Cookie übersteht den Neustart"
+python3 -c 'import json, sys; sys.exit(json.load(open(sys.argv[1])).get("signin", {}).get("allowed", True))' \
+    "$T/.config/umbra/Default/Preferences" || fail "Browser-Anmeldung ist noch an"
 echo "Umbra: alles da"

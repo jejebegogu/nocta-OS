@@ -55,6 +55,7 @@ pub mod tray;
 pub mod updates;
 pub mod wallpaper;
 pub mod weather;
+pub mod widevine;
 pub mod widgets;
 pub mod wifi;
 

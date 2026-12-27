@@ -91,7 +91,7 @@ fn engines() -> Vec<Engine> {
     ]
 }
 
-fn profile() -> PathBuf {
+pub(crate) fn profile() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)

@@ -1848,6 +1848,26 @@ bliebe sie aus, bis man zustimmt.
 eigener Chromium-Bau (D-145).
 **Folgen:** KI-BROWSER-003. KI-COMP-015 ist erledigt.
 
+## D-199 · 2026-12-27 · angenommen · Netflix in Umbra: Widevine auf Knopfdruck direkt von Google
+**Kontext:** Der Nutzer will Netflix in Umbra. Debians Chromium kann mit Googles Kopierschutz Widevine umgehen, liefert
+ihn aber nicht mit. Weitergeben darf Nocta ihn auch nicht.
+**Entscheidung:** Ein Knopf unter Einstellungen → Browser (`nocta-ctl browser widevine install`) lädt ihn bei Google. Welche
+Fassung und welche SHA-512-Prüfsumme gelten, steht in Mozillas öffentlicher Liste für Firefox. Er landet in Umbras Profil,
+ohne Administratorrechte; Chromium findet ihn über die Hinweisdatei, die sonst sein eigener Updater schreibt. Ist er
+eingerichtet, sieht Umbra beim Start höchstens einmal je Woche nach einer neuen Fassung.
+**Alternativen:** Google Chrome installieren und sein Widevine verlinken (verworfen: 400 MB und eine fremde Paketquelle).
+**Folgen:** KI-BROWSER-003.
+
+## D-200 · 2026-12-27 · angenommen · Umbra ohne Browser-Anmeldung bei Google
+**Kontext:** Nach jedem Schließen war der Nutzer auf YouTube abgemeldet. Gewöhnliche Cookies überstehen Schließen und
+Neustart (nachgestellt mit Schlüsselbund wie in D-096). Meldet man sich aber auf einer Google-Seite an, koppelt Chromium
+die Sitzung an eine Browser-Anmeldung. Der fehlt ohne Googles eigene API-Schlüssel ein gültiges Token, und beim
+nächsten Start räumt Chromium (`AccountReconcilor`) die Google-Cookies weg. Bekannt aus vielen Chromium-Paketen.
+**Entscheidung:** `/usr/bin/umbra` startet mit `--allow-browser-signin=false`. Das gilt sofort auch für vorhandene Profile;
+Webseiten bleiben angemeldet, die Aufforderung „In Chromium anmelden?“ verschwindet. Synchronisieren ging hier ohnehin nie.
+**Alternativen:** `signin.allowed_on_next_startup` ins Profil schreiben (gilt erst ab dem übernächsten Start).
+**Folgen:** Mit einem echten Google-Konto ungeprüft. Einmal neu anmelden ist nötig.
+
 ## D-156 · 2026-12-25 · angenommen · Scrolltempo: Programme angleichen, dann ein Regler
 **Kontext:** Wunsch: globale Scrollgeschwindigkeit; Noctas Oberfläche scrollt zu langsam, Claude viel zu schnell. Wie
 weit eine Seite je libinput-Einheit wandert, legt jedes Toolkit selbst fest. 200 Einheiten mit zwei Fingern ergaben im
