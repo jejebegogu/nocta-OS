@@ -248,20 +248,34 @@ pub(crate) fn leak_cstrs(items: Vec<Vec<u8>>) -> *mut *mut c_char {
     leak_cstr_array(items.into_iter())
 }
 
-/// NULL-terminiertes Feld von C-Zeichenketten; Einträge in Zeigergröße des Programms.
-fn leak_cstr_array(items: impl Iterator<Item = Vec<u8>>) -> *mut *mut c_char {
-    let mut ptrs: Vec<usize> = items
-        .map(|mut v| {
-            v.push(0);
-            Box::leak(v.into_boxed_slice()).as_mut_ptr() as usize
-        })
-        .collect();
-    ptrs.push(0);
+/// Kopie im C-Speicher: Programme geben argv und seine Einträge mit `free` frei (StdUtils.dll in den
+/// Installern von electron-builder).
+fn on_heap<T: Copy>(v: &[T]) -> usize {
+    // SAFETY: frischer Block in passender Größe, 16-Byte-Ausrichtung reicht für jeden Typ hier
+    unsafe {
+        let p = super::heap::malloc(std::mem::size_of_val(v)) as *mut T;
+        assert!(!p.is_null(), "nocta-pe: kein Speicher für die Programmargumente");
+        std::ptr::copy_nonoverlapping(v.as_ptr(), p, v.len());
+        p as usize
+    }
+}
+
+/// NULL-terminiertes Feld von Zeichenketten samt Abschlusszeichen; Einträge in Zeigergröße des
+/// Programms.
+pub(super) fn string_array<T: Copy>(items: impl Iterator<Item = Vec<T>>) -> usize {
+    let ptrs: Vec<usize> = items.map(|v| on_heap(&v)).chain([0]).collect();
     if crate::wow::active() {
         let p32: Vec<u32> = ptrs.iter().map(|&p| p as u32).collect();
-        return Box::leak(p32.into_boxed_slice()).as_mut_ptr() as *mut *mut c_char;
+        return on_heap(&p32);
     }
-    Box::leak(ptrs.into_boxed_slice()).as_mut_ptr() as *mut *mut c_char
+    on_heap(&ptrs)
+}
+
+fn leak_cstr_array(items: impl Iterator<Item = Vec<u8>>) -> *mut *mut c_char {
+    string_array(items.map(|mut v| {
+        v.push(0);
+        v
+    })) as *mut *mut c_char
 }
 
 unsafe extern "win64" fn __getmainargs(
@@ -942,6 +956,14 @@ pub fn exports() -> ExportTable {
     v.push(("vsnprintf", vsnprintf_impl as *const () as usize));
     v.extend(t![_c_exit, __dllonexit, _XcptFilter, _isatty, _get_osfhandle, _purecall]);
     v.push(("??1type_info@@UEAA@XZ", type_info_dtor as *const () as usize));
+    // operator new/delete, 32 und 64 Bit, auch für Felder. Anders als unter Windows wird bei
+    // Speichermangel kein std::bad_alloc geworfen, sondern 0 zurückgegeben.
+    for name in ["??2@YAPAXI@Z", "??_U@YAPAXI@Z", "??2@YAPEAX_K@Z", "??_U@YAPEAX_K@Z"] {
+        v.push((name, malloc as *const () as usize));
+    }
+    for name in ["??3@YAXPAX@Z", "??_V@YAXPAX@Z", "??3@YAXPEAX@Z", "??_V@YAXPEAX@Z"] {
+        v.push((name, free as *const () as usize));
+    }
     v.push(("?terminate@@YAXXZ", super::cxxeh::__std_terminate as *const () as usize));
     // Altes msvcrt.dll (x64): gleiche FuncInfo-Struktur wie __CxxFrameHandler3
     v.push(("__CxxFrameHandler", super::cxxeh::__CxxFrameHandler3 as *const () as usize));

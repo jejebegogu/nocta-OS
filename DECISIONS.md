@@ -2206,6 +2206,19 @@ auf die Fingerspitze.
 (verworfen: Lizenz unklar).
 **Folgen:** Animierte Zeiger (`.ani`) werden nicht übernommen, dort zeichnet Nocta weiter selbst.
 
+## D-192 · 2026-12-27 · angenommen · Nachfrage, wenn ein Programm nicht mehr reagiert
+**Kontext:** Hängt ein Spiel im Vollbild, soll eine Meldung zur Wahl stellen: warten, neu starten oder schließen.
+**Entscheidung:** Der Compositor fragt das Fenster mit dem Fokus alle 3 Sekunden an (`xdg_wm_base.ping`, `_NET_WM_PING`; Wine
+und Proton antworten darauf, solange das Spiel seine Nachrichten abholt). Weil Spiele beim Laden oft lange nicht antworten,
+zählen auch neue Bilder, Rechenzeit und gelesene Daten: Steht alles still, kommt die Frage nach 12 Sekunden, rechnet oder lädt
+das Programm, erst nach 60. Kommen noch Bilder, kommt sie nicht. Nach „Warten“ ist zwei Minuten Ruhe. Die Karte zeichnet der
+Compositor, damit sie über dem Vollbild liegt; meldet sich das Programm, geht sie weg. Bei Steam-Spielen endet der ganze Zweig
+unter Steams `reaper`, neu gestartet wird über `steam://rungameid/`. Sonst endet nur der Prozess des Fensters und startet mit
+denselben Argumenten. Den Prozess nennt bei X11 der X-Server (X-Resource), weil `_NET_WM_PID` in Containern falsch ist.
+**Alternativen:** Nur die fehlende Antwort werten (verworfen: Fehlalarm bei jedem Ladebildschirm); ein eigenes Programm für
+die Meldung (verworfen: läge unter dem Vollbild und bräuchte Tastatur und Zeiger, die das Spiel festhält).
+**Folgen:** KI-GAME-003.
+
 ## D-182 · 2026-12-26 · angenommen · Anzeigen lösen keine WLAN-Suche aus
 **Kontext:** Am Framework 12 kam das WLAN oft lange nicht zustande, die Einstellungen meldeten zeitweise „nmcli nicht gefunden“
 und „nocta-ctl nicht erreichbar“. `nmcli dev wifi` sucht ohne weitere Angabe neu, sobald die letzte Suche 30 Sekunden her ist,
@@ -2287,3 +2300,17 @@ Auf dem Sperrbildschirm gilt das Schloss nicht, sonst ließe sich umgeklappt kei
 **Alternativen:** Nur in den Einstellungen abschalten (gab es schon, zu weit weg); zweimal antippen zum Entsperren
 (verworfen, der Nutzer will Halten).
 **Folgen:** Handballenregeln aus D-178 gelten auch fürs Schloss.
+
+## D-189 · 2026-12-27 · angenommen · Geprüfte Windows-Programme als eigene Liste im App-Center
+**Kontext:** Der Nutzer will im App-Center Windows-Programme, die nachweislich funktionieren, ohne WinGet. Der WinGet-Katalog
+nennt über 17 000 Pakete, sagt aber nichts darüber, ob ein Programm in Nocta läuft.
+**Entscheidung:** Die Seite „Windows-Apps“ zeigt zuerst „Geprüft in Nocta“: eine von Hand gepflegte Liste
+(`crates/nocta-winget/verified.yaml`), fest im Programm. Auf die Liste kommt nur, was wirklich installiert, benutzt, neu
+gestartet und entfernt wurde. Jeder Eintrag nennt Version, Tag, was geprüft wurde und was fehlt. Der Installer kommt direkt vom
+Hersteller, in genau der geprüften Version und mit fester Prüfsumme. Der WinGet-Katalog bleibt als zweite Ansicht. Beide
+benutzen dieselben Kennungen, ein Programm gilt also in beiden als installiert.
+**Alternativen:** WinGet-Katalog mit Häkchen versehen (verworfen: braucht weiter den Index, und WinGet liefert andere Versionen
+als die geprüfte); immer die neueste Version laden (verworfen: die hat niemand geprüft); Liste aus dem Netz nachladen
+(verworfen: weiterer Dienst, und ein Fehler dort träfe alle sofort).
+**Folgen:** Neue Versionen kommen erst nach erneuter Prüfung mit einem Nocta-Update. Bringt ein Programm eine eigene
+Aktualisierung mit, ist die nicht geprüft.

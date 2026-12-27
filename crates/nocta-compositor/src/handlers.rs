@@ -170,6 +170,10 @@ smithay::delegate_drm_syncobj!(Nocta);
 // ---- xdg_shell ----------------------------------------------------------------------------
 
 impl XdgShellHandler for Nocta {
+    fn client_pong(&mut self, client: smithay::wayland::shell::xdg::ShellClient) {
+        crate::hang::pong(&client);
+    }
+
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
         &mut self.xdg_shell_state
     }

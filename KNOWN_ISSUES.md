@@ -17,7 +17,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION).
 - **KI-PE-023** · Ziehen und Ablegen (seit 2026-12-19): RegisterDragDrop/RevokeDragDrop
   registrieren Ziele echt (mit Referenzzählung), aber Ablegen aus anderen Wayland-Programmen wird
-  noch nicht an sie zugestellt; DoDragDrop (Ziehen aus dem Programm) fehlt.
+  noch nicht an sie zugestellt; DoDragDrop (Ziehen aus dem Programm) fehlt. DragAcceptFiles merkt sich den
+  Wunsch, WM_DROPFILES kommt aus demselben Grund nicht an.
 - **KI-PE-024** · Fenster-Kleinigkeiten (seit 2026-12-19): LockWindowUpdate unterdrückt das
   Zeichnen nicht; FlashWindow(Ex) blinkt nicht; ShowCursor zählt nur, blendet den Zeiger nicht
   aus; NotifyWinEvent hat keine Empfänger (keine MSAA/UI-Automation). Z-Reihenfolge gibt es
@@ -216,6 +217,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016).
+- **KI-PE-092** · Auswahlliste mit Symbolen (ComboBoxEx32, seit 2026-12-27): Im Eingabefeld selbst steht kein Symbol, Überlagerungsbilder
+  und erweiterte Stile (CBES_EX_*) fehlen, ebenso CBEN_GETDISPINFO und CBEN_DRAGBEGIN. 32-Bit-Programme bekommen kein
+  CBEN_ENDEDIT. ImageList_GetIcon und ImageList_ReplaceIcon können Systemsymbole weiter nicht (KI-PE-015).
 - **KI-PE-091** · Eingebettete Browser-Komponente (WebBrowser, seit 2026-12-26, D-184): Vom Dokument (IHTMLDocument2) gibt es nur
   Titel, Adresse, Zustand und Hineinschreiben; Elemente, Skriptobjekt, Fensterobjekt und Rahmen fehlen, ebenso Drucken, Downloads,
   `res:`-Adressen und `mk:`. Der Mauszeiger ändert sich über Links nicht, Rechtsklick zeigt kein Menü, eine
@@ -257,7 +261,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
 - **KI-PE-083** · Mitgebrachte WinRT-Klassen (seit 2026-12-26): Windows.Foundation.PropertyValue verpackt einzelne Werte,
   Felder (CreateInt32Array usw.) melden E_NOTIMPL. Windows.System.DispatcherQueue kennt nur GetForCurrentThread und
   antwortet immer mit NULL, weil in Nocta niemand solche Warteschlangen anlegen kann. ApiInformation nennt nur die Klassen,
-  die Nocta selbst hat; nach Methoden, Eigenschaften, Ereignissen und Verträgen gefragt sagt es immer nein.
+  die Nocta selbst hat; nach Methoden, Eigenschaften, Ereignissen und Verträgen gefragt sagt es immer nein. Windows.Foundation.Uri (seit
+  2026-12-27) kennt Domain und QueryParsed nicht, beide melden E_NOTIMPL; Pfade wie `C:\…` nimmt sie nicht an.
 - **KI-PE-082** · Lizenzdienst von Windows (slc, sppc, seit 2026-12-26): meldet absichtlich nie eine gültige Lizenz
   und nimmt keine Produktschlüssel an. Lizenzdokumente (.xrm-ms) legt er nur ab und gibt sie wieder heraus, ihre
   Unterschrift prüft er nicht; Rechte leitet er daraus nie ab, auch Produkte führt er deshalb keine auf. Programme, die nur über ihn freigeschaltet werden (Volumenlizenzen), bleiben gesperrt.
@@ -286,7 +291,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Pixelshader, keine Vertex- und Compute-Shader und keine eigenen Texturen. In Direct2D fehlen außerdem Befehlslisten,
   Farbprofile, Metadateien, Druck und das Verknüpfen und Vergleichen von
   Geometrien. Schrift nur grau geglättet, nicht mit
-  Farbkanten. Direct3D 11 und 12 fehlen ganz.
+  Farbkanten. SVG-Bilder (seit 2026-12-27) gehen, Strichmuster, Punktlisten und Pfaddaten daraus aber nur als Text, nicht als
+  eigene Objekte. ID2D1DeviceContext2 bis 5 sind da, doch Tinte, Verlaufsnetze, Bildquellen, Bilderstapel und farbige Zeichen
+  daraus melden einen Fehler. Direct3D 11 und 12 fehlen ganz.
 - **KI-PE-076** · XML-Leser und -Schreiber (xmllite, seit 2026-12-25): Der Leser zerlegt den ganzen Strom auf einmal, kennt keine
   Entitäten aus einem Dokumenttyp und keinen eigenen Auflöser (IXmlResolver). Beide kennen fünf Kodierungen. Der Schreiber
   übernimmt Knoten nur vom eingebauten Leser, und die Marke am Anfang (BOM) schreibt er nur bei UTF-16.
@@ -295,7 +302,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Text an und zeigt ihn nach einem Neustart wieder. Es meldet sich als nicht lizenziert und sperrt deshalb unter anderem
   neue Notizbücher und die Optionen. „Sign in“ öffnet Microsofts
   Anmeldeseite (KI-PE-091); was nach der E-Mail-Adresse kommt, ist ungeprüft, der Abgleich ebenso. „Sticky Notes“ öffnet sich (seit
-  2026-12-27), einige Symbole darin fehlen, und Notizen verlangen eine Anmeldung. MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
+  2026-12-27), und Notizen verlangen eine Anmeldung. MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
   eine eigene Installationsoberfläche (MsiSetExternalUI) wird gemerkt, aber nie aufgerufen.
 - **KI-PE-074** · ChatGPT und MSIX-Pakete (seit 2026-12-24): Die Windows-Fassung von ChatGPT lässt sich installieren und
   startet bis zur Anmeldung. Die Rückleitung aus dem Browser und das Abholen der Zugangsdaten sind seit 2026-12-25
@@ -929,11 +936,13 @@ nicht geprüft. Einstellungen ohne Wertliste (Bereiche, Tastenlisten) zeigt Noct
 für Tasten, Gesten und Regeln je App öffnet sich Solaar (GTK-Fenster). Solaars Regeln mit
 App-Bedingung brauchen unter Wayland Zusatzwege, die mit Nocta ungetestet sind.
 
-## KI-STORE-001 · Windows-Apps im App-Center: Öffnen nur direkt nach der Installation
-Deinstallieren nutzt `nocta-winget --json uninstall` (geht nur für Pakete, die nocta-winget selbst
-installiert hat, sonst kommt der Grund als Fehler). Den Desktop-Eintrag kennt das App-Center nur
-aus der done-Zeile der eigenen Installation; für früher installierte Windows-Apps fehlt „Öffnen“,
-bis `nocta-winget --json list` ausgewertet wird. Ungeprüft gegen das echte nocta-winget (PR #3).
+## KI-STORE-001 · Windows-Apps im App-Center: Grenzen (D-189)
+Alle geprüften Programme liefen in der Testumgebung, auf dem echten PC noch nicht. Neue Versionen gibt es erst mit einem
+Nocta-Update. Symbole kommen von den Webseiten der Hersteller; ohne Netz steht ein Buchstabe da. Einen Knopf „Aktualisieren“
+gibt es für Windows-Apps nicht (KI-WG-001). VSCodium lässt nach dem Entfernen einen kleinen Zwischenspeicher von Node liegen.
+Geprüft und nicht aufgenommen, weil etwas fehlt oder abbricht: Joplin 3.7.27 (über 160 Funktionen aus msvcp140), Inno Setup
+6.7.3 (Fenster wächst beim Kompilieren), KeePassXC 2.8.0, Audacity 4.0.2, DB Browser for SQLite 3.13.1, WinDirStat 2.9.3,
+MPC-HC 2.7.2, gVim, PeaZip 11.4.0, HeidiSQL 12.23.
 
 ## KI-APPS-004 · Autostart: erster Umfang (2026-12-24)
 nocta-session startet aktive XDG-Autostart-Einträge (`nocta-ctl autostart run`). Geprüft mit
@@ -1108,6 +1117,15 @@ Vorrang“. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werde
   DKMS-Patch erreicht ihn nicht. Bis NVIDIA ihn behebt, hilft laut Berichten, den Grafikspeicher nicht
   ganz zu füllen (Texturen eine Stufe niedriger). Am Haupt-PC bisher nicht aufgetreten.
 - ntsync fehlt im Kernel 6.12 von Debian 13; Proton nimmt dann fsync.
+
+## KI-GAME-003 · Nachfrage bei hängenden Programmen: Grenzen (2026-12-27)
+- Geprüft mit nachgestellten Programmen (Wayland und X11 im Vollbild) und einem nachgestellten Steam-Prozessbaum, nicht mit
+  einem echten Proton-Spiel. Ob Steam den Neustart 3 Sekunden nach dem Ende annimmt, ist ungeprüft.
+- X11-Programme, die `_NET_WM_PING` nicht anbieten, werden nicht erkannt. Ebenso ein Spiel, das weiter Bilder liefert, aber
+  keine Eingaben mehr annimmt.
+- „Neu starten“ fehlt bei Windows-Programmen, die über Wine außerhalb von Steam laufen, und bei Steam selbst.
+- Friert der Grafiktreiber oder ganz Nocta ein, kann auch die Karte nicht erscheinen.
+- Stürzt ein Spiel ganz ab, sodass sein Fenster verschwindet, kommt keine Meldung.
 
 ## KI-COMP-024 · Fenstergruppen: Grenzen (2026-12-25)
 Headless geprüft (`snapped_windows_switch_and_minimize_as_a_group`), auf echter Hardware noch nicht.

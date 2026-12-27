@@ -47,19 +47,7 @@ fn set(off: usize, v: usize) {
 }
 
 pub(super) fn leak_wstrs(items: impl Iterator<Item = String>) -> usize {
-    let ptrs: Vec<usize> = items
-        .map(|s| {
-            let mut w: Vec<u16> = s.encode_utf16().collect();
-            w.push(0);
-            Box::leak(w.into_boxed_slice()).as_mut_ptr() as usize
-        })
-        .chain(std::iter::once(0))
-        .collect();
-    if crate::wow::active() {
-        let p32: Vec<u32> = ptrs.iter().map(|&p| p as u32).collect();
-        return Box::leak(p32.into_boxed_slice()).as_mut_ptr() as usize;
-    }
-    Box::leak(ptrs.into_boxed_slice()).as_mut_ptr() as usize
+    super::msvcrt::string_array(items.map(|s| s.encode_utf16().chain([0]).collect::<Vec<u16>>()))
 }
 
 unsafe extern "win64" fn _configure_narrow_argv(_mode: i32) -> i32 {

@@ -499,7 +499,7 @@ fn give_up(state: &mut Nocta, before: Mode, why: &str) {
     notice(state, tr("Wieder wie vorher"), why);
 }
 
-fn notice(state: &mut Nocta, title: &str, text: &str) {
+pub fn notice(state: &mut Nocta, title: &str, text: &str) {
     state.projection.notice = Some((title.into(), text.into(), Instant::now()));
     state.needs_redraw = true;
 }
@@ -528,7 +528,7 @@ fn step(sel: usize, dir: i32, enabled: [bool; 4]) -> usize {
 }
 
 /// Größe der Karte bzw. der Nachfrage auf einem Bildschirm, mittig
-fn centered(state: &Nocta, output: &Output, size: (i32, i32)) -> Option<Rectangle<i32, Logical>> {
+pub fn centered(state: &Nocta, output: &Output, size: (i32, i32)) -> Option<Rectangle<i32, Logical>> {
     let a = state.usable_area(output)?;
     Some(Rectangle::new((a.loc.x + (a.size.w - size.0) / 2, a.loc.y + (a.size.h - size.1) / 2).into(), size.into()))
 }

@@ -1,6 +1,6 @@
 # PROGRESS – Tatsächlicher Entwicklungsstand
 
-Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
+Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 
 ## Überblick
 | Bereich | Stand | Nachweis |
@@ -19,9 +19,23 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-27 · Geprüfte Windows-Programme im App-Center (D-189)
+- „Windows-Apps“ zeigt zuerst sieben Programme, die in Nocta wirklich benutzt wurden: Obsidian, Notepad++, 7-Zip, VSCodium,
+  draw.io, WinSCP, WinMerge. Installer direkt vom Hersteller, Version und Prüfsumme fest. Der WinGet-Katalog bleibt daneben.
+- Dafür behoben: Installer von Electron-Programmen stürzten ab, VSCodium blieb beim Beenden hängen, Klicks in die rechte Hälfte
+  von WinMerge gingen verloren, Alt+F4 öffnete in Notepad++ das Menü. Das Drei-Punkte-Menü klappt am unteren Rand nach oben.
+- Nachweis: jedes Programm von Hand installiert, benutzt, neu gestartet, entfernt; 7-Zip auch über die Oberfläche. Tests
+  `app_center_parts`, `app_center_window` (64/32 Bit), `crates/nocta-winget/tests/verified.rs`, `test_winget`. Auf dem echten PC
+  noch ungesehen.
+
 ### 2026-12-26 · Schloss für die Bildschirmtastatur (D-187)
 - Schalter neben dem Tastaturknopf: Antippen sperrt, eine Sekunde halten entsperrt, ein Ring zeigt den Fortschritt.
 - Nachweis: `keyboard_lock_closes_by_tap_and_opens_by_holding`. Auf dem Framework Laptop 12 noch ungesehen.
+
+### 2026-12-27 · Nachfrage, wenn ein Programm nicht mehr reagiert (D-192)
+- Karte über dem hängenden Programm, auch im Vollbild: Warten, Neu starten, Schließen. Maus oder Pfeiltasten und Eingabe.
+- Nachweis: `tests/hang.rs` mit echten Prozessen (erscheint, verschwindet von selbst, alle drei Antworten, längere Frist beim
+  Rechnen, X11-Vollbild) und `steam_tree_ends_as_a_whole`. Mit einem echten Spiel noch ungesehen.
 
 ### 2026-12-26 · Fenstervorschau am Dock (D-188)
 - Zeiger auf einer laufenden App: Ihre Fenster erscheinen als Live-Bilder, auch minimierte. Klick holt eines nach vorn,
@@ -1300,3 +1314,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   ApiInformation, über die Programme fragen, was das System kann.
 - Beides ist da (Test `modern_runtime`, 64/32 Bit). ApiInformation nennt nur Klassen, die Nocta wirklich hat, und keinen Vertrag.
 - Nachweis im echten OneNote: Das Fenster geht auf, zeigt Knöpfe, Tipps und die Aufforderung zur Anmeldung, OneNote läuft weiter.
+
+### OneNote: Symbole in „Sticky Notes“ (2026-12-27)
+- Plus, Schließen, Lupe und die anderen Symbole fehlten, weil OneNote sie als SVG malt und Nocta das in Direct2D nicht konnte. Jetzt
+  liest Nocta SVG, malt es in der Auflösung des Ziels, und Programme können es umfärben und umbauen (Test `svg_pictures`, 64/32 Bit).
+- Dazu die WinRT-Klasse Windows.Foundation.Uri, die OneNote beim Aufbau dieses Fensters verlangt (Test `modern_runtime`).
+- Nachweis im echten OneNote: Alle vorher leeren Stellen im Fenster zeigen ihr Symbol.

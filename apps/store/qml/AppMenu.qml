@@ -16,11 +16,13 @@ T.Popup {
     signal pin()
     signal uninstall()
 
-    // unter dem Anker, rechtsbündig
+    // unter dem Anker, rechtsbündig; ist unten im Fenster kein Platz, darüber
     function openAt(anchor) {
         parent = anchor
         x = anchor.width - width
-        y = anchor.height + 6
+        const below = anchor.mapToItem(null, 0, anchor.height + 6).y + implicitHeight <= anchor.Window.height
+        y = below ? anchor.height + 6 : -implicitHeight - 6
+        transformOrigin = below ? Item.TopRight : Item.BottomRight
         confirming = false
         open()
     }

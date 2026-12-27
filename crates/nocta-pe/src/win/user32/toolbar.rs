@@ -21,6 +21,50 @@ use super::*;
 
 pub const TOOLBAR_ATOM: u16 = 0xC106;
 
+/// Leiste samt Bildern und Knöpfen in einem Aufruf (Vorläufer von CreateWindowEx + TB_*). 0 bei
+/// Breite oder Höhe heißt: Vorgabe der Leiste behalten.
+pub(crate) unsafe extern "win64" fn CreateToolbarEx(
+    parent: usize,
+    style: u32,
+    id: u32,
+    bitmaps: i32,
+    inst: usize,
+    bitmap: usize,
+    buttons: *const u8,
+    count: i32,
+    button_w: i32,
+    button_h: i32,
+    bitmap_w: i32,
+    bitmap_h: i32,
+    struct_size: u32,
+) -> usize {
+    let class: Vec<u16> = "ToolbarWindow32\0".encode_utf16().collect();
+    let name = class.as_ptr() as usize;
+    let h = CreateWindowExW(0, name, std::ptr::null(), style | WS_CHILD, 0, 0, 100, 30, parent, id as usize, 0, 0);
+    if h == 0 {
+        return 0;
+    }
+    let size = |w: i32, h: i32| (w & 0xFFFF | h << 16) as isize;
+    SendMessageW(h, 0x041E, struct_size as usize, 0); // TB_BUTTONSTRUCTSIZE
+    if bitmap_w > 0 && bitmap_h > 0 {
+        SendMessageW(h, 0x0420, 0, size(bitmap_w, bitmap_h)); // TB_SETBITMAPSIZE
+    }
+    if button_w > 0 && button_h > 0 {
+        SendMessageW(h, 0x041F, 0, size(button_w, button_h)); // TB_SETBUTTONSIZE
+    }
+    if bitmaps > 0 {
+        // TBADDBITMAP { HINSTANCE hInst; UINT_PTR nID }
+        let mut add = [0u8; 16];
+        crate::wow::put_ptr(add.as_mut_ptr(), inst);
+        crate::wow::put_ptr(add.as_mut_ptr().add(crate::wow::ptr_size()), bitmap);
+        SendMessageW(h, 0x0413, bitmaps as usize, add.as_ptr() as isize); // TB_ADDBITMAP
+    }
+    if count > 0 && !buttons.is_null() {
+        SendMessageW(h, 0x0444, count as usize, buttons as isize); // TB_ADDBUTTONSW
+    }
+    h
+}
+
 const WM_NOTIFY: u32 = 0x004E;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
