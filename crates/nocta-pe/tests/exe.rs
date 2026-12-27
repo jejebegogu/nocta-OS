@@ -4182,3 +4182,11 @@ fn web_browser_control() {
     let form = "POST /formular|content-type: application/x-www-form-urlencoded|x-nocta: ja|a=b&c";
     assert_eq!(pages[..], ["GET /|", form, "GET /weiter|"], "{log:?}");
 }
+
+/// Ein immer fälliger Zeitgeber verdrängt andere nicht; Nachsehen und Filter verbrauchen keinen (OneNotes Anmeldefenster)
+#[test]
+fn timers_take_turns() {
+    let Some(exe) = build("zeitgeber", "zeitgeber", &[]) else { return };
+    let out = run_net(&exe, &[], None, None);
+    assert_eq!(out, "langsamer 1, schneller lief 1\nnachsehen 1 gefiltert 0 holen 1 2 danach 0\n");
+}
