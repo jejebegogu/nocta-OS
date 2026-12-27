@@ -1,10 +1,11 @@
-//! `nocta-shot --gif DATEI SEKUNDEN WAHL…` (D-199): nimmt die Wahl aus der Leiste als GIF auf.
+//! `nocta-shot --record DATEI SEKUNDEN WAHL…` (D-203): nimmt die Wahl aus der Leiste als GIF oder WebP auf,
+//! je nach Endung der Datei.
 //!
 //! Der Bildschirm läuft dabei normal weiter. Um den Bereich liegt ein Rahmen, daneben eine Pille mit
 //! Restzeit und Stopp. Beides steht im Namensraum `recorder`: Der Compositor lässt ihn auf Aufnahmen
 //! weg, die Anzeige darf deshalb auch über dem Bereich liegen. Die Bilder holt grim wie beim Foto.
 //!
-//! Früher aufhören: Stopp anklicken oder die Datei `nocta-gif.stop` im Laufzeitordner anlegen (das
+//! Früher aufhören: Stopp anklicken oder die Datei `nocta-record.stop` im Laufzeitordner anlegen (das
 //! macht nocta-screenshot, wenn das Kürzel noch einmal kommt).
 
 use super::{premul, LINE};
@@ -12,7 +13,7 @@ use nocta_design::tokens;
 use nocta_i18n::{pick, tr};
 use nocta_shell::canvas::{fade, Canvas, Rect};
 use nocta_shell::shot::{self, Point};
-use nocta_shell::shotfile::{fit, GifWriter};
+use nocta_shell::shotfile::{fit, Format, Movie};
 use nocta_shell::text::Weight;
 use smithay_client_toolkit::reexports::calloop::EventLoop;
 use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
@@ -128,10 +129,11 @@ fn capture(job: &Job, file: &str, seconds: f32, stop: &AtomicBool, began: &OnceL
     let (w, h) = (first.width(), first.height());
     let part = PathBuf::from(format!("{file}.part"));
     let out = std::fs::File::create(&part).map_err(|e| format!("{}: {e}", part.display()))?;
+    let format = file.rsplit('.').next().and_then(Format::from_key).unwrap_or(Format::Gif);
     // Eigener Thread fürs Packen: Kommt er nicht nach, gibt es weniger Bilder, das Tempo stimmt trotzdem
     let (tx, rx) = mpsc::sync_channel::<(Option<Pixmap>, f32)>(3);
     let writer = std::thread::spawn(move || {
-        let mut g = GifWriter::new(BufWriter::new(out), w, h)?;
+        let mut g = Movie::new(format, BufWriter::new(out), w, h)?;
         let mut end = 0.0;
         for (img, at) in rx {
             end = at;
@@ -170,7 +172,7 @@ fn capture(job: &Job, file: &str, seconds: f32, stop: &AtomicBool, began: &OnceL
         }
     }
     drop(tx);
-    let done = writer.join().unwrap_or_else(|_| Err("GIF-Schreiber abgestürzt".into()));
+    let done = writer.join().unwrap_or_else(|_| Err("Schreiber abgestürzt".into()));
     let done = done.and_then(|_| std::fs::rename(&part, file).map_err(|e| e.to_string()));
     if done.is_err() {
         let _ = std::fs::remove_file(&part);
@@ -242,9 +244,9 @@ pub fn run(args: &[String]) -> Res<()> {
     let (Some(file), Some(seconds), Some(job)) =
         (args.first(), args.get(1).and_then(|s| s.parse::<f32>().ok()), args.get(2..).and_then(Job::parse))
     else {
-        return Err("Aufruf: nocta-shot --gif DATEI SEKUNDEN WAHL…".into());
+        return Err("Aufruf: nocta-shot --record DATEI SEKUNDEN WAHL…".into());
     };
-    let (pid_file, stop_file) = (runtime("nocta-gif.pid"), runtime("nocta-gif.stop"));
+    let (pid_file, stop_file) = (runtime("nocta-record.pid"), runtime("nocta-record.stop"));
     let _ = std::fs::remove_file(&stop_file);
     std::fs::write(&pid_file, std::process::id().to_string())?;
     // Das Standbild ist nur für Fotos: Ab jetzt zeigen Bildschirm und Aufnahme, was geschieht

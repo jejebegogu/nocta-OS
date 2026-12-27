@@ -1,12 +1,14 @@
-//! Format des Bildschirmfotos (D-199): Vorgabe aus `~/.config/nocta/screenshot`, JPEG und GIF schreiben.
+//! Format des Bildschirmfotos (D-203): Vorgabe aus `~/.config/nocta/screenshot`, JPEG, GIF und WebP schreiben.
 //!
 //! Das GIF entsteht während der Aufnahme: Je Bild kommt nur hinein, was sich geändert hat, mit
 //! eigener Farbtafel. Unveränderte Punkte bleiben durchsichtig, so flackert nichts nach.
+//! WebP (D-202) hat volle Farben: Vom geänderten Rechteck kommt ein eigenes Bild hinein, ohne Verlust,
+//! wo das klein bleibt.
 
 use nocta_i18n::{tf, tr};
 use serde_json::{json, Value};
-use std::collections::HashMap;
-use std::io::Write;
+use std::collections::{HashMap, VecDeque};
+use std::io::{Seek, SeekFrom, Write};
 use tiny_skia::{Pixmap, PixmapPaint, Transform};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,16 +16,18 @@ pub enum Format {
     Png,
     Jpeg,
     Gif,
+    WebP,
 }
 
 impl Format {
-    pub const ALL: [Format; 3] = [Format::Png, Format::Jpeg, Format::Gif];
+    pub const ALL: [Format; 4] = [Format::Png, Format::Jpeg, Format::Gif, Format::WebP];
 
     pub fn key(self) -> &'static str {
         match self {
             Format::Png => "png",
             Format::Jpeg => "jpeg",
             Format::Gif => "gif",
+            Format::WebP => "webp",
         }
     }
 
@@ -32,7 +36,13 @@ impl Format {
             Format::Png => "PNG",
             Format::Jpeg => "JPEG",
             Format::Gif => "GIF",
+            Format::WebP => "WebP",
         }
+    }
+
+    /// Aufnahme mit Dauer statt eines Fotos
+    pub fn moves(self) -> bool {
+        matches!(self, Format::Gif | Format::WebP)
     }
 
     pub fn from_key(s: &str) -> Option<Format> {
@@ -40,7 +50,7 @@ impl Format {
     }
 }
 
-/// Wählbare Dauer eines GIFs in Sekunden
+/// Wählbare Dauer einer Aufnahme in Sekunden
 pub const SECONDS: [u32; 7] = [2, 3, 5, 8, 10, 15, 30];
 
 /// Was in der Leiste vorgewählt ist
@@ -106,9 +116,9 @@ pub fn save_jpeg(img: &Pixmap, file: &str) -> Result<(), String> {
     enc.encode(&rgb, w, h, jpeg_encoder::ColorType::Rgb).map_err(|e| e.to_string())
 }
 
-// ---- GIF ----------------------------------------------------------------------------------------
+// ---- Aufnahmen ----------------------------------------------------------------------------------------
 
-/// Mehr Punkte bekommt kein GIF: 3440×1440 über 10 s wären sonst schnell über 100 MB
+/// Mehr Punkte bekommt keine Aufnahme: 3440×1440 über 10 s wären als GIF sonst schnell über 100 MB
 const MAX_PIXELS: f32 = 1920.0 * 1080.0;
 
 /// Auf höchstens [`MAX_PIXELS`] verkleinern
@@ -123,6 +133,19 @@ pub fn fit(img: Pixmap) -> Pixmap {
     let to = Transform::from_scale(out.width() as f32 / w, out.height() as f32 / h);
     out.draw_pixmap(0, 0, img.as_ref(), &paint, to, None);
     out
+}
+
+/// Rechteck (x0, y0, x1, y1) um alles, worin sich zwei RGBA-Bilder unterscheiden
+fn changed_rect(a: &[u8], b: &[u8], w: usize) -> Option<(usize, usize, usize, usize)> {
+    let (mut x0, mut x1, mut y0, mut y1) = (w, 0, usize::MAX, 0);
+    let rows = a.chunks_exact(w * 4).zip(b.chunks_exact(w * 4)).enumerate();
+    for (y, (a, b)) in rows.filter(|(_, (a, b))| a != b) {
+        let differs = |x: &usize| a[x * 4..x * 4 + 4] != b[x * 4..x * 4 + 4];
+        x0 = (0..x0).find(differs).unwrap_or(x0);
+        x1 = (x1..w).rev().find(differs).map_or(x1, |x| x + 1);
+        (y0, y1) = (y0.min(y), y + 1);
+    }
+    (y1 > 0).then_some((x0, y0, x1, y1))
 }
 
 /// Schreibt Bilder mit ihrem Zeitpunkt (Sekunden seit Beginn) als endlos laufendes GIF
@@ -148,7 +171,7 @@ impl<W: Write> GifWriter<W> {
 
     /// Bild `rgba` ab Sekunde `at`. Hat sich nichts geändert, bleibt das vorige länger stehen.
     pub fn frame(&mut self, rgba: &[u8], at: f32) -> Result<(), String> {
-        let (w, h) = self.size;
+        let w = self.size.0;
         if rgba.len() != self.last.len() {
             return Err("Bildgröße hat sich geändert".into());
         }
@@ -156,22 +179,11 @@ impl<W: Write> GifWriter<W> {
             let i = (y * w + x) * 4;
             rgba[i + 3] >= 128 && rgba[i..i + 4] != self.last[i..i + 4]
         };
-        let rows: Vec<usize> = (0..h).filter(|y| rgba[y * w * 4..(y + 1) * w * 4] != self.last[y * w * 4..(y + 1) * w * 4]).collect();
-        let (mut x0, mut x1) = (w, 0);
-        for &y in &rows {
-            if let Some(x) = (0..x0).find(|x| changed(*x, y)) {
-                x0 = x;
-            }
-            if let Some(x) = (x1..w).rev().find(|x| changed(*x, y)) {
-                x1 = x + 1;
-            }
-        }
-        let (y0, y1) = match (rows.first(), rows.last()) {
-            (Some(a), Some(b)) if x1 > x0 => (*a, *b + 1),
-            _ if self.pending.is_some() => return Ok(()),
-            _ => (0, 1), // erstes Bild ganz durchsichtig
+        let (x0, y0, x1, y1) = match changed_rect(rgba, &self.last, w) {
+            Some(r) => r,
+            None if self.pending.is_some() => return Ok(()),
+            None => (0, 0, 1, 1), // erstes Bild ganz durchsichtig
         };
-        let (x0, x1) = if x1 > x0 { (x0, x1) } else { (0, 1) };
         let mut colors = Vec::new();
         for y in y0..y1 {
             let row =
@@ -303,6 +315,169 @@ impl Palette {
     }
 }
 
+/// Güte der verlustbehafteten Bilder
+const QUALITY: f32 = 90.0;
+/// Bis zu dieser Fläche wird auch ohne Verlust gepackt; darüber dauert beides zusammen zu lange
+const SMALL: usize = 500 * 500;
+
+type Packed = std::thread::JoinHandle<Result<Vec<u8>, String>>;
+
+/// Schreibt Bilder mit ihrem Zeitpunkt als endlos laufendes WebP. Gepackt wird auf mehreren Kernen,
+/// jedes Bild für sich; in die Datei kommen sie der Reihe nach.
+pub struct WebpWriter<W: Write + Seek> {
+    out: W,
+    size: (usize, usize),
+    last: Vec<u8>,
+    /// Lage, Beginn in Millisekunden und das Bild in Arbeit; das letzte wartet auf sein Ende
+    queue: VecDeque<([usize; 4], u32, Packed)>,
+    workers: usize,
+}
+
+/// Bilddaten eines einzelnen WebP: alles nach dem Dateikopf, ohne den Kopf für Erweiterungen
+fn webp_chunks(file: &[u8]) -> &[u8] {
+    match file.get(12..16) {
+        Some(b"VP8X") => &file[30..],
+        _ => file.get(12..).unwrap_or_default(),
+    }
+}
+
+/// Ein Bild packen: ohne Verlust, solange das höchstens ein Byte je Punkt braucht (Oberflächen, Text)
+fn pack(rgba: &[u8], w: usize, h: usize, try_exact: bool) -> Result<Vec<u8>, String> {
+    let encode = |exact: bool| {
+        let mut c = webp::WebPConfig::new().map_err(|_| "WebP nicht verfügbar")?;
+        (c.lossless, c.method, c.quality) = if exact { (1, 0, 20.0) } else { (0, 2, QUALITY) };
+        let file = webp::Encoder::from_rgba(rgba, w as u32, h as u32).encode_advanced(&c).map_err(|e| format!("WebP: {e:?}"))?;
+        Ok::<_, String>(webp_chunks(&file).to_vec())
+    };
+    if try_exact {
+        let exact = encode(true)?;
+        if exact.len() <= w * h {
+            return Ok(exact);
+        }
+    }
+    encode(false)
+}
+
+impl<W: Write + Seek> WebpWriter<W> {
+    pub fn new(out: W, w: u32, h: u32) -> Result<Self, String> {
+        if w.max(h) > 16383 || w.min(h) == 0 {
+            return Err("Größe passt nicht in WebP".into());
+        }
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let (size, last) = ((w as usize, h as usize), vec![0; (w * h * 4) as usize]);
+        // Zwei Kerne bleiben für den Bildschirm und das, was gerade aufgenommen wird
+        Ok(WebpWriter { out, size, last, queue: VecDeque::new(), workers: cores.saturating_sub(2).clamp(1, 6) })
+    }
+
+    pub fn frame(&mut self, rgba: &[u8], at: f32) -> Result<(), String> {
+        let (w, h) = self.size;
+        if rgba.len() != self.last.len() {
+            return Err("Bildgröße hat sich geändert".into());
+        }
+        let ms = (at * 1000.0).round() as u32;
+        let first = self.queue.is_empty();
+        let (x0, y0, x1, y1) = match changed_rect(rgba, &self.last, w) {
+            // Das erste Bild ist lange zu sehen: ganz und möglichst ohne Verlust
+            _ if first => {
+                self.header(rgba.chunks_exact(4).any(|p| p[3] < 255))?;
+                (0, 0, w, h)
+            }
+            None => return Ok(()),
+            // Lage gibt es nur in geraden Zahlen
+            Some((x0, y0, x1, y1)) => (x0 & !1, y0 & !1, x1, y1),
+        };
+        let (rw, rh) = (x1 - x0, y1 - y0);
+        let part: Vec<u8> = (y0..y1).flat_map(|y| &rgba[(y * w + x0) * 4..(y * w + x1) * 4]).copied().collect();
+        let job = std::thread::spawn(move || pack(&part, rw, rh, first || rw * rh <= SMALL));
+        self.queue.push_back(([x0, y0, rw, rh], ms, job));
+        self.last.copy_from_slice(rgba);
+        while self.queue.len() > self.workers {
+            self.write_front(self.queue[1].1)?;
+        }
+        Ok(())
+    }
+
+    fn put(&mut self, data: &[u8]) -> Result<(), String> {
+        self.out.write_all(data).map_err(|e| e.to_string())
+    }
+
+    /// Dateikopf; die Länge trägt [`Self::finish`] nach
+    fn header(&mut self, alpha: bool) -> Result<(), String> {
+        let mut h = b"RIFF\0\0\0\0WEBPVP8X".to_vec();
+        h.extend(10u32.to_le_bytes());
+        h.extend([if alpha { 0x12 } else { 0x02 }, 0, 0, 0]);
+        h.extend(u24(self.size.0 - 1));
+        h.extend(u24(self.size.1 - 1));
+        // Hintergrund durchsichtig, 0 Wiederholungen heißt endlos
+        h.extend(b"ANIM\x06\0\0\0\0\0\0\0\0\0");
+        self.put(&h)
+    }
+
+    fn write_front(&mut self, until: u32) -> Result<(), String> {
+        let Some(([x, y, w, h], from, job)) = self.queue.pop_front() else { return Ok(()) };
+        let data = job.join().unwrap_or_else(|_| Err("WebP-Packer abgestürzt".into()))?;
+        let mut f = b"ANMF".to_vec();
+        f.extend((16 + data.len() as u32).to_le_bytes());
+        for v in [x / 2, y / 2, w - 1, h - 1, until.saturating_sub(from).max(1) as usize] {
+            f.extend(u24(v));
+        }
+        f.push(0x02); // ersetzt das Rechteck, statt sich darüberzulegen
+        f.extend(data);
+        self.put(&f)
+    }
+
+    pub fn finish(mut self, end: f32) -> Result<W, String> {
+        if self.queue.is_empty() {
+            return Err("keine Bilder".into());
+        }
+        while !self.queue.is_empty() {
+            let until = self.queue.get(1).map_or((end * 1000.0).round() as u32, |n| n.1);
+            self.write_front(until)?;
+        }
+        let e = |e: std::io::Error| e.to_string();
+        let len = self.out.stream_position().map_err(e)?;
+        self.out.seek(SeekFrom::Start(4)).map_err(e)?;
+        self.put(&(len as u32 - 8).to_le_bytes())?;
+        self.out.seek(SeekFrom::Start(len)).map_err(e)?;
+        Ok(self.out)
+    }
+}
+
+fn u24(v: usize) -> [u8; 3] {
+    let b = (v as u32).to_le_bytes();
+    [b[0], b[1], b[2]]
+}
+
+/// Aufnahme als GIF oder WebP
+pub enum Movie<W: Write + Seek> {
+    Gif(GifWriter<W>),
+    WebP(WebpWriter<W>),
+}
+
+impl<W: Write + Seek> Movie<W> {
+    pub fn new(format: Format, out: W, w: u32, h: u32) -> Result<Self, String> {
+        match format {
+            Format::WebP => WebpWriter::new(out, w, h).map(Movie::WebP),
+            _ => GifWriter::new(out, w, h).map(Movie::Gif),
+        }
+    }
+
+    /// Bild ab Sekunde `at`; hat sich nichts geändert, bleibt das vorige länger stehen
+    pub fn frame(&mut self, rgba: &[u8], at: f32) -> Result<(), String> {
+        match self {
+            Movie::Gif(g) => g.frame(rgba, at),
+            Movie::WebP(g) => g.frame(rgba, at),
+        }
+    }
+
+    pub fn finish(self, end: f32) -> Result<W, String> {
+        match self {
+            Movie::Gif(g) => g.finish(end),
+            Movie::WebP(g) => g.finish(end),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -363,6 +538,68 @@ mod tests {
         assert_eq!(shown[0][..4], [38, 38, 41, 255]);
         let off: u64 = shown[0].iter().zip(&img).map(|(a, b)| a.abs_diff(*b) as u64).sum();
         assert!(off < img.len() as u64 * 5, "im Mittel {}", off as f32 / img.len() as f32);
+    }
+
+    fn read_webp(data: Vec<u8>) -> (Vec<Vec<u8>>, Vec<u32>) {
+        let mut d = image_webp::WebPDecoder::new(std::io::Cursor::new(data)).unwrap();
+        assert!(d.is_animated() && d.loop_count() == image_webp::LoopCount::Forever);
+        let (mut shown, mut times) = (Vec::new(), Vec::new());
+        for _ in 0..d.num_frames() {
+            let mut buf = vec![0; d.output_buffer_size().unwrap()];
+            times.push(d.read_frame(&mut buf).unwrap());
+            shown.push(if d.has_alpha() { buf } else { buf.chunks(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect() });
+        }
+        (shown, times)
+    }
+
+    #[test]
+    fn webp_keeps_colours_timing_and_form() {
+        let (w, h) = (61usize, 40usize);
+        // Mehr Farben, als ein GIF kann, rechts durchsichtig
+        let img = |t: usize| -> Vec<u8> {
+            let px = |i: usize| match (i % w, i / w) {
+                (x, _) if x >= 50 => [0; 4],
+                (x, y) if t > 0 && x > 20 && y > 9 => [200, (x * 4) as u8, (y * 6) as u8, 255],
+                (x, y) => [(x * 5) as u8, (y * 6) as u8, 90, 255],
+            };
+            (0..w * h).flat_map(px).collect()
+        };
+        for alpha in [true, false] {
+            let make = |t| img(t).chunks(4).flat_map(|p| [p[0], p[1], p[2], if alpha { p[3] } else { 255 }]).collect::<Vec<u8>>();
+            let mut g = WebpWriter::new(std::io::Cursor::new(Vec::new()), w as u32, h as u32).unwrap();
+            for (t, at) in [(0, 0.0), (0, 0.08), (1, 0.996), (0, 1.25)] {
+                g.frame(&make(t), at).unwrap();
+            }
+            let (shown, times) = read_webp(g.finish(2.5).unwrap().into_inner());
+            assert_eq!(times, [996, 254, 1250]);
+            assert!(shown == [make(0), make(1), make(0)], "Oberflächen ohne Verlust");
+        }
+        assert!(WebpWriter::new(std::io::Cursor::new(Vec::new()), 4, 4).unwrap().finish(1.0).is_err());
+    }
+
+    #[test]
+    fn noisy_webp_frames_are_lossy_but_close() {
+        let (w, h) = (200usize, 100usize);
+        let mut k = 1u32;
+        let mut img = || -> Vec<u8> {
+            let px = (0..w * h).flat_map(|i| {
+                k = k.wrapping_mul(1103515245).wrapping_add(12345);
+                let n = (k >> 16) as u8 & 15;
+                [100 + (i % w / 2) as u8 + n, 90 + n, 120 + n, 255]
+            });
+            px.collect()
+        };
+        let all: Vec<_> = (0..8).map(|_| img()).collect();
+        let mut g = WebpWriter::new(std::io::Cursor::new(Vec::new()), w as u32, h as u32).unwrap();
+        all.iter().enumerate().for_each(|(i, f)| g.frame(f, i as f32 * 0.08).unwrap());
+        let data = g.finish(0.64).unwrap().into_inner();
+        assert!(data.len() < w * h * 8);
+        let (shown, times) = read_webp(data);
+        assert_eq!((shown.len(), times.iter().sum::<u32>()), (8, 640));
+        for (a, b) in shown.iter().zip(&all) {
+            let off: u64 = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b) as u64).sum();
+            assert!(off < b.len() as u64 * 5, "im Mittel {}", off as f32 / b.len() as f32);
+        }
     }
 
     #[test]

@@ -1,4 +1,4 @@
-// Einstellungen → System: womit Bildschirmfotos anfangen (nocta-ctl screenshot, D-199)
+// Einstellungen → System: womit Bildschirmfotos anfangen (nocta-ctl screenshot, D-203)
 import QtQuick
 import QtQuick.Layouts
 import Nocta.Design
@@ -22,18 +22,18 @@ NGroup {
     }
     NRow {
         title: qsTr("Format")
-        subtitle: g.error || (g.prefs.format === "gif"
+        subtitle: g.error || (g.prefs.format === "gif" || g.prefs.format === "webp"
             ? qsTr("Vorauswahl nach Super+Umschalt+S. Die Druck-Taste macht weiter ein PNG.")
             : qsTr("Vorauswahl nach Super+Umschalt+S, dort jederzeit umschaltbar. Gilt auch für die Druck-Taste."))
         NSelect {
-            model: ["png", "jpeg", "gif"].map(f => ({ value: f, label: f.toUpperCase() }))
+            model: ["png", "jpeg", "gif", "webp"].map(f => ({ value: f, label: f === "webp" ? "WebP" : f.toUpperCase() }))
             current: g.prefs.format
             onPicked: v => g.save("format", v)
         }
     }
     NRow {
-        title: qsTr("Dauer von GIFs")
-        subtitle: qsTr("Danach endet die Aufnahme von selbst. Früher geht es mit Stopp oder noch einmal Super+Umschalt+S.")
+        title: qsTr("Dauer von Aufnahmen")
+        subtitle: qsTr("Für GIF und WebP. Danach endet die Aufnahme von selbst. Früher geht es mit Stopp oder noch einmal Super+Umschalt+S.")
         divider: false
         NSelect {
             model: (g.prefs.choices || []).map(s => ({ value: String(s), label: qsTr("%1 Sekunden").arg(s) }))

@@ -17,6 +17,8 @@ png = "0.17"
 gif = "0.13"
 color_quant = "1"
 jpeg-encoder = "0.6"
+# libwebp, wird mitgebaut; für Aufnahmen als WebP (D-202)
+webp = { version = "0.3", default-features = false }
 resvg = "0.45"
 zune-jpeg = "0.4"
 image-webp = "0.2"

@@ -623,7 +623,7 @@ fn screenshot_shortcut_freezes_the_screen_at_the_key_press() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// GIF-Aufnahme (D-199): Die Anzeige mit Restzeit steht auf dem Bildschirm, aber nicht in der
+/// GIF-Aufnahme (D-203): Die Anzeige mit Restzeit steht auf dem Bildschirm, aber nicht in der
 /// Aufnahme, und mit `unfreeze` läuft der Bildschirm weiter, obwohl das Werkzeug noch arbeitet.
 #[test]
 fn recorder_pill_is_not_recorded_and_unfreeze_resumes() {

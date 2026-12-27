@@ -39,7 +39,7 @@ impl Mode {
         crate::timers::Timers::path().map(|p| p.with_file_name("screenshot-mode"))
     }
 
-    /// Womit das letzte Foto entstand (D-199); beim ersten Mal der Ausschnitt
+    /// Womit das letzte Foto entstand (D-203); beim ersten Mal der Ausschnitt
     pub fn last() -> Mode {
         let text = Mode::file().and_then(|f| std::fs::read_to_string(f).ok());
         text.and_then(|t| Mode::from_key(&t)).unwrap_or(Mode::Region)
@@ -56,7 +56,7 @@ impl Mode {
 pub enum Button {
     Mode(Mode),
     Format(Format),
-    /// Dauer des GIFs kürzer und länger, nur bei GIF zu sehen
+    /// Dauer der Aufnahme kürzer und länger, nur bei GIF und WebP zu sehen
     Less,
     More,
     Close,
@@ -302,7 +302,7 @@ impl Bar {
             prefs,
             pill: (Anim::still(0.0), Anim::still(0.0)),
             kind: (Anim::still(0.0), Anim::still(0.0)),
-            time: Anim::still(if prefs.format == Format::Gif { 1.0 } else { 0.0 }),
+            time: Anim::still(if prefs.format.moves() { 1.0 } else { 0.0 }),
             enter: Anim::new(0.0, 1.0, t.motion.open, t.motion.ease_out),
         };
         let (m, f) = (bar.items[0].1, bar.format_rect());
@@ -331,7 +331,7 @@ impl Bar {
     fn place(&self, i: usize) -> Option<Rect> {
         let (b, r) = self.items[i];
         match b {
-            Button::Less | Button::More => (self.prefs.format == Format::Gif).then_some(r),
+            Button::Less | Button::More => self.prefs.format.moves().then_some(r),
             Button::Close => Some(Rect::new(r.x + self.extra * self.time.value(), r.y, r.w, r.h)),
             _ => Some(r),
         }
@@ -373,7 +373,7 @@ impl Bar {
         let r = self.format_rect();
         self.kind.0.retarget(r.x, m.normal, m.ease_out);
         self.kind.1.retarget(r.w, m.normal, m.ease_out);
-        self.time.retarget(if f == Format::Gif { 1.0 } else { 0.0 }, m.normal, m.ease_out);
+        self.time.retarget(if f.moves() { 1.0 } else { 0.0 }, m.normal, m.ease_out);
     }
 
     /// Dauer eine Stufe kürzer oder länger
@@ -563,7 +563,7 @@ mod tests {
             let r = bar.rect(screen);
             for i in 0..bar.items.len() {
                 let Some(ir) = bar.place(i) else {
-                    assert!(format != Format::Gif, "Dauer fehlt");
+                    assert!(!format.moves(), "Dauer fehlt");
                     continue;
                 };
                 assert!(ir.x + ir.w <= r.w);

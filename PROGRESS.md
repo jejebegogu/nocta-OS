@@ -37,7 +37,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Nachweis: jedes Programm von Hand installiert, benutzt, neu gestartet, entfernt; 7-Zip auch über die Oberfläche. Tests
   `app_center_parts`, `app_center_window` (64/32 Bit), `crates/nocta-winget/tests/verified.rs`, `test_winget`. Auf dem echten PC
   noch ungesehen.
-### 2026-12-27 · Bildschirmfoto als PNG, JPEG oder GIF (D-199)
+### 2026-12-27 · Aufnahmen auch als WebP (D-202)
+- Viertes Format in der Aufnahmeleiste und in den Einstellungen, mit vollen Farben, sonst wie GIF.
+- Nachweis: `webp_keeps_colours_timing_and_form`, `noisy_webp_frames_are_lossy_but_close`, `tests/system/test_save_folders.sh`,
+  headless bei 1920×1080 und 3440×1440 aufgenommen und mit Pillow gelesen: Dauer stimmt, Tempo wie GIF. Auf dem echten PC
+  noch ungesehen.
+
+### 2026-12-27 · Bildschirmfoto als PNG, JPEG oder GIF (D-203)
 - Rechts in der Aufnahmeleiste: Format, beim GIF auch die Dauer. Vorgabe unter Einstellungen → System → Bildschirmfotos. Die
   zuletzt benutzte Aufnahmeart ist beim nächsten Foto vorausgewählt.
 - Nachweis: Einheitentests (Leiste, GIF, JPEG), `recorder_pill_is_not_recorded_and_unfreeze_resumes`,

@@ -537,7 +537,7 @@ fn main() {
         },
         ["folders", "set", key, path] => report(nocta_shell::savedirs::set(key, Some(path))),
         ["folders", "reset", key] => report(nocta_shell::savedirs::set(key, None)),
-        // Format und Dauer von Bildschirmfotos (Einstellungen → System, D-199)
+        // Format und Dauer von Bildschirmfotos (Einstellungen → System, D-203)
         ["screenshot"] => {
             println!("{}", Prefs::state());
             true

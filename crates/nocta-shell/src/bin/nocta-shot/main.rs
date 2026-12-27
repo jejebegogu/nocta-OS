@@ -2,7 +2,7 @@
 //!
 //! Liegt als durchsichtige Fläche über allen Bildschirmen (Namensraum `selection`: Der Compositor
 //! zeigt darunter das Standbild vom Tastendruck, freeze.rs) und gibt die Wahl auf stdout aus, davor
-//! Format und Dauer aus der Leiste, z. B. `png 5 bildschirm DP-1` (Vorgabe: Einstellungen, D-199):
+//! Format und Dauer aus der Leiste, z. B. `png 5 bildschirm DP-1` (Vorgabe: Einstellungen, D-203):
 //! - `teil NAME X Y B H [x,y;…]`: Ausschnitt eines Bildschirms in Gerätepixeln, mit Punkten freie Form
 //! - `bereich X,Y BxH`, `form X,Y BxH x,y;…`: über mehrere Bildschirme, logische Pixel
 //! - `bildschirm NAME`, `alles`
@@ -14,11 +14,11 @@
 //! nie darauf sein. Zuschneiden, damit bei 125 % oder 150 % kein Pixel umgerechnet wird:
 //! `grim -t ppm -o NAME - | nocta-shot --teil DATEI X Y B H [x,y;…]`; die freie Form aus einem
 //! fertigen Foto schneidet `nocta-shot --form DATEI BREITE x,y;…`. `nocta-shot --jpeg PNG JPG`
-//! wandelt um, `nocta-shot --gif DATEI SEKUNDEN WAHL…` nimmt auf (record.rs).
+//! wandelt um, `nocta-shot --record DATEI SEKUNDEN WAHL…` nimmt auf (record.rs).
 //!
 //! Finger: Der erste zählt, er wirkt wie die gedrückte linke Maustaste. Ein Stift kommt als Maus an.
-//! Tasten: Esc bricht ab, 1 bis 5 wählen den Knopf, Tab geht weiter; P, J und G wählen das Format,
-//! + und − die Dauer des GIFs. Vorausgewählt ist die Art des letzten Fotos; Enter nimmt auf, wo der
+//! Tasten: Esc bricht ab, 1 bis 5 wählen den Knopf, Tab geht weiter; P, J, G und W wählen das Format,
+//! + und − die Dauer der Aufnahme. Vorausgewählt ist die Art des letzten Fotos; Enter nimmt auf, wo der
 //! Zeiger steht (Fenster, Bildschirm, alle).
 
 mod record;
@@ -539,7 +539,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.first().is_some_and(|a| a == "--teil") {
         return crop(&args[1..]);
     }
-    if args.first().is_some_and(|a| a == "--gif") {
+    if args.first().is_some_and(|a| a == "--record") {
         return record::run(&args[1..]);
     }
     if let [cmd, from, to] = &args[..] {
@@ -702,7 +702,8 @@ impl KeyboardHandler for App {
             Keysym::p | Keysym::P => self.format(Format::Png),
             Keysym::j | Keysym::J => self.format(Format::Jpeg),
             Keysym::g | Keysym::G => self.format(Format::Gif),
-            Keysym::plus | Keysym::KP_Add | Keysym::minus | Keysym::KP_Subtract if self.bar.prefs.format == Format::Gif => {
+            Keysym::w | Keysym::W => self.format(Format::WebP),
+            Keysym::plus | Keysym::KP_Add | Keysym::minus | Keysym::KP_Subtract if self.bar.prefs.format.moves() => {
                 self.bar.step_time(matches!(ev.keysym, Keysym::plus | Keysym::KP_Add));
                 self.redraw();
             }

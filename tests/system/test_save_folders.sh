@@ -40,7 +40,7 @@ nocta-ctl folders | grep -q '"missing":true' || fail "Fehlen wird nicht gemeldet
 nocta-ctl folders reset screenshots >/dev/null
 [ "$(nocta-ctl folders path screenshots)" = "$usual" ] || fail "Zurücksetzen wirkt nicht"
 
-# Format (D-199): Vorgabe merken, Unsinn ablehnen, JPEG und GIF landen richtig benannt
+# Format (D-203): Vorgabe merken, Unsinn ablehnen, JPEG und GIF landen richtig benannt
 rm "$usual"/*
 [ "$(nocta-ctl screenshot default)" = "png 5" ] || fail "Vorgabe ist nicht PNG und 5 Sekunden"
 nocta-ctl screenshot set format bmp >/dev/null && fail "Unbekanntes Format angenommen"
@@ -52,7 +52,7 @@ shot; [ "$(shots "$usual")" = 1 ] || fail "Druck macht bei Vorgabe GIF kein PNG"
 nocta-ctl screenshot set format jpeg >/dev/null
 rm "$usual"/*
 # shellcheck disable=SC2016 # Die Variablen gehören der Attrappe
-printf '#!/bin/sh\ncase "${1:-}" in\n--jpeg) cp "$2" "$3" ;;\n--gif) echo "$@" >"$2" ;;\n*) echo "$WAHL" ;;\nesac\n' >"$T/bin/nocta-shot"
+printf '#!/bin/sh\ncase "${1:-}" in\n--jpeg) cp "$2" "$3" ;;\n--record) echo "$@" >"$2" ;;\n*) echo "$WAHL" ;;\nesac\n' >"$T/bin/nocta-shot"
 chmod +x "$T/bin/nocta-shot"
 shot
 [ "$(find "$usual" -name '*.jpg' | wc -l)" = 1 ] || fail "kein JPEG"
@@ -62,6 +62,8 @@ grep -q ' 3 bereich 1,2 30x40$' "$usual"/*.gif || fail "GIF bekommt die Wahl nic
 sleep 0.3
 grep -q '^file:///.*Bildschirmfotos/Bildschirmfoto%20.*gif' "$HOME/ablage" || fail "GIF liegt nicht als Datei in der Zwischenablage"
 rm "$usual"/*
+WAHL="webp 8 alles" "$ROOT/system/overlay/usr/bin/nocta-screenshot" --bereich
+grep -q ' 8 alles$' "$usual"/*.webp || fail "WebP bekommt die Wahl nicht"
 WAHL="png 5 bildschirm X" "$ROOT/system/overlay/usr/bin/nocta-screenshot" --bereich
 [ "$(shots "$usual")" = 1 ] || fail "PNG aus der Leiste fehlt"
 rm "$usual"/*

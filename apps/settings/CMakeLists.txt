@@ -30,7 +30,7 @@ qt_add_resources(nocta-settings "qml_touchpad" PREFIX "/" FILES qml/Touchpad.qml
 qt_add_resources(nocta-settings "qml_zeiger" PREFIX "/" FILES qml/HandPointer.qml)
 # Speicherorte (D-195)
 qt_add_resources(nocta-settings "qml_ordner" PREFIX "/" FILES qml/SaveFolders.qml)
-# Bildschirmfotos: Format und Dauer (D-199)
+# Bildschirmfotos: Format und Dauer (D-203)
 qt_add_resources(nocta-settings "qml_bildschirmfoto" PREFIX "/" FILES qml/ScreenshotFormat.qml)
 # Übersetzungen (D-160)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../shared/i18n.cmake)
