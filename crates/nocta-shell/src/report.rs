@@ -100,6 +100,22 @@ fn kernel_lines(text: &str) -> Vec<String> {
     v
 }
 
+/// Knackender Ton (D-195): Hat PipeWire Echtzeit-Vorrang, wie groß ist der Puffer (QUANT), wer verpasst
+/// seinen Einsatz (ERR)? pw-top misst zwischen zwei Bildern, das erste ist immer leer.
+fn sound() -> String {
+    // Die Tonfäden heißen data-loop (je nach Programm mit Vorsatz); FF oder RR mit Zahl heißt Vorrang
+    let threads = run("ps", &["-eLo", "pid=,comm=,cls=,rtprio="]).unwrap_or_default();
+    let mut out: String = threads.lines().filter(|l| l.contains("data-loop") || l.contains("pipewire")).map(|l| format!("{l}\n")).collect();
+    out += &run("timeout", &["8", "pw-top", "-b", "-n", "3"]).map(|t| last_frame(&t)).unwrap_or_default();
+    out
+}
+
+/// Letztes Bild von `pw-top -b`; jedes beginnt mit der Kopfzeile
+fn last_frame(text: &str) -> String {
+    let head = text.lines().enumerate().filter(|(_, l)| l.contains("QUANT")).last().map_or(0, |(i, _)| i);
+    text.lines().skip(head).map(|l| format!("{l}\n")).collect()
+}
+
 /// Netzadressen der Form aa:bb:cc:dd:ee:ff unkenntlich machen
 fn mask_macs(line: &str) -> String {
     let b = line.as_bytes();
@@ -437,6 +453,7 @@ pub fn create() -> Result<PathBuf, String> {
                 .unwrap_or_default()
         ),
     );
+    section(tr("Ton"), sound());
     section(tr("Grafikkarten"), run("lspci", &["-k", "-d", "::03xx"]).unwrap_or_default());
     section(tr("USB-Geräte"), run("lsusb", &[]).unwrap_or_default() + "\n" + &run("lsusb", &["-t"]).unwrap_or_default());
     let state = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local/state")).join("nocta");
@@ -544,6 +561,13 @@ mod tests {
         assert!(v[1].ends_with("SSID 'NETZ'"), "{v:?}");
         assert!(v[2].ends_with("address=IP"), "{v:?}");
         assert!(v[3].ends_with("auto-activating NETZ1, via IP."), "{v:?}");
+    }
+
+    #[test]
+    fn report_keeps_the_last_sound_measurement() {
+        let t = "S ID QUANT RATE ERR NAME\nS 45 0 0 0 probe\nS ID QUANT RATE ERR NAME\nR 45 256 48000 13 spiel\n";
+        assert_eq!(last_frame(t), "S ID QUANT RATE ERR NAME\nR 45 256 48000 13 spiel\n");
+        assert_eq!(last_frame(""), "");
     }
 
     #[test]
