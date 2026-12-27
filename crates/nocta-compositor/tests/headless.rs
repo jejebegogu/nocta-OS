@@ -59,6 +59,7 @@ fn start_backend_env(name: &str, backend: &str, size: &str, envs: &[(&str, &str)
         .args(["--backend", backend, "--size", size, "--socket", &socket, "--ipc"])
         .arg(&ipc)
         .env("XDG_RUNTIME_DIR", &runtime)
+        .env("XDG_DATA_HOME", &runtime)
         .env("XDG_CONFIG_HOME", &runtime) // set_scale speichert, nie in die echte Konfiguration
         .env("RUST_LOG", "warn")
         .env("NOCTA_XWAYLAND", "0") // nur der X11-Test braucht Xwayland
@@ -1172,6 +1173,29 @@ fn pointer_fx_ctrl_tap_drops_ripple_and_settings_persist() {
     ipc(&c, serde_json::json!({"cmd": "key", "code": 29})); // Tippen: Drücken + Loslassen
     let r = ipc(&c, serde_json::json!({"cmd": "pointer_fx"}));
     assert_eq!((r["ripples"].as_u64(), r["drops"].as_u64()), (Some(0), Some(2)), "abgeschaltet: alle Tropfen weg, kein neuer: {r}");
+}
+
+/// Nur die Hände kommen aus einem anderen Theme; auch im Theme für Apps mit eigenen Zeigerbildern
+#[test]
+fn imported_hands_replace_only_the_hands() {
+    let c = start("hands");
+    let icons = c.runtime.join("icons");
+    std::fs::create_dir_all(icons.join("Handschuh/cursors")).unwrap();
+    std::fs::write(icons.join("Handschuh/cursors/pointer"), b"Xcur-Hand").unwrap();
+    let r = ipc(&c, serde_json::json!({"cmd": "pointer_fx", "hands": "fehlt"}));
+    assert_eq!(r["ok"], false, "{r}");
+    let r = ipc(&c, serde_json::json!({"cmd": "pointer_fx", "hands": "Handschuh"}));
+    assert_eq!((r["ok"].as_bool(), r["hands"].as_str(), r["theme"].as_str()), (Some(true), Some("Handschuh"), Some("nocta-zeiger")), "{r}");
+    assert!(std::fs::read_to_string(c.runtime.join("nocta/pointer")).unwrap().contains("hands=Handschuh"));
+    let read = |n: &str| std::fs::read(icons.join("nocta-zeiger/cursors").join(n)).unwrap_or_default();
+    let t0 = std::time::Instant::now();
+    while read("grabbing") != b"Xcur-Hand" && t0.elapsed().as_secs() < 60 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    for n in ["pointer", "hand2", "grab", "closedhand"] {
+        assert_eq!(read(n), b"Xcur-Hand", "{n}");
+    }
+    assert!(read("default").starts_with(b"Xcur\x10"), "der Pfeil bleibt von Nocta");
 }
 
 #[test]

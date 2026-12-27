@@ -87,6 +87,17 @@ static void names(void) {
     printf("normal=%d %x %d %d\n", n, out[0], is(1, L"\u00fc", -1), is(2, L"\u00fc", -1));
 }
 
+// Strom wie in Office: nennt auf Nachfrage nur IStream, nicht dessen Grundlage ISequentialStream
+typedef struct { IStreamVtbl *table; IStream *inner; } Shy;
+static HRESULT WINAPI shy_query(IStream *me, REFIID id, void **out) {
+    *out = IsEqualGUID(id, &IID_IStream) ? me : NULL;
+    return *out ? S_OK : E_NOINTERFACE;
+}
+static ULONG WINAPI shy_count(IStream *me) { (void)me; return 1; }
+static HRESULT WINAPI shy_read(IStream *me, void *to, ULONG n, ULONG *done) {
+    return IStream_Read(((Shy *)me)->inner, to, n, done);
+}
+
 // xmllite: Knoten, Attribute, Namensräume und ein Fehler an seiner Stelle
 static void xml(void) {
     static const char text[] = "<?xml version=\"1.0\" encoding=\"utf-8\"?><a xmlns='u' x='1&amp;2'><!--k--><b>t\xc3\xbc</b></a>";
@@ -123,6 +134,13 @@ static void xml(void) {
     int good = 0;
     while ((h = IXmlReader_Read(r, NULL)) == S_OK) good++;
     printf("kaputt=%d %lx\n", good, h);
+    IStreamVtbl table = {.QueryInterface = shy_query, .AddRef = shy_count, .Release = shy_count, .Read = shy_read};
+    Shy shy = {&table, SHCreateMemStream((const BYTE *)"<a><b/></a>", 11)};
+    IXmlReader_SetInput(r, (IUnknown *)&shy);
+    good = 0;
+    while ((h = IXmlReader_Read(r, NULL)) == S_OK) good++;
+    printf("nur IStream=%d %lx\n", good, h);
+    IStream_Release(shy.inner);
     IXmlReader_Release(r);
     IStream_Release(s);
 }
@@ -323,6 +341,18 @@ static void builtin(void) {
     v = f;
     HRESULT q = CALL(f, 6, out_t)(f, &v);
     printf("schlange=%lx %lx %d", r, q, v == NULL);
+    CALL(f, 2, release_t)(f);
+
+    // Auskunft, was es gibt: eigene Klassen ja, erfundene Namen und Vertraege nein
+    static const GUID API = {0x997439fe, 0xf681, 0x4a11, {0xb4, 0x16, 0xc1, 0x3a, 0x47, 0xe8, 0xba, 0x36}};
+    typedef HRESULT(WINAPI * present_t)(void *, void *, BYTE *);
+    typedef HRESULT(WINAPI * contract_t)(void *, void *, UINT16, BYTE *);
+    BYTE yes = 5, no = 5, contract = 5;
+    r = get(text(&h, L"Windows.Foundation.Metadata.ApiInformation"), &API, &f);
+    CALL(f, 6, present_t)(f, text(&h, L"Windows.Foundation.PropertyValue"), &yes);
+    CALL(f, 6, present_t)(f, text(&h, L"Windows.Nocta.Fehlt"), &no);
+    q = CALL(f, 14, contract_t)(f, text(&h, L"Windows.Foundation.UniversalApiContract"), 8, &contract);
+    printf(" auskunft=%lx %d %d %lx %d", r, yes, no, q, contract);
     CALL(f, 2, release_t)(f);
     BOOL a = 5, b = 5;
     text(&h, L"ab");

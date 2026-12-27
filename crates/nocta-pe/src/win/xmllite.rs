@@ -515,6 +515,8 @@ fn table<const N: usize>(t: &'static Vtbl<N>, argc: &'static [u8]) -> *const usi
 const IID_IUNKNOWN: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
 /// {0C733A30-2A1C-11CE-ADE5-00AA0044773D}
 static IID_ISEQUENTIALSTREAM: [u8; 16] = [0x30, 0x3A, 0x73, 0x0C, 0x1C, 0x2A, 0xCE, 0x11, 0xAD, 0xE5, 0x00, 0xAA, 0x00, 0x44, 0x77, 0x3D];
+/// {0000000C-0000-0000-C000-000000000046}
+static IID_ISTREAM: [u8; 16] = [0x0C, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
 /// {7279FC81-709D-4095-B63D-69FE4B0D9030}
 const IID_IXMLREADER: [u8; 16] = [0x81, 0xFC, 0x79, 0x72, 0x9D, 0x70, 0x95, 0x40, 0xB6, 0x3D, 0x69, 0xFE, 0x4B, 0x0D, 0x90, 0x30];
 
@@ -526,6 +528,20 @@ unsafe fn release(obj: usize) {
         super::comrest::method(obj, 2, &[]);
     }
 }
+/// Datenstrom eines Programmobjekts nach `out` (im Heap); der Verweis gehört uns. Manche Ströme (Office) nennen auf Nachfrage
+/// nur IStream, nicht dessen Grundlage ISequentialStream.
+unsafe fn stream_of(obj: usize, out: *mut u8) -> Parsed<usize> {
+    let mut r = E_NOINTERFACE;
+    for iid in [&IID_ISEQUENTIALSTREAM, &IID_ISTREAM] {
+        wow::put_ptr(out, 0);
+        r = super::comrest::method(obj, 0, &[wow::low_static(iid) as usize, out as usize]) as i32;
+        let stream = wow::get_ptr(out);
+        if r >= 0 && stream != 0 {
+            return Ok(stream);
+        }
+    }
+    Err(if r < 0 { r } else { E_NOINTERFACE })
+}
 /// Den ganzen Datenstrom des Programms lesen
 pub(super) unsafe fn drain(source: usize) -> Parsed<Vec<u8>> {
     // Austauschpuffer im Heap, den auch 32-Bit-Programme erreichen: Zeiger, Länge, Daten
@@ -534,13 +550,9 @@ pub(super) unsafe fn drain(source: usize) -> Parsed<Vec<u8>> {
     if p.is_null() {
         return Err(hr(0x8007_000E)); // E_OUTOFMEMORY
     }
-    let iid = wow::low_static(&IID_ISEQUENTIALSTREAM) as usize;
-    let r = super::comrest::method(source, 0, &[iid, p as usize]) as i32;
-    let stream = wow::get_ptr(p);
-    let mut all = Ok(Vec::new());
-    if r < 0 || stream == 0 {
-        all = Err(if r < 0 { r } else { E_NOINTERFACE });
-    }
+    let found = stream_of(source, p);
+    let stream = *found.as_ref().unwrap_or(&0);
+    let mut all = found.map(|_| Vec::new());
     while let Ok(data) = &mut all {
         let count = p.add(8) as *mut u32;
         count.write(0);

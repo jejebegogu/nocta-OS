@@ -79,9 +79,7 @@ impl Menu {
 }
 
 fn main() -> zbus::Result<()> {
-    let c = zbus::blocking::Connection::session()?;
-    c.object_server().at("/StatusNotifierItem", Item)?;
-    c.object_server().at("/Menu", Menu)?;
+    let c = zbus::blocking::connection::Builder::session()?.serve_at("/StatusNotifierItem", Item)?.serve_at("/Menu", Menu)?.build()?;
     let w = zbus::blocking::Proxy::new(&c, "org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher", "org.kde.StatusNotifierWatcher")?;
     w.call_method("RegisterStatusNotifierItem", &("/StatusNotifierItem",))?;
     println!("angemeldet");

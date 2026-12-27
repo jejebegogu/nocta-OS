@@ -6,7 +6,7 @@
 //! Fingerscrollen je Programm auf `TARGET` an, bevor der Regler wirkt. Das Mausrad ist überall in
 //! Rasten gezählt und braucht das nicht.
 //!
-//! Gespeichert in `~/.config/nocta/touchpad` (`speed=`, `wheel_speed=`; 1 = 100 %).
+//! Gespeichert in `~/.config/nocta/touchpad` (`speed=`; 1 = 100 %).
 
 use crate::state::Nocta;
 use smithay::backend::input::AxisSource;

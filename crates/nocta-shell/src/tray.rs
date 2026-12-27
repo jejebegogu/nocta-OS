@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tiny_skia::Pixmap;
+use zbus::blocking::connection::Builder;
 use zbus::zvariant::{OwnedValue, Value};
 
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
@@ -98,12 +99,40 @@ pub struct Host {
     own: Option<Arc<Mutex<Vec<String>>>>,
 }
 
+/// Kam gar keine Antwort (statt einer Fehlermeldung)?
+fn timed_out(e: &zbus::Error) -> bool {
+    match e {
+        zbus::Error::InputOutput(e) => e.kind() == std::io::ErrorKind::TimedOut,
+        zbus::Error::FDO(e) => match e.as_ref() {
+            zbus::fdo::Error::ZBus(e) => timed_out(e),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// Antwort einer App auf die Frage nach ihrem Symbol
+enum Answer {
+    Props(HashMap<String, OwnedValue>),
+    /// App hängt oder ist überlastet
+    Silent,
+    /// App ist weg oder hat kein Symbol
+    Gone,
+}
+
 impl Host {
-    /// Watcher übernehmen oder einen vorhandenen nutzen
-    pub fn start(conn: zbus::blocking::Connection) -> Host {
+    /// Host auf dem Sitzungsbus. Eine hängende App darf die Leiste höchstens eine Sekunde aufhalten.
+    pub fn session() -> zbus::Result<Host> {
+        Host::start(Builder::session()?.method_timeout(std::time::Duration::from_secs(1)))
+    }
+
+    /// Watcher übernehmen oder einen vorhandenen nutzen. Der Watcher wird schon beim Verbinden
+    /// angemeldet: Bei `object_server().at()` danach verwirft zbus Aufrufe, die eintreffen,
+    /// bevor der Objektserver zuhört, und der Anrufer wartet ewig.
+    pub fn start(builder: Builder<'_>) -> zbus::Result<Host> {
         let items = Arc::new(Mutex::new(Vec::new()));
-        let served = conn.object_server().at(WATCHER_PATH, Watcher { items: items.clone() }).is_ok();
-        let own = served && conn.request_name(WATCHER).is_ok();
+        let conn = builder.serve_at(WATCHER_PATH, Watcher { items: items.clone() })?.build()?;
+        let own = conn.request_name(WATCHER).is_ok();
         if !own {
             let _ = conn.object_server().remove::<Watcher, _>(WATCHER_PATH);
             if let Ok(p) = zbus::blocking::Proxy::new(&conn, WATCHER, WATCHER_PATH, WATCHER) {
@@ -111,7 +140,7 @@ impl Host {
                 let _ = p.call_method("RegisterStatusNotifierHost", &(name,));
             }
         }
-        Host { conn, own: own.then_some(items) }
+        Ok(Host { conn, own: own.then_some(items) })
     }
 
     pub fn is_watcher(&self) -> bool {
@@ -128,33 +157,37 @@ impl Host {
         }
     }
 
-    fn item_proxy(&self, service: &str, path: &str) -> Option<(zbus::blocking::Proxy<'_>, HashMap<String, OwnedValue>)> {
+    fn item_props(&self, service: &str, path: &str) -> Answer {
         for iface in ITEM_IFACES {
-            let Ok(p) = zbus::blocking::Proxy::new(&self.conn, service.to_string(), path.to_string(), iface) else { continue };
             // Alle Eigenschaften auf einmal (umgeht den Eigenschafts-Cache)
-            let props = zbus::blocking::fdo::PropertiesProxy::builder(&self.conn)
+            let reply = zbus::blocking::fdo::PropertiesProxy::builder(&self.conn)
                 .destination(service.to_string())
                 .and_then(|b| b.path(path.to_string()))
                 .and_then(|b| b.build())
-                .ok()
-                .and_then(|pp| pp.get_all(zbus::names::InterfaceName::try_from(iface).ok()?).ok());
-            if let Some(props) = props.filter(|m| !m.is_empty()) {
-                return Some((p, props));
+                .and_then(|p| Ok(p.get_all(zbus::names::InterfaceName::try_from(iface)?)?));
+            match reply {
+                Ok(props) if !props.is_empty() => return Answer::Props(props),
+                Err(e) if timed_out(&e) => return Answer::Silent,
+                _ => {}
             }
         }
-        None
+        Answer::Gone
     }
 
     /// Sichtbare Items lesen (Status „Passive“ wird ausgeblendet); verschwundene Apps fallen
-    /// aus der eigenen Liste.
+    /// aus der eigenen Liste, hängende bleiben angemeldet und kommen zurück, sobald sie antworten.
     pub fn read(&self, size: u32) -> Vec<Item> {
         let mut out = Vec::new();
         let mut gone = Vec::new();
         for full in self.services() {
             let (service, path) = split(&full);
-            let Some((_, props)) = self.item_proxy(&service, &path) else {
-                gone.push(full);
-                continue;
+            let props = match self.item_props(&service, &path) {
+                Answer::Props(props) => props,
+                Answer::Silent => continue,
+                Answer::Gone => {
+                    gone.push(full);
+                    continue;
+                }
             };
             let s = |k: &str| props.get(k).and_then(|v| v.try_clone().ok()).and_then(|v| String::try_from(v).ok()).unwrap_or_default();
             if s("Status") == "Passive" {
@@ -184,7 +217,9 @@ impl Host {
     fn call_item(&self, it: &Item, method: &str, x: i32, y: i32) -> bool {
         ITEM_IFACES.iter().any(|iface| {
             zbus::blocking::Proxy::new(&self.conn, it.service.clone(), it.path.clone(), *iface)
-                .is_ok_and(|p| p.call_method(method, &(x, y)).is_ok())
+                .and_then(|p| p.call_method(method, &(x, y)))
+                // Ohne Antwort ist der Klick trotzdem angekommen: nicht noch einmal klicken
+                .map_or_else(|e| timed_out(&e), |_| true)
         })
     }
 
@@ -331,6 +366,44 @@ fn scale(src: &Pixmap, size: u32) -> Pixmap {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    /// Eigener Bus für einen Test
+    struct TestBus {
+        daemon: std::process::Child,
+        addr: String,
+    }
+
+    impl TestBus {
+        fn start() -> Option<TestBus> {
+            use std::io::BufRead;
+            let Ok(mut daemon) = std::process::Command::new("dbus-daemon")
+                .args(["--session", "--nofork", "--print-address=1"])
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+            else {
+                eprintln!("ÜBERSPRUNGEN: kein dbus-daemon");
+                return None;
+            };
+            let mut addr = String::new();
+            std::io::BufReader::new(daemon.stdout.take().unwrap()).read_line(&mut addr).unwrap();
+            Some(TestBus { daemon, addr: addr.trim().to_string() })
+        }
+
+        /// Mit Frist, damit ein Fehler den Test scheitern statt hängen lässt
+        fn builder(&self) -> Builder<'_> {
+            Builder::address(self.addr.as_str()).unwrap().method_timeout(Duration::from_secs(20))
+        }
+    }
+
+    impl Drop for TestBus {
+        fn drop(&mut self) {
+            let _ = self.daemon.kill();
+            let _ = self.daemon.wait();
+        }
+    }
 
     #[test]
     fn names_and_mnemonics() {
@@ -355,33 +428,8 @@ mod tests {
     /// der Host sieht es, Klick und Menüeintrag kommen bei der App an.
     #[test]
     fn host_sees_item_activates_and_reads_menu() {
-        struct Daemon(std::process::Child);
-        impl Drop for Daemon {
-            fn drop(&mut self) {
-                let _ = self.0.kill();
-                let _ = self.0.wait();
-            }
-        }
-        let Ok(mut daemon) = std::process::Command::new("dbus-daemon")
-            .args(["--session", "--nofork", "--print-address=1"])
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map(Daemon)
-        else {
-            eprintln!("ÜBERSPRUNGEN: kein dbus-daemon");
-            return;
-        };
-        let mut addr = String::new();
-        {
-            use std::io::BufRead;
-            let mut r = std::io::BufReader::new(daemon.0.stdout.take().unwrap());
-            r.read_line(&mut addr).unwrap();
-        }
-        let addr = addr.trim().to_string();
-        let connect = || zbus::blocking::connection::Builder::address(addr.as_str()).unwrap().build().unwrap();
-
-        let host = Host::start(connect());
+        let Some(bus) = TestBus::start() else { return };
+        let host = Host::start(bus.builder()).unwrap();
         assert!(host.is_watcher());
 
         // App-Seite
@@ -436,9 +484,12 @@ mod tests {
                 self.0.lock().unwrap().push(format!("{kind}:{id}"));
             }
         }
-        let app = connect();
-        app.object_server().at("/StatusNotifierItem", TestItem(clicks.clone())).unwrap();
-        app.object_server().at("/Menu", TestMenu(clicks.clone())).unwrap();
+        let app = bus
+            .builder()
+            .serve_at("/StatusNotifierItem", TestItem(clicks.clone()))
+            .and_then(|b| b.serve_at("/Menu", TestMenu(clicks.clone())))
+            .and_then(|b| b.build())
+            .unwrap();
         let w = zbus::blocking::Proxy::new(&app, WATCHER, WATCHER_PATH, WATCHER).unwrap();
         w.call_method("RegisterStatusNotifierItem", &("/StatusNotifierItem",)).unwrap();
 
@@ -463,5 +514,33 @@ mod tests {
         app.close().unwrap();
         std::thread::sleep(std::time::Duration::from_millis(200));
         assert!(host.read(16).is_empty());
+    }
+
+    /// Eine App, die nicht antwortet, hält den Host nicht auf und bleibt angemeldet.
+    #[test]
+    fn silent_app_neither_blocks_nor_disappears() {
+        let Some(bus) = TestBus::start() else { return };
+        let host = Host::start(bus.builder().method_timeout(Duration::from_millis(300))).unwrap();
+        struct Hanging(Arc<AtomicBool>);
+        #[zbus::interface(name = "org.kde.StatusNotifierItem")]
+        impl Hanging {
+            #[zbus(property)]
+            async fn title(&self) -> String {
+                if self.0.load(Ordering::SeqCst) {
+                    std::future::pending::<()>().await;
+                }
+                "Wieder da".into()
+            }
+        }
+        let hangs = Arc::new(AtomicBool::new(true));
+        let app = bus.builder().serve_at("/StatusNotifierItem", Hanging(hangs.clone())).and_then(|b| b.build()).unwrap();
+        let w = zbus::blocking::Proxy::new(&app, WATCHER, WATCHER_PATH, WATCHER).unwrap();
+        w.call_method("RegisterStatusNotifierItem", &("/StatusNotifierItem",)).unwrap();
+
+        assert!(host.read(16).is_empty());
+        hangs.store(false, Ordering::SeqCst);
+        // Unter Last darf auch die gesunde App die kurze Frist mal reißen
+        let found = (0..20).any(|_| host.read(16).iter().any(|i| i.title == "Wieder da"));
+        assert!(found, "App ist nach dem Hänger verschwunden");
     }
 }
