@@ -1,5 +1,5 @@
 #!/bin/sh
-# Umgehung für RTX-50-Karten (D-189) mit nachgestellten PCI-Geräten: nur dort, eigene Werte gehen vor.
+# Umgehung für RTX-50-Karten (D-196) mit nachgestellten PCI-Geräten: nur dort, eigene Werte gehen vor.
 set -eu
 cd "$(dirname "$0")/../.."
 prog=system/overlay/usr/lib/nocta/game-env

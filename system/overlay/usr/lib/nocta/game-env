@@ -1,5 +1,5 @@
 #!/bin/sh
-# Umgehungen für Spiele, die an der Grafikkarte hängen; nocta-session liest die Ausgabe ein (D-189).
+# Umgehungen für Spiele, die an der Grafikkarte hängen; nocta-session liest die Ausgabe ein (D-196).
 # RTX 50 (Blackwell): Descriptor Heaps lassen die Karte hängen, ein Fehler im NVIDIA-Treiber. DXVK schaltet
 # sie dort ab 3.2.1 selbst ab, VKD3D-Proton (DirectX 12) nutzt sie ab 3.2 von Haus aus.
 # Eigene Werte gehen vor: aus der Umgebung oder aus den Startoptionen in Steam.

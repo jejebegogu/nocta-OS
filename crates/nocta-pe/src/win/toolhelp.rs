@@ -523,6 +523,48 @@ extern "win64" fn K32EmptyWorkingSet(_p: usize) -> i32 {
     1
 }
 
+/// Vorgabe von Windows für die Grenzen des Arbeitsspeichers: 50 und 345 Seiten
+const WORKING_SET: (usize, usize) = (50 * 4096, 345 * 4096);
+
+/// Gibt es „Als Administrator“ (UAC)? In Nocta ja (D-064). Nicht dokumentiert, aber fester Teil von
+/// kernel32: Das UAC-Zusatzmodul von NSIS holt die Funktion über GetProcAddress und ruft sie ungeprüft.
+unsafe extern "win64" fn CheckElevationEnabled(out: *mut i32) -> u32 {
+    if out.is_null() {
+        return 87; // ERROR_INVALID_PARAMETER
+    }
+    out.write_unaligned(1);
+    0
+}
+/// Linux kennt solche Grenzen nicht: gemeldet werden die Vorgaben von Windows, als weiche Grenzen
+/// (QUOTA_LIMITS_HARDWS_MIN_DISABLE | QUOTA_LIMITS_HARDWS_MAX_DISABLE).
+unsafe extern "win64" fn GetProcessWorkingSetSizeEx(_p: usize, min: *mut u8, max: *mut u8, flags: *mut u32) -> i32 {
+    if min.is_null() || max.is_null() {
+        teb::set_last_error(87);
+        return 0;
+    }
+    wow::put_ptr(min, WORKING_SET.0);
+    wow::put_ptr(max, WORKING_SET.1);
+    if !flags.is_null() {
+        flags.write_unaligned(0x2 | 0x8);
+    }
+    1
+}
+unsafe extern "win64" fn GetProcessWorkingSetSize(p: usize, min: *mut u8, max: *mut u8) -> i32 {
+    GetProcessWorkingSetSizeEx(p, min, max, std::ptr::null_mut())
+}
+/// Nur ein Hinweis an die Speicherverwaltung, wie EmptyWorkingSet. Harte Grenzen gibt es nicht,
+/// deshalb werden sie abgelehnt.
+extern "win64" fn SetProcessWorkingSetSizeEx(_p: usize, min: usize, max: usize, flags: u32) -> i32 {
+    if flags & (0x1 | 0x4) != 0 || min > max {
+        teb::set_last_error(87);
+        return 0;
+    }
+    1
+}
+extern "win64" fn SetProcessWorkingSetSize(p: usize, min: usize, max: usize) -> i32 {
+    SetProcessWorkingSetSizeEx(p, min, max, 0)
+}
+
 /// GetMappedFileName liefert unter Windows Gerätepfade (\Device\HarddiskVolumeN\…), die es
 /// hier nicht gibt; ehrlich als nicht unterstützt melden (KI-PE-040)
 extern "win64" fn K32GetMappedFileNameW(_p: usize, _addr: usize, _buf: *mut u16, _size: u32) -> u32 {
@@ -639,6 +681,11 @@ pub fn exports() -> super::ExportTable {
         K32GetProcessMemoryInfo,
         K32GetPerformanceInfo,
         K32EmptyWorkingSet,
+        GetProcessWorkingSetSize,
+        GetProcessWorkingSetSizeEx,
+        SetProcessWorkingSetSize,
+        SetProcessWorkingSetSizeEx,
+        CheckElevationEnabled,
         K32GetMappedFileNameW,
         K32GetMappedFileNameA,
         K32EnumDeviceDrivers,

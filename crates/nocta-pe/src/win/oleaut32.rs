@@ -546,7 +546,19 @@ unsafe fn vartype_of(sa: &Sa) -> u16 {
     }
 }
 
-/// Elemente freigeben (BSTR, VARIANT, Schnittstellen) und auf 0 setzen
+/// Ein Element freigeben (BSTR, VARIANT, Schnittstelle); der Platz selbst bleibt, wie er ist
+unsafe fn release_element(t: u16, p: *mut u8) {
+    match t {
+        VT_BSTR => SysFreeString(wow::get_ptr(p) as *mut u16),
+        VT_UNKNOWN | VT_DISPATCH => unknown_call(wow::get_ptr(p), 2),
+        VT_VARIANT => {
+            clear(p);
+        }
+        _ => {}
+    }
+}
+
+/// Alle Elemente freigeben und auf 0 setzen
 unsafe fn release_elements(sa: &Sa) {
     let t = vartype_of(sa);
     let (base, es) = (sa.data(), sa.elem());
@@ -554,15 +566,7 @@ unsafe fn release_elements(sa: &Sa) {
         return;
     }
     for i in 0..sa.count() {
-        let p = (base + i * es) as *mut u8;
-        match t {
-            VT_BSTR => SysFreeString(wow::get_ptr(p) as *mut u16),
-            VT_UNKNOWN | VT_DISPATCH => unknown_call(wow::get_ptr(p), 2),
-            VT_VARIANT => {
-                clear(p);
-            }
-            _ => {}
-        }
+        release_element(t, (base + i * es) as *mut u8);
     }
     std::ptr::write_bytes(base as *mut u8, 0, sa.count() * es);
 }
@@ -578,6 +582,40 @@ unsafe extern "win64" fn SafeArrayDestroy(psa: usize) -> HResult {
     release_elements(&sa);
     heap::free(sa.data() as *mut u8);
     heap::free((psa - 16) as *mut u8);
+    S_OK
+}
+
+/// Ändert die rechte Dimension: überzählige Elemente werden freigegeben, neue sind 0
+unsafe extern "win64" fn SafeArrayRedim(psa: usize, bound: *const u8) -> HResult {
+    if psa == 0 || bound.is_null() {
+        return E_INVALIDARG;
+    }
+    let sa = Sa(psa);
+    if *sa.locks() != 0 {
+        return DISP_E_ARRAYISLOCKED;
+    }
+    let (t, es) = (vartype_of(&sa), sa.elem());
+    let old = sa.bound(0).0 as usize;
+    let new = (bound as *const u32).read_unaligned() as usize;
+    let rows: usize = (1..sa.dims()).map(|i| sa.bound(i).0 as usize).product();
+    let Some(size) = new.checked_mul(rows).and_then(|n| n.checked_mul(es)) else { return E_OUTOFMEMORY };
+    let data = heap::calloc(1, size.max(1));
+    if data.is_null() {
+        return E_OUTOFMEMORY;
+    }
+    let base = sa.data() as *mut u8;
+    if !base.is_null() {
+        for r in 0..rows {
+            let row = base.add(r * old * es);
+            std::ptr::copy_nonoverlapping(row, data.add(r * new * es), old.min(new) * es);
+            for i in new..old {
+                release_element(t, row.add(i * es));
+            }
+        }
+        heap::free(base);
+    }
+    wow::put_ptr(sa.data_slot(), data as usize);
+    std::ptr::copy_nonoverlapping(bound, (psa + data_off() + wow::ptr_size()) as *mut u8, 8);
     S_OK
 }
 
@@ -1086,6 +1124,25 @@ unsafe extern "win64" fn VarR4FromStr(s: *const u16, _lcid: u32, _flags: u32, ou
         _ => DISP_E_TYPEMISMATCH,
     }
 }
+/// Wie [`VarR4FromStr`], gerundet zur nächsten ganzen Zahl (bei .5 zur geraden); auch `&H1F`
+unsafe extern "win64" fn VarUI4FromStr(s: *const u16, _lcid: u32, _flags: u32, out: *mut u32) -> HResult {
+    if out.is_null() {
+        return E_INVALIDARG;
+    }
+    let text = if s.is_null() { &[] } else { std::slice::from_raw_parts(s, super::wstr_len(s)) };
+    let text = String::from_utf16_lossy(text);
+    let text = text.trim();
+    let hex = text.get(..2).filter(|p| p.eq_ignore_ascii_case("&h")).and_then(|_| u32::from_str_radix(&text[2..], 16).ok());
+    let v = match hex.map(f64::from).or_else(|| text.parse::<f64>().ok()) {
+        Some(v) if v.is_finite() => v.round_ties_even(),
+        _ => return DISP_E_TYPEMISMATCH,
+    };
+    if !(0.0..=u32::MAX as f64).contains(&v) {
+        return DISP_E_OVERFLOW;
+    }
+    out.write_unaligned(v as u32);
+    S_OK
+}
 /// VARCMP_LT 0, _EQ 1, _GT 2; ein leerer Zeiger gilt als leerer Text
 unsafe extern "win64" fn VarBstrCmp(a: *const u16, b: *const u16, lcid: u32, flags: u32) -> HResult {
     let len = |p| SysStringLen(p) as i32;
@@ -1173,6 +1230,7 @@ pub fn exports() -> super::ExportTable {
         SafeArrayGetVartype,
         VarBstrCmp,
         VarR4FromStr,
+        VarUI4FromStr,
         SystemTimeToVariantTime,
         VariantTimeToSystemTime,
         LoadTypeLib,
@@ -1195,6 +1253,7 @@ pub fn exports() -> super::ExportTable {
         VariantChangeTypeEx,
         SafeArrayCreate,
         SafeArrayCreateVector,
+        SafeArrayRedim,
         SafeArrayDestroy,
         SafeArrayCopy,
         SafeArrayAccessData,

@@ -164,6 +164,7 @@ mod winmm;
 mod winrt;
 mod winrtclass;
 mod winrtpackages;
+mod winrturi;
 pub mod wl;
 mod wow32k;
 mod ws2_32;
@@ -291,9 +292,11 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         ("oleaut32", 25) => Some("SafeArrayGetElement"),
         ("oleaut32", 26) => Some("SafeArrayPutElement"),
         ("oleaut32", 27) => Some("SafeArrayCopy"),
+        ("oleaut32", 40) => Some("SafeArrayRedim"),
         ("oleaut32", 74) => Some("VarR4FromStr"),
         ("oleaut32", 77) => Some("SafeArrayGetVartype"),
         ("oleaut32", 148) => Some("SafeArrayPtrOfIndex"),
+        ("oleaut32", 277) => Some("VarUI4FromStr"),
         ("oleaut32", 314) => Some("VarBstrCmp"),
         ("oleaut32", 411) => Some("SafeArrayCreateVector"),
         ("comctl32", 17) => Some("InitCommonControls"),

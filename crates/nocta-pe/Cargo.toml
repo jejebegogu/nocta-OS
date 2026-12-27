@@ -36,6 +36,9 @@ zune-jpeg = "0.4"
 gif = "0.13"
 # Direct2D: Striche entlang von Kurven, samt Mustern (steckt schon in resvg)
 tiny-skia-path = "0.11"
+# SVG-Bilder in Direct2D; Texte darin malt auch Windows nicht
+resvg = { version = "0.45", default-features = false, features = ["raster-images"] }
+svgtypes = "0.15"
 dlmalloc = "0.2"
 # bcrypt.dll: ECDSA P-256 (Inno-Setup-Signaturen), D-031
 p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
