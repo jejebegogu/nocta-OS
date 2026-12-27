@@ -611,22 +611,43 @@ Window {
                     }
                 }
 
+                // Ein Scrolltempo für alles (Compositor, scroll.rs)
+                NGroup {
+                    title: qsTr("Scrollen")
+                    objectName: "Eingabe & Geräte" // Seite für die Suche (D-097)
+                    visible: win.pages[win.page].name === "Eingabe & Geräte" && !!win.st.touchpad
+                    Layout.fillWidth: true
+                    NRow {
+                        title: qsTr("Scrollgeschwindigkeit"); divider: false
+                        subtitle: qsTr("Für Touchpad und Mausrad, in allen Apps.")
+                        ScrollSpeed {
+                            speed: win.st.touchpad && win.st.touchpad.speed ? win.st.touchpad.speed : 1
+                            name: qsTr("Scrollgeschwindigkeit")
+                            onPicked: (v) => ctl.set("scroll_speed", v.toString())
+                        }
+                    }
+                }
+
+                // Touchpad: Scrollrichtung, Abbildung, Testfeld (Touchpad.qml); nur wenn eins da ist
+                Touchpad {
+                    objectName: "Eingabe & Geräte" // Seite für die Suche (D-097)
+                    visible: win.pages[win.page].name === "Eingabe & Geräte" && !!win.st.touchpad && win.st.touchpad.present === true
+                    active: visible && win.visible
+                    inverted: !!win.st.touchpad && win.st.touchpad.natural_scroll === true
+                    onPicked: (on) => ctl.set("touchpad_natural_scroll", on ? "on" : "off")
+                    gestures: !!win.st.touchpad && win.st.touchpad.gestures === true
+                    tap: !win.st.touchpad || win.st.touchpad.tap !== false
+                    onTapPicked: (on) => ctl.set("touchpad_tap", on ? "on" : "off")
+                    onGesturesPicked: (on) => ctl.set("touchpad_gestures", on ? "on" : "off")
+                    Layout.fillWidth: true
+                }
+
                 // Zeiger finden (Compositor, pointer_fx)
                 NGroup {
                     title: qsTr("Mauszeiger")
                     objectName: "Eingabe & Geräte" // Seite für die Suche (D-097)
                     visible: win.pages[win.page].name === "Eingabe & Geräte"
                     Layout.fillWidth: true
-                    NRow {
-                        visible: !!win.st.touchpad
-                        title: qsTr("Mausrad")
-                        subtitle: qsTr("Wie weit eine Raste scrollt, in allen Apps.")
-                        ScrollSpeed {
-                            speed: win.st.touchpad && win.st.touchpad.wheel_speed ? win.st.touchpad.wheel_speed : 1
-                            name: qsTr("Scrollgeschwindigkeit am Mausrad")
-                            onPicked: (v) => ctl.set("wheel_speed", v.toString())
-                        }
-                    }
                     NRow {
                         title: qsTr("Zum Finden schütteln")
                         subtitle: !win.st.pointer_fx ? qsTr("Nur in einer Nocta-Sitzung verfügbar") : qsTr("Schnelles Hin- und Herbewegen macht den Zeiger kurz groß.")
@@ -727,20 +748,6 @@ Window {
                         subtitle: !win.st.pointer_fx ? qsTr("Nur in einer Nocta-Sitzung verfügbar") : qsTr("Kurz Strg tippen: ein Tropfen fällt an der Zeigerstelle, Wellen laufen nach außen.")
                         NSwitch { enabled: !!win.st.pointer_fx; checked: !!win.st.pointer_fx && win.st.pointer_fx.ripple; onToggled: ctl.set("ctrl_ripple", checked ? "on" : "off") }
                     }
-                }
-
-                // Touchpad: Scrollrichtung, Abbildung, Testfeld (Touchpad.qml); nur wenn eins da ist
-                Touchpad {
-                    objectName: "Eingabe & Geräte" // Seite für die Suche (D-097)
-                    visible: win.pages[win.page].name === "Eingabe & Geräte" && !!win.st.touchpad && win.st.touchpad.present === true
-                    active: visible && win.visible
-                    inverted: !!win.st.touchpad && win.st.touchpad.natural_scroll === true
-                    onPicked: (on) => ctl.set("touchpad_natural_scroll", on ? "on" : "off")
-                    speed: win.st.touchpad && win.st.touchpad.speed ? win.st.touchpad.speed : 1
-                    onSpeedPicked: (v) => ctl.set("scroll_speed", v.toString())
-                    gestures: !!win.st.touchpad && win.st.touchpad.gestures === true
-                    onGesturesPicked: (on) => ctl.set("touchpad_gestures", on ? "on" : "off")
-                    Layout.fillWidth: true
                 }
 
                 // Touch, Drehen, Bildschirmtastatur (Compositor, tablet.rs); nur mit Touchscreen

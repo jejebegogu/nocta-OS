@@ -2229,3 +2229,17 @@ Meldung länger als 0,7 s, gilt ACPI. Einschalten gegen ACPI geht nur mit drei T
 Berührung. Der Tablet-Modus hebt den Deckel sonst nicht mehr auf.
 **Alternativen:** Nur den VBlank-Fehler beheben (verworfen: verlorene Meldungen blieben).
 **Folgen:** KI-POWER-001.
+
+## D-186 · 2026-12-26 · angenommen · Tippen zum Klicken ab Werk an
+**Kontext:** libinput lässt Tippen zum Klicken aus, wenn niemand es einschaltet. Der Nutzer will es haben.
+**Entscheidung:** Der Compositor schaltet es für jedes Touchpad ein, mit der Tastenbelegung von libinput (ein Finger links,
+zwei rechts, drei Mitte). Ein Schalter in den Einstellungen nimmt es zurück.
+**Folgen:** Gilt auch am Anmeldebildschirm. Versehentliches Tippen beim Schreiben fängt libinput selbst ab.
+
+## D-187 · 2026-12-26 · angenommen · Ein Scrolltempo für Touchpad und Mausrad
+**Kontext:** D-156 hatte zwei Regler. Der Nutzer wollte einen globalen und meldet, dass „Mausrad“ auch das Touchpad trifft.
+Im Code ließ sich das nicht nachstellen: Fingerscrollen nahm immer den Touchpad-Wert.
+**Entscheidung:** Ein Wert `speed` für jede Scrollquelle, ein Regler im eigenen Abschnitt „Scrollen“. War früher nur
+`wheel_speed` verstellt, gilt dieser Wert weiter.
+**Alternativen:** Zwei Regler besser beschriften (verworfen: nicht der gewünschte globale).
+**Folgen:** Touchpad und Mausrad lassen sich nicht mehr getrennt einstellen.

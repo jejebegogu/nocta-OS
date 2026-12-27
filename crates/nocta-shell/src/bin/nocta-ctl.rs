@@ -22,7 +22,8 @@
 //!                | cursor_color nocta|white|black|contrast|#rrggbb (Farbe der Nocta-Zeiger)
 //!                | touchpad_natural_scroll on|off (Touchpad: Inhalt folgt den Fingern)
 //!                | touchpad_gestures on|off (Touchpad: Gesten mit mehreren Fingern)
-//!                | scroll_speed 0.25-3 | wheel_speed 0.25-3 (Scrolltempo Touchpad und Mausrad, 1 = 100 %)
+//!                | touchpad_tap on|off (Touchpad: Tippen klickt)
+//!                | scroll_speed 0.25-3 (Scrolltempo Touchpad und Mausrad, 1 = 100 %)
 //! nocta-ctl outputs                    → Bildschirme mit Modi, Drehung, Anordnung (JSON)
 //! nocta-ctl outputs apply JSON          → Probe anwenden (Liste wie IPC apply_outputs; nach 15 s
 //!                                         ohne confirm zurück), Antwort als JSON
@@ -118,7 +119,7 @@ fn main() {
                 // Touchpad; null ohne Compositor
                 "touchpad": nocta_shell::ipc_timeout(&json!({"cmd": "touchpad"}), 2000)
                     .filter(|r| r["ok"].as_bool() == Some(true))
-                    .map(|r| json!({"present": r["present"], "natural_scroll": r["natural_scroll"], "speed": r["speed"], "wheel_speed": r["wheel_speed"]})),
+                    .map(|r| json!({"present": r["present"], "natural_scroll": r["natural_scroll"], "speed": r["speed"], "gestures": r["gestures"], "tap": r["tap"]})),
                 "system": {
                     "os": i.os, "kernel": i.kernel, "host": i.host, "cpu": i.cpu, "cores": i.cores,
                     "memory_bytes": i.memory_bytes, "disk_total_bytes": i.disk_total_bytes, "disk_free_bytes": i.disk_free_bytes,
@@ -607,10 +608,13 @@ fn main() {
             nocta_shell::ipc_timeout(&json!({"cmd": "touchpad", "gestures": *on == "on"}), 3000)
                 .is_some_and(|r| r["ok"].as_bool() == Some(true))
         }
+        // Tippen aufs Touchpad als Mausklick
+        ["set", "touchpad_tap", on @ ("on" | "off")] => {
+            nocta_shell::ipc_timeout(&json!({"cmd": "touchpad", "tap": *on == "on"}), 3000).is_some_and(|r| r["ok"].as_bool() == Some(true))
+        }
         // Scrolltempo in allen Programmen: 1 = 100 %
-        ["set", key @ ("scroll_speed" | "wheel_speed"), v] => v.replace(',', ".").parse::<f64>().is_ok_and(|v| {
-            let field = if *key == "scroll_speed" { "speed" } else { "wheel_speed" };
-            nocta_shell::ipc_timeout(&json!({"cmd": "touchpad", field: v}), 3000).is_some_and(|r| r["ok"].as_bool() == Some(true))
+        ["set", "scroll_speed", v] => v.replace(',', ".").parse::<f64>().is_ok_and(|v| {
+            nocta_shell::ipc_timeout(&json!({"cmd": "touchpad", "speed": v}), 3000).is_some_and(|r| r["ok"].as_bool() == Some(true))
         }),
         // Ab dem wievielten Hin und Her „Zum Finden schütteln“ auslöst (2–6)
         ["set", "shake_wiggles", n] => n.parse::<u64>().is_ok_and(|n| {
@@ -686,7 +690,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|bluetooth on|off|dnd on|off|scale 0.5-3|update_check on|off|pip on|off|shake_to_find on|off|shake_wiggles 2-6|ctrl_ripple on|off|touchpad_natural_scroll on|off|touchpad_gestures on|off|scroll_speed 0.25-3|wheel_speed 0.25-3|cursor_theme NAME|cursor_color nocta|white|black|contrast|#rrggbb|color_scheme dark|light|default|grain 0-100|browser_glass 0-100|browser_grain on|off|browser_tint none|lagoon|coral|sun|browser_tabs floating|attached|motion_speed 0.5-3|motion_all on|off|motion_area BEREICH on|off)"
+                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|bluetooth on|off|dnd on|off|scale 0.5-3|update_check on|off|pip on|off|shake_to_find on|off|shake_wiggles 2-6|ctrl_ripple on|off|touchpad_natural_scroll on|off|touchpad_gestures on|off|touchpad_tap on|off|scroll_speed 0.25-3|cursor_theme NAME|cursor_color nocta|white|black|contrast|#rrggbb|color_scheme dark|light|default|grain 0-100|browser_glass 0-100|browser_grain on|off|browser_tint none|lagoon|coral|sun|browser_tabs floating|attached|motion_speed 0.5-3|motion_all on|off|motion_area BEREICH on|off)"
             );
             std::process::exit(2);
         }
