@@ -40,7 +40,7 @@ int main(int argc, char *argv[]) {
     // Entfernen kann nocta-winget nur für selbst installierte Pakete; sonst meldet es den Grund
     winget.setVerbs({"install"}, {"uninstall"}, true);
     engine.rootContext()->setContextProperty("winget", &winget);
-    // Geprüfte Windows-Programme direkt vom Hersteller, ohne WinGet-Katalog (D-185)
+    // Geprüfte Windows-Programme direkt vom Hersteller, ohne WinGet-Katalog (D-189)
     WinGet verified;
     verified.setPrefix({"verified"});
     verified.setVerbs({"verified", "install"}, {"uninstall"}, true);

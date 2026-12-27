@@ -1,4 +1,4 @@
-//! Liste der geprüften Programme (D-185): vollständig, eindeutig, still installierbar.
+//! Liste der geprüften Programme (D-189): vollständig, eindeutig, still installierbar.
 
 use nocta_winget::{choose, installed, verified};
 use std::collections::HashSet;

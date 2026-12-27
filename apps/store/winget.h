@@ -3,7 +3,7 @@
 // Ausgabe: search = JSON-Liste, show = JSON-Objekt, install/update = JSON-Zeilen je Schritt
 // ({"stage","progress","message"} bzw. {"error"}); die letzte Zeile (stage "done") kann
 // "desktop" und "exec" der neuen App tragen. NOCTA_WINGET ersetzt das Programm (Tests).
-// Geprüfte Programme (D-185) laufen über dasselbe Programm mit dem Vorsatz „verified“.
+// Geprüfte Programme (D-189) laufen über dasselbe Programm mit dem Vorsatz „verified“.
 // Dieselbe Klasse bedient nocta-flatpak und nocta-app-install (beliebte Apps, D-054).
 #pragma once
 #include "i18n.h"

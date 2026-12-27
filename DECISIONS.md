@@ -2239,3 +2239,17 @@ Meldung länger als 0,7 s, gilt ACPI. Einschalten gegen ACPI geht nur mit drei T
 Berührung. Der Tablet-Modus hebt den Deckel sonst nicht mehr auf.
 **Alternativen:** Nur den VBlank-Fehler beheben (verworfen: verlorene Meldungen blieben).
 **Folgen:** KI-POWER-001.
+
+## D-189 · 2026-12-27 · angenommen · Geprüfte Windows-Programme als eigene Liste im App-Center
+**Kontext:** Der Nutzer will im App-Center Windows-Programme, die nachweislich funktionieren, ohne WinGet. Der WinGet-Katalog
+nennt über 17 000 Pakete, sagt aber nichts darüber, ob ein Programm in Nocta läuft.
+**Entscheidung:** Die Seite „Windows-Apps“ zeigt zuerst „Geprüft in Nocta“: eine von Hand gepflegte Liste
+(`crates/nocta-winget/verified.yaml`), fest im Programm. Auf die Liste kommt nur, was wirklich installiert, benutzt, neu
+gestartet und entfernt wurde. Jeder Eintrag nennt Version, Tag, was geprüft wurde und was fehlt. Der Installer kommt direkt vom
+Hersteller, in genau der geprüften Version und mit fester Prüfsumme. Der WinGet-Katalog bleibt als zweite Ansicht. Beide
+benutzen dieselben Kennungen, ein Programm gilt also in beiden als installiert.
+**Alternativen:** WinGet-Katalog mit Häkchen versehen (verworfen: braucht weiter den Index, und WinGet liefert andere Versionen
+als die geprüfte); immer die neueste Version laden (verworfen: die hat niemand geprüft); Liste aus dem Netz nachladen
+(verworfen: weiterer Dienst, und ein Fehler dort träfe alle sofort).
+**Folgen:** Neue Versionen kommen erst nach erneuter Prüfung mit einem Nocta-Update. Bringt ein Programm eine eigene
+Aktualisierung mit, ist die nicht geprüft.

@@ -382,7 +382,7 @@ Window {
                 }
             }
 
-            // Windows-Apps: geprüfte Programme direkt vom Hersteller (D-185), daneben der ganze WinGet-Katalog
+            // Windows-Apps: geprüfte Programme direkt vom Hersteller (D-189), daneben der ganze WinGet-Katalog
             Item {
                 id: winApps
                 property int tab: 0

@@ -7,7 +7,7 @@
 //! nocta-winget uninstall <Kennung>  Installiertes Paket still entfernen
 //! nocta-winget list                 Über nocta-winget installierte Pakete
 //! nocta-winget verified [search <Begriff>] | show <Kennung> | install <Kennung>
-//!                                   Geprüfte Programme direkt vom Hersteller, ohne WinGet (D-185)
+//!                                   Geprüfte Programme direkt vom Hersteller, ohne WinGet (D-189)
 //!
 //! `--json`: maschinenlesbar für das Software-Center. search: Liste
 //! [{id, name, publisher, version, summary, homepage, icon_url, installed, desktop}] (unbekannt: ""); show: Objekt; update/install: eine JSON-Zeile je Schritt

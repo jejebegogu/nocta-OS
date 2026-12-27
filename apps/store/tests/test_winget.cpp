@@ -45,7 +45,7 @@ private slots:
         QCOMPARE(w.error(), QString("SHA256 stimmt nicht"));
         QVERIFY(!w.installed().contains("Kaputt.Paket"));
     }
-    // Geprüfte Programme (D-185): Vorsatz „verified“, Installationsstand und Starter aus der Liste
+    // Geprüfte Programme (D-189): Vorsatz „verified“, Installationsstand und Starter aus der Liste
     void verifiedList() {
         WinGet v, w;
         v.setPrefix({"verified"});

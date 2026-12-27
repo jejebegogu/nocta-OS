@@ -14,7 +14,7 @@ Item {
     property string searchHint: qsTr("Windows-Programme suchen – z. B. notepad, 7zip, inno")
     property string searching: qsTr("Suche im WinGet-Katalog …")
     property string intro: qsTr("Windows-Programme aus dem offiziellen WinGet-Katalog – laufen ohne Wine")
-    // Geprüfte Programme (D-185): kurze Liste ohne Katalog, sofort da, Suche filtert beim Tippen
+    // Geprüfte Programme (D-189): kurze Liste ohne Katalog, sofort da, Suche filtert beim Tippen
     property bool curated: false
     property string query: ""
     property string selected: ""

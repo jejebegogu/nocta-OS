@@ -1,4 +1,4 @@
-//! Geprüfte Windows-Programme (D-185): eine kleine, gepflegte Liste statt des WinGet-Katalogs.
+//! Geprüfte Windows-Programme (D-189): eine kleine, gepflegte Liste statt des WinGet-Katalogs.
 //!
 //! Aufgenommen wird nur, was in Nocta wirklich installiert, benutzt und wieder entfernt wurde.
 //! Jeder Eintrag nennt genau die geprüfte Version, ihre Adresse beim Hersteller und die
