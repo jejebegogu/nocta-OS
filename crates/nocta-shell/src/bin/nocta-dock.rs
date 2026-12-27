@@ -981,8 +981,7 @@ impl Dock {
             Edge::Left => (sw - dx - dw - 2 * gap, sh - gap - top),
             Edge::Right => (dx - 2 * gap, sh - gap - top),
         };
-        let sizes: Vec<_> = cells.iter().map(|c| c.size).collect();
-        let grid = Grid::new(&sizes, room, v.upright());
+        let grid = Grid::new(&cells, room, v.upright());
         let (w, h) = grid.size;
         let (cx, cy) = (dx + tile.cx() as i32, dy + tile.cy() as i32);
         let (x, y) = match v.look.edge {
@@ -1106,8 +1105,13 @@ impl Dock {
         let px = c.into_argb();
         let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
         canvas[..px.len()].copy_from_slice(&px);
-        let thumbs: Vec<_> =
-            p.cells.iter().take(p.grid.len()).enumerate().map(|(i, c)| serde_json::json!({"id": c.id, "rect": p.grid.thumb(i)})).collect();
+        let thumbs: Vec<_> = p
+            .cells
+            .iter()
+            .take(p.grid.len())
+            .enumerate()
+            .map(|(i, c)| serde_json::json!({"id": c.id, "rect": p.grid.thumb(i), "pill": p.grid.pill(i)}))
+            .collect();
         let fields = serde_json::json!({"cmd": "dock_preview", "output": p.screen, "size": [p.grid.size.0, p.grid.size.1], "radius": Grid::radius(), "thumbs": thumbs});
         if p.sent.as_ref() != Some(&fields) && nocta_shell::ipc(&fields).is_some() {
             p.sent = Some(fields);

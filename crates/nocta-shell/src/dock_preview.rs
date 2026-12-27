@@ -1,8 +1,9 @@
-//! Fenstervorschau am Dock (D-188): Steht der Zeiger auf einer laufenden App, zeigt eine
-//! Glaskachel jedes ihrer Fenster mit Symbol, Titel und ×. Die Live-Bilder in den Feldern legt
-//! der Compositor darüber (`dock_preview` in nocta-compositor), hier entstehen Maße und Rahmen.
+//! Fenstervorschau am Dock (D-188): Steht der Zeiger auf einer laufenden App, schwebt jedes ihrer
+//! Fenster als Live-Bild über dem Dock, darüber eine Glas-Pille mit Symbol, Titel und ×. Bilder
+//! und Glas legt der Compositor unter diese Fläche (`dock_preview` in nocta-compositor), hier
+//! entstehen Maße, Schrift und Kanten.
 
-use crate::canvas::{fade, Canvas, Rect};
+use crate::canvas::{fade, mix, Canvas, Rect};
 use crate::text::Weight;
 use nocta_design::tokens;
 use nocta_i18n::tr;
@@ -16,13 +17,20 @@ const ROW: (i32, i32) = (380, 160);
 const COLUMN: (i32, i32) = (280, 180);
 /// Verkleinerungen, wenn viele Fenster offen sind
 const STEPS: [f32; 4] = [1.0, 0.8, 0.62, 0.48];
-const HEAD: i32 = 28;
-/// Rand der Karte und der Zelle; zusammen der gleichmäßige Rand um ein Bild
-const PAD: i32 = 2;
-const CELL_PAD: i32 = 4;
-/// Schmalste Zelle, damit auch über einem hohen Fenster ein Titel Platz hat
-const MIN_CELL: i32 = 148;
+/// Höhe der Pille
+const PILL: i32 = 30;
+/// Abstand zwischen den Fenstern
+const SPACE: i32 = 14;
+/// Breiteste Pille über einem schmalen Fenster
+const NARROW: i32 = 200;
+/// Abstand der Pille zum Bild (negativ: überlappt)
+fn gap() -> i32 {
+    std::env::var("NOCTA_PILL_GAP").ok().and_then(|v| v.parse().ok()).unwrap_or(8)
+}
 const CLOSE: f32 = 20.0;
+/// Innenabstand der Pille links und rechts vom ×
+const EDGE: f32 = 11.0;
+const CLOSE_EDGE: f32 = 5.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cell {
@@ -32,6 +40,23 @@ pub struct Cell {
     pub minimized: bool,
     /// Größe des Fensters (logisch)
     pub size: (i32, i32),
+}
+
+impl Cell {
+    fn label(&self) -> String {
+        if self.minimized {
+            format!("{} · {}", self.title, tr("minimiert"))
+        } else {
+            self.title.clone()
+        }
+    }
+
+    /// Breite der Pille, in die der ganze Titel passt
+    fn pill(&self) -> i32 {
+        let body = tokens().typography.size_body as f32;
+        let text = Canvas::new(1.0, 1.0, 1.0).width(&self.label(), body, Weight::Medium);
+        (EDGE + ICON as f32 + 7.0 + text + 6.0 + CLOSE + CLOSE_EDGE).ceil() as i32 + 1
+    }
 }
 
 /// Was unter dem Zeiger liegt
@@ -53,7 +78,7 @@ impl Hit {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Grid {
     /// Gezeigte Fenster (weniger als offen nur, wenn selbst die kleinsten nicht alle passen):
-    /// Zelle und Bild, je x, y, Breite, Höhe
+    /// Bild und Pille, je x, y, Breite, Höhe
     cells: Vec<([i32; 4], [i32; 4])>,
     pub size: (i32, i32),
 }
@@ -66,8 +91,8 @@ fn fit(win: (i32, i32), max: (f32, f32)) -> (i32, i32) {
 }
 
 impl Grid {
-    /// Fenster der Größen `wins` in höchstens `area`; am seitlichen Dock (`upright`) untereinander
-    pub fn new(wins: &[(i32, i32)], area: (i32, i32), upright: bool) -> Grid {
+    /// Fenster in höchstens `area`; am seitlichen Dock (`upright`) untereinander
+    pub fn new(wins: &[Cell], area: (i32, i32), upright: bool) -> Grid {
         let mut last = Grid::default();
         for s in STEPS {
             last = Grid::arrange(wins, area, upright, s);
@@ -86,23 +111,25 @@ impl Grid {
         self.cells.is_empty()
     }
 
-    fn arrange(wins: &[(i32, i32)], area: (i32, i32), upright: bool, s: f32) -> Grid {
+    fn arrange(wins: &[Cell], area: (i32, i32), upright: bool, s: f32) -> Grid {
         let max = if upright { COLUMN } else { ROW };
         let max = (max.0 as f32 * s, max.1 as f32 * s);
         // `along`: in Reihenrichtung, `across`: quer dazu
         let turn = |(a, b): (i32, i32)| if upright { (b, a) } else { (a, b) };
-        let room = turn((area.0 - 2 * PAD, area.1 - 2 * PAD));
-        let thumbs: Vec<(i32, i32)> = wins.iter().map(|w| fit(*w, max)).collect();
-        let cell = |t: (i32, i32)| turn(((t.0 + 2 * CELL_PAD).max(MIN_CELL), t.1 + HEAD + CELL_PAD));
+        let room = turn(area);
+        let thumbs: Vec<(i32, i32)> = wins.iter().map(|w| fit(w.size, max)).collect();
+        // Nie breiter als das Bild, über schmalen Fenstern aber so breit, dass etwas zu lesen ist
+        let pills: Vec<i32> = wins.iter().zip(&thumbs).map(|(w, t)| w.pill().min((t.0 - 16).max(NARROW))).collect();
+        let cell = |i: usize| turn((thumbs[i].0.max(pills[i]), PILL + gap() + thumbs[i].1));
         // Reihen füllen, bis die nächste Zelle nicht mehr passt
         let mut lines: Vec<(std::ops::Range<usize>, i32, i32)> = Vec::new();
         let mut used = 0;
-        for (i, t) in thumbs.iter().enumerate() {
-            let (along, across) = cell(*t);
-            match lines.last_mut().filter(|l| l.1 + PAD + along <= room.0) {
-                Some(l) => *l = (l.0.start..i + 1, l.1 + PAD + along, l.2.max(across)),
+        for i in 0..wins.len() {
+            let (along, across) = cell(i);
+            match lines.last_mut().filter(|l| l.1 + SPACE + along <= room.0) {
+                Some(l) => *l = (l.0.start..i + 1, l.1 + SPACE + along, l.2.max(across)),
                 None => {
-                    used = lines.iter().map(|l| l.2 + PAD).sum();
+                    used = lines.iter().map(|l| l.2 + SPACE).sum();
                     lines.push((i..i + 1, along, across));
                 }
             }
@@ -114,40 +141,48 @@ impl Grid {
         }
         let long = lines.iter().map(|l| l.1).max().unwrap_or(0);
         let mut cells = Vec::new();
-        let mut y = PAD;
+        let mut y = 0;
         for (range, len, across) in &lines {
-            let mut x = PAD + (long - len) / 2;
-            for t in &thumbs[range.clone()] {
-                let along = cell(*t).0;
+            let mut x = (long - len) / 2;
+            for i in range.clone() {
+                let (t, pill, along) = (thumbs[i], pills[i], cell(i).0);
                 let ((cx, cy), (cw, ch)) = (turn((x, y)), turn((along, *across)));
-                let tx = cx + (cw - t.0) / 2;
-                let ty = cy + HEAD + (ch - HEAD - CELL_PAD - t.1) / 2;
-                cells.push(([cx, cy, cw, ch], [tx, ty, t.0, t.1]));
-                x += along + PAD;
+                // Bilder stehen auf einer Linie, die Pille folgt ihrem Bild
+                let ty = cy + ch - t.1;
+                let image = [cx + (cw - t.0) / 2, ty, t.0, t.1];
+                cells.push((image, [cx + (cw - pill) / 2, ty - gap() - PILL, pill, PILL]));
+                x += along + SPACE;
             }
-            y += across + PAD;
+            y += across + SPACE;
         }
-        Grid { cells, size: turn((long + 2 * PAD, y)) }
+        Grid { cells, size: turn((long, (y - SPACE).max(0))) }
     }
 
+    /// Bild, Pille und die Lücke dazwischen: Auf dem Weg zum × bleibt das Fenster gewählt
     fn cell(&self, i: usize) -> Rect {
-        let [x, y, w, h] = self.cells[i].0.map(|v| v as f32);
-        Rect::new(x, y, w, h)
+        let (t, p) = self.cells[i];
+        let (x, r) = (t[0].min(p[0]), (t[0] + t[2]).max(p[0] + p[2]));
+        Rect::new(x as f32, p[1] as f32, (r - x) as f32, (t[1] + t[3] - p[1]) as f32)
     }
 
     /// Feld für das Bild von Fenster `i` (x, y, Breite, Höhe)
     pub fn thumb(&self, i: usize) -> [i32; 4] {
+        self.cells[i].0
+    }
+
+    /// Pille über Fenster `i`
+    pub fn pill(&self, i: usize) -> [i32; 4] {
         self.cells[i].1
     }
 
-    /// Eckenradius der Bilder: folgt der Rundung der Karte
+    /// Eckenradius der Bilder: wie bei den Fenstern selbst
     pub fn radius() -> i32 {
-        tokens().radius("xl") as i32 - PAD - CELL_PAD
+        tokens().radius("lg") as i32
     }
 
     fn close(&self, i: usize) -> Rect {
-        let c = self.cell(i);
-        Rect::new(c.x + c.w - CLOSE - 5.0, c.y + (HEAD as f32 - CLOSE) / 2.0, CLOSE, CLOSE)
+        let [x, y, w, h] = self.pill(i).map(|v| v as f32);
+        Rect::new(x + w - CLOSE - CLOSE_EDGE, y + (h - CLOSE) / 2.0, CLOSE, CLOSE)
     }
 
     pub fn hit(&self, x: f64, y: f64) -> Option<Hit> {
@@ -157,41 +192,45 @@ impl Grid {
     }
 }
 
-/// Rahmen, Symbole, Titel und × (Grund transparent; Glas und Fensterbilder vom Compositor).
+/// Kanten, Symbole, Titel und × (Grund transparent; Glas und Fensterbilder vom Compositor).
 /// `glow`: Hover-Anteil je Fenster, 0..1.
 pub fn render(cells: &[Cell], grid: &Grid, hover: Option<Hit>, glow: &[f32], icon: Option<&Pixmap>, k: f32) -> Canvas {
     let t = tokens();
     let mut cv = Canvas::new(grid.size.0 as f32, grid.size.1 as f32, k);
-    let (round, body) = (Grid::radius() as f32, t.typography.size_body as f32);
+    let body = t.typography.size_body as f32;
     for (i, w) in cells.iter().enumerate().take(grid.len()) {
-        let (c, on) = (grid.cell(i), glow.get(i).copied().unwrap_or(0.0));
-        if on > 0.0 {
-            cv.rrect(c, round + CELL_PAD as f32, fade(t.color("state-hover"), on));
-        }
+        let on = glow.get(i).copied().unwrap_or(0.0);
         let [x, y, tw, th] = grid.thumb(i).map(|v| v as f32);
-        cv.rrect(Rect::new(x, y, tw, th), round.min(tw / 2.0).min(th / 2.0), fade(t.color("surface-sunken"), 0.55));
-        let (cy, side) = (c.y + HEAD as f32 / 2.0, ICON as f32);
-        let mut left = c.x + 10.0;
+        let round = (Grid::radius() as f32).min(tw / 2.0).min(th / 2.0);
+        // Feine Kante um das Bild, unter dem Zeiger in der Akzentfarbe
+        let image = Rect::new(x, y, tw, th);
+        cv.outline(image, round, 1.0, t.color("border"));
+        if on > 0.0 {
+            cv.outline(image, round, 1.5, fade(t.color("accent"), on));
+        }
+        let [px, py, pw, ph] = grid.pill(i).map(|v| v as f32);
+        cv.erase(Rect::new(px, py, pw, ph), ph / 2.0);
+        if on > 0.0 {
+            cv.rrect(Rect::new(px, py, pw, ph), ph / 2.0, fade(t.color("state-hover"), on));
+        }
+        let (cy, side) = (py + ph / 2.0, ICON as f32);
+        let mut left = px + EDGE;
         if let Some(p) = icon {
             cv.image(p, Rect::new(left, cy - side / 2.0, side, side), 0.0, if w.minimized { 0.55 } else { 1.0 });
-            left += side + 6.0;
+            left += side + 7.0;
         }
         let close = grid.close(i);
-        let ink = t.color(if w.minimized { "text-tertiary" } else { "text-primary" });
-        let title = if w.minimized { format!("{} · {}", w.title, tr("minimiert")) } else { w.title.clone() };
-        let title = cv.ellipsize(&title, body, Weight::Medium, close.x - 4.0 - left);
+        let ink = t.color(if w.minimized { "text-secondary" } else { "text-primary" });
+        let title = cv.ellipsize(&w.label(), body, Weight::Medium, close.x - 4.0 - left);
         cv.text(&title, body, Weight::Medium, left, cy, ink);
-        // × erst, wenn der Zeiger auf dem Fenster steht
-        if on > 0.0 {
-            let hot = hover == Some(Hit::Close(i));
-            if hot {
-                cv.circle(close.cx(), close.cy(), CLOSE / 2.0, t.color("danger"));
-            }
-            let ink = fade(t.color(if hot { "text-on-danger" } else { "text-primary" }), on);
-            let (x, y, a) = (close.cx(), close.cy(), 3.6);
-            cv.line(&[(x - a, y - a), (x + a, y + a)], 1.5, ink);
-            cv.line(&[(x - a, y + a), (x + a, y - a)], 1.5, ink);
+        let hot = hover == Some(Hit::Close(i));
+        if hot {
+            cv.circle(close.cx(), close.cy(), CLOSE / 2.0, t.color("danger"));
         }
+        let ink = if hot { t.color("text-on-danger") } else { mix(t.color("text-secondary"), t.color("text-primary"), on) };
+        let (x, y, a) = (close.cx(), close.cy(), 3.6);
+        cv.line(&[(x - a, y - a), (x + a, y + a)], 1.5, ink);
+        cv.line(&[(x - a, y + a), (x + a, y - a)], 1.5, ink);
     }
     cv
 }

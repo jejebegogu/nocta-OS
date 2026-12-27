@@ -580,11 +580,36 @@ struct LayerGlass {
     shadow: Option<(MemoryRenderBuffer, (i32, i32))>,
 }
 
+/// Weicher Schatten unter einem runden Rechteck `at` (relativ zum Ausgang), wie bei Shell-Flächen
+pub fn shadow_under<R>(
+    renderer: &mut R,
+    owner: &smithay::utils::user_data::UserDataMap,
+    at: Rectangle<i32, Logical>,
+    radius: f32,
+    scale: f64,
+) -> Vec<crate::render::NoctaElement<R>>
+where
+    R: Renderer + ImportMem,
+    R::TextureId: Send + Clone + 'static,
+{
+    type Cached = RefCell<Option<((i32, i32, i32), MemoryRenderBuffer, (i32, i32))>>;
+    struct Shade(Cached);
+    let k = raster_scale(scale);
+    let key = (at.size.w, at.size.h, k);
+    let mut c = owner.get_or_insert(|| Shade(RefCell::new(None))).0.borrow_mut();
+    if c.as_ref().is_none_or(|c| c.0 != key) {
+        let f = chrome::panel_shadow(key.0, key.1, radius, k);
+        *c = Some((key, MemoryRenderBuffer::from_slice(&f.pixels, Fourcc::Argb8888, f.size, k, Transform::Normal, None), f.offset));
+    }
+    let shade = c.as_ref().and_then(|(_, b, off)| element(renderer, at.loc + Point::from(*off), b, scale, "Vorschau-Schatten"));
+    shade.map(crate::render::NoctaElement::Memory).into_iter().collect()
+}
+
 /// Glas und Schatten unter einer Shell-Fläche (`loc`, `size`: logisch, relativ zum Ausgang).
 /// Liefert (Glas, Schatten) – beide liegen unter dem Inhalt der Fläche.
 pub fn layer_glass_elements<R>(
     renderer: &mut R,
-    layer: &smithay::desktop::LayerSurface,
+    owner: &smithay::utils::user_data::UserDataMap,
     loc: Point<i32, Logical>,
     size: Size<i32, Logical>,
     scale: f64,
@@ -599,8 +624,8 @@ where
     }
     let t = tokens();
     let radius = (t.radius("xl") as f32).min(size.h as f32 / 2.0).min(size.w as f32 / 2.0);
-    layer.user_data().insert_if_missing(|| RefCell::new(LayerGlass::default()));
-    let cell = layer.user_data().get::<RefCell<LayerGlass>>().unwrap();
+    owner.insert_if_missing(|| RefCell::new(LayerGlass::default()));
+    let cell = owner.get::<RefCell<LayerGlass>>().unwrap();
     let mut c = cell.borrow_mut();
     let k = raster_scale(scale);
     let kf = k as f32;
@@ -1009,7 +1034,7 @@ where
 #[allow(clippy::too_many_arguments)]
 pub fn layer_gpu_glass_elements<R>(
     renderer: &mut R,
-    layer: &smithay::desktop::LayerSurface,
+    owner: &smithay::utils::user_data::UserDataMap,
     loc: Point<i32, Logical>,
     size: Size<i32, Logical>,
     scale: f64,
@@ -1044,13 +1069,13 @@ where
         grain_scale: k as f32 / s,
     };
     let req = crate::gpu_glass::Request { pane, levels: crate::gpu_glass::levels_for((t.blur.radius_panel / 2) as f32 * s), corner: 0 };
-    let out = renderer.gpu_glass(scene, phys, scale, layer.user_data(), &req)?;
+    let out = renderer.gpu_glass(scene, phys, scale, owner, &req)?;
 
-    layer.user_data().insert_if_missing(|| RefCell::new(LayerGlass::default()));
-    let cell = layer.user_data().get::<RefCell<LayerGlass>>().unwrap();
+    owner.insert_if_missing(|| RefCell::new(LayerGlass::default()));
+    let cell = owner.get::<RefCell<LayerGlass>>().unwrap();
     let mut c = cell.borrow_mut();
     struct LayerShadow<T>(RefCell<Option<Shadow<T>>>);
-    let shadow = layer.user_data().get_or_insert(|| LayerShadow::<R::TextureId>(RefCell::new(None)));
+    let shadow = owner.get_or_insert(|| LayerShadow::<R::TextureId>(RefCell::new(None)));
     // Überzug und Schatten hängen nur von Größe und Skalierung ab (Schlüssel ohne Szene)
     let ckey = (size.w, size.h * 8 + k, u64::MAX);
     if c.key != Some(ckey) {
