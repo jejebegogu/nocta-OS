@@ -1147,10 +1147,11 @@ ACPI-Stand; dass ein spätes VBlank nicht wieder einschaltet, zeigt nur ein echt
 Rechner am Gerät nicht in Bereitschaft geht, obwohl logind so eingestellt ist, ist offen. Der Abschnitt „Deckel und
 Bereitschaft“ im Fehlerbericht (Einstellungen → System) soll es zeigen. Beim Aufwachen wird nicht gesperrt.
 
-## KI-AUDIO-003 · Knackender Ton in Azahar: Wirkung am Haupt-PC offen (2026-12-26)
-PipeWire läuft mit rtkit (D-167) nachweislich mit Echtzeit-Vorrang, ohne nicht (Container, PipeWire 1.x). Ob das Knacken bei
-100 % Tempo am Haupt-PC damit weg ist, muss sich dort zeigen. Beim Vorspulen knackt Azahar bauartbedingt weiter. Wer in Azahar
-selbst OpenGL wählt, bekommt auf NVIDIA weiter die Meldung; das gilt auch für Azahar als AppImage (dort Vulkan wählen).
+## KI-AUDIO-003 · Knackender Ton unter Last: Wirkung am Haupt-PC offen (2026-12-27)
+Es knackte auch noch mit dem Update, das rtkit bringt (D-167). Dazu kommt ein größerer Tonpuffer (D-195). Im Container sind die
+Aussetzer damit fast weg, auch ohne Vorrang; mit echter Soundkarte und Spiel ist es ungeprüft, die Ursache nicht bewiesen. Knackt es weiter, zeigt der Abschnitt „Ton“ im Fehlerbericht,
+wer aussetzt (während es knackt erstellen). Beim Vorspulen knackt Azahar weiter. Wer in Azahar selbst OpenGL wählt, bekommt
+auf NVIDIA weiter die Meldung; das gilt auch für Azahar als AppImage (dort Vulkan wählen).
 
 ## KI-NOTES-001 · Penumbra: erster Umfang (2026-12-26)
 - Geprüft mit nachgestelltem Stift, Fingern und Maus, headless und ohne Grafikchip. Am Framework Laptop 12 noch nicht:

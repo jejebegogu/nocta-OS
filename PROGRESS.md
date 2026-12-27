@@ -19,6 +19,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-27 · Größerer Tonpuffer gegen Knacken bei Spiel und Video zugleich (D-195)
+- Größerer Tonpuffer für alle Programme, Abschnitt „Ton“ im Fehlerbericht.
+- Nachweis: nachgestellt mit ausgelasteten Kernen und ohne Echtzeit-Vorrang, 13 und 12 Aussetzer vorher, 0 und 1 nachher. Am Haupt-PC offen (KI-AUDIO-003).
+
 ### 2026-12-27 · Auswahlrahmen auf jedem Desktop (D-169)
 - Meldung vom Haupt-PC: Beim Ziehen auf dem Desktop erschien kein Rahmen. Er fehlte auf leerem Schreibtisch und auf allen
   Nebenbildschirmen; jetzt gibt es ihn überall.

@@ -2343,3 +2343,18 @@ die Karte hängen, ein Fehler im NVIDIA-Treiber; DXVK 3.2.1 schaltet sie dort de
 Spiele, die nachweislich daran hängen). Mesh-Shader und raw_access_chains für alle abschalten (verworfen: bisher
 kein Nachweis, dass es hier hilft).
 **Folgen:** Wieder entfernen, sobald NVIDIA den Fehler behebt. Ob The Last Caretaker damit läuft, ist offen (KI-GAME-001).
+
+## D-195 · 2026-12-27 · angenommen · Tonpuffer mindestens 21 ms
+**Kontext:** Am Haupt-PC knackten Spiel und Video zugleich, trotz Echtzeit-Vorrang (D-167). PipeWire richtet den Puffer für
+alle nach dem Programm mit dem knappsten Wunsch. Azahar fordert wie Firefox über cubeb 25 ms, daraus werden 256 Werte (5,3 ms)
+für alles, was gerade spielt. Rechnet der PC nebenbei viel, verpassen die Programme ihren Einsatz, denn sie selbst haben
+keinen Vorrang.
+**Messung** (Container, PipeWire 1.0.5, 4 Kerne ausgelastet, Spiel- und Video-Strom nachgestellt, etwa 15 s): Puffer 256 mit
+13 und 12 Aussetzern, mit der neuen Untergrenze 1024 mit 0 und 1. Das gilt ohne Echtzeit-Vorrang; bekommt PipeWire ihn von
+Hand, blieb auch der Puffer 256 im Test ohne neue Aussetzer. Ob der Vorrang am Haupt-PC ankommt, ist nicht bekannt.
+**Entscheidung:** `/usr/share/pipewire/pipewire-pulse.conf.d/50-nocta.conf` setzt `pulse.min.req` und `pulse.min.quantum` auf
+1024/48000, PipeWires eigene Vorgabe für virtuelle Maschinen. Für Programme, die PipeWire direkt nutzen, gilt mindestens 512.
+Der Fehlerbericht nennt Vorrang, Puffer und Aussetzer je Programm.
+**Alternativen:** Vorrang für alle Programme (verworfen: eine Endlosschleife legt das System lahm); nur die Bau-VM bremsen
+(verworfen: hilft nicht bei anderer Last, sie läuft schon mit niedrigstem Vorrang).
+**Folgen:** Ton kommt in Spielen etwa 15 ms später. Wer Musik einspielt, stellt es in `~/.config/pipewire` zurück. KI-AUDIO-003.
