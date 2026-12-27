@@ -117,10 +117,12 @@ pub struct WindowData {
     /// Vorrat eines gerade zerstörten Fensters auf der GPU; das nächste Bild macht daraus `genie`
     pub genie_kept: RefCell<Option<crate::render::KeptFrame>>,
     pub last_frame_at: Cell<Option<std::time::Instant>>,
-    /// Bildzeitpunkte der letzten Sekunde (Bild-in-Bild erkennt daran Videos, pip.rs)
-    pub commits: crate::pip::CommitLog,
-    /// Wo im Fenster das Video läuft (video_area.rs)
-    pub video: crate::video_area::VideoArea,
+    /// Chromiums Zoom-Blase: seit wann sie da ist und ob Nocta sie ersetzt (zoom_pill.rs)
+    pub zoom_bubble: Cell<Option<(std::time::Instant, bool)>>,
+    /// Bildzeitpunkte der letzten Sekunde (zeichnet das Programm noch?)
+    pub commits: crate::hang::CommitLog,
+    /// Umbra: gerade minimiert oder größtenteils verdeckt (video_window.rs)
+    pub left: Cell<bool>,
 }
 
 static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -141,8 +143,9 @@ impl WindowData {
             last_frame_key: Cell::new(0),
             genie_kept: RefCell::new(None),
             last_frame_at: Cell::new(None),
+            zoom_bubble: Cell::new(None),
             commits: Default::default(),
-            video: Default::default(),
+            left: Cell::new(false),
             restore: Cell::new(None),
             snapped: Cell::new(None),
             group: Cell::new(None),
@@ -735,6 +738,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bubbles_over_the_bars_are_told_from_the_page() {
+        let rect = |x, y, w, h| Rectangle::new((x, y).into(), (w, h).into());
+        let window = Size::from((1200, 800));
+        assert!(is_bubble(rect(800, 80, 330, 90), window, 1.0), "Downloads");
+        assert!(!is_bubble(rect(0, 0, 1200, 800), window, 1.0), "Seite");
+        assert!(!is_bubble(rect(400, 300, 300, 200), window, 1.0), "mitten in der Seite");
+    }
+
+    #[test]
     fn umbra_shows_its_own_name() {
         assert_eq!(umbra_title("YouTube - Chromium"), "YouTube - Umbra");
         assert_eq!(umbra_title("YouTube – Chromium"), "YouTube – Umbra");
@@ -869,13 +881,26 @@ pub fn is_glass_browser(window: &Window) -> bool {
 }
 
 /// Unterkante der Adressleiste und der Lesezeichenleiste in Chromium (logisch, ab Fensterinhalt)
-const BROWSER_BARS: (i32, i32) = (86, 120);
+pub const BROWSER_BARS: (i32, i32) = (86, 120);
 
 /// Ist diese Fläche im Browserfenster die Vorschlagsliste? Chromium zeichnet sie samt Schatten in eine
 /// eigene Unterfläche, die über den Tabs beginnt (Punkt 25) und unter die Adressleiste reicht.
 fn is_suggestions(r: Rectangle<i32, smithay::utils::Physical>, scale: f64) -> bool {
     let y = r.loc.y as f64 / scale;
     (18.0..40.0).contains(&y) && r.loc.x as f64 > 40.0 * scale && (r.loc.y + r.size.h) as f64 > BROWSER_BARS.0 as f64 * scale
+}
+
+/// Liegt diese Unterfläche über Tabs, Adress- oder Lesezeichenleiste, ohne selbst dazuzugehören (Downloads,
+/// Erweiterungen, Hinweise)? `r` ab Fensterinhalt; alles in Fensterbreite ist die Seite samt Leisten.
+pub fn is_bubble(r: Rectangle<i32, smithay::utils::Physical>, window: Size<i32, Logical>, scale: f64) -> bool {
+    let wide = r.size.w as f64 >= window.w as f64 * scale * 0.95;
+    !wide && !is_suggestions(r, scale) && (r.loc.y as f64) < BROWSER_BARS.1 as f64 * scale
+}
+
+/// Chromiums eigene Zoom-Blase („125 %“ mit − und +) rechts unter der Adressleiste; andere Blasen sind höher
+pub fn is_zoom_bubble(r: Rectangle<i32, smithay::utils::Physical>, window: Size<i32, Logical>, scale: f64) -> bool {
+    let (w, h) = (r.size.w as f64 / scale, r.size.h as f64 / scale);
+    is_bubble(r, window, scale) && (200.0..420.0).contains(&w) && (40.0..100.0).contains(&h)
 }
 
 /// Streifen für die Glas-Tabs; Farben wie in design/chromium/generate.py
@@ -1030,9 +1055,38 @@ where
     Some((above, below))
 }
 
-/// Glas einer Shell-Fläche über die GPU (sonst None → `layer_glass_elements`).
-#[allow(clippy::too_many_arguments)]
-pub fn layer_gpu_glass_elements<R>(
+/// Schwebende Glas-Pille des Compositors; ohne GPU-Glas eine undurchsichtige Fläche.
+pub fn pill_elements<R>(
+    renderer: &mut R,
+    owner: &smithay::utils::user_data::UserDataMap,
+    loc: Point<i32, Logical>,
+    size: Size<i32, Logical>,
+    scale: f64,
+    scene: &[crate::render::NoctaElement<R>],
+    phys: (i32, i32),
+) -> Vec<crate::render::NoctaElement<R>>
+where
+    R: crate::render::SceneCapture,
+    R::TextureId: Send + Clone + 'static,
+{
+    use crate::render::NoctaElement;
+    if let Some(v) = owned_glass_elements(renderer, owner, loc, size, scale, scene, phys) {
+        return v;
+    }
+    type Solid = RefCell<Option<((i32, i32, i32), MemoryRenderBuffer, Point<i32, Logical>)>>;
+    let k = raster_scale(scale);
+    let mut solid = owner.get_or_insert(Solid::default).borrow_mut();
+    if solid.as_ref().is_none_or(|(key, ..)| *key != (size.w, size.h, k)) {
+        let f = chrome::solid_pill(size.w, size.h, k);
+        let buf = MemoryRenderBuffer::from_slice(&f.pixels, Fourcc::Argb8888, f.size, k, Transform::Normal, None);
+        *solid = Some(((size.w, size.h, k), buf, f.offset.into()));
+    }
+    let Some((_, buf, off)) = solid.as_ref() else { return Vec::new() };
+    element(renderer, loc + *off, buf, scale, "Pille").map(NoctaElement::Memory).into_iter().collect()
+}
+
+/// Glaskörper, Lichtkante und Schatten an einer Stelle; `owner` hält die Zwischenspeicher.
+pub fn owned_glass_elements<R>(
     renderer: &mut R,
     owner: &smithay::utils::user_data::UserDataMap,
     loc: Point<i32, Logical>,

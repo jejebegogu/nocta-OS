@@ -35,8 +35,19 @@ if grep -qs 6e6f6374-6100-4000-8000-756d77686174 "$prefs"; then
 fi
 # … und in Umbras eigene Auswahl eintragen (Einstellungen → Suchmaschine). Nie ein Grund, nicht zu starten
 nocta-ctl browser search offer >/dev/null 2>&1 || true
+# Widevine aktuell halten, falls eingerichtet (D-199); gilt ab dem nächsten Start
+nocta-ctl browser widevine update >/dev/null 2>&1 &
 # Als Standardbrowser meldet sich Umbra, nicht das versteckte Chromium
 export CHROME_DESKTOP=umbra.desktop
 # Ohne Willkommensseite mit Google-Anmeldung und ohne ständige Frage nach dem Standardbrowser
 # (dafür gibt es Einstellungen → Browser)
-exec "$browser" --class=umbra --user-data-dir="$profile" --no-first-run --no-default-browser-check "$@"
+# Umbra-Video (D-198) darf auf alle Seiten, deshalb kommt es über die Befehlszeile: Über external_extensions.json
+# bliebe es aus, bis man zustimmt. Der Schalter ersetzt den von Debians Startskript, also dessen Ordner mitgeben.
+extensions=$(cd "${0%/*}/../share/nocta/chromium/umbra-video" && pwd)
+for dir in /usr/share/chromium/extensions/*/; do
+    [ ! -e "${dir}manifest.json" ] || extensions="$extensions,${dir%/}"
+done
+# Ohne Browser-Anmeldung bei Google (D-200): Debians Chromium hat keinen Zugang zu Googles Diensten, die Anmeldung wird
+# dort nie gültig, und Chromium meldet einen deshalb bei jedem Start auch auf YouTube und Google ab.
+exec "$browser" --class=umbra --user-data-dir="$profile" --no-first-run --no-default-browser-check --allow-browser-signin=false \
+    --enable-features=BrowserInitiatedAutomaticPictureInPicture --load-extension="$extensions" "$@"

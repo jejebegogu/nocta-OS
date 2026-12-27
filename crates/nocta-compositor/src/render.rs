@@ -10,7 +10,7 @@ use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRend
 use smithay::backend::renderer::element::surface::{render_elements_from_surface_tree, WaylandSurfaceRenderElement};
 use smithay::backend::renderer::element::texture::TextureRenderElement;
 use smithay::backend::renderer::element::utils::{CropRenderElement, Relocate, RelocateRenderElement, RescaleRenderElement};
-use smithay::backend::renderer::element::{AsRenderElements, Kind};
+use smithay::backend::renderer::element::{AsRenderElements, Element, Kind};
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
 use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::backend::renderer::TextureMapping;
@@ -38,7 +38,7 @@ smithay::backend::renderer::element::render_elements! {
     Texture = TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>,
     /// Animiertes Fenster/Panel: skaliert um einen Ursprung, dann verschoben (anim.rs)
     Anim = RelocateRenderElement<RescaleRenderElement<WinElement<R>>>,
-    /// Verkleinerter Ausschnitt eines Fensters (Bild-in-Bild, pip.rs)
+    /// Verkleinerter Ausschnitt eines Fensters (Fenstervorschau am Dock, dock_preview.rs)
     Cropped = CropRenderElement<RescaleRenderElement<WinElement<R>>>,
 }
 
@@ -759,7 +759,7 @@ where
     R: SceneCapture,
     R::TextureId: Clone + Send + 'static,
 {
-    if let Some(g) = decorations::layer_gpu_glass_elements(renderer, owner, geo.loc, geo.size, scale, acc, phys) {
+    if let Some(g) = decorations::owned_glass_elements(renderer, owner, geo.loc, geo.size, scale, acc, phys) {
         return g;
     }
     let cache = owner.get_or_insert(SceneCache::default);
@@ -889,8 +889,8 @@ where
         return still;
     }
     // Vor dem Sperren der Layer-Map berechnen (braucht den nutzbaren Bereich)
-    let mut below_pip = crate::snap::chooser_elements(renderer, state, output);
-    below_pip.extend(crate::outputs::identify_elements(renderer, state, output));
+    let mut above_shell = crate::snap::chooser_elements(renderer, state, output);
+    above_shell.extend(crate::outputs::identify_elements(renderer, state, output));
     let mut identify: Vec<NoctaElement<R>> = Vec::new();
     identify.splice(0..0, crate::switcher::elements(renderer, state, output));
     identify.splice(0..0, crate::osd::elements(renderer, state, output));
@@ -1073,6 +1073,12 @@ where
         } else {
             Vec::new()
         };
+        // Download-Fenster, Erweiterungsliste und Ähnliches zeichnet Chromium in eigene Unterflächen. Sie gehören
+        // über die Glas-Leisten, sonst bekäme ihr Inhalt deren Pillen
+        let (bubbles, strip_src): (Vec<_>, Vec<_>) = strip_src.into_iter().partition(|e| {
+            let g = e.geometry(scale.into());
+            decorations::is_bubble(Rectangle::new(g.loc - render_loc - geo.loc.to_physical_precise_round(scale), g.size), geo.size, scale)
+        });
         // Was liegt hinter diesem Fenster? (echte Szene oder – ohne Offscreen – nur Hintergrund)
         let gpu = if full {
             None
@@ -1111,8 +1117,18 @@ where
                     .map(NoctaElement::Surface),
             );
         }
+        let mut elems: Vec<WaylandSurfaceRenderElement<R>> = window.render_elements(renderer, render_loc, Scale::from(scale), alpha);
+        let at = |e: &NoctaElement<R>| {
+            let g = e.geometry(scale.into());
+            Rectangle::new(g.loc - render_loc - geo.loc.to_physical_precise_round(scale), g.size)
+        };
+        let zoom: Vec<_> = bubbles.iter().filter(|e| decorations::is_zoom_bubble(at(e), geo.size, scale)).map(|e| e.id().clone()).collect();
+        if state.hides_zoom_bubble(window, !zoom.is_empty()) {
+            elems.retain(|e| !zoom.contains(e.id()));
+        }
+        let ids: Vec<_> = bubbles.iter().map(|e| e.id().clone()).collect();
+        group.extend(elems.extract_if(.., |e| ids.contains(e.id())).map(NoctaElement::Surface));
         group.extend(above);
-        let elems: Vec<WaylandSurfaceRenderElement<R>> = window.render_elements(renderer, render_loc, Scale::from(scale), alpha);
         group.extend(elems.into_iter().map(NoctaElement::Surface));
         group.extend(below);
         if full {
@@ -1171,9 +1187,10 @@ where
     let shell: &[Layer] = if state.fullscreen_on(output).is_some() { &[Layer::Overlay] } else { &[Layer::Top, Layer::Overlay] };
     drop(map);
     shell_elements(renderer, state, output, shell, &mut acc, scale, phys, wp_guard, now);
-    acc.splice(0..0, below_pip);
-    // Das Bild-in-Bild braucht für runde Ecken alles, was darunter liegt
-    crate::pip::draw(renderer, state, output, &mut acc, phys);
+    acc.splice(0..0, above_shell);
+    acc.splice(0..0, crate::video_window::quality_elements(renderer, state, output));
+    let zoom = crate::zoom_pill::elements(renderer, state, output, &acc, (phys.w, phys.h));
+    acc.splice(0..0, zoom);
     // „Bildschirme identifizieren“ liegt über allem
     acc.splice(0..0, identify);
     acc
@@ -1304,7 +1321,6 @@ pub fn send_frames(state: &Nocta, output: &Output) {
     }
     state.switch_send_frames(output, time);
     state.dock_preview_send_frames(output, time);
-    state.pip_send_frames(output, time);
     state.capture_send_frames(output, time);
     for layer in smithay::desktop::layer_map_for_output(output).layers() {
         if !(hidden.is_some() && under_windows(layer)) {

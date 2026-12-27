@@ -1,5 +1,6 @@
 {
   "browser": { "custom_chrome_frame": false, "theme": { "color_scheme2": 2 } },
+  "profile": { "default_content_setting_values": { "auto_picture_in_picture": 1 } },
   "ntp_footer": { "settings": { "extension_attribution": false } },
   "default_search_provider_data": {
     "template_url_data": {

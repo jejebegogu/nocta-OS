@@ -78,6 +78,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   mit Dock unten und links. Auf dem echten PC noch ungesehen.
 
 
+### 2026-12-27 · Dateien: Neuestes oben, Sortieren und Filtern (D-201)
+- Neues steht sofort ganz oben, auch Kopien mit altem Datum. Sortieren nach Datum, Name, Größe, Typ in beide Richtungen, je
+  Ordner gemerkt; Filter nach Name, Art, Endung, Alter. Gilt auch in der Dateiauswahl anderer Apps.
+- Nachweis: `viewSortsFiltersAndRemembers`, `test_dnd.py sortieren_und_filtern` (headless). Auf dem echten PC noch ungesehen.
+
 ### 2026-12-27 · Eigenschaften, ganze Dateinamen, Speicherorte (D-195)
 - Dateien und Desktop: „Eigenschaften“ im Rechtsklick-Menü, lange Namen klappen beim Auswählen aus. Einstellungen → System →
   Speicherorte: Ordner für Bildschirmfotos und Fehlerberichte.
@@ -191,6 +196,20 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   angemeldet (`serve_at`). Tests bei GitHub enden außerdem spätestens nach 40 Minuten.
 - Nachweis: `silent_app_neither_blocks_nor_disappears`; 1600 Durchläufe unter Last ohne Hänger.
 
+### 2026-12-27 · Kein 404 mehr, wenn beim Aktualisieren gerade ein Update erscheint
+- Die Paketquelle behält die letzten drei Pakete und alles unter 24 Stunden. Die Listen werden unter anderem Namen
+  hochgeladen und dann zusammen umbenannt, damit apt keine halbe Fassung sieht.
+- Das App-Center lädt bei einer veralteten Liste einmal neu und versucht es dann nochmal. Nebenbei behoben: Ein interner
+  Fehler von PackageKit erschien dort als „Keine Berechtigung“.
+- Nachweis: `pk-test` mit nachgebautem PackageKit; Veröffentlichen mit nachgebautem GitHub (Tausch, gescheiterter
+  Tausch, Aufräumen).
+
+### 2026-12-27 · Schnellere Updates (D-199)
+- Der PC setzt nicht mehr für jedes Update das ganze Abbild neu zusammen, sondern spielt das neue Paket in das letzte
+  getestete ein und startet es. Gebündelt wird drei statt acht Minuten.
+- Nachweis: bei GitHub mit echtem Abbild und Paket durchgespielt (Paket einspielen, Boot-Test, kaputtes Paket führt zum
+  vollen Bau). Dauer am PC noch nicht gemessen.
+
 ### 2026-12-26 · Desktop-Widget „Nocta-Bau“ (D-162)
 - Zeigt, ob die Bau-VM läuft, welche Änderung sie baut, Schritt und Dauer, danach das Ergebnis. Pausieren, Weitermachen
   und der Lauf bei GitHub per Knopf. Starter in der App-Übersicht heißen jetzt auch englisch.
@@ -207,7 +226,35 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   Adressleiste verschiebt sie nicht mehr. Nachweis: `browser_address_field_is_solid_with_gradient`, Chrome bei 125 und 200 %.
 - Titelleiste, Alt+Tab und Fensterauswahl zeigen „… - Umbra“ statt „… - Chromium“ (`decorations::umbra_title`).
 
-### 2026-12-25 · Bild-in-Bild beim Minimieren: nur das Video (D-163)
+### 2026-12-27 · Zoom-Anzeige mit rollenden Zahlen (D-201)
+- Zoomt man in Umbra, stehen oben mittig zwei Glas-Pillen: die Prozentzahl und „Zurücksetzen“. Nach 2,2 s verschwinden sie, unter
+  dem Zeiger bleiben sie. Öffnet man nur eine Seite mit anderem gemerkten Zoom, kommen sie nicht.
+- Nachweis: Test `zoom_pill_resets_the_app_and_goes_away`, Bilder mit Chrome for Testing (Zoomen, Rollen, Klick auf
+  „Zurücksetzen“, Seitenwechsel, Vollbild). Auf echter Hardware ungesehen; andere Apps melden ihren Zoom noch nicht.
+
+### 2026-12-27 · Umbra: Downloads liegen über den Glas-Leisten
+- Meldung mit Bildschirmfoto: Auf dem Download-Fenster waren die Ränder der Lesezeichen-Pillen zu sehen. Fenster, die über den
+  Leisten aufgehen, zeichnet der Compositor jetzt nach dem Glas (`decorations::is_bubble`).
+- Nachweis: Vorher-nachher-Bilder mit Chromium (headless-gles), Test `bubbles_over_the_bars_are_told_from_the_page`.
+
+### 2026-12-27 · Umbra: auf Google-Seiten angemeldet bleiben (D-200)
+- Browser-Anmeldung aus, weil sie einen bei jedem Start auf YouTube und Google abmeldete.
+- Nachweis: `tests/system/test_umbra.sh`: Cookie übersteht Schließen und Neustart, `signin.allowed` ist aus. Mit echtem
+  Google-Konto ungeprüft.
+
+### 2026-12-27 · Netflix in Umbra: Widevine auf Knopfdruck (D-199)
+- Einstellungen → Browser → „Netflix und andere geschützte Videos“ lädt Widevine bei Google, geprüft per SHA-512.
+- Nachweis: `installs_checked_archive_updates_and_removes`; `tests/system/test_umbra.sh` lädt es echt und lässt Debians
+  Chromium damit Schlüssel anlegen. Mit einem Netflix-Konto ungeprüft.
+
+### 2026-12-27 · Videos schweben nur noch aus Umbra (D-198)
+- Noctas Bild-in-Bild beim Minimieren samt Einstellungen entfernt. In Umbra springt ein laufendes Video beim Tabwechsel,
+  Minimieren und Verdecken von selbst heraus und kehrt zurück. × lässt es weiterlaufen, Zahnrad für die Qualität bei YouTube.
+- Nachweis: `umbra_learns_when_it_is_left_and_when_it_is_back`, `quality_gear_on_floating_video_reports_the_choice`,
+  `tests/system/test_umbra.sh` mit Debians Chromium, dazu von Hand mit Chrome for Testing und einem nachgestellten
+  YouTube-Player (Stufe gewählt, Weiter, ×, Pause über MPRIS). Mit dem echten YouTube noch ungesehen.
+
+### 2026-12-25 · Bild-in-Bild beim Minimieren: nur das Video (D-163, entfernt mit D-198)
 - Statt des ganzen Browserfensters schwebt nur noch das Video, mit runden Ecken; wandert es in der Seite, zieht der
   Ausschnitt nach.
 - Nachweis: `picture_in_picture_shows_only_the_video_of_a_page`, Zähltests in `video_area.rs`; Chrome mit nachgebauter

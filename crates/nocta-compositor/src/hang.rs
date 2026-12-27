@@ -32,10 +32,37 @@ use smithay::utils::{IsAlive, Logical, Point, Transform, SERIAL_COUNTER};
 use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::shell::xdg::ShellClient;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// Bildzeitpunkte eines Fensters (letzte Sekunde), in WindowData.
+#[derive(Default)]
+pub struct CommitLog(RefCell<VecDeque<Instant>>);
+
+impl CommitLog {
+    pub fn record(&self, now: Instant) {
+        let mut q = self.0.borrow_mut();
+        q.push_back(now);
+        while q.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(1)) {
+            q.pop_front();
+        }
+        while q.len() > 240 {
+            q.pop_front();
+        }
+    }
+
+    /// Wann das letzte Bild kam
+    pub fn last(&self) -> Option<Instant> {
+        self.0.borrow().back().copied()
+    }
+
+    /// Bilder in der Sekunde vor `now`.
+    pub fn rate(&self, now: Instant) -> usize {
+        self.0.borrow().iter().filter(|t| now.duration_since(**t) <= Duration::from_secs(1)).count()
+    }
+}
 
 const TICK: Duration = Duration::from_secs(1);
 /// So oft wird ein Programm gefragt, das zuletzt geantwortet hat
@@ -573,6 +600,17 @@ mod tests {
         assert!(l.due(s(12), s(9)), "steht still");
         assert!(!l.due(s(40), s(2)), "lädt noch");
         assert!(l.due(s(60), s(0)), "zu lange, auch wenn es rechnet");
+    }
+
+    #[test]
+    fn commit_rate_counts_last_second_only() {
+        let log = CommitLog::default();
+        let t0 = Instant::now();
+        for i in 0..30 {
+            log.record(t0 + Duration::from_millis(i * 33));
+        }
+        assert!(log.rate(t0 + Duration::from_millis(990)) >= 29);
+        assert_eq!(log.rate(t0 + Duration::from_secs(5)), 0);
     }
 
     #[test]

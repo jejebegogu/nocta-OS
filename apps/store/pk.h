@@ -50,6 +50,8 @@ public:
     Q_INVOKABLE bool refreshCache();                       // danach automatisch getUpdates
     Q_INVOKABLE bool install(const QString &id);
     Q_INVOKABLE bool remove(const QString &id);
+    // Ist die Paketliste veraltet (Quelle hat inzwischen ein neueres Paket), wird sie einmal neu
+    // geladen und das Aktualisieren wiederholt
     Q_INVOKABLE bool updateAll();
     // Erst Wiederherstellungspunkt anlegen, dann aktualisieren. Abgelehntes Passwort bricht ab;
     // geht der Punkt aus anderen Gründen nicht (z. B. kein Btrfs), wird mit Hinweis aktualisiert.
@@ -88,9 +90,13 @@ private:
     QString m_snapNote;
     bool m_snapWarn = false; // abgebrochen oder nicht möglich
     bool start(const QString &action, const QString &method, const QVariantList &args, const QString &target = {});
+    bool startUpdate();
+    enum class Retry { None, Allowed, Running }; // Running: Liste lädt neu, danach nochmal aktualisieren
+    Retry m_retry = Retry::None;
     bool m_available = false;
     QDBusObjectPath m_tx;
     QString m_action, m_target, m_error;
+    uint m_errorCode = 0; // PkErrorEnum
     int m_pct = -1;
     QVariantList m_collect, m_results, m_updates;
     QVariantMap m_info;

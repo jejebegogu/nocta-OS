@@ -257,13 +257,26 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             state.show_osd(kind, level, req["muted"].as_bool().unwrap_or(false), req["max"].as_f64().unwrap_or(1.0) as f32);
             json!({"ok": true})
         }
-        Some("pip") => match state.pip_state() {
-            Some((title, r)) => json!({
-                "ok": true, "active": true, "title": title,
-                "x": r.loc.x, "y": r.loc.y, "width": r.size.w, "height": r.size.h,
-            }),
-            None => json!({"ok": true, "active": false}),
-        },
+        // Stufen des schwebenden Videos (nocta-umbra-video); die Wahl geht als Datagramm an `reply`
+        Some("zoom") => {
+            state.show_zoom(
+                req["app"].as_str().unwrap_or_default(),
+                req["percent"].as_f64().unwrap_or(100.0).round().clamp(1.0, 9999.0) as u32,
+            );
+            json!({"ok": true})
+        }
+        Some("video_quality") => {
+            let text = |v: &Value, k: &str| v[k].as_str().map(|s| s.chars().take(24).collect::<String>()).unwrap_or_default();
+            let levels = req["levels"].as_array().into_iter().flatten().take(16);
+            let levels = levels.map(|l| (text(l, "id"), text(l, "label"))).filter(|(id, _)| !id.is_empty());
+            let levels = levels.map(|(id, label)| match (id.as_str(), label.is_empty()) {
+                ("auto", _) => (id, tr("Automatisch").to_string()),
+                (_, true) => (id.clone(), id),
+                _ => (id, label),
+            });
+            state.set_video_quality(levels.collect(), text(req, "current"), req["reply"].as_str().unwrap_or_default().into());
+            json!({"ok": true})
+        }
         Some("switcher") => match state.switch_state() {
             Some((list, sel)) => json!({
                 "ok": true, "active": true, "selected": sel,
