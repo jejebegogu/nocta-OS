@@ -1853,6 +1853,20 @@ App über `zwp_pointer_gestures_v1`. Programme, die Kürzel für sich beanspruch
 weitergeben (verworfen: wer Gesten aus hat, will auch nicht versehentlich zoomen).
 **Folgen:** KI-INPUT-006.
 
+## D-186 · 2026-12-26 · angenommen · Tippen zum Klicken ab Werk an
+**Kontext:** libinput lässt Tippen zum Klicken aus, wenn niemand es einschaltet. Der Nutzer will es haben.
+**Entscheidung:** Der Compositor schaltet es für jedes Touchpad ein, mit der Tastenbelegung von libinput (ein Finger links,
+zwei rechts, drei Mitte). Ein Schalter in den Einstellungen nimmt es zurück.
+**Folgen:** Gilt auch am Anmeldebildschirm. Versehentliches Tippen beim Schreiben fängt libinput selbst ab.
+
+## D-191 · 2026-12-26 · angenommen · Ein Scrolltempo für Touchpad und Mausrad
+**Kontext:** D-156 hatte zwei Regler. Der Nutzer wollte einen globalen und meldet, dass „Mausrad“ auch das Touchpad trifft.
+Im Code ließ sich das nicht nachstellen: Fingerscrollen nahm immer den Touchpad-Wert.
+**Entscheidung:** Ein Wert `speed` für jede Scrollquelle, ein Regler im eigenen Abschnitt „Scrollen“. War früher nur
+`wheel_speed` verstellt, gilt dieser Wert weiter.
+**Alternativen:** Zwei Regler besser beschriften (verworfen: nicht der gewünschte globale).
+**Folgen:** Touchpad und Mausrad lassen sich nicht mehr getrennt einstellen.
+
 ## D-158 · 2026-12-25 · angenommen · Kreis unter jedem Finger auf dem Touchscreen
 **Kontext:** Wunsch: beim Antippen des Touchscreens sehen, dass und wo man getroffen hat.
 **Entscheidung:** Der Compositor zeichnet je Finger eine Glasscheibe (touch_fx.rs, Maße in `[touch]` der
@@ -2240,16 +2254,13 @@ Berührung. Der Tablet-Modus hebt den Deckel sonst nicht mehr auf.
 **Alternativen:** Nur den VBlank-Fehler beheben (verworfen: verlorene Meldungen blieben).
 **Folgen:** KI-POWER-001.
 
-## D-186 · 2026-12-26 · angenommen · Tippen zum Klicken ab Werk an
-**Kontext:** libinput lässt Tippen zum Klicken aus, wenn niemand es einschaltet. Der Nutzer will es haben.
-**Entscheidung:** Der Compositor schaltet es für jedes Touchpad ein, mit der Tastenbelegung von libinput (ein Finger links,
-zwei rechts, drei Mitte). Ein Schalter in den Einstellungen nimmt es zurück.
-**Folgen:** Gilt auch am Anmeldebildschirm. Versehentliches Tippen beim Schreiben fängt libinput selbst ab.
-
-## D-187 · 2026-12-26 · angenommen · Ein Scrolltempo für Touchpad und Mausrad
-**Kontext:** D-156 hatte zwei Regler. Der Nutzer wollte einen globalen und meldet, dass „Mausrad“ auch das Touchpad trifft.
-Im Code ließ sich das nicht nachstellen: Fingerscrollen nahm immer den Touchpad-Wert.
-**Entscheidung:** Ein Wert `speed` für jede Scrollquelle, ein Regler im eigenen Abschnitt „Scrollen“. War früher nur
-`wheel_speed` verstellt, gilt dieser Wert weiter.
-**Alternativen:** Zwei Regler besser beschriften (verworfen: nicht der gewünschte globale).
-**Folgen:** Touchpad und Mausrad lassen sich nicht mehr getrennt einstellen.
+## D-187 · 2026-12-26 · angenommen · Schloss für die Bildschirmtastatur
+**Kontext:** Der Nutzer will neben dem Tastaturknopf einen Schalter, der das Aufklappen verhindert, dann ausgegraut ist
+und ein Schloss zeigt. Entsperrt wird durch Halten, ein Kreis füllt sich dabei.
+**Entscheidung:** Runder Schalter neben dem Knopf, auf der Seite mit mehr Platz. Antippen sperrt sofort: Weder Textfeld
+noch Knopf klappen die Tastatur auf, beide werden blass. Eine Sekunde halten entsperrt; der Ring liegt außen um den
+Finger herum. Der Zustand bleibt über Neustarts (`lock=` in `~/.config/nocta/touch`). Gezogen wandern beide zusammen.
+Auf dem Sperrbildschirm gilt das Schloss nicht, sonst ließe sich umgeklappt kein Passwort eingeben.
+**Alternativen:** Nur in den Einstellungen abschalten (gab es schon, zu weit weg); zweimal antippen zum Entsperren
+(verworfen, der Nutzer will Halten).
+**Folgen:** Handballenregeln aus D-178 gelten auch fürs Schloss.
