@@ -320,7 +320,7 @@ impl Drop for Apps {
     }
 }
 
-/// Fenstervorschau (D-185): zwei echte Fenster, eines davon minimiert, mit ihren Bildern in der
+/// Fenstervorschau (D-188): zwei echte Fenster, eines davon minimiert, mit ihren Bildern in der
 /// Kachel; Klick holt das minimierte zurück, × schließt nur das andere.
 #[test]
 fn window_preview_shows_activates_and_closes_windows() {

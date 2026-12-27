@@ -2203,7 +2203,7 @@ erfährt man nur über Server im Internet, deshalb fragt Nocta sie erst auf Knop
 bei stärkerem Netz umschalten (verworfen: jede Umschaltung unterbricht Anrufe und Downloads).
 **Folgen:** Neue Abhängigkeit `qrcodegen` (MIT, ohne weitere Abhängigkeiten).
 
-## D-185 · 2026-12-26 · angenommen · Fenstervorschau am Dock: Rahmen vom Dock, Bilder vom Compositor
+## D-188 · 2026-12-26 · angenommen · Fenstervorschau am Dock: Rahmen vom Dock, Bilder vom Compositor
 **Kontext:** Steht der Zeiger auf einer laufenden App, sollen ihre Fenster zu sehen sein. Das Dock ist ein eigener Prozess
 und kennt keine Fensterinhalte.
 **Entscheidung:** Das Dock zeichnet Kachel, Titel und × in eine eigene Fläche und behandelt den Zeiger. Per IPC

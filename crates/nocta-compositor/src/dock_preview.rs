@@ -1,4 +1,4 @@
-//! Fenstervorschau am Dock (D-185): Das Dock zeichnet Kachel, Titel und Knöpfe in seine Fläche
+//! Fenstervorschau am Dock (D-188): Das Dock zeichnet Kachel, Titel und Knöpfe in seine Fläche
 //! `nocta-dock-preview` und meldet per IPC `dock_preview`, welches Fenster in welches Feld gehört.
 //! Der Compositor legt die Live-Miniaturen darüber. So bleiben Fensterinhalte im Compositor, und
 //! die Eingabe läuft wie bei jeder anderen Fläche der Shell.
