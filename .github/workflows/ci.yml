@@ -7,7 +7,8 @@ jobs:
   # oder scheitert dort etwas, bleibt erledigt leer und die Jobs test und umbra laufen wie immer bei GitHub.
   # Pull Requests aus Forks kommen nie auf den PC (und sähen das Secret auch nicht).
   pc:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    # main testet GitHub: Der Stand lief schon auf dem Zweig, und der PC soll gleich das Update bauen (D-199)
+    if: (github.event_name == 'push' && github.ref != 'refs/heads/main') || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     permissions:
       contents: read

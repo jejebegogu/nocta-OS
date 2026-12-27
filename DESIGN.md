@@ -141,7 +141,8 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
 - **Tab-Anzeige im Nocta-Terminal** (`tabs.rs`): zugeklappt nur ein Griff (74×18 px, `state-hover`,
   „3 Tabs“ mit Pfeil) rechts im oberen Innenabstand. Ausgeklappt eine 40-px-Leiste, die das Terminal
   nach unten schiebt (`open`/`ease-spring`, zu mit `close`): Karten 28 px hoch, höchstens 200 px
-  breit, dahinter ein Plus. Der Griff bleibt beim Klappen unter dem Zeiger. Die Auswahl
+  breit, dahinter ein Plus, links vom Griff ein Zahnrad (dreht sich unter dem Zeiger, öffnet
+  Einstellungen → Terminal). Neue Fenster öffnen ausgeklappt, auch mit einem Tab (D-197). Der Griff bleibt beim Klappen unter dem Zeiger. Die Auswahl
   (`state-selected` mit Akzentstrich) dehnt sich beim Wechsel, das × füllt sich rund mit `danger`
   und fehlt beim einzigen Tab. Schrift Inter `size-caption`, unabhängig von Strg+Plus.
 - **Systemleiste** (`nocta-panel`): schwebende Glaspille oben, Abstand `spacing.sm` zu Rand und
@@ -180,8 +181,9 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   Steht der Zeiger 250 ms auf einer Kachel, erscheint ihr Name als Glasschild daneben (30 px hoch,
   `size-body`); zum Nachbarn wandert es sofort mit. Beim Ziehen und im Menü ist es weg.
   Laufende Apps zeigen stattdessen nach 400 ms ihre Fenster (`nocta-dock-preview`, D-188): Glaskachel, je Fenster
-  Symbol, Titel und ein Live-Bild in 232×144 (viele Fenster: kleiner), unten nebeneinander, am seitlichen Dock
-  untereinander. Hover `state-hover`, dann auch ein × (`danger` unter dem Zeiger). Minimierte in `text-tertiary`.
+  Symbol, Titel und ein Live-Bild im Seitenverhältnis des Fensters: unten nebeneinander, höchstens 380×160, am
+  seitlichen Dock untereinander, höchstens 280×180 (viele Fenster: kleiner). Rand rundum 6 px, die Bildecken folgen der
+  Karte (Radius 16). Abschaltbar (Einstellungen → Dock → Verhalten), dann erscheint nur der Name. Hover `state-hover`, dann auch ein × (`danger` unter dem Zeiger). Minimierte in `text-tertiary`.
   Die Kachel bleibt 300 ms stehen, damit der Zeiger hinüberkommt.
   Verschieben (D-119): Ab 8 px Zug hängt die Kachel angehoben am Zeiger, die anderen gleiten mit
   `motion.normal` beiseite. Platzhalter sind unsichtbar; beim Ziehen und Bearbeiten zeigen sie einen

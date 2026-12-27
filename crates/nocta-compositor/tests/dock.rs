@@ -397,7 +397,7 @@ fn window_preview_shows_activates_and_closes_windows() {
     go(&s, tile.0, tile.1);
     s.wait("Vorschau wieder da", |s| preview(s).is_some());
     let (px, py, pw, _) = preview(&s).unwrap();
-    go(&s, px + pw - 8 - 8 - 8, py + 8 + 15);
+    go(&s, px + pw - 2 - 15, py + 2 + 14);
     std::thread::sleep(Duration::from_millis(200));
     click(&s);
     s.wait("blau zu, rot noch da", |s| id(s, "blau").is_none() && id(s, "rot").is_some());
@@ -405,6 +405,18 @@ fn window_preview_shows_activates_and_closes_windows() {
     // Zeiger weg: Vorschau zu
     go(&s, 20, 200);
     s.wait("Vorschau zu", |s| preview(s).is_none());
+
+    // Ausgeschaltet: nur noch der Name
+    s.config(json!({"look": {"preview": false}}));
+    std::thread::sleep(Duration::from_millis(600));
+    let (_, x, y, w, h) = s.docks()[0].clone();
+    go(&s, x + w - 30, y + h / 2);
+    s.wait("Name statt Vorschau", |s| {
+        s.ipc(json!({"cmd": "layers"}))["layers"].as_array().unwrap().iter().any(|l| l["namespace"] == "nocta-dock-tip")
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(preview(&s).is_none());
+    go(&s, 20, 200);
 
     // Auch ein minimiertes Fenster lässt sich schließen
     s.ipc(json!({"cmd": "activate_app", "app_id": "probe"}));

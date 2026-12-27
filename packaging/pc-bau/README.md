@@ -13,7 +13,10 @@ GitHub wie bisher. Signiert und veröffentlicht wird immer bei GitHub.
 Debians Pakete fürs Image behält die VM zwischen den Bauten (apt-cacher-ng, höchstens 15 GB); das Laden war zu Hause
 der langsamste Teil.
 
-Tests vor dem Einbauen: Jeder Push auf einen Zweig startet `ci.yml`. Dessen Job `pc` schickt den Commit an den
+Das letzte voll getestete Abbild bleibt in `~/nocta-grundlage` liegen (rund 9 GB). Solange sich am Aufbau nichts ändert,
+kommt bei einem Update nur das neue Paket hinein, danach läuft der Boot-Test (`image/grundlage.sh`, D-199).
+
+Tests vor dem Einbauen: Jeder Push auf einen Zweig startet `ci.yml` (Pushes auf `main` testet GitHub). Dessen Job `pc` schickt den Commit an den
 PC, der ihn mit `main` zusammenführt und testet (`pc-test.yml`, dieselben Schritte wie bei GitHub:
 `.github/actions/testen`). Ist er aus oder beschäftigt oder scheitert ein Test, laufen die Tests bei GitHub, und
 deren Ergebnis zählt. Das Ende des Protokolls vom PC steht dann im Job `pc`.

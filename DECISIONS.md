@@ -1756,6 +1756,21 @@ Stand schon im veröffentlichten Update steckt, endet ohne Bau; seine Jobs `pc` 
 **Alternativen:** Fester Zeitplan (Fixes kämen immer verzögert an); Warten ohne Obergrenze (viele Änderungen
 hintereinander würden ein Update beliebig aufschieben).
 
+## D-199 · 2026-12-27 · angenommen · Update-Bau am PC nimmt das letzte getestete Abbild und spielt nur das Paket ein
+**Kontext:** Dem Nutzer dauern Updates zu lange. Von rund 25 Minuten am PC gingen 13 ins Zusammensetzen des Abbilds und
+9 in den Boot-Test, davor wartete `sammeln.sh` 8 bis 20 Minuten. Geräte bekommen aber nur das Paket `nocta-desktop`.
+Sein Vorschlag: ein fertiges Nocta in der VM behalten, die neuen Teile einspielen, neu starten.
+**Entscheidung:** Nach einem vollen, bestandenen Bau behält der PC das Abbild (`image/grundlage.sh`). Der nächste Bau
+nimmt eine Kopie, installiert das neue Paket mit `dpkg` und fährt den Boot-Test ohne die vier Installationstests. Jeder
+Lauf beginnt bei derselben Grundlage, nichts schleift sich mit. Voll gebaut wird, wenn sich etwas ändert, das nicht über
+das Paket kommt (`image/`, `/etc`-Vorgaben, Abhängigkeiten) oder das Installer und Startmenü betrifft, wenn die Grundlage
+sieben Tage alt ist, das Einspielen scheitert oder der kurze Test durchfällt. GitHub und ISO bauen immer voll.
+**Außerdem:** `sammeln.sh` wartet drei statt acht ruhige Minuten, höchstens zehn (D-150); was während eines Baus landet,
+kommt ohnehin gemeinsam ins nächste. Tests von `main` laufen bei GitHub, sonst belegen sie den PC vor dem Update-Bau.
+**Alternativen:** Zwei Runner zugleich (verworfen: doppelte Last auf dem PC des Nutzers). Grundlage fortschreiben statt
+kopieren (verworfen: ein schlechtes Paket verdirbt alle folgenden Tests).
+**Grenzen:** Neue Debian-Pakete im Abbild prüft der kurze Weg erst mit der nächsten vollen Grundlage.
+
 ## D-151 · 2026-12-25 · angenommen · Der Bau-Helfer läuft in einer VM unter Nocta
 **Kontext:** Der PC des Nutzers startet Nocta neben Windows. Der Nutzer möchte den Bau-Helfer aus D-149
 lieber unter Nocta und in einer VM.
@@ -2208,6 +2223,22 @@ auf die Fingerspitze.
 (verworfen: Lizenz unklar).
 **Folgen:** Animierte Zeiger (`.ani`) werden nicht übernommen, dort zeichnet Nocta weiter selbst.
 
+## D-197 · 2026-12-27 · angenommen · Terminal-Einstellungen, Strg+C nach Auswahl, Aliase ab Werk
+Wunsch des Nutzers: Tab-Leiste ab Werk ausgeklappt, darin ein Zahnrad, eigene Tasten im Terminal
+(Strg+C statt Strg+Umschalt+C) und die Alias-Datei samt fertigen Aliasen.
+- Die Seite liegt in der Einstellungen-App, das Zahnrad öffnet sie dort. Ein zweites
+  Einstellungsfenster im Terminal hätte Bedienelemente doppelt gebraucht.
+- Strg+C kopiert nur mit Auswahl und hebt sie dabei auf; ohne Auswahl bekommt das Programm die Taste.
+  So bleibt Abbrechen erhalten. Strg+V fügt immer ein. Die Fassungen mit Umschalt gelten weiter.
+- Selbst belegte Tasten gewinnen gegen Vorgaben anderer Aktionen. Zeichen ohne Strg, Alt oder Super
+  werden abgelehnt, weil man sie zum Tippen braucht.
+- Aliase stehen in einer eigenen Datei (`conf.d/aliases.fish`, `~/.bash_aliases`), die die Shell von
+  selbst liest. Aliase aus `config.fish` und `.bashrc` erscheinen mit und werden dort geändert.
+- Ab Werk: `..` bis zu 17 Punkten (1 bis 16 Ordner hoch, je ein einziges `cd`, damit `cd -`
+  zurückführt), `ll`, `la`. Sie kommen beim ersten Start einmalig in die Datei des Benutzers, nie über
+  etwas Eigenes. Der Merker `aliases=added` sorgt dafür, dass Gelöschtes gelöscht bleibt. Eine
+  systemweite Datei wäre einfacher, ließe sich aber weder ansehen noch löschen.
+
 ## D-192 · 2026-12-27 · angenommen · Nachfrage, wenn ein Programm nicht mehr reagiert
 **Kontext:** Hängt ein Spiel im Vollbild, soll eine Meldung zur Wahl stellen: warten, neu starten oder schließen.
 **Entscheidung:** Der Compositor fragt das Fenster mit dem Fokus alle 3 Sekunden an (`xdg_wm_base.ping`, `_NET_WM_PING`; Wine
@@ -2281,6 +2312,18 @@ Kernen, die Hülle für die Animation schreibt Nocta selbst.
 für zwölf Bilder je Sekunde); immer ohne Verlust (verworfen: Videos rund siebenmal so groß).
 **Folgen:** Nicht jedes fremde Programm spielt WebP ab, GIF bleibt deshalb.
 
+## D-201 · 2026-12-27 · angenommen · Dateien: Neuestes oben, Sortieren und Filtern
+**Kontext:** Dateien ordnete fest nach Namen. Neue Dateien landeten irgendwo, der neueste Fehlerbericht war nicht zu finden.
+**Entscheidung:** Ab Werk steht oben, was zuletzt in den Ordner kam, Ordner und Dateien gemischt. Maßgeblich ist die
+Statuszeit (ctime): Kopieren, Herunterladen, Verschieben, Umbenennen und Schreiben setzen sie, auch wenn eine Kopie ihr altes
+Änderungsdatum behält. Dazu Sortieren nach Geändert, Name, Größe und Dateityp, je Ordner gemerkt in
+`~/.config/nocta/files-sort`; „Ordner zuerst“ gilt für alle Ordner und nur nach Datum, sonst stehen Ordner immer vorn. Filter
+nach Name, Art, Endung und Alter zeigt eine Leiste mit „Alles zeigen“; sie werden nie gespeichert, und was sie verbergen, ist
+nie ausgewählt. Die Dateiauswahl anderer Apps nutzt dasselbe Modell (`apps/files/fileview.cpp`).
+**Alternativen:** Änderungsdatum (kopierte alte Dateien landen unten); Erstellzeit (bleibt beim Verschieben alt); eigene
+Liste der Ankunftszeiten (kennt nur, was bei offenem Fenster geschieht).
+**Folgen:** Auch wer eine alte Datei umbenennt oder ihre Rechte ändert, holt sie nach oben (KI-FILES-012).
+
 ## D-188 · 2026-12-26 · angenommen · Fenstervorschau am Dock: Rahmen vom Dock, Bilder vom Compositor
 **Kontext:** Steht der Zeiger auf einer laufenden App, sollen ihre Fenster zu sehen sein. Das Dock ist ein eigener Prozess
 und kennt keine Fensterinhalte.
@@ -2289,7 +2332,7 @@ und kennt keine Fensterinhalte.
 dafür eine Kennung (`id` in `windows`), `activate_window` und `close_window` nehmen sie an.
 **Alternativen:** Bilder über ext-image-copy-capture ins Dock holen (verworfen: jedes Bild würde kopiert, und das Dock sähe
 alle Fensterinhalte); alles im Compositor zeichnen wie Alt+Tab (verworfen: Lage und Verstecken des Docks kennt nur das Dock).
-**Folgen:** Runde Ecken haben die kleinen Bilder nicht. Bei Fingerbedienung gibt es keine Vorschau, ein Tipp öffnet die App.
+**Folgen:** Runde Ecken haben die kleinen Bilder nur mit GPU und erst nach dem Aufklappen. Bei Fingerbedienung gibt es keine Vorschau, ein Tipp öffnet die App.
 
 ## D-184 · 2026-12-26 · angenommen · Eingebettete Webseiten in Windows-Programmen zeichnet das Chromium des Systems
 **Kontext:** OneNote zeigt seine Anmeldung in der Browser-Komponente von Windows (WebBrowser, früher Internet Explorer). Viele

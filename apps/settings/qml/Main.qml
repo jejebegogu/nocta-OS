@@ -45,6 +45,7 @@ Window {
         { name: "Systemklänge", glyph: "audio" },
         { name: "Apps", section: true, glyph: "desktop" },
         { name: "Browser", glyph: "globe" },
+        { name: "Terminal", glyph: "terminal" },
         { name: "Hintergrund", section: true, glyph: "image" },
         { name: "Animationen", glyph: "video" },
         { name: "Tastenkürzel", glyph: "keyboard" },
@@ -460,6 +461,14 @@ Window {
                     visible: win.pages[win.page].name === "Browser"
                     active: visible && win.visible
                     look: win.st.look || null
+                    Layout.fillWidth: true
+                }
+
+                // Nocta-Terminal: Tasten, Schrift, Aliase (TerminalPage.qml, D-197)
+                TerminalPage {
+                    objectName: "Terminal" // Seite für die Suche (D-097)
+                    visible: win.pages[win.page].name === "Terminal"
+                    active: visible && win.visible
                     Layout.fillWidth: true
                 }
 

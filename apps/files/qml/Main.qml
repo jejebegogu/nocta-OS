@@ -5,6 +5,7 @@ import QtQuick.Window
 import QtQuick.Layouts
 import Qt.labs.folderlistmodel
 import Nocta.Design
+import Nocta.Files 1.0
 import "Selection.js" as Selection
 
 Window {
@@ -101,7 +102,7 @@ Window {
         if (navDir !== 1 || how === undefined) navFrom = Qt.point(-1, -1)
         navAt = Date.now()
         if (!keepHistory) { back = back.concat([dir]); fwd = [] }
-        dir = p; clearSel(); search.text = ""; renaming = ""
+        dir = p; clearSel(); model.clearFilter(); search.text = ""; renaming = ""
     }
     function goBack() { if (back.length) { fwd = fwd.concat([dir]); const p = back[back.length - 1]; back = back.slice(0, -1); go(p, true) } }
     function goFwd() { if (fwd.length) { back = back.concat([dir]); const p = fwd[fwd.length - 1]; fwd = fwd.slice(0, -1); go(p, true) } }
@@ -203,13 +204,18 @@ Window {
     Timer { id: msgTimer; interval: 3500; onTriggered: win.message = "" }
 
     FolderListModel {
-        id: model
+        id: folder
         folder: "file://" + win.dir
         showDirsFirst: true
         showHidden: hiddenToggle.on
         sortCaseSensitive: false
-        nameFilters: search.text ? ["*" + search.text + "*"] : ["*"]
         caseSensitive: false
+    }
+    // Sortiert und filtert, was im Ordner liegt (D-201). Was der Filter verbirgt, bleibt nie ausgewählt
+    FileView {
+        id: model
+        files: folder; dir: win.dir
+        onFilterChanged: { if (!text && search.text) search.text = ""; win.clearSel(); grid.currentIndex = -1 }
     }
 
     Shortcut { sequence: "Alt+Left"; onActivated: win.goBack() }
@@ -504,6 +510,7 @@ Window {
                         Layout.preferredWidth: 200; Layout.preferredHeight: 30; radius: 15
                         color: Theme.colorSurfaceSunken; opacity: 0.9
                         border.width: search.activeFocus ? 1.5 : 1; border.color: search.activeFocus ? Theme.colorFocusRing : Theme.colorBorder
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.IBeamCursor; onClicked: search.forceActiveFocus() }
                         NGlyph { id: sg; x: 10; anchors.verticalCenter: parent.verticalCenter; width: 14; height: 14; name: "search"; color: Theme.colorTextTertiary }
                         TextInput {
                             id: search
@@ -511,11 +518,13 @@ Window {
                             color: Theme.colorTextPrimary; selectionColor: Theme.colorStateSelected; clip: true
                             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                             Accessible.name: qsTr("In diesem Ordner suchen")
+                            onTextChanged: model.text = text.trim()
                             Keys.onEscapePressed: { text = ""; grid.forceActiveFocus() }
                             Keys.onDownPressed: grid.forceActiveFocus()
-                            Text { visible: !parent.text; text: qsTr("Suchen"); color: Theme.colorTextTertiary; font: parent.font }
+                            Text { visible: !parent.text; text: qsTr("Name enthält …"); color: Theme.colorTextTertiary; font: parent.font }
                         }
                     }
+                    ViewButton { id: viewButton; view: model; wide: win.width > 860; onClicked: viewPanel.open(viewButton) }
                     // Neuer Ordner
                     Rectangle {
                         width: 30; height: 30; radius: Theme.radiusMd
@@ -528,6 +537,8 @@ Window {
                 }
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.colorDivider }
             }
+
+            FilterBar { view: model }
 
             // Raster
             GridView {
@@ -565,11 +576,12 @@ Window {
                 Accessible.role: Accessible.List; Accessible.name: qsTr("Dateien in ") + fs.nameOf(win.dir)
                 // Pfeiltasten wählen die Kachel aus, mit Umschalt alles bis dorthin. Ein Klick hat schon
                 // selbst ausgewählt und setzt nur die Stelle (point), sonst ginge Strg+Klick verloren.
-                property bool pointing: false
+                // Auch beim Umsortieren wandert die Stelle nur mit.
+                property bool keyed: false
                 property bool extending: false
-                function point(i) { pointing = true; currentIndex = i; pointing = false }
+                function point(i) { keyed = false; currentIndex = i }
                 onCurrentIndexChanged: {
-                    if (currentIndex < 0 || pointing) return
+                    if (currentIndex < 0 || !keyed) return
                     if (extending) win.selectTo(currentIndex, false)
                     else if (!(win.selCount === 1 && win.selected[model.get(currentIndex, "filePath")])) win.select(model.get(currentIndex, "filePath"), false)
                 }
@@ -579,6 +591,7 @@ Window {
                     win.activate(model.get(currentIndex, "filePath"), model.get(currentIndex, "fileIsDir"), it ? it.mapToItem(grid, it.width / 2, it.height / 2) : undefined)
                 }
                 Keys.onPressed: (e) => {
+                    keyed = [Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down].includes(e.key)
                     extending = !!(e.modifiers & Qt.ShiftModifier)
                     if (e.key === Qt.Key_Backspace) { win.go(fs.parentOf(win.dir)); e.accepted = true }
                     else if (e.key === Qt.Key_Delete) { win.doTrash(); e.accepted = true }
@@ -739,12 +752,12 @@ Window {
                 }
 
                 Column { // leerer Ordner / keine Treffer
-                    visible: model.status === FolderListModel.Ready && model.count === 0
+                    visible: folder.status === FolderListModel.Ready && model.count === 0
                     anchors.centerIn: parent; spacing: 6
                     FileIcon { anchors.horizontalCenter: parent.horizontalCenter; kind: "folder"; opacity: 0.5 }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: search.text ? qsTr("Keine Treffer für „") + search.text + qsTr("“") : qsTr("Dieser Ordner ist leer")
+                        text: model.filtered && model.total ? qsTr("Der Filter verbirgt alles in diesem Ordner") : qsTr("Dieser Ordner ist leer")
                         color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                     }
                 }
@@ -827,6 +840,7 @@ Window {
     OpenWithDialog { id: openDialog; z: 10; onFailed: (text) => win.say(text); onClosed: grid.forceActiveFocus()
         Component.onCompleted: if (askOpen) Qt.callLater(() => open([askOpen])) } // vom Desktop aus geöffnet
 
+    ViewPanel { id: viewPanel; view: model; z: 10; onClosed: grid.forceActiveFocus() }
     PropertiesDialog { id: propsDialog; z: 10; onClosed: grid.forceActiveFocus()
         Component.onCompleted: if (askProperties.length) Qt.callLater(() => open(askProperties)) } // vom Desktop aus geöffnet
 
@@ -864,7 +878,7 @@ Window {
                 { label: qsTr("Neuer Ordner"), key: qsTr("Strg+⇧+N"), on: true, act: () => win.newFolder() },
                 { label: qsTr("Einfügen"), key: qsTr("Strg+V"), on: transfer.clipboard().paths.length > 0, act: () => win.doPaste() },
                 { label: hiddenToggle.on ? qsTr("Versteckte ausblenden") : qsTr("Versteckte anzeigen"), key: qsTr("Strg+H"), on: true, act: () => hiddenToggle.on = !hiddenToggle.on }
-            ].concat(win.pinItem([win.dir])).concat([{ label: qsTr("Eigenschaften"), key: qsTr("Alt+Eingabe"), on: true, act: () => win.showProperties() }]))
+            ].concat(win.pinItem([win.dir])).concat([{ label: qsTr("Sortieren und filtern …"), on: true, act: () => viewPanel.open(viewButton) }, { label: qsTr("Eigenschaften"), key: qsTr("Alt+Eingabe"), on: true, act: () => win.showProperties() }]))
         }
         function show(p, list) {
             items = list

@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-27 · Fenstervorschau schlanker und abschaltbar (D-188)
+- Vom Haupt-PC (21:9): dicke leere Balken um das Bild. Die Karte folgt jetzt dem Seitenverhältnis des Fensters, Rand
+  rundum 6 px, runde Bildecken. Neuer Schalter „Fenstervorschau“ unter Einstellungen → Dock → Verhalten, ab Werk an.
+- Nachweis: `thumbs_follow_the_shape_of_their_window_with_an_even_border`, Bilder mit breitem, hohem und mehreren
+  Fenstern (headless-gles). Auf dem echten PC noch ungesehen.
+
 ### 2026-12-27 · Größerer Tonpuffer gegen Knacken bei Spiel und Video zugleich (D-195)
 - Größerer Tonpuffer für alle Programme, Abschnitt „Ton“ im Fehlerbericht.
 - Nachweis: nachgestellt mit ausgelasteten Kernen und ohne Echtzeit-Vorrang, 13 und 12 Aussetzer vorher, 0 und 1 nachher. Am Haupt-PC offen (KI-AUDIO-003).
@@ -57,6 +63,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - RTX 50: Nocta schaltet Descriptor Heaps für DirectX-12-Spiele selbst ab (D-196). Nachweis nur
   `tests/system/test_game_env.sh` mit nachgestellten Karten, Wirkung auf der echten Karte offen.
 
+### 2026-12-27 · Terminal: Einstellungen, Tasten, Aliase (D-197)
+- Tab-Leiste ab Werk ausgeklappt, Zahnrad darin öffnet die neue Seite Einstellungen → Terminal: Leiste, Schriftgröße, alle
+  Tasten des Terminals, Aliase anlegen, ändern, löschen und die Datei im Editor öffnen.
+- Strg+C kopiert bei Auswahl, sonst bricht es ab; Strg+V fügt ein. `..` bis 17 Punkte, `ll` und `la` sind vorbelegt.
+- Nachweis: Tests in nocta-design, nocta-shell (mit echter fish und bash) und nocta-terminal; im Headless-Compositor
+  durchgeklickt, samt geänderter Taste und neuem Alias in einem neuen Tab. Auf dem echten PC noch nicht gesehen.
+
 ### 2026-12-26 · Schloss für die Bildschirmtastatur (D-187)
 - Schalter neben dem Tastaturknopf: Antippen sperrt, eine Sekunde halten entsperrt, ein Ring zeigt den Fortschritt.
 - Nachweis: `keyboard_lock_closes_by_tap_and_opens_by_holding`. Auf dem Framework Laptop 12 noch ungesehen.
@@ -72,6 +85,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Nachweis: `window_preview_shows_activates_and_closes_windows` mit zwei echten Fenstern (Bildinhalt geprüft), dazu Bilder
   mit Dock unten und links. Auf dem echten PC noch ungesehen.
 
+
+### 2026-12-27 · Dateien: Neuestes oben, Sortieren und Filtern (D-201)
+- Neues steht sofort ganz oben, auch Kopien mit altem Datum. Sortieren nach Datum, Name, Größe, Typ in beide Richtungen, je
+  Ordner gemerkt; Filter nach Name, Art, Endung, Alter. Gilt auch in der Dateiauswahl anderer Apps.
+- Nachweis: `viewSortsFiltersAndRemembers`, `test_dnd.py sortieren_und_filtern` (headless). Auf dem echten PC noch ungesehen.
 
 ### 2026-12-27 · Eigenschaften, ganze Dateinamen, Speicherorte (D-195)
 - Dateien und Desktop: „Eigenschaften“ im Rechtsklick-Menü, lange Namen klappen beim Auswählen aus. Einstellungen → System →
@@ -185,6 +203,20 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   Objektserver erst nach dem Verbinden, Aufrufe davor verwirft zbus. Objekte werden jetzt schon beim Verbinden
   angemeldet (`serve_at`). Tests bei GitHub enden außerdem spätestens nach 40 Minuten.
 - Nachweis: `silent_app_neither_blocks_nor_disappears`; 1600 Durchläufe unter Last ohne Hänger.
+
+### 2026-12-27 · Kein 404 mehr, wenn beim Aktualisieren gerade ein Update erscheint
+- Die Paketquelle behält die letzten drei Pakete und alles unter 24 Stunden. Die Listen werden unter anderem Namen
+  hochgeladen und dann zusammen umbenannt, damit apt keine halbe Fassung sieht.
+- Das App-Center lädt bei einer veralteten Liste einmal neu und versucht es dann nochmal. Nebenbei behoben: Ein interner
+  Fehler von PackageKit erschien dort als „Keine Berechtigung“.
+- Nachweis: `pk-test` mit nachgebautem PackageKit; Veröffentlichen mit nachgebautem GitHub (Tausch, gescheiterter
+  Tausch, Aufräumen).
+
+### 2026-12-27 · Schnellere Updates (D-199)
+- Der PC setzt nicht mehr für jedes Update das ganze Abbild neu zusammen, sondern spielt das neue Paket in das letzte
+  getestete ein und startet es. Gebündelt wird drei statt acht Minuten.
+- Nachweis: bei GitHub mit echtem Abbild und Paket durchgespielt (Paket einspielen, Boot-Test, kaputtes Paket führt zum
+  vollen Bau). Dauer am PC noch nicht gemessen.
 
 ### 2026-12-26 · Desktop-Widget „Nocta-Bau“ (D-162)
 - Zeigt, ob die Bau-VM läuft, welche Änderung sie baut, Schritt und Dauer, danach das Ergebnis. Pausieren, Weitermachen

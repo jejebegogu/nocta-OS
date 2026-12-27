@@ -687,6 +687,11 @@ Kopieren großer Dateien fehlt eine Fortschrittsanzeige. Starter (`.desktop`) oh
 Auf echter Hardware nicht geprüft. Nur ansehen: Rechte, Besitzer und Standard-App lassen sich dort nicht ändern. Mit dem
 Finger klappt ein Name nur durch Antippen aus. Vom Desktop aus geht für die Karte ein Fenster von Dateien auf.
 
+## KI-FILES-012 · Sortieren und Filtern: Grenzen (D-201)
+Auf echter Hardware nicht geprüft. „Neu im Ordner“ steigt auch durch Umbenennen und geänderte Rechte; nach dem Zurückspielen
+einer Sicherung sind alle Dateien gleich neu. Umbenannte Ordner vergessen ihre Sortierung. Gefiltert wird nur der offene
+Ordner, nicht seine Unterordner. Der Desktop behält seine festen Plätze.
+
 ## KI-FILES-007 · Angeheftete Ordner: Grenzen (D-164)
 Auf echter Hardware nicht geprüft. Außerhalb von Dateien umbenannte oder verschobene Ordner verschwinden aus der
 Seitenleiste. Mit dem Finger geht Anheften und Lösen nur übers Menü (lange drücken), Umsortieren nur mit der Maus.
@@ -711,21 +716,23 @@ Kann: Shell/Programm im PTY, Farben (16/256/24 Bit, Palette aus den Tokens), fet
 durchgestrichen/invers, Breitzeichen, Schreibmarke (Strich, Block, Unterstrich, hohl ohne Fokus),
 Größenänderung, Verlauf (10 000 Zeilen, Mausrad, Umschalt+Bild↑/↓), Mausrad im Vollbildmodus
 als Pfeiltasten, Tastenwiederholung, Fenstertitel vom Programm, Textauswahl mit der Maus
-(Ziehen, Doppelklick Wort, Dreifachklick Zeile), Strg+Umschalt+C/V über wl_data_device,
+(Ziehen, Doppelklick Wort, Dreifachklick Zeile), Kopieren und Einfügen über wl_data_device (Strg+C
+nur mit Auswahl, sonst geht die Taste ans Programm; Strg+V; beide auch mit Umschalt),
 Auswahl-Puffer (Primary Selection) mit mittlerer Maustaste bzw. Umschalt+Einfg, Bracketed Paste,
 Maus-Weitergabe an Programme (Modi 1000/1002/1003, SGR 1006 und alte X10-Kodierung, Mausrad als
 Taste 64/65; Umschalt hält die eigene Auswahl), Schriftgröße mit Strg+Plus/Minus/0, ganzzahlige
 HiDPI-Skalierung (Puffer in voller Auflösung, geprüft mit NOCTA_SCALE=2 im Headless-Compositor),
 Tabs (Strg+Umschalt+T/W, Strg+Bild↑/↓; endet das Programm eines Tabs, schließt der Tab) mit
 ausklappbarer Anzeige: Griff „Tabs“ oben rechts, darin Klick wählt, × oder Mittelklick schließt,
-Plus öffnet. Beim zweiten Tab klappt sie von selbst auf, beim letzten verbliebenen zu; dazwischen
-bleibt sie, wie der Benutzer sie gestellt hat (nicht über das Fenster hinaus gespeichert).
+Plus öffnet, Zahnrad führt zu Einstellungen → Terminal. Neue Fenster öffnen ausgeklappt oder
+eingeklappt, wie dort eingestellt. Tasten, Schriftgröße und Leiste stehen in ~/.config/nocta/terminal;
+offene Fenster übernehmen neue Tasten, sobald sie wieder den Fokus bekommen (D-197).
+Alias-Verwaltung nur für fish und bash; Aliase, die ein offener Tab schon geladen hat, ändern sich dort nicht.
 Fehlt noch: gebrochene Skalierung (der Compositor bietet wp_fractional_scale inzwischen an, das Terminal nutzt es noch nicht und rundet auf),
 Maus-Kodierung 1005/1015, Auswahl mitziehen beim Rand-Ziehen (kein Auto-Bildlauf), Tabs
 verschieben, neuer Tab startet im Persönlichen Ordner statt im Ordner des aktuellen Tabs,
-kursiv (wird normal gezeichnet), Links anklicken, Kontextmenü, Einstellungsdatei (Schriftgröße
-wird nicht gespeichert). Bis zum Boot-Test `terminal=ok` im Image ist foot das angeheftete
-Terminal; foot bleibt danach als Rückfall in der Paketliste.
+kursiv (wird normal gezeichnet), Links anklicken, Kontextmenü. foot bleibt als Rückfall in der
+Paketliste (D-140).
 
 ## KI-UPD-001 · Nocta-Paketquelle: eingerichtet, erstes Update noch nicht vorgeführt (2026-12-24)
 Öffentlicher Schlüssel „Nocta-Paketquelle“ (Fingerabdruck 05371E22B5AC852DABD6C84328499952EE3418F7)

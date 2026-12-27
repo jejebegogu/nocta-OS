@@ -17,10 +17,11 @@ use alacritty_terminal::term::{Config, TermMode};
 use alacritty_terminal::tty;
 use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle};
 use alacritty_terminal::Term;
+use nocta_design::terminal::{self as prefs, Prefs};
 use nocta_terminal::font::{Mono, Ui};
-use nocta_terminal::keys::{encode_key, encode_mouse, encode_text, Key, Mods, MouseButton};
+use nocta_terminal::keys::{encode_key, encode_mouse, encode_text, step_names, Key, Mods, MouseButton};
 use nocta_terminal::render::{self, Canvas};
-use nocta_terminal::tabs::{Hit, TabBar, FOLDED_H};
+use nocta_terminal::tabs::{Hit, TabBar, FOLDED_H, OPEN_H};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::data_device_manager::data_device::{DataDevice, DataDeviceHandler};
 use smithay_client_toolkit::data_device_manager::data_offer::{DataOfferHandler, DragOffer};
@@ -118,6 +119,9 @@ struct App {
     /// Ausklappbare Anzeige der Tabs oben im Fenster
     bar: TabBar,
     ui: Ui,
+    /// Einstellungen → Terminal; beim Zurückkehren ins Fenster neu gelesen
+    prefs: Prefs,
+    logo: bool,
     next_id: u32,
     events: Sender<(u32, Event)>,
     mono: Mono,
@@ -154,12 +158,16 @@ struct App {
 }
 
 /// Textformate, die wir anbieten bzw. beim Einfügen bevorzugen
-/// Standard-Schriftgröße und Grenzen für Strg+Plus/Minus
-const FONT_PX: f32 = 15.0;
-const FONT_MIN: f32 = 8.0;
-const FONT_MAX: f32 = 40.0;
-
 const MIME: [&str; 4] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING"];
+
+/// Einstellungen → Terminal öffnen
+fn open_settings() {
+    match std::process::Command::new("nocta-settings").args(["--page", "Terminal"]).spawn() {
+        // Auf das Ende warten, damit kein Zombie bleibt
+        Ok(mut c) => drop(std::thread::spawn(move || c.wait())),
+        Err(e) => eprintln!("nocta-terminal: nocta-settings: {e}"),
+    }
+}
 
 /// Schriftgröße der Tab-Anzeige in Gerätepixeln
 fn ui_px(scale: usize) -> f32 {
@@ -202,10 +210,6 @@ impl App {
                 self.next_id += 1;
                 self.bar.push(id, &t.title);
                 self.tabs.push(t);
-                // Beim zweiten Tab klappt die Anzeige auf; wer sie danach zuklappt, behält das
-                if self.tabs.len() == 2 {
-                    self.set_bar_open(true, qh);
-                }
                 self.switch_tab(self.tabs.len() - 1, qh);
             }
             Err(e) => eprintln!("nocta-terminal: {e}"),
@@ -234,9 +238,6 @@ impl App {
             return;
         }
         let next = if i < self.active || self.active >= self.tabs.len() { self.active.saturating_sub(1) } else { self.active };
-        if self.tabs.len() == 1 {
-            self.set_bar_open(false, qh);
-        }
         self.switch_tab(next.min(self.tabs.len() - 1), qh);
     }
 
@@ -291,7 +292,7 @@ impl App {
 
     /// Schrift neu laden (Größe oder Skalierung geändert) und Raster anpassen.
     fn set_font(&mut self, px: f32, qh: &QueueHandle<App>) {
-        let px = px.clamp(FONT_MIN, FONT_MAX);
+        let px = px.clamp(prefs::FONT_MIN, prefs::FONT_MAX);
         if let Some(m) = self.mono.resized(px * self.scale as f32) {
             self.font_px = px;
             self.ui.set_px(ui_px(self.scale));
@@ -320,34 +321,69 @@ impl App {
         }
     }
 
-    fn key(&mut self, ev: KeyEvent, qh: &QueueHandle<App>) {
-        // Tabs wechseln: Strg+Bild↑/↓ (nur mit mehreren Tabs, sonst ans Programm)
-        if self.mods.ctrl && !self.mods.shift && self.tabs.len() > 1 && matches!(ev.keysym, Keysym::Page_Up | Keysym::Page_Down) {
-            let n = self.tabs.len();
-            let i = if ev.keysym == Keysym::Page_Up { (self.active + n - 1) % n } else { (self.active + 1) % n };
-            return self.switch_tab(i, qh);
-        }
-        // Schriftgröße: Strg+Plus/Minus/0
-        if self.mods.ctrl {
-            let px = match ev.keysym {
-                Keysym::plus | Keysym::equal | Keysym::KP_Add => Some(self.font_px + 1.0),
-                Keysym::minus | Keysym::KP_Subtract => Some(self.font_px - 1.0),
-                Keysym::_0 | Keysym::KP_0 => Some(FONT_PX),
-                _ => None,
-            };
-            if let Some(px) = px {
-                return self.set_font(px, qh);
+    /// Aktion, die der Benutzer auf diese Taste gelegt hat
+    fn bound_action(&self, ev: &KeyEvent) -> Option<&'static str> {
+        let name = ev.keysym.name()?;
+        step_names(name, self.mods, self.logo).iter().find_map(|s| self.prefs.action(s))
+    }
+
+    /// Führt eine Aktion aus; false heißt: Die Taste geht doch ans Programm.
+    fn run_action(&mut self, action: &str, ev: &KeyEvent, qh: &QueueHandle<App>) -> bool {
+        match action {
+            "copy" => {
+                // Schickt die Taste ein Steuerzeichen (Strg+C), gehört sie ohne Markierung dem Programm.
+                // Nach dem Kopieren ist die Markierung weg, das nächste Strg+C bricht also ab.
+                let control = !self.mods.shift && ev.utf8.as_ref().is_some_and(|t| t.chars().all(char::is_control));
+                let copied = self.copy_clipboard(qh);
+                if copied && control {
+                    self.term.lock().selection = None;
+                    self.request_draw(qh);
+                }
+                return copied || !control;
             }
+            "paste" => self.paste(false),
+            "new-tab" => self.new_tab(qh),
+            "close-tab" => {
+                let id = self.tabs[self.active].id;
+                self.close_tab(id, qh);
+            }
+            "next-tab" | "prev-tab" => {
+                // Mit nur einem Tab geht die Taste ans Programm
+                let n = self.tabs.len();
+                if n < 2 {
+                    return false;
+                }
+                let i = if action == "prev-tab" { self.active + n - 1 } else { self.active + 1 } % n;
+                self.switch_tab(i, qh);
+            }
+            "toggle-tabs" => self.set_bar_open(!self.bar.is_open(), qh),
+            "bigger" => self.set_font(self.font_px + 1.0, qh),
+            "smaller" => self.set_font(self.font_px - 1.0, qh),
+            "reset-font" => self.set_font(self.prefs.font, qh),
+            "scroll-up" | "scroll-down" => {
+                let lines = self.grid.1 as i32 - 1;
+                self.term.lock().scroll_display(Scroll::Delta(if action == "scroll-up" { lines } else { -lines }));
+                self.request_draw(qh);
+            }
+            "settings" => open_settings(),
+            _ => return false,
         }
+        true
+    }
+
+    /// Geänderte Einstellungen übernehmen (offene Fenster behalten ihre Tab-Leiste, wie sie ist)
+    fn reload_prefs(&mut self, qh: &QueueHandle<App>) {
+        let new = prefs::load();
+        let font = new.font;
+        let changed = font != self.prefs.font;
+        self.prefs = new;
+        if changed {
+            self.set_font(font, qh);
+        }
+    }
+
+    fn key(&mut self, ev: KeyEvent, qh: &QueueHandle<App>) {
         let app_cursor = self.term.lock().mode().contains(TermMode::APP_CURSOR);
-        // Verlauf blättern: Umschalt+Bild↑/↓
-        if self.mods.shift && matches!(ev.keysym, Keysym::Page_Up | Keysym::Page_Down) {
-            let lines = self.grid.1 as i32 - 1;
-            let d = if ev.keysym == Keysym::Page_Up { lines } else { -lines };
-            self.term.lock().scroll_display(Scroll::Delta(d));
-            self.request_draw(qh);
-            return;
-        }
         let key = match ev.keysym {
             Keysym::Up => Some(Key::Up),
             Keysym::Down => Some(Key::Down),
@@ -385,7 +421,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(i) if i + 1 < args.len() => Some(tty::Shell::new(args[i + 1].clone(), args[i + 2..].to_vec())),
         _ => None, // alacritty_terminal nimmt $SHELL bzw. den Eintrag aus /etc/passwd
     };
-    let mono = Mono::load(FONT_PX).ok_or("keine Monospace-Schrift gefunden (JetBrains Mono oder DejaVu Sans Mono)")?;
+    let prefs = prefs::load();
+    if !prefs.aliases_added && shell.is_none() {
+        // Einmalig und vor der ersten Shell, damit `..` und Co. gleich im ersten Fenster gehen
+        if let Err(e) =
+            std::process::Command::new("nocta-ctl").args(["terminal", "alias", "defaults"]).stdout(std::process::Stdio::null()).status()
+        {
+            eprintln!("nocta-terminal: nocta-ctl: {e}");
+        }
+    }
+    let mono = Mono::load(prefs.font).ok_or("keine Monospace-Schrift gefunden (JetBrains Mono oder DejaVu Sans Mono)")?;
 
     let ui = Ui::load(ui_px(1)).ok_or("keine UI-Schrift gefunden (Inter oder DejaVu Sans)")?;
     // Bereich für Einstellungen → Animationen
@@ -408,8 +453,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     window.commit();
 
     // Terminal + PTY: Startgröße 90×26 Zellen, der Compositor darf anders konfigurieren
+    let font_px = prefs.font;
     let grid = (90usize, 26usize);
-    let size = (2 * render::PAD_X + grid.0 * mono.cell_w, FOLDED_H + 2 * render::PAD_Y + grid.1 * mono.cell_h);
+    let bar_h = if prefs.tabs_open { OPEN_H } else { FOLDED_H };
+    let size = (2 * render::PAD_X + grid.0 * mono.cell_w, bar_h + 2 * render::PAD_Y + grid.1 * mono.cell_h);
     let (tx, rx) = channel::<(u32, Event)>();
     let mut first = spawn_tab(0, shell, grid, &mono, &tx)?;
     if let Some(t) = &fixed_title {
@@ -469,12 +516,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pty: first.pty.clone(),
         tabs: vec![first],
         active: 0,
-        bar: TabBar::new(0, "Terminal", size.0),
+        bar: TabBar::new(0, "Terminal", size.0, prefs.tabs_open),
         ui,
+        prefs,
+        logo: false,
         next_id: 1,
         events: tx,
         mono,
-        font_px: FONT_PX,
+        font_px,
         scale: 1,
         size,
         grid,
@@ -555,6 +604,7 @@ impl KeyboardHandler for App {
         _: &[Keysym],
     ) {
         self.focused = true;
+        self.reload_prefs(qh);
         self.request_draw(qh);
     }
     fn leave(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32) {
@@ -563,17 +613,9 @@ impl KeyboardHandler for App {
     }
     fn press_key(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, serial: u32, ev: KeyEvent) {
         self.serial = serial;
-        // Strg+Umschalt+C/V: Zwischenablage (Strg+C bleibt Abbruch für das Programm)
-        if self.mods.ctrl && self.mods.shift {
-            match ev.keysym {
-                Keysym::C | Keysym::c => return self.copy_clipboard(qh),
-                Keysym::V | Keysym::v => return self.paste(false),
-                Keysym::T | Keysym::t => return self.new_tab(qh),
-                Keysym::W | Keysym::w => {
-                    let id = self.tabs[self.active].id;
-                    return self.close_tab(id, qh);
-                }
-                _ => {}
+        if let Some(a) = self.bound_action(&ev) {
+            if self.run_action(a, &ev, qh) {
+                return;
             }
         }
         if self.mods.shift && ev.keysym == Keysym::Insert {
@@ -584,6 +626,7 @@ impl KeyboardHandler for App {
     fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
     fn update_modifiers(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, m: Modifiers, _: u32) {
         self.mods = Mods { shift: m.shift, alt: m.alt, ctrl: m.ctrl };
+        self.logo = m.logo;
     }
 }
 
@@ -603,6 +646,7 @@ impl PointerHandler for App {
                     (PointerEventKind::Press { button: 0x110, .. }, Some(hit)) => match hit {
                         Hit::Toggle => self.set_bar_open(!self.bar.is_open(), qh),
                         Hit::New => self.new_tab(qh),
+                        Hit::Settings => open_settings(),
                         Hit::Close(id) => self.close_tab(id, qh),
                         Hit::Tab(id) => {
                             if let Some(i) = self.tabs.iter().position(|t| t.id == id) {
@@ -753,7 +797,10 @@ impl SeatHandler for App {
             // Tastenwiederholung über die calloop-Schleife
             self.keyboard = self
                 .seat_state
-                .get_keyboard_with_repeat(qh, &seat, None, self.loop_handle.clone(), Box::new(|app: &mut App, _, ev| app.repeat(ev)))
+                .get_keyboard_with_repeat(qh, &seat, None, self.loop_handle.clone(), {
+                    let qh = qh.clone();
+                    Box::new(move |app: &mut App, _, ev| app.repeat(ev, &qh))
+                })
                 .ok();
         }
         if cap == Capability::Keyboard && self.data_device.is_none() {
@@ -782,13 +829,15 @@ impl App {
         (Point::new(Line(row as i32 - offset as i32), Column(col)), side)
     }
 
-    fn copy_clipboard(&mut self, _qh: &QueueHandle<App>) {
-        let Some(text) = self.term.lock().selection_to_string().filter(|t| !t.is_empty()) else { return };
-        let Some(dev) = self.data_device.as_ref() else { return };
-        let src = self.ddm.create_copy_paste_source(_qh, MIME);
+    /// Markierten Text in die Zwischenablage; false, wenn nichts markiert ist
+    fn copy_clipboard(&mut self, qh: &QueueHandle<App>) -> bool {
+        let Some(text) = self.term.lock().selection_to_string().filter(|t| !t.is_empty()) else { return false };
+        let Some(dev) = self.data_device.as_ref() else { return false };
+        let src = self.ddm.create_copy_paste_source(qh, MIME);
         src.set_selection(dev, self.serial);
         self.clip_text = text;
         self.clip_source = Some(src);
+        true
     }
 
     fn set_primary(&mut self, text: String, qh: &QueueHandle<App>) {
@@ -845,7 +894,17 @@ impl App {
     }
 
     /// Tastenwiederholung: wie ein erneuter Druck, gezeichnet beim nächsten Wakeup des PTY
-    fn repeat(&mut self, ev: KeyEvent) {
+    fn repeat(&mut self, ev: KeyEvent, qh: &QueueHandle<App>) {
+        if let Some(a) = self.bound_action(&ev) {
+            // Gehalten wiederholt sich nur, was in Schritten geht; Kopieren oder Schließen nicht.
+            // Auch ans Programm geht nichts: Gehaltenes Strg+C soll nach dem Kopieren nicht abbrechen.
+            if matches!(a, "bigger" | "smaller" | "scroll-up" | "scroll-down") {
+                self.run_action(a, &ev, qh);
+            }
+            if a != "next-tab" && a != "prev-tab" || self.tabs.len() > 1 {
+                return;
+            }
+        }
         let app_cursor = self.term.lock().mode().contains(TermMode::APP_CURSOR);
         let key = match ev.keysym {
             Keysym::Up => Some(Key::Up),
