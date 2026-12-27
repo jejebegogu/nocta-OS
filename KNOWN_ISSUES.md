@@ -686,6 +686,11 @@ Kopieren großer Dateien fehlt eine Fortschrittsanzeige. Starter (`.desktop`) oh
 Auf echter Hardware nicht geprüft. Nur ansehen: Rechte, Besitzer und Standard-App lassen sich dort nicht ändern. Mit dem
 Finger klappt ein Name nur durch Antippen aus. Vom Desktop aus geht für die Karte ein Fenster von Dateien auf.
 
+## KI-FILES-012 · Sortieren und Filtern: Grenzen (D-201)
+Auf echter Hardware nicht geprüft. „Neu im Ordner“ steigt auch durch Umbenennen und geänderte Rechte; nach dem Zurückspielen
+einer Sicherung sind alle Dateien gleich neu. Umbenannte Ordner vergessen ihre Sortierung. Gefiltert wird nur der offene
+Ordner, nicht seine Unterordner. Der Desktop behält seine festen Plätze.
+
 ## KI-FILES-007 · Angeheftete Ordner: Grenzen (D-164)
 Auf echter Hardware nicht geprüft. Außerhalb von Dateien umbenannte oder verschobene Ordner verschwinden aus der
 Seitenleiste. Mit dem Finger geht Anheften und Lösen nur übers Menü (lange drücken), Umsortieren nur mit der Maus.

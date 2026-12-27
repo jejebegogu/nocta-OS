@@ -1,5 +1,7 @@
 // Tests der Dateioperationen auf echtem Dateisystem (Temp-Ordner, XDG_DATA_HOME umgebogen).
 #include "copy.h"
+#include "fileview.h"
+#include <QStandardItemModel>
 #include "fs.h"
 #include "openwith.h"
 #include "properties.h"
@@ -54,6 +56,55 @@ private slots:
         QVERIFY(QFile::exists(d + "/src (Kopie)/sub/f.txt"));
         QVERIFY(QFile::exists(d + "/n (Kopie).tar.gz"));
         QCOMPARE(paste({d + "/src"}, d + "/src/sub", false), 0); // nicht in sich selbst
+    }
+    void viewSortsFiltersAndRemembers() {
+        const QString d = tmp.path() + "/sicht"; QDir().mkpath(d);
+        QStandardItemModel m;
+        enum { Path = Qt::UserRole, Name, Dir, Size, Time };
+        m.setItemRoleNames({{Path, "filePath"}, {Name, "fileName"}, {Dir, "fileIsDir"}, {Size, "fileSize"}, {Time, "fileModified"}});
+        const auto add = [&](const QString &n, bool dir, int size, int daysAgo) {
+            if (dir) QDir().mkpath(d + "/" + n); else touch(d + "/" + n);
+            auto *i = new QStandardItem;
+            i->setData(d + "/" + n, Path); i->setData(n, Name); i->setData(dir, Dir); i->setData(size, Size);
+            i->setData(QDateTime::currentDateTime().addDays(-daysAgo), Time);
+            m.appendRow(i);
+        };
+        QVERIFY(FileView().descending());
+        QCOMPARE(FileView().sortKey(), QString("added"));
+        FileView v; v.setFiles(&m); v.setDir(d); v.sortBy("name");
+        add("Bild 10.png", false, 5, 0); add("bild 2.png", false, 9, 40); add("bericht.txt", false, 7, 3); add("Zeug", true, 0, 500);
+        const auto names = [&] { QStringList o; for (int i = 0; i < v.count(); ++i) o << v.get(i, "fileName").toString(); return o.join("|"); };
+        QCOMPARE(names(), QString("Zeug|bericht.txt|bild 2.png|Bild 10.png"));
+        v.sortBy("modified"); // Neueste zuerst, Ordner dazwischen oder auf Wunsch vorn
+        QCOMPARE(names(), QString("Bild 10.png|bericht.txt|bild 2.png|Zeug"));
+        v.setFoldersFirst(true);
+        QVERIFY(FileView().foldersFirst());
+        QCOMPARE(names(), QString("Zeug|Bild 10.png|bericht.txt|bild 2.png"));
+        v.sortBy("modified");
+        QCOMPARE(names(), QString("Zeug|bild 2.png|bericht.txt|Bild 10.png"));
+        v.sortBy("type");
+        QCOMPARE(names(), QString("Zeug|bild 2.png|Bild 10.png|bericht.txt"));
+        v.sortBy("size");
+        QCOMPARE(names(), QString("Zeug|bild 2.png|bericht.txt|Bild 10.png"));
+        // Neues reiht sich ein, der nächste Start kennt die Wahl, andere Ordner zeigen das Neueste zuerst
+        add("neu.txt", false, 8, 0);
+        QCOMPARE(names(), QString("Zeug|bild 2.png|neu.txt|bericht.txt|Bild 10.png"));
+        FileView w; w.setDir(d); QCOMPARE(w.sortKey(), QString("size")); QVERIFY(w.descending());
+        w.setDir(tmp.path()); QCOMPARE(w.sortKey(), QString("added")); QVERIFY(w.descending());
+        v.setFoldersFirst(false);
+
+        v.setText("BILD"); QCOMPARE(names(), QString("bild 2.png|Bild 10.png"));
+        v.setText("*.txt"); QCOMPARE(names(), QString("neu.txt|bericht.txt"));
+        v.setAge("older"); QCOMPARE(names(), QString()); v.setAge("today"); QCOMPARE(names(), QString("neu.txt|bericht.txt")); // beide kamen heute
+        QCOMPARE(v.total(), 5); QVERIFY(v.filtered());
+        v.clearFilter(); QCOMPARE(v.count(), 5);
+        v.setType(".png"); QCOMPARE(names(), QString("bild 2.png|Bild 10.png"));
+        v.setType("document"); QCOMPARE(names(), QString("neu.txt|bericht.txt"));
+        v.setType("folder"); QCOMPARE(names(), QString("Zeug"));
+        QCOMPARE(v.endings().first().toMap()["id"].toString(), QString(".png"));
+        const QDate t(2026, 12, 27);
+        QVERIFY(FileView::ageFits("week", QDate(2026, 12, 21), t) && !FileView::ageFits("week", QDate(2026, 12, 20), t));
+        QVERIFY(FileView::ageFits("older", QDate(2025, 12, 27), t) && !FileView::ageFits("older", QDate(2025, 12, 28), t));
     }
     void propertiesShowNameSizeAndDate() {
         const QString d = tmp.path() + "/eig"; QDir().mkpath(d + "/sub/leer");
