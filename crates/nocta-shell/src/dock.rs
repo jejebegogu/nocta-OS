@@ -21,6 +21,8 @@ use tiny_skia::{Pixmap, Transform};
 /// Fenster laut Compositor-IPC.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Win {
+    /// Kennung im Compositor
+    pub id: u64,
     pub app_id: String,
     pub focused: bool,
     pub minimized: bool,
@@ -73,6 +75,8 @@ pub struct Entry {
     pub icon: String,
     /// `app_id`s der Fenster dieser App (leer: läuft nicht).
     pub windows: Vec<String>,
+    /// Kennungen dieser Fenster, in derselben Reihenfolge
+    pub ids: Vec<u64>,
     pub focused: bool,
     pub pinned: bool,
     pub tile: Tile,
@@ -108,6 +112,7 @@ impl Entry {
             label: label.into(),
             icon: String::new(),
             windows: Vec::new(),
+            ids: Vec::new(),
             focused: false,
             pinned: true,
             tile,
@@ -194,6 +199,7 @@ pub fn entries(items: &[String], apps: &[App], wins: &[Win]) -> Vec<Entry> {
                     icon: app.as_ref().map(|a| a.icon.clone()).unwrap_or_else(|| w.app_id.clone()),
                     app,
                     windows: Vec::new(),
+                    ids: Vec::new(),
                     focused: false,
                     pinned: false,
                     tile: Tile::App,
@@ -203,6 +209,7 @@ pub fn entries(items: &[String], apps: &[App], wins: &[Win]) -> Vec<Entry> {
             }
         };
         out[idx].windows.push(w.app_id.clone());
+        out[idx].ids.push(w.id);
         out[idx].focused |= w.focused && !w.minimized;
     }
     let running = out.split_off(own_items);

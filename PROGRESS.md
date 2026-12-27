@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-26 · Fenstervorschau am Dock (D-188)
+- Zeiger auf einer laufenden App: Ihre Fenster erscheinen als Live-Bilder, auch minimierte. Klick holt eines nach vorn,
+  × oder Mausrad-Klick schließt es. Nebenbei behoben: Minimierte Fenster ließen sich vom Dock aus nicht schließen.
+- Nachweis: `window_preview_shows_activates_and_closes_windows` mit zwei echten Fenstern (Bildinhalt geprüft), dazu Bilder
+  mit Dock unten und links. Auf dem echten PC noch ungesehen.
+
 ### 2026-12-26 · Tastaturknopf verschiebbar (D-178)
 - Der Knopf der Bildschirmtastatur lässt sich ziehen und merkt sich den Platz; die Hand beim Schreiben löst ihn nicht aus.
 - Nachweis: `keyboard_button_moves_and_ignores_the_palm`. Auf dem Framework Laptop 12 noch ungesehen.

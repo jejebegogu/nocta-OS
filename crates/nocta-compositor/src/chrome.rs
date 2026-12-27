@@ -1299,7 +1299,12 @@ impl SwitcherGrid {
 /// Miniatur eines Fensters der Größe `win` (logisch) in der Vorschaufläche: Faktor (nie größer
 /// als 1) und Versatz innerhalb der Fläche, mittig.
 pub fn switcher_fit(win: (i32, i32)) -> (f64, (f64, f64)) {
-    let (tw, th) = (SWITCHER_THUMB.0 as f64, SWITCHER_THUMB.1 as f64);
+    thumb_fit(win, SWITCHER_THUMB)
+}
+
+/// Wie `switcher_fit` für ein Feld beliebiger Größe
+pub fn thumb_fit(win: (i32, i32), field: (i32, i32)) -> (f64, (f64, f64)) {
+    let (tw, th) = (field.0 as f64, field.1 as f64);
     let (ww, wh) = (win.0.max(1) as f64, win.1.max(1) as f64);
     let f = (tw / ww).min(th / wh).min(1.0);
     (f, ((tw - ww * f) / 2.0, (th - wh * f) / 2.0))

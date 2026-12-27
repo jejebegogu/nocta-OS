@@ -17,6 +17,9 @@
 //! `{"cmd":"leds"}` (Lämpchen der Tastatur lesen),
 //! `{"cmd":"wallpaper"}` (Hintergrundbild neu lesen),
 //! `{"cmd":"freeze_windows"}` (Fenster darauf, oberstes zuerst),
+//! `{"cmd":"activate_window","id":3}`, `{"cmd":"close_window","id":3}` (Kennung aus `windows`),
+//! `{"cmd":"dock_preview","output":"DP-1","size":[b,h],"thumbs":[{"id":3,"rect":[x,y,b,h]}]}`
+//! (Miniaturen über der Vorschaufläche des Docks, dock_preview.rs),
 //! `{"cmd":"stats"}` (Zähler, z. B. Glas-Aufnahmen), `{"cmd":"quit"}`.
 //! Genutzt von Tests und später von der Shell/den Einstellungen.
 
@@ -209,6 +212,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                         }
                         let size = x.geometry().size;
                         return Some(json!({
+                            "id": WindowData::get(w).id,
                             "title": x.title(), "app_id": x.class(), "x11": true,
                             "x": loc.x, "y": loc.y, "width": size.w, "height": size.h,
                             "focused": x.wl_surface().is_some() && x.wl_surface() == focused,
@@ -223,6 +227,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                     let (title, app_id) = (crate::decorations::window_title(w), Nocta::app_id_of(w));
                     let maximized = t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Maximized));
                     Some(json!({
+                        "id": WindowData::get(w).id,
                         "title": title, "app_id": app_id,
                         "x": loc.x, "y": loc.y, "width": size.w, "height": size.h,
                         "focused": focused.as_ref() == Some(t.wl_surface()),
@@ -655,6 +660,31 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 }
                 json!({"ok": !list.is_empty(), "closed": list.len()})
             }
+        },
+        // Ein bestimmtes Fenster (Kennung aus `windows`) nach vorn holen bzw. schließen
+        Some(cmd @ ("activate_window" | "close_window")) => {
+            match req.get("id").and_then(Value::as_u64).and_then(|id| state.window_by_id(id)) {
+                None => json!({"ok": false, "error": "kein Fenster mit dieser id"}),
+                Some(_) if state.is_locked() => json!({"ok": false, "error": "gesperrt"}),
+                Some(w) => {
+                    if cmd == "close_window" {
+                        state.request_close(&w);
+                    } else {
+                        state.unminimize(&w);
+                        state.focus_window(&w, smithay::utils::SERIAL_COUNTER.next_serial());
+                    }
+                    json!({"ok": true})
+                }
+            }
+        }
+        // Vom Dock: Felder der Fenstervorschau (dock_preview.rs); leere Liste = zu
+        Some("dock_preview") => match crate::dock_preview::DockPreview::parse(req) {
+            Ok(p) => {
+                state.dock_preview = p;
+                state.needs_redraw = true;
+                json!({"ok": true})
+            }
+            Err(e) => json!({"ok": false, "error": e}),
         },
         Some("launcher") => {
             state.toggle_launcher();
