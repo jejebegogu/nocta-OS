@@ -2203,6 +2203,16 @@ erfährt man nur über Server im Internet, deshalb fragt Nocta sie erst auf Knop
 bei stärkerem Netz umschalten (verworfen: jede Umschaltung unterbricht Anrufe und Downloads).
 **Folgen:** Neue Abhängigkeit `qrcodegen` (MIT, ohne weitere Abhängigkeiten).
 
+## D-188 · 2026-12-26 · angenommen · Fenstervorschau am Dock: Rahmen vom Dock, Bilder vom Compositor
+**Kontext:** Steht der Zeiger auf einer laufenden App, sollen ihre Fenster zu sehen sein. Das Dock ist ein eigener Prozess
+und kennt keine Fensterinhalte.
+**Entscheidung:** Das Dock zeichnet Kachel, Titel und × in eine eigene Fläche und behandelt den Zeiger. Per IPC
+`dock_preview` meldet es, welches Fenster in welches Feld gehört; der Compositor legt die Live-Bilder darüber. Fenster haben
+dafür eine Kennung (`id` in `windows`), `activate_window` und `close_window` nehmen sie an.
+**Alternativen:** Bilder über ext-image-copy-capture ins Dock holen (verworfen: jedes Bild würde kopiert, und das Dock sähe
+alle Fensterinhalte); alles im Compositor zeichnen wie Alt+Tab (verworfen: Lage und Verstecken des Docks kennt nur das Dock).
+**Folgen:** Runde Ecken haben die kleinen Bilder nicht. Bei Fingerbedienung gibt es keine Vorschau, ein Tipp öffnet die App.
+
 ## D-184 · 2026-12-26 · angenommen · Eingebettete Webseiten in Windows-Programmen zeichnet das Chromium des Systems
 **Kontext:** OneNote zeigt seine Anmeldung in der Browser-Komponente von Windows (WebBrowser, früher Internet Explorer). Viele
 ältere Programme zeigen so ihre Hilfe oder ihren Anmeldedialog. Ein eigener Browser-Kern kommt für Nocta nicht in Frage.

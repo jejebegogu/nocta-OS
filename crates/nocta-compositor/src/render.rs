@@ -752,6 +752,7 @@ const SHADE: i32 = 24;
 #[allow(clippy::too_many_arguments)]
 fn shell_elements<R>(
     renderer: &mut R,
+    state: &Nocta,
     output: &Output,
     layers: &[smithay::wayland::shell::wlr_layer::Layer],
     acc: &mut Vec<NoctaElement<R>>,
@@ -828,6 +829,9 @@ fn shell_elements<R>(
             }
             decorations::ELEMENT_ALPHA.with(|a| a.set(1.0));
             acc.splice(0..0, apply_xform(group, &lx, scale));
+            if l.namespace() == crate::dock_preview::NAMESPACE {
+                acc.splice(0..0, crate::dock_preview::thumbnails(renderer, state, output, geo, &lx, scale));
+            }
         }
     }
 }
@@ -929,7 +933,7 @@ where
     }
     // Unter den Fenstern: Hintergrundflächen und Desktop-Widgets, ebenfalls aus Glas
     if cover.is_none() {
-        shell_elements(renderer, output, &[Layer::Background, Layer::Bottom], &mut acc, scale, phys, wp_guard, now);
+        shell_elements(renderer, state, output, &[Layer::Background, Layer::Bottom], &mut acc, scale, phys, wp_guard, now);
     }
     for (window, loc, xf, genie) in &windows {
         let (window, loc) = (window, *loc);
@@ -1155,7 +1159,7 @@ where
     // Vollbild oben: Leiste und Dock treten zurück, Overlay (Menüs, Mitteilungen) bleibt
     let shell: &[Layer] = if state.fullscreen_on(output).is_some() { &[Layer::Overlay] } else { &[Layer::Top, Layer::Overlay] };
     drop(map);
-    shell_elements(renderer, output, shell, &mut acc, scale, phys, wp_guard, now);
+    shell_elements(renderer, state, output, shell, &mut acc, scale, phys, wp_guard, now);
     acc.splice(0..0, below_pip);
     // Das Bild-in-Bild braucht für runde Ecken alles, was darunter liegt
     crate::pip::draw(renderer, state, output, &mut acc, phys);
@@ -1288,6 +1292,7 @@ pub fn send_frames(state: &Nocta, output: &Output) {
         smithay::desktop::utils::send_frames_surface_tree(icon, output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
     }
     state.switch_send_frames(output, time);
+    state.dock_preview_send_frames(output, time);
     state.pip_send_frames(output, time);
     state.capture_send_frames(output, time);
     for layer in smithay::desktop::layer_map_for_output(output).layers() {

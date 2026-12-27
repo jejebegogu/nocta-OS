@@ -17,6 +17,7 @@ mod cursor;
 mod decorations;
 mod display;
 mod dnd;
+mod dock_preview;
 mod drm;
 mod freeze;
 mod gestures;
