@@ -201,8 +201,9 @@ login_check() {
         runuser -u nocta -- env XDG_RUNTIME_DIR="/run/user/$a_uid" systemctl --user start pipewire.service 2>/dev/null
         sleep 2
         a_rt=$(ps -Lo comm=,rtprio= -p "$(systemctl --user -M nocta@ show -p MainPID --value pipewire.service 2>/dev/null)" 2>/dev/null | tr -s ' \n' ' ')
-        # Tonpuffer aus der eigenen Voreinstellung (D-195)
-        a_q=$(runuser -u nocta -- env XDG_RUNTIME_DIR="/run/user/$a_uid" timeout 5 pw-metadata -n settings 2>/dev/null | sed -n "s/.*min-quantum' value:'\([0-9]*\)'.*/\1/p" | tail -n1)
+        # Tonpuffer aus der eigenen Voreinstellung (D-195). Aus der Konfiguration gelesen, denn in
+        # einer VM hebt PipeWire den laufenden Wert selbst auf 1024 (vm.overrides).
+        a_q=$(runuser -u nocta -- env HOME=/home/nocta pw-config merge context.properties 2>/dev/null | sed -n 's/^ *"default.clock.min-quantum": *\([0-9]*\).*/\1/p' | tail -n1)
         log "NOCTA-DRM-LOG: ton: $a_rt puffer=$a_q"
         echo "$a_rt" | grep -q 'data-loop[^ ]* [0-9]' && [ "$a_q" = 512 ] && msg="$msg ton=ok"
         # polkit-Agent läuft in der Sitzung des Benutzers (D-022)
