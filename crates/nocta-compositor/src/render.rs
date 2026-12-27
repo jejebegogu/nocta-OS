@@ -10,7 +10,7 @@ use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRend
 use smithay::backend::renderer::element::surface::{render_elements_from_surface_tree, WaylandSurfaceRenderElement};
 use smithay::backend::renderer::element::texture::TextureRenderElement;
 use smithay::backend::renderer::element::utils::{CropRenderElement, Relocate, RelocateRenderElement, RescaleRenderElement};
-use smithay::backend::renderer::element::{AsRenderElements, Kind};
+use smithay::backend::renderer::element::{AsRenderElements, Element, Kind};
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
 use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::backend::renderer::TextureMapping;
@@ -1062,6 +1062,12 @@ where
         } else {
             Vec::new()
         };
+        // Download-Fenster, Erweiterungsliste und Ähnliches zeichnet Chromium in eigene Unterflächen. Sie gehören
+        // über die Glas-Leisten, sonst bekäme ihr Inhalt deren Pillen
+        let (bubbles, strip_src): (Vec<_>, Vec<_>) = strip_src.into_iter().partition(|e| {
+            let g = e.geometry(scale.into());
+            decorations::is_bubble(Rectangle::new(g.loc - render_loc - geo.loc.to_physical_precise_round(scale), g.size), geo.size, scale)
+        });
         // Was liegt hinter diesem Fenster? (echte Szene oder – ohne Offscreen – nur Hintergrund)
         let gpu = if full {
             None
@@ -1100,8 +1106,10 @@ where
                     .map(NoctaElement::Surface),
             );
         }
+        let mut elems: Vec<WaylandSurfaceRenderElement<R>> = window.render_elements(renderer, render_loc, Scale::from(scale), alpha);
+        let ids: Vec<_> = bubbles.iter().map(|e| e.id().clone()).collect();
+        group.extend(elems.extract_if(.., |e| ids.contains(e.id())).map(NoctaElement::Surface));
         group.extend(above);
-        let elems: Vec<WaylandSurfaceRenderElement<R>> = window.render_elements(renderer, render_loc, Scale::from(scale), alpha);
         group.extend(elems.into_iter().map(NoctaElement::Surface));
         group.extend(below);
         if full {

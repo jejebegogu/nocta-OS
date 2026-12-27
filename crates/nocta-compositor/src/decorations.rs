@@ -850,6 +850,13 @@ fn is_suggestions(r: Rectangle<i32, smithay::utils::Physical>, scale: f64) -> bo
     (18.0..40.0).contains(&y) && r.loc.x as f64 > 40.0 * scale && (r.loc.y + r.size.h) as f64 > BROWSER_BARS.0 as f64 * scale
 }
 
+/// Liegt diese Unterfläche über Tabs, Adress- oder Lesezeichenleiste, ohne selbst dazuzugehören (Downloads,
+/// Erweiterungen, Hinweise)? `r` ab Fensterinhalt; alles in Fensterbreite ist die Seite samt Leisten.
+pub fn is_bubble(r: Rectangle<i32, smithay::utils::Physical>, window: Size<i32, Logical>, scale: f64) -> bool {
+    let wide = r.size.w as f64 >= window.w as f64 * scale * 0.95;
+    !wide && !is_suggestions(r, scale) && (r.loc.y as f64) < BROWSER_BARS.1 as f64 * scale
+}
+
 /// Streifen für die Glas-Tabs; Farben wie in design/chromium/generate.py
 fn browser_strip(
     content: Point<i32, Logical>,
