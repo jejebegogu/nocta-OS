@@ -2354,7 +2354,10 @@ und kennt keine Fensterinhalte.
 dafür eine Kennung (`id` in `windows`), `activate_window` und `close_window` nehmen sie an.
 **Alternativen:** Bilder über ext-image-copy-capture ins Dock holen (verworfen: jedes Bild würde kopiert, und das Dock sähe
 alle Fensterinhalte); alles im Compositor zeichnen wie Alt+Tab (verworfen: Lage und Verstecken des Docks kennt nur das Dock).
-**Folgen:** Runde Ecken haben die kleinen Bilder nur mit GPU und erst nach dem Aufklappen. Bei Fingerbedienung gibt es keine Vorschau, ein Tipp öffnet die App.
+**Nachtrag 2026-12-27:** Keine Kachel mehr. Das Dock zeichnet nur Schrift und feine Kanten, der Compositor legt Bild, Schatten
+und je Fenster eine Glas-Pille (`pill` in `dock_preview`) unter die Fläche statt darüber. Nur so kann die Pille auch halb auf
+dem Bild sitzen. Schwebend oder auf der Kante wählt man unter „Dock bearbeiten“ (`look.pill`).
+**Folgen:** Runde Ecken haben die kleinen Bilder nur mit GPU. Bei Fingerbedienung gibt es keine Vorschau, ein Tipp öffnet die App.
 
 ## D-184 · 2026-12-26 · angenommen · Eingebettete Webseiten in Windows-Programmen zeichnet das Chromium des Systems
 **Kontext:** OneNote zeigt seine Anmeldung in der Browser-Komponente von Windows (WebBrowser, früher Internet Explorer). Viele

@@ -265,6 +265,19 @@ fn tiles_are_dragged_and_edited_right_in_the_dock() {
     s.wait("Tafel", |s| layer(s, "nocta-dock-edit").is_some());
     std::thread::sleep(Duration::from_millis(500));
 
+    // Letzte Zeile der Tafel: Titel-Pille der Fenstervorschau auf die Kante, dann Vorschau aus
+    let look = |s: &Setup| {
+        let text = std::fs::read_to_string(s.runtime.join("nocta/dock.json")).unwrap_or_default();
+        serde_json::from_str::<serde_json::Value>(&text).unwrap_or_default()["look"].clone()
+    };
+    let (ex, ey, _, eh) = layer(&s, "nocta-dock-edit").unwrap();
+    for (x, preview) in [(282, true), (390, false)] {
+        go(&s, ex + x, ey + eh - 35);
+        button(&s, "left", "press");
+        button(&s, "left", "release");
+        s.wait("Vorschau gewählt", |s| look(s)["pill"] == "edge" && look(s)["preview"] == preview);
+    }
+
     // „Freier Platz“ (zweites Angebot) zwischen beide ziehen: Das Dock streckt sich
     let (ex, ey, ew, _) = layer(&s, "nocta-dock-edit").unwrap();
     let (x, y, w, h) = layer(&s, "nocta-dock").unwrap();
@@ -393,11 +406,12 @@ fn window_preview_shows_activates_and_closes_windows() {
     s.wait("rot zurück und vorn", |s| state(s, "rot", "focused") && !state(s, "rot", "minimized"));
     s.wait("Vorschau nach der Wahl zu", |s| preview(s).is_none());
 
-    // Nur Blau schließen: × rechts oben in seiner Zelle
+    // Nur Blau schließen: × rechts in der Pille über seinem Bild
     go(&s, tile.0, tile.1);
     s.wait("Vorschau wieder da", |s| preview(s).is_some());
     let (px, py, pw, _) = preview(&s).unwrap();
-    go(&s, px + pw - 2 - 15, py + 2 + 14);
+    // Rechtes Fenster: Mitte seines Bildes, die Pille „blau“ ist rund 95 breit, das × 15 vor ihrem Ende
+    go(&s, px + (pw + 14) / 2 + (pw - 14) / 4 + 33, py + 15);
     std::thread::sleep(Duration::from_millis(200));
     click(&s);
     s.wait("blau zu, rot noch da", |s| id(s, "blau").is_none() && id(s, "rot").is_some());

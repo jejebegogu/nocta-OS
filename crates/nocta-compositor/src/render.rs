@@ -43,7 +43,7 @@ smithay::backend::renderer::element::render_elements! {
 }
 
 /// Elemente eines Fensters/Panels mit einer Animations-Transformation versehen.
-fn apply_xform<R>(group: Vec<NoctaElement<R>>, x: &Xform, scale: f64) -> Vec<NoctaElement<R>>
+pub(crate) fn apply_xform<R>(group: Vec<NoctaElement<R>>, x: &Xform, scale: f64) -> Vec<NoctaElement<R>>
 where
     R: ImportAll + ImportMem,
     R::TextureId: Clone + Send + 'static,
@@ -744,6 +744,39 @@ where
     cache.0.borrow()
 }
 
+/// Glas samt Schatten für die Fläche `geo` (relativ zum Ausgang) über der Szene `acc`: auf der
+/// GPU, sonst gerechnet. `owner` hält die Zwischenspeicher.
+pub(crate) fn glass_under<R>(
+    renderer: &mut R,
+    owner: &smithay::utils::user_data::UserDataMap,
+    geo: Rectangle<i32, smithay::utils::Logical>,
+    scale: f64,
+    acc: &[NoctaElement<R>],
+    phys: (i32, i32),
+    wallpaper: Option<&nocta_design::wallpaper::Wallpaper>,
+) -> Vec<NoctaElement<R>>
+where
+    R: SceneCapture,
+    R::TextureId: Clone + Send + 'static,
+{
+    if let Some(g) = decorations::owned_glass_elements(renderer, owner, geo.loc, geo.size, scale, acc, phys) {
+        return g;
+    }
+    let cache = owner.get_or_insert(SceneCache::default);
+    let captured = backdrop(renderer, cache, acc, phys, scale);
+    let (pixels, id): (&[u8], u64) = match (&*captured, wallpaper) {
+        (Some((k, p)), _) => (p, *k),
+        (None, Some(w)) => (&w.pixels, 0),
+        (None, None) => (&[], 0),
+    };
+    if pixels.len() != (phys.0 * phys.1 * 4) as usize {
+        return Vec::new();
+    }
+    let f = (scale / decorations::raster_scale(scale) as f64) as f32;
+    let scene = Scene { width: phys.0, height: phys.1, pixels, f, id };
+    decorations::layer_glass_elements(renderer, owner, geo.loc, geo.size, scale, &scene).into_iter().map(NoctaElement::Memory).collect()
+}
+
 /// So weit reicht der Schatten einer Shell-Fläche höchstens über ihren Rand
 const SHADE: i32 = 24;
 
@@ -802,37 +835,13 @@ fn shell_elements<R>(
                 .into_iter()
                 .map(NoctaElement::Surface)
                 .collect();
-            let gpu = if decorations::wants_glass(l.namespace()) {
-                decorations::layer_gpu_glass_elements(renderer, l, geo.loc, geo.size, scale, acc, (phys.w, phys.h))
-            } else {
-                None
-            };
-            if let Some(g) = gpu {
-                group.extend(g);
+            if l.namespace() == crate::dock_preview::NAMESPACE {
+                crate::dock_preview::below(renderer, state, output, geo, &lx, scale, acc, (phys.w, phys.h), wallpaper);
             } else if decorations::wants_glass(l.namespace()) {
-                let cache = l.user_data().get_or_insert(SceneCache::default);
-                let captured = backdrop(renderer, cache, acc, (phys.w, phys.h), scale);
-                let (pixels, id): (&[u8], u64) = match (&*captured, wallpaper) {
-                    (Some((k, p)), _) => (p, *k),
-                    (None, Some(w)) => (&w.pixels, 0),
-                    (None, None) => (&[], 0),
-                };
-                if pixels.len() == (phys.w * phys.h * 4) as usize {
-                    let scene =
-                        Scene { width: phys.w, height: phys.h, pixels, f: (scale / decorations::raster_scale(scale) as f64) as f32, id };
-                    group.extend(
-                        decorations::layer_glass_elements(renderer, l, geo.loc, geo.size, scale, &scene)
-                            .into_iter()
-                            .map(NoctaElement::Memory),
-                    );
-                }
+                group.extend(glass_under(renderer, l.user_data(), geo, scale, acc, (phys.w, phys.h), wallpaper));
             }
             decorations::ELEMENT_ALPHA.with(|a| a.set(1.0));
             acc.splice(0..0, apply_xform(group, &lx, scale));
-            if l.namespace() == crate::dock_preview::NAMESPACE {
-                let thumbs = crate::dock_preview::thumbnails(renderer, state, output, geo, &lx, scale, acc, (phys.w, phys.h));
-                acc.splice(0..0, thumbs);
-            }
         }
     }
 }

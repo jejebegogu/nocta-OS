@@ -180,11 +180,13 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   stehen sie schmal. Rechtsklick öffnet das Menü auf demselben Bildschirm.
   Steht der Zeiger 250 ms auf einer Kachel, erscheint ihr Name als Glasschild daneben (30 px hoch,
   `size-body`); zum Nachbarn wandert es sofort mit. Beim Ziehen und im Menü ist es weg.
-  Laufende Apps zeigen stattdessen nach 400 ms ihre Fenster (`nocta-dock-preview`, D-188): Glaskachel, je Fenster
-  Symbol, Titel und ein Live-Bild im Seitenverhältnis des Fensters: unten nebeneinander, höchstens 380×160, am
-  seitlichen Dock untereinander, höchstens 280×180 (viele Fenster: kleiner). Rand rundum 6 px, die Bildecken folgen der
-  Karte (Radius 16). Abschaltbar (Einstellungen → Dock → Verhalten), dann erscheint nur der Name. Hover `state-hover`, dann auch ein × (`danger` unter dem Zeiger). Minimierte in `text-tertiary`.
-  Die Kachel bleibt 300 ms stehen, damit der Zeiger hinüberkommt.
+  Laufende Apps zeigen stattdessen nach 400 ms ihre Fenster (`nocta-dock-preview`, D-188): ein Live-Bild im
+  Seitenverhältnis des Fensters (Radius `lg`, Kante `border`, Schatten), darüber eine Glas-Pille (30 px) mit Symbol,
+  Titel und ×. Unten nebeneinander, höchstens 380×160, am seitlichen Dock untereinander, höchstens 280×180 (viele
+  Fenster: kleiner). Pille mit Abstand `spacing.sm` oder halb auf der Oberkante („Dock bearbeiten“ → Vorschau), dort und
+  unter Einstellungen → Dock abschaltbar, dann erscheint nur der Name. Hover: Kante `accent`, Pille `state-hover`, ×
+  auf `danger`. Minimierte in `text-secondary`.
+  Die Vorschau bleibt 300 ms stehen, damit der Zeiger hinüberkommt.
   Verschieben (D-119): Ab 8 px Zug hängt die Kachel angehoben am Zeiger, die anderen gleiten mit
   `motion.normal` beiseite. Platzhalter sind unsichtbar; beim Ziehen und Bearbeiten zeigen sie einen
   Umriss in `accent` auf `accent-subtle`, der dehnbare mit Doppelpfeil. „Dock bearbeiten“ öffnet

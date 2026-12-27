@@ -1,11 +1,11 @@
 //! Fenstervorschau am Dock (D-188): Das Dock zeichnet Kachel, Titel und Knöpfe in seine Fläche
 //! `nocta-dock-preview` und meldet per IPC `dock_preview`, welches Fenster in welches Feld gehört.
-//! Der Compositor legt die Live-Miniaturen darüber. So bleiben Fensterinhalte im Compositor, und
+//! Der Compositor legt Live-Miniaturen und das Glas der Titel-Pillen darunter. So bleiben Fensterinhalte im Compositor, und
 //! die Eingabe läuft wie bei jeder anderen Fläche der Shell.
 
 use crate::anim::Xform;
 use crate::decorations::WindowData;
-use crate::render::{NoctaElement, SceneCapture, WinElement};
+use crate::render::{apply_xform, glass_under, NoctaElement, SceneCapture, WinElement};
 use crate::state::Nocta;
 use serde_json::Value;
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
@@ -26,8 +26,10 @@ pub struct DockPreview {
     pub thumbs: Vec<(u64, Rectangle<i32, Logical>)>,
     /// Eckenradius der Bilder (0 = eckig)
     radius: i32,
-    /// Zwischenspeicher der runden Ecken je Feld
-    corners: Vec<UserDataMap>,
+    /// Glas-Pille über jedem Feld, relativ zur Fläche
+    pills: Vec<Option<Rectangle<i32, Logical>>>,
+    /// Zwischenspeicher je Feld: Bild (Schatten, runde Ecken) und Pille (Glas)
+    caches: Vec<(UserDataMap, UserDataMap)>,
 }
 
 fn numbers<const N: usize>(v: &Value) -> Option<[i32; N]> {
@@ -44,17 +46,19 @@ impl DockPreview {
         }
         let output = req["output"].as_str().ok_or("output fehlt")?.to_string();
         let [w, h] = numbers(&req["size"]).ok_or("size: [Breite, Höhe] erwartet")?;
+        let rect = |v: &Value| {
+            let [x, y, w, h] = numbers(v).filter(|r: &[i32; 4]| r[2] > 0 && r[3] > 0)?;
+            Some(Rectangle::new((x, y).into(), (w, h).into()))
+        };
+        let pills = thumbs.iter().map(|t| rect(&t["pill"])).collect();
         let thumbs = thumbs
             .iter()
-            .map(|t| {
-                let [x, y, w, h] = numbers(&t["rect"]).filter(|r: &[i32; 4]| r[2] > 0 && r[3] > 0)?;
-                Some((t["id"].as_u64()?, Rectangle::new((x, y).into(), (w, h).into())))
-            })
+            .map(|t| Some((t["id"].as_u64()?, rect(&t["rect"])?)))
             .collect::<Option<Vec<_>>>()
             .ok_or("thumbs: id und rect [x, y, b, h] erwartet")?;
         let radius = req["radius"].as_i64().unwrap_or(0).clamp(0, 64) as i32;
-        let corners = thumbs.iter().map(|_| UserDataMap::new()).collect();
-        Ok(Some(DockPreview { output, size: (w, h).into(), thumbs, radius, corners }))
+        let caches = thumbs.iter().map(|_| Default::default()).collect();
+        Ok(Some(DockPreview { output, size: (w, h).into(), thumbs, radius, pills, caches }))
     }
 }
 
@@ -73,28 +77,32 @@ impl Nocta {
     }
 }
 
-/// Miniaturen über der Vorschaufläche `area` (logisch, relativ zum Ausgang). `x`: laufende
-/// Animation der Fläche, sie nimmt die Miniaturen mit. `scene`: alles darunter samt der Fläche;
-/// daraus entstehen die runden Ecken (nur auf der GPU und in Ruhe, sonst bleiben sie eckig).
+/// Was unter der Vorschaufläche `area` (logisch, relativ zum Ausgang) liegt, auf die Szene `acc`
+/// legen: je Fenster Schatten, Miniatur mit runden Ecken und darüber die Glas-Pille. `x`: laufende
+/// Animation der Fläche, sie nimmt alles mit. Runde Ecken gibt es nur auf der GPU.
 #[allow(clippy::too_many_arguments)]
-pub fn thumbnails<R>(
+pub fn below<R>(
     renderer: &mut R,
     state: &Nocta,
     output: &Output,
     area: Rectangle<i32, Logical>,
     x: &Xform,
     scale: f64,
-    scene: &[NoctaElement<R>],
+    acc: &mut Vec<NoctaElement<R>>,
     phys: (i32, i32),
-) -> Vec<NoctaElement<R>>
-where
+    wallpaper: Option<&nocta_design::wallpaper::Wallpaper>,
+) where
     R: SceneCapture,
     R::TextureId: Clone + Send + 'static,
 {
-    let Some(p) = state.dock_preview.as_ref().filter(|p| p.output == output.name() && p.size == area.size) else { return Vec::new() };
-    let mut out = Vec::new();
-    for ((id, field), corners) in p.thumbs.iter().zip(&p.corners) {
+    let Some(p) = state.dock_preview.as_ref().filter(|p| p.output == output.name() && p.size == area.size) else { return };
+    for (((id, field), pill), (corners, glass)) in p.thumbs.iter().zip(&p.pills).zip(&p.caches) {
         let Some(w) = state.window_by_id(*id) else { continue };
+        let r = p.radius.min(field.size.w / 2).min(field.size.h / 2);
+        let place_at = Rectangle::new(area.loc + field.loc, field.size);
+        let shadow = crate::decorations::shadow_under(renderer, corners, place_at, r as f32, scale);
+        acc.splice(0..0, apply_xform(shadow, x, scale));
+        let mut out = Vec::new();
         let geo = w.geometry();
         // Das Bild füllt sein Feld; das Dock hat es schon im Seitenverhältnis des Fensters angelegt
         let (w1, h1) = (geo.size.w.max(1) as f64, geo.size.h.max(1) as f64);
@@ -114,13 +122,13 @@ where
         let to: Point<i32, Physical> = place(fx + field.size.w as f64, fy + field.size.h as f64).to_physical(scale).to_i32_round();
         // Schatten und Ränder, die ein Fenster selbst mitbringt, bleiben draußen
         let frame = Rectangle::new(from, (to.x - from.x, to.y - from.y).into());
-        let r = p.radius.min(field.size.w / 2).min(field.size.h / 2);
-        if r > 0 && x.is_identity() {
+        if r > 0 {
+            let ph = |v: i32| (v as f64 * scale).round() as i32;
             let pane = crate::gpu_glass::Pane {
-                x: from.x,
-                y: from.y,
-                w: frame.size.w,
-                h: frame.size.h,
+                x: ph(place_at.loc.x),
+                y: ph(place_at.loc.y),
+                w: ph(field.size.w),
+                h: ph(field.size.h),
                 radii: [r as f32 * scale as f32; 4],
                 bevel: 0.0,
                 refraction: 0.0,
@@ -130,13 +138,14 @@ where
                 grain: 0.0,
                 grain_scale: 1.0,
             };
-            if let Some(four) = renderer.gpu_corners(scene, phys, scale, corners, &pane, (r as f64 * scale).round() as i32) {
-                let (at, s) = (area.loc + field.loc, field.size);
+            if let Some(four) = renderer.gpu_corners(acc, phys, scale, corners, &pane, (r as f64 * scale).round() as i32) {
+                let (at, s) = (place_at.loc, field.size);
                 let spots = [(0, 0), (s.w - r, 0), (0, s.h - r), (s.w - r, s.h - r)];
-                out.extend(spots.into_iter().zip(four.iter()).map(|((cx, cy), t)| {
+                let patches = spots.into_iter().zip(four.iter()).map(|((cx, cy), t)| {
                     let at = (at.x + cx, at.y + cy).into();
                     NoctaElement::Texture(crate::decorations::texture_element(renderer, t, at, (r, r).into(), scale))
-                }));
+                });
+                out.extend(apply_xform(patches.collect(), x, scale));
             }
         }
         let buffer: Point<i32, Physical> = place(left - geo.loc.x as f64 * f, top - geo.loc.y as f64 * f).to_physical(scale).to_i32_round();
@@ -146,8 +155,13 @@ where
             let e = RescaleRenderElement::from_element(WinElement::Surface(e), buffer, zoom);
             CropRenderElement::from_element(e, Scale::from(scale), frame).map(NoctaElement::Cropped)
         }));
+        acc.splice(0..0, out);
+        if let Some(pill) = pill {
+            let at = Rectangle::new(area.loc + pill.loc, pill.size);
+            let g = glass_under(renderer, glass, at, scale, acc, phys, wallpaper);
+            acc.splice(0..0, apply_xform(g, x, scale));
+        }
     }
-    out
 }
 
 #[cfg(test)]
