@@ -53,6 +53,11 @@ impl CommitLog {
         }
     }
 
+    /// Wann das letzte Bild kam
+    pub fn last(&self) -> Option<Instant> {
+        self.0.borrow().back().copied()
+    }
+
     /// Bilder in der Sekunde vor `now`.
     pub fn rate(&self, now: Instant) -> usize {
         self.0.borrow().iter().filter(|t| now.duration_since(**t) <= Duration::from_secs(1)).count()

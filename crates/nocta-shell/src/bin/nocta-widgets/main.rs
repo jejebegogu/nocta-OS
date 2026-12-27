@@ -859,8 +859,13 @@ impl PointerHandler for App {
                         self.files.serial = serial;
                         self.desk_menu(output, (ev.position.0 as i32, ev.position.1 as i32));
                     }
-                    PointerEventKind::Press { .. } => self.menu = None,
-                    _ => {}
+                    _ => {
+                        if let PointerEventKind::Press { .. } = ev.kind {
+                            self.menu = None;
+                        }
+                        let output = d.output.clone();
+                        self.loose_pointer(&output, ev);
+                    }
                 }
             }
         }

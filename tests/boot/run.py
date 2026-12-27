@@ -144,9 +144,17 @@ class Vm:
 
     def cmd(self, c):
         if not self.s:
-            while not self.mon.exists() and self.p.poll() is None:
-                time.sleep(0.02)
-            self.s = socket.socket(socket.AF_UNIX); self.s.connect(str(self.mon))
+            # QEMU legt die Datei an (bind), bevor es Verbindungen annimmt (listen): bis dahin nochmal versuchen
+            s = socket.socket(socket.AF_UNIX)
+            while True:
+                try:
+                    s.connect(str(self.mon))
+                    break
+                except (FileNotFoundError, ConnectionRefusedError):
+                    if self.p.poll() is not None:
+                        raise
+                    time.sleep(0.02)
+            self.s = s
         self.s.sendall((c + "\n").encode()); time.sleep(0.15)
 
     def key(self, *keys):

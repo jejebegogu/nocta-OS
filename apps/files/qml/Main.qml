@@ -131,6 +131,8 @@ Window {
         say(fs.trash(ps) ? (ps.length === 1 ? qsTr("In den Papierkorb verschoben") : ps.length + qsTr(" Objekte in den Papierkorb verschoben")) : qsTr("Konnte nicht in den Papierkorb verschieben"))
         clearSel(); grid.currentIndex = -1
     }
+    // Ohne Auswahl: der offene Ordner
+    function showProperties() { propsDialog.open(selCount ? selPaths() : [dir]) }
     function doPaste() {
         const clip = transfer.clipboard()
         if (!clip.paths.length) { say(qsTr("Keine Dateien in der Zwischenablage")); return }
@@ -217,6 +219,7 @@ Window {
     Shortcut { sequence: "Ctrl+F"; onActivated: search.forceActiveFocus() }
     Shortcut { sequence: "Ctrl+H"; onActivated: hiddenToggle.on = !hiddenToggle.on }
     Shortcut { sequence: "Ctrl+Shift+N"; onActivated: win.newFolder() }
+    Shortcut { sequences: ["Alt+Return", "Alt+Enter"]; enabled: !propsDialog.visible && !openDialog.visible; onActivated: win.showProperties() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: win.close() }
 
     RowLayout {
@@ -627,10 +630,16 @@ Window {
                     required property int index
                     readonly property bool sel: !!win.selected[filePath]
                     width: 112; height: 112
+                    // Voller Name: allein ausgewählt oder kurz draufgehalten. Unten am Rand rückt die Kachel hoch.
+                    readonly property bool open: (sel && win.selCount === 1 || lingers) && win.renaming !== filePath
+                    property bool lingers: false
+                    Timer { interval: 600; running: dm.containsMouse && !dm.pressed && !cell.lingers; onTriggered: cell.lingers = true }
+                    readonly property real full: open ? Math.max(height, label.y + label.implicitHeight + 10) : height
+                    z: open && full > height ? 2 : 0
                     // Gestaffeltes Erscheinen direkt nach einem Ordnerwechsel (beim Scrollen nicht)
                     property real appear: 1
                     opacity: appear
-                    transform: Translate { y: (1 - cell.appear) * 10 }
+                    transform: Translate { y: (1 - cell.appear) * 10 + (cell.full > cell.height ? Math.min(0, grid.contentY + grid.height - cell.y - cell.full) : 0) }
                     Component.onCompleted: if (Date.now() - win.navAt < 250) { appear = 0; appearAnim.start() }
                     SequentialAnimation {
                         id: appearAnim
@@ -640,8 +649,12 @@ Window {
                     // Hover: Symbol schwebt leicht an (DESIGN.md: schweben statt aufhellen)
                     property real lift: dm.pressed ? 0.4 : dm.containsMouse ? 1 : 0
                     Behavior on lift { NumberAnimation { duration: dm.containsMouse ? Theme.durationHover : Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                    Rectangle { // deckend, solange der Name über die Nachbarn ragt
+                        visible: cell.full > cell.height; anchors.fill: tile; radius: tile.radius; color: "#F21E2B35"
+                    }
                     Rectangle {
-                        anchors.fill: parent; anchors.margins: 4; radius: Theme.radiusLg
+                        id: tile
+                        x: 4; y: 4; width: parent.width - 8; height: cell.full - 8; radius: Theme.radiusLg
                         color: cell.sel ? Theme.colorStateSelected : (dm.containsMouse ? Theme.colorStateHover : "transparent")
                         Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                         border.width: cell.sel ? 1 : 0; border.color: Qt.rgba(0.37, 0.91, 0.82, 0.35)
@@ -658,13 +671,13 @@ Window {
                         scale: 1 + 0.05 * cell.lift
                         kind: fs.kind(cell.filePath); ext: cell.fileIsDir ? "" : cell.fileSuffix
                     }
-                    Text {
+                    FileName {
+                        id: label
                         visible: win.renaming !== cell.filePath
-                        anchors.top: fi.bottom; anchors.topMargin: 6; anchors.horizontalCenter: parent.horizontalCenter
-                        width: parent.width - 14; horizontalAlignment: Text.AlignHCenter
-                        text: cell.fileName; wrapMode: Text.WrapAnywhere; maximumLineCount: 2; elide: Text.ElideRight
+                        y: 70 - 3 * cell.lift; anchors.horizontalCenter: parent.horizontalCenter
+                        width: parent.width - 14
+                        text: cell.fileName; open: cell.open; strong: cell.sel
                         color: cell.fileName.startsWith(".") ? Theme.colorTextTertiary : Theme.colorTextPrimary
-                        font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1; font.weight: cell.sel ? Font.DemiBold : Font.Medium
                     }
                     Rectangle { // Umbenennen direkt im Raster
                         visible: win.renaming === cell.filePath
@@ -686,8 +699,9 @@ Window {
                     }
                     FileDrop { dest: cell.fileIsDir ? cell.filePath : ""; anchors.margins: 4 }
                     MouseArea {
-                        id: dm; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        anchors.margins: 4 // zwischen den Kacheln beginnt der Auswahlrahmen
+                        id: dm; anchors.fill: tile; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onContainsMouseChanged: if (!containsMouse) cell.lingers = false
+                        // zwischen den Kacheln beginnt der Auswahlrahmen
                         // Mit der Maus losziehen heißt Datei ziehen, mit dem Finger blättern
                         property point grip
                         property bool armed: false
@@ -813,6 +827,9 @@ Window {
     OpenWithDialog { id: openDialog; z: 10; onFailed: (text) => win.say(text); onClosed: grid.forceActiveFocus()
         Component.onCompleted: if (askOpen) Qt.callLater(() => open([askOpen])) } // vom Desktop aus geöffnet
 
+    PropertiesDialog { id: propsDialog; z: 10; onClosed: grid.forceActiveFocus()
+        Component.onCompleted: if (askProperties.length) Qt.callLater(() => open(askProperties)) } // vom Desktop aus geöffnet
+
     // Kontextmenü (Glasplatte innerhalb des Fensters)
     MouseArea {
         anchors.fill: parent; visible: menu.visible; acceptedButtons: Qt.AllButtons
@@ -841,12 +858,13 @@ Window {
                 { label: qsTr("Umbenennen"), key: "F2", on: one, act: () => win.renaming = win.selPaths()[0] },
                 { label: qsTr("Kopieren"), key: qsTr("Strg+C"), on: true, act: () => win.doCopy(false) },
                 { label: qsTr("Ausschneiden"), key: qsTr("Strg+X"), on: true, act: () => win.doCopy(true) },
-                { label: qsTr("In den Papierkorb"), key: qsTr("Entf"), on: true, danger: true, act: () => win.doTrash() }
+                { label: qsTr("In den Papierkorb"), key: qsTr("Entf"), on: true, danger: true, act: () => win.doTrash() },
+                { label: qsTr("Eigenschaften"), key: qsTr("Alt+Eingabe"), on: true, act: () => win.showProperties() }
             ]) : [
                 { label: qsTr("Neuer Ordner"), key: qsTr("Strg+⇧+N"), on: true, act: () => win.newFolder() },
                 { label: qsTr("Einfügen"), key: qsTr("Strg+V"), on: transfer.clipboard().paths.length > 0, act: () => win.doPaste() },
                 { label: hiddenToggle.on ? qsTr("Versteckte ausblenden") : qsTr("Versteckte anzeigen"), key: qsTr("Strg+H"), on: true, act: () => hiddenToggle.on = !hiddenToggle.on }
-            ].concat(win.pinItem([win.dir])))
+            ].concat(win.pinItem([win.dir])).concat([{ label: qsTr("Eigenschaften"), key: qsTr("Alt+Eingabe"), on: true, act: () => win.showProperties() }]))
         }
         function show(p, list) {
             items = list

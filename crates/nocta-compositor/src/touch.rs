@@ -133,6 +133,7 @@ impl Nocta {
         self.switcher.is_some()
             || self.projection_picking()
             || self.projection_asking()
+            || self.hang_hit(pos)
             || self.pip_state().is_some_and(|(_, r)| r.to_f64().contains(pos))
     }
 

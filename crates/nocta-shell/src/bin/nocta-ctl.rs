@@ -56,7 +56,10 @@
 //! nocta-ctl terminal alias set | remove NAME | file | defaults → Alias (JSON über stdin), Datei zum Öffnen
 //! nocta-ctl clipboard watch            → Zwischenablage-Verlauf sammeln, bis die Sitzung endet
 //! nocta-ctl clipboard store            → aktuellen Inhalt ablegen (ruft wl-paste --watch auf)
-//! nocta-ctl report                     → Fehlerbericht nach ~/Dokumente schreiben (Pfad als JSON)
+//! nocta-ctl report                     → Fehlerbericht schreiben (Pfad als JSON), Ordner: folders
+//! nocta-ctl folders                    → wohin Bildschirmfotos und Fehlerberichte kommen (JSON)
+//! nocta-ctl folders path screenshots|reports → nur der Pfad, der Ordner ist dann da (ensure: als JSON)
+//! nocta-ctl folders set screenshots|reports ORDNER | reset screenshots|reports
 //! nocta-ctl report status              → zeichnet die Grafikkarte oder der Prozessor? (JSON)
 //! nocta-ctl idle [screen_off=SEK] [lock=SEK] → Leerlauf lesen bzw. setzen (0 = nie)
 //! nocta-ctl night [JSON]                 → Nachtlicht lesen bzw. setzen ({"on","temperature",
@@ -513,6 +516,29 @@ fn main() {
             }
             Err(e) => report(Err(e)),
         },
+        ["folders"] => {
+            println!("{}", nocta_shell::savedirs::state());
+            true
+        }
+        ["folders", "path", key] if nocta_shell::savedirs::KEYS.contains(key) => match nocta_shell::savedirs::dir(key) {
+            Ok(p) => {
+                println!("{}", p.display());
+                true
+            }
+            Err(e) => {
+                eprintln!("nocta-ctl: {e}");
+                false
+            }
+        },
+        ["folders", "ensure", key] if nocta_shell::savedirs::KEYS.contains(key) => match nocta_shell::savedirs::dir(key) {
+            Ok(p) => {
+                println!("{}", json!({"ok": true, "path": p}));
+                true
+            }
+            Err(e) => report(Err(e)),
+        },
+        ["folders", "set", key, path] => report(nocta_shell::savedirs::set(key, Some(path))),
+        ["folders", "reset", key] => report(nocta_shell::savedirs::set(key, None)),
         ["report", "status"] => {
             println!("{}", nocta_shell::report::status());
             true

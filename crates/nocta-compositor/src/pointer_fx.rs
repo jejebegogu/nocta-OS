@@ -393,7 +393,7 @@ where
             Some(s)
         } else if state.pen.near {
             (!state.pen.hidden).then_some(crate::cursor::Shape::Pen)
-        } else if !state.pointer_over_client {
+        } else if !state.pointer_over_client || state.hang_wants_arrow() {
             Some(crate::cursor::Shape::Arrow)
         } else {
             match &state.cursor_status {

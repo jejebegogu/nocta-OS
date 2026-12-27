@@ -44,6 +44,7 @@ pub mod picker;
 pub mod player;
 pub mod report;
 pub mod reveal;
+pub mod savedirs;
 pub mod shortcuts;
 pub mod shot;
 pub mod sounds;
