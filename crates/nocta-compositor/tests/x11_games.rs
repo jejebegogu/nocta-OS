@@ -108,6 +108,9 @@ fn proton_style_fullscreen_is_recognized() {
     let script = format!("#!/bin/sh\ntrap 'rm -f {0}; exit 0' TERM\ntouch {0}\nwhile :; do sleep 0.1; done\n", mark.display());
     std::fs::write(&wach, script).unwrap();
     std::fs::set_permissions(&wach, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let pause = dir.join("pause.sh");
+    std::fs::write(&pause, format!("#!/bin/sh\necho $1 >> {}\n", dir.join("pausen").display())).unwrap();
+    std::fs::set_permissions(&pause, std::fs::Permissions::from_mode(0o755)).unwrap();
     let child = Command::new(env!("CARGO_BIN_EXE_nocta-compositor"))
         .args(["--backend", "headless", "--size", "1280x540,800x600", "--ipc"])
         .arg(dir.join("ipc.sock"))
@@ -115,6 +118,8 @@ fn proton_style_fullscreen_is_recognized() {
         .env("XDG_CONFIG_HOME", dir.join("config"))
         .env("NOCTA_XWAYLAND", "1")
         .env("NOCTA_GPU_WACH", &wach)
+        .env("NOCTA_BAU_PAUSE", &pause)
+        .env("NOCTA_BAU_PAUSE_FRIST", "2")
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
@@ -151,9 +156,19 @@ fn proton_style_fullscreen_is_recognized() {
     x.0.change_property8(PropMode::REPLACE, g, AtomEnum::WM_CLASS, AtomEnum::STRING, b"steam_app_1\0steam_app_1\0").unwrap();
     x.0.flush().unwrap();
     assert!(wait(true, 5), "Wachhalter startet mit dem Spiel");
+    // Die Bau-VM pausiert mit dem Spiel, nicht mit anderen Fenstern, und kommt danach wieder (D-203)
+    let pauses = || std::fs::read_to_string(c.dir.join("pausen")).unwrap_or_default();
+    let paused = |want: &str| {
+        (0..100).any(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            pauses() == want
+        })
+    };
+    assert!(paused("an\n"), "{:?}", pauses());
     x.0.destroy_window(g).unwrap();
     x.0.flush().unwrap();
     assert!(wait(false, 20), "Wachhalter endet nach dem Spiel");
+    assert!(paused("an\naus\n"), "{:?}", pauses());
 
     // Wine setzt _NET_WM_STATE vor dem Abbilden, statt danach zu fragen. Zeiger auf Bildschirm 2:
     // Das Spiel bleibt trotzdem auf dem, den es verlangt hat.

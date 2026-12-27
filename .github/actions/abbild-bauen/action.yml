@@ -94,7 +94,16 @@ runs:
         if curl -fsS -o /dev/null --retry 5 --retry-connrefused --max-time 20 -x http://127.0.0.1:3142 http://deb.debian.org/debian/dists/trixie/InRelease; then
           echo "http_proxy=http://127.0.0.1:3142" >> "$GITHUB_ENV"
         fi
+    # Auf dem PC genügt meist das letzte getestete Abbild mit dem neuen Paket darin (D-199)
+    - name: Fertiges Abbild wiederverwenden
+      id: grundlage
+      if: runner.environment == 'self-hosted' && inputs.iso != 'true' && inputs.steam != 'true'
+      shell: bash
+      run: |
+        packaging/pc-bau/melden.sh 4
+        if image/grundlage.sh nehmen build/deb/nocta-desktop_*.deb build/nocta.img; then echo "kurz=1" >> "$GITHUB_OUTPUT"; fi
     - name: Image bauen
+      if: steps.grundlage.outputs.kurz != '1'
       shell: bash
       env:
         NOCTA_BIN_DIR: ${{ github.workspace }}/target/release
@@ -109,9 +118,18 @@ runs:
       shell: bash
       env:
         NOCTA_STEAM_TEST: ${{ inputs.steam == 'true' && '1' || '0' }}
+        NOCTA_KURZ: ${{ steps.grundlage.outputs.kurz || '0' }}
       run: |
         packaging/pc-bau/melden.sh 5
-        image/run-qemu.sh build/nocta.img --test
+        if ! image/run-qemu.sh build/nocta.img --test; then
+          # Vielleicht liegt es an der Grundlage: der nächste Bau fängt neu an
+          if [ "$NOCTA_KURZ" = 1 ]; then image/grundlage.sh vergessen; fi
+          exit 1
+        fi
+    - name: Getestetes Abbild für die nächsten Bauten merken
+      if: runner.environment == 'self-hosted' && steps.grundlage.outputs.kurz != '1' && inputs.iso != 'true' && inputs.steam != 'true'
+      shell: bash
+      run: image/grundlage.sh merken build/nocta.img || image/grundlage.sh vergessen
     - name: ISO-Test in QEMU (als CD und als USB-Stick bis zur Anmeldung)
       shell: bash
       if: inputs.iso == 'true'

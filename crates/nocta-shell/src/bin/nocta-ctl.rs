@@ -15,7 +15,6 @@
 //! nocta-ctl state                      → JSON mit allen vorhandenen Backends (fehlend = null)
 //! nocta-ctl set volume 0.0–1.0 | mute toggle | brightness 0.0–1.0 | wifi on|off | dnd on|off
 //!                | update_check on|off (Hintergrundsuche nach Updates)
-//!                | pip on|off (Bild-in-Bild beim Minimieren von Videos)
 //!                | scale 0.5…3 (Zoom aller Bildschirme, über die Compositor-IPC)
 //!                | shake_to_find on|off | shake_wiggles 2-6 | ctrl_ripple on|off (Zeiger finden, über die Compositor-IPC)
 //!                | cursor_theme NAME (Zeiger-Theme, „nocta-zeiger“ = Nocta)
@@ -51,9 +50,15 @@
 //!                                         (QUELLE: builtin:NAME oder own:KENNUNG aus der Liste)
 //! nocta-ctl cursor-import DATEI           → Windows-Zeigerpaket (.zip, .cur) als Zeiger-Theme ablegen
 //! nocta-ctl wallpaper import DATEI | use all|BILDSCHIRM DATEI | remove QUELLE → eigenes Bild
+//! nocta-ctl terminal                   → Einstellungen des Nocta-Terminals und Aliase der Shell (JSON)
+//! nocta-ctl terminal set tabs open|folded | set font 8–40 | key AKTION default|off|TASTE
+//! nocta-ctl terminal alias set | remove NAME | file | defaults → Alias (JSON über stdin), Datei zum Öffnen
 //! nocta-ctl clipboard watch            → Zwischenablage-Verlauf sammeln, bis die Sitzung endet
 //! nocta-ctl clipboard store            → aktuellen Inhalt ablegen (ruft wl-paste --watch auf)
-//! nocta-ctl report                     → Fehlerbericht nach ~/Dokumente schreiben (Pfad als JSON)
+//! nocta-ctl report                     → Fehlerbericht schreiben (Pfad als JSON), Ordner: folders
+//! nocta-ctl folders                    → wohin Bildschirmfotos und Fehlerberichte kommen (JSON)
+//! nocta-ctl folders path screenshots|reports → nur der Pfad, der Ordner ist dann da (ensure: als JSON)
+//! nocta-ctl folders set screenshots|reports ORDNER | reset screenshots|reports
 //! nocta-ctl report status              → zeichnet die Grafikkarte oder der Prozessor? (JSON)
 //! nocta-ctl idle [screen_off=SEK] [lock=SEK] → Leerlauf lesen bzw. setzen (0 = nie)
 //! nocta-ctl night [JSON]                 → Nachtlicht lesen bzw. setzen ({"on","temperature",
@@ -100,10 +105,6 @@ fn main() {
                 "battery": s.battery.as_ref().map(|b| json!({"percent": b.percent, "charging": b.charging})),
                 "dnd": notify::dnd(),
                 "update_check": nocta_shell::updates::load().check,
-                // Bild-in-Bild beim Minimieren von Videos (Compositor liest ~/.config/nocta/pip)
-                "pip": pip_path().is_none_or(|p| std::fs::read_to_string(p).map_or(true, |s| s.trim() != "off")),
-                // Wahl je App (D-106): Apps, die schon einmal ein Bild-in-Bild bekommen hätten
-                "pip_apps": pip_apps(),
                 // Skalierung des Hauptbildschirms; null ohne Compositor
                 "scale": nocta_shell::ipc_timeout(&json!({"cmd": "outputs"}), 2000)
                     .and_then(|v| v["outputs"].get(0).and_then(|o| o["scale"].as_f64())),
@@ -510,6 +511,29 @@ fn main() {
             }
             Err(e) => report(Err(e)),
         },
+        ["folders"] => {
+            println!("{}", nocta_shell::savedirs::state());
+            true
+        }
+        ["folders", "path", key] if nocta_shell::savedirs::KEYS.contains(key) => match nocta_shell::savedirs::dir(key) {
+            Ok(p) => {
+                println!("{}", p.display());
+                true
+            }
+            Err(e) => {
+                eprintln!("nocta-ctl: {e}");
+                false
+            }
+        },
+        ["folders", "ensure", key] if nocta_shell::savedirs::KEYS.contains(key) => match nocta_shell::savedirs::dir(key) {
+            Ok(p) => {
+                println!("{}", json!({"ok": true, "path": p}));
+                true
+            }
+            Err(e) => report(Err(e)),
+        },
+        ["folders", "set", key, path] => report(nocta_shell::savedirs::set(key, Some(path))),
+        ["folders", "reset", key] => report(nocta_shell::savedirs::set(key, None)),
         ["report", "status"] => {
             println!("{}", nocta_shell::report::status());
             true
@@ -525,6 +549,28 @@ fn main() {
             let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut text);
             report(nocta_shell::shortcuts::save(&text))
         }
+        // Nocta-Terminal: Tasten, Schrift, Tab-Leiste und Aliase der Shell (D-197)
+        ["terminal"] => {
+            println!("{}", nocta_shell::terminal::state_json());
+            true
+        }
+        ["terminal", "set", key, value] => report(nocta_shell::terminal::set(key, value)),
+        ["terminal", "key", id, value] => report(nocta_shell::terminal::set_key(id, value)),
+        ["terminal", "alias", "set"] => {
+            let mut text = String::new();
+            let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut text);
+            report(nocta_shell::terminal::set_alias(&text))
+        }
+        ["terminal", "alias", "remove", name] => report(nocta_shell::terminal::remove_alias(name)),
+        // Beim ersten Start des Terminals: mitgelieferte Aliase einmalig eintragen
+        ["terminal", "alias", "defaults"] => report(nocta_shell::terminal::add_defaults()),
+        ["terminal", "alias", "file"] => match nocta_shell::terminal::alias_file() {
+            Ok(p) => {
+                println!("{}", json!({"ok": true, "path": p}));
+                true
+            }
+            Err(e) => report(Err(e)),
+        },
         // App per Desktop-ID starten (Tastenkürzel „App öffnen“), wie der Starter
         ["launch", id] => {
             let id = id.trim_end_matches(".desktop");
@@ -542,6 +588,12 @@ fn main() {
         // Suchmaschine von Umbra (Einstellungen → Browser, D-154)
         ["browser", "search", rest @ ..] => {
             let r = nocta_shell::browser_search::command(rest);
+            println!("{r}");
+            r["ok"].as_bool() == Some(true)
+        }
+        // Kopierschutz für Netflix in Umbra (Einstellungen → Browser, D-199)
+        ["browser", "widevine", rest @ ..] => {
+            let r = nocta_shell::widevine::command(rest);
             println!("{r}");
             r["ok"].as_bool() == Some(true)
         }
@@ -577,10 +629,6 @@ fn main() {
             .ok()
             .and_then(|s| nocta_shell::ipc_timeout(&json!({"cmd": "set_scale", "scale": s}), 5000))
             .is_some_and(|r| r["ok"].as_bool() == Some(true)),
-        ["set", "pip", on @ ("on" | "off")] => pip_path().is_some_and(|p| {
-            p.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) && std::fs::write(&p, format!("{on}\n")).is_ok()
-        }),
-        ["set", "pip_app", id, on @ ("on" | "off")] => set_pip_app(id, on),
         ["set", "update_check", on @ ("on" | "off")] => {
             let mut c = nocta_shell::updates::load();
             c.check = *on == "on";
@@ -704,7 +752,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|bluetooth on|off|dnd on|off|scale 0.5-3|update_check on|off|pip on|off|shake_to_find on|off|shake_wiggles 2-6|ctrl_ripple on|off|touchpad_natural_scroll on|off|touchpad_gestures on|off|touchpad_tap on|off|scroll_speed 0.25-3|cursor_theme NAME|cursor_hands NAME|cursor_color nocta|white|black|contrast|#rrggbb|color_scheme dark|light|default|grain 0-100|browser_glass 0-100|browser_grain on|off|browser_tint none|lagoon|coral|sun|browser_tabs floating|attached|motion_speed 0.5-3|motion_all on|off|motion_area BEREICH on|off)"
+                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|bluetooth on|off|dnd on|off|scale 0.5-3|update_check on|off|shake_to_find on|off|shake_wiggles 2-6|ctrl_ripple on|off|touchpad_natural_scroll on|off|touchpad_gestures on|off|touchpad_tap on|off|scroll_speed 0.25-3|cursor_theme NAME|cursor_hands NAME|cursor_color nocta|white|black|contrast|#rrggbb|color_scheme dark|light|default|grain 0-100|browser_glass 0-100|browser_grain on|off|browser_tint none|lagoon|coral|sun|browser_tabs floating|attached|motion_speed 0.5-3|motion_all on|off|motion_area BEREICH on|off)"
             );
             std::process::exit(2);
         }
@@ -948,52 +996,6 @@ fn bluetooth(args: &[&str]) -> bool {
         ["forget", address] => answer(bt::forget(address)),
         _ => false,
     }
-}
-
-/// Schalter für Bild-in-Bild (gelesen vom Compositor, pip.rs)
-fn pip_apps_path() -> Option<std::path::PathBuf> {
-    std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config/nocta/pip-apps"))
-}
-
-/// Einträge aus ~/.config/nocta/pip-apps (`app_id on|off`, der Compositor trägt neue Apps mit
-/// ihrer Vorgabe ein) mit Anzeigenamen aus den Starterdateien.
-fn pip_apps() -> serde_json::Value {
-    let text = pip_apps_path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
-    let apps = nocta_shell::desktop::load_all();
-    let list: Vec<serde_json::Value> = text
-        .lines()
-        .filter_map(|l| {
-            let mut it = l.split_whitespace();
-            let (id, v) = (it.next()?, it.next()?);
-            let name = apps.iter().find(|a| a.matches(id)).map(|a| a.name.clone()).unwrap_or_else(|| id.to_string());
-            Some(json!({"id": id, "name": name, "on": v != "off"}))
-        })
-        .collect();
-    json!(list)
-}
-
-fn set_pip_app(id: &str, on: &str) -> bool {
-    let Some(p) = pip_apps_path() else { return false };
-    let text = std::fs::read_to_string(&p).unwrap_or_default();
-    let mut found = false;
-    let mut out: Vec<String> = text
-        .lines()
-        .map(|l| match l.split_whitespace().next() {
-            Some(a) if a.eq_ignore_ascii_case(id) => {
-                found = true;
-                format!("{a} {on}")
-            }
-            _ => l.to_string(),
-        })
-        .collect();
-    if !found {
-        out.push(format!("{id} {on}"));
-    }
-    p.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) && std::fs::write(&p, out.join("\n") + "\n").is_ok()
-}
-
-fn pip_path() -> Option<std::path::PathBuf> {
-    std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config/nocta/pip"))
 }
 
 /// Gibt `{"ok":true}` oder `{"ok":false,"error":…}` aus.

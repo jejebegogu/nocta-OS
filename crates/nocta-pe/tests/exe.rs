@@ -4262,6 +4262,41 @@ fn web_browser_control() {
     assert_eq!(pages[..], ["GET /|", form, "GET /weiter|"], "{log:?}");
 }
 
+/// Lücken, an denen die geprüften Programme des App-Centers hingen: ComboBoxEx32, alte Erzeuger von
+/// comctl32, new/delete, freigegebene Argumentlisten, SafeArrayRedim, abbrechbares Lesen
+#[test]
+fn app_center_parts() {
+    let Some(exe) = build("appcenter", "appcenter", APP_CENTER_LIBS) else { return };
+    let (code, stdout, stderr) = run(&exe, &["--strict"], &[]);
+    assert_eq!(code, 0, "stdout:\n{stdout}\nstderr:\n{stderr}");
+    for want in ["auswahlliste=ok\n", "erzeuger=ok\n", "laufzeit=ok\n", "varianten=ok\n", "sonstiges=ok\n", "abbrechen=ok\n", "fertig\n"] {
+        assert!(stdout.contains(want), "fehlt {want:?} in:\n{stdout}");
+    }
+}
+const APP_CENTER_LIBS: &[&str] = &["-lcomctl32", "-lole32", "-loleaut32", "-lshell32", "-lgdi32", "-luuid"];
+
+/// WM_MOUSEACTIVATE geht vor dem Klick an die Kindfläche bis zum Hauptfenster, und nie gesetzte
+/// Listenspalten fragt die Liste über LVN_GETDISPINFO ab
+#[test]
+fn app_center_window() {
+    let Some(exe) = build("appcenter", "appcenter_fenster", APP_CENTER_LIBS) else { return };
+    let c = start_compositor();
+    let (mut prog, rx) = spawn_gui_args(&c, &exe, &["fenster"]);
+    let mut seen = Vec::new();
+    wait_line(&rx, &mut seen, "nachgefragt 1");
+    wait_line(&rx, &mut seen, "bereit");
+    let win = find_window(&c, "Nocta AppCenter Test");
+    let (x, y) = (win["x"].as_u64().unwrap() as u32, win["y"].as_u64().unwrap() as u32);
+    wait_focus(&c, "Nocta AppCenter Test");
+    motion(&c, x + 300, y + 150);
+    click(&c, x + 300, y + 150);
+    wait_line(&rx, &mut seen, "kind geklickt");
+    for (code, st) in [(125, "press"), (16, "press"), (16, "release"), (125, "release")] {
+        ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": st}));
+    }
+    assert_eq!(prog.0.wait().unwrap().code(), Some(0));
+}
+
 /// Ein immer fälliger Zeitgeber verdrängt andere nicht; Nachsehen und Filter verbrauchen keinen (OneNotes Anmeldefenster)
 #[test]
 fn timers_take_turns() {

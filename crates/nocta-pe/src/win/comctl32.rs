@@ -24,8 +24,8 @@ extern "win64" fn InitCommonControls() {}
 /// als vorhanden, weil Programme sie für die übrigen Klassen verlangen. Ein Fenster der beiden
 /// fehlenden Klassen lässt sich nicht erzeugen (KI-PE-057).
 unsafe extern "win64" fn InitCommonControlsEx(icc: *const u32) -> Bool {
-    // Listen, Bäume, Leisten, Register, Drehfeld, Fortschritt, Rebar, Standardklassen, Verweise
-    const KNOWN: u32 = 0x1 | 0x2 | 0x4 | 0x8 | 0x10 | 0x20 | 0x400 | 0x4000 | 0x8000;
+    // Listen, Bäume, Leisten, Register, Drehfeld, Fortschritt, Rebar, ComboBoxEx, Standardklassen, Verweise
+    const KNOWN: u32 = 0x1 | 0x2 | 0x4 | 0x8 | 0x10 | 0x20 | 0x200 | 0x400 | 0x4000 | 0x8000;
     const WIN95: u32 = 0xFF;
     if icc.is_null() || icc.read_unaligned() != 8 {
         return FALSE;
@@ -281,6 +281,15 @@ extern "win64" fn ImageList_ReplaceIcon(h: usize, i: i32, icon: usize) -> i32 {
         None => -1,
     })
     .unwrap_or(-1)
+}
+
+/// Neues Symbol aus Bild `i`; es gehört dem Programm (DestroyIcon). Die Zeichenart (ILD_*) wird wie
+/// beim Zeichnen übergangen, das Symbol zeigt das Bild unverändert.
+extern "win64" fn ImageList_GetIcon(h: usize, i: i32, _style: u32) -> usize {
+    match with(h, |l| l.images.get(i.max(0) as usize).filter(|_| i >= 0).map(|im| (l.cx, l.cy, im.clone()))) {
+        Some(Some((cx, cy, img))) => super::icons::icon_from_pixels(cx, cy, img),
+        _ => 0,
+    }
 }
 
 /// Bild `i` nach (x, y) zeichnen; für eingebaute Steuerelemente.
@@ -630,6 +639,7 @@ pub fn exports() -> super::ExportTable {
         ("ImageList_AddMasked", ImageList_AddMasked as *const () as usize),
         ("ImageList_Replace", ImageList_Replace as *const () as usize),
         ("ImageList_Remove", ImageList_Remove as *const () as usize),
+        ("ImageList_GetIcon", ImageList_GetIcon as *const () as usize),
         ("ImageList_ReplaceIcon", ImageList_ReplaceIcon as *const () as usize),
         ("ImageList_Draw", ImageList_Draw as *const () as usize),
         ("ImageList_DrawEx", ImageList_DrawEx as *const () as usize),
@@ -663,6 +673,9 @@ pub fn exports() -> super::ExportTable {
     }
     v.push(("LoadIconWithScaleDown", LoadIconWithScaleDown as *const () as usize));
     v.push(("LoadIconMetric", LoadIconMetric as *const () as usize));
+    v.push(("CreateStatusWindowA", super::user32::CreateStatusWindowA as *const () as usize));
+    v.push(("CreateStatusWindowW", super::user32::CreateStatusWindowW as *const () as usize));
+    v.push(("CreateToolbarEx", super::user32::CreateToolbarEx as *const () as usize));
     v.extend(super::user32::subclass_exports());
     v
 }

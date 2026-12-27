@@ -6,7 +6,7 @@
 //!
 //! Nocta hat keine Bedienungshilfe, die in Windows-Fenster hineinsieht (oleacc liefert darum nie ein
 //! IAccessible). Angaben werden geprüft und dann nicht aufbewahrt: Niemand könnte sie abfragen, und
-//! die Schnittstelle selbst hat keine Methode zum Lesen (KI-PE-092).
+//! die Schnittstelle selbst hat keine Methode zum Lesen (KI-PE-095).
 
 use super::gfx::com::*;
 use super::{heap, user32};

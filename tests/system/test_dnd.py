@@ -66,6 +66,9 @@ class App:
 
 
 class Session:
+    def __init__(self, size="1920x1080"):
+        self.size = size
+
     def __enter__(self):
         self.t = pathlib.Path(tempfile.mkdtemp(prefix="nocta-dnd-"))
         self.home = self.t / "home"
@@ -81,7 +84,7 @@ class Session:
         self.procs = []
         self.ipc_path = str(self.t / "ipc")
         self.comp = subprocess.Popen(
-            [opts.bin / "nocta-compositor", "--backend", "headless", "--size", "1920x1080", "--socket", "wl", "--ipc", self.ipc_path],
+            [opts.bin / "nocta-compositor", "--backend", "headless", "--size", self.size, "--socket", "wl", "--ipc", self.ipc_path],
             env=self.env | {"RUST_LOG": os.environ.get("RUST_LOG", "warn")}, stdout=subprocess.DEVNULL)
         self.env["WAYLAND_DISPLAY"] = "wl"
         try:
@@ -163,6 +166,15 @@ class Session:
             opts.shots.mkdir(parents=True, exist_ok=True)
             self.ipc(cmd="screenshot", path=str(opts.shots.resolve() / f"{name}.png"))
 
+    def pixel(self, *at):
+        """Farben an den Punkten `at` auf dem Bildschirm"""
+        png = self.t / "punkt.png"
+        self.ipc(cmd="screenshot", path=str(png))
+        code = ("import gi, sys, json; gi.require_version('GdkPixbuf', '2.0'); from gi.repository import GdkPixbuf; "
+                "p = GdkPixbuf.Pixbuf.new_from_file(sys.argv[1]); d, r, n = p.get_pixels(), p.get_rowstride(), p.get_n_channels(); "
+                "print(json.dumps([list(d[y * r + x * n:][:3]) for x, y in json.loads(sys.argv[2])]))")
+        return json.loads(subprocess.run([PYTHON, "-c", code, png, json.dumps(at)], capture_output=True, check=True, text=True).stdout)
+
     def place(self, title, x, y):
         """Fenster an der Titelleiste an eine Stelle ziehen"""
         w = self.window(title)
@@ -175,7 +187,16 @@ class Session:
         self.move(gx + x - w["x"], gy + y - w["y"], button="release")
         return self.until(lambda: self.window(title), lambda w: abs(w["x"] - x) < 3 and abs(w["y"] - y) < 3, f"{title} verschoben")
 
-    def files(self, folder=None, x=40, y=120, title="Persönlicher Ordner"):
+    def by_name(self, folder):
+        """Sortierung vorgeben: Ab Werk steht das Neueste oben, die Tests brauchen feste Plätze"""
+        store = self.t / "conf/nocta/files-sort"
+        store.parent.mkdir(parents=True, exist_ok=True)
+        known = json.loads(store.read_text()) if store.exists() else {}
+        store.write_text(json.dumps(known | {str(folder): "name asc"}))
+
+    def files(self, folder=None, x=40, y=120, title="Persönlicher Ordner", by_name=True):
+        if by_name:
+            self.by_name(folder or self.home)
         self.procs.append(subprocess.Popen([opts.files, folder or self.home], env=self.env))
         w = self.place(title, x, y)
         time.sleep(0.5)
@@ -570,6 +591,7 @@ def anheften_im_menue(s):
 def picker(s, multiple):
     for n in "cdefg":
         (s.home / f"{n}.txt").write_text(n)
+    s.by_name(s.home)
     p = subprocess.Popen([opts.files, "--pick", json.dumps({"mode": "open", "multiple": multiple, "title": "Auswahl", "folder": str(s.home)})],
                          env=s.env, stdout=subprocess.PIPE, text=True)
     s.procs.append(p)
@@ -615,12 +637,14 @@ class Desk:
 
     def __init__(self, s, *files, folders=("Ordner",)):
         self.s, self.dir = s, s.home / "Schreibtisch"
+        self.dir.mkdir()
         for n in folders:
             (self.dir / n).mkdir(parents=True)
         for n in files:
             (self.dir / n).write_text(n)
         s.procs.append(subprocess.Popen([opts.bin / "nocta-widgets"], env=s.env | {"NOCTA_IPC": s.ipc_path, "NOCTA_LANG": "de"}))
         s.until(self.cells, lambda c: len(c) == len(files) + len(folders), "Symbole")
+        s.until(lambda: [l for l in s.ipc(cmd="layers")["layers"] if l["namespace"] == "nocta-desktop"], bool, "Desktop")
         time.sleep(0.6)
         o = s.ipc(cmd="outputs")["outputs"][0]
         self.top = o["usable"]["y"] + 8
@@ -635,6 +659,67 @@ class Desk:
 
 
 @test
+def sortieren_und_filtern(s):
+    """D-201: Neues steht sofort oben, auch mit altem Datum; was der Filter verbirgt, löscht Entf nicht"""
+    d = s.home / "Sicht"
+    d.mkdir()
+    (d / "Ordner").mkdir()
+    # Genug für mehrere Bildschirme: Neues muss auch dann ohne Scrollen zu sehen sein
+    for i in range(80):
+        (d / f"a{i:02}.txt").write_text("x")
+    w = s.files(d, title="Sicht", by_name=False)
+    store = s.t / "conf/nocta/files-sort"
+
+    def first_is(name):
+        click(s, w["tile"](0))
+        s.key("del")
+        s.until(lambda: (d / name).exists(), lambda there: not there, f"{name} liegt ganz vorn")
+        time.sleep(0.4)
+
+    # Kopie mit altem Datum, danach etwas von nebenan Verschobenes: beides landet ganz vorn
+    old = s.home / "z-alt.txt"
+    old.write_text("alt")
+    os.utime(old, (time.time() - 900 * 86400,) * 2)
+    shutil.copy2(old, d / "z-kopie.txt")
+    time.sleep(1)
+    s.shot("kopie_oben")
+    first_is("z-kopie.txt")
+    old.rename(d / "z-alt.txt")
+    time.sleep(1)
+    s.shot("verschoben_oben")
+    first_is("z-alt.txt")
+
+    # Nach Namen sortieren: gemerkt
+    button = (w["x"] + w["width"] - 75, w["y"] + 26)
+    click(s, button)
+    time.sleep(0.5)
+    s.shot("platte")
+    left = w["x"] + w["width"] - 46 - 388 + 14  # linke Kante der Platte
+    click(s, (left + 245, w["y"] + 52 + 50))
+    s.until(lambda: json.loads(store.read_text()).get(str(d)) if store.exists() else None, lambda v: v == "name asc", "Sortierung gemerkt")
+    s.key("esc")
+    time.sleep(0.3)
+
+    # Alles auswählen, dann „c“ eintippen: Entf trifft nur, was danach angeklickt wurde
+    (d / "c.txt").write_text("c")
+    time.sleep(0.5)
+    before = names(d)
+    s.combo("ctrl", "a")
+    click(s, (w["x"] + w["width"] - 300, w["y"] + 26))
+    s.key("c")
+    time.sleep(0.5)
+    s.shot("gefiltert")
+    s.key("down")
+    s.key("del")
+    time.sleep(0.5)
+    assert names(d) == before, names(d)
+    x, y = w["tile"](0)
+    click(s, (x, y + 38))
+    s.key("del")
+    s.until(lambda: names(d), lambda n: n == [f for f in before if f != "c.txt"], "nur die sichtbare Datei im Papierkorb")
+
+
+@test
 def desktop_auswaehlen_und_verschieben(s):
     d = Desk(s, "a.txt", "b.pdf", "c.png", "d.zip", "e.mp3")
     # Rahmen von rechts unten über a, b, c
@@ -644,6 +729,46 @@ def desktop_auswaehlen_und_verschieben(s):
     s.drag(d.pos("b.pdf"), d.pos("Ordner"), "desktop-ziehen")
     s.until(lambda: names(d.dir / "Ordner"), lambda n: n == ["a.txt", "b.pdf", "c.png"], "drei im Ordner")
     s.until(d.cells, lambda c: sorted(c) == ["Ordner", "d.zip", "e.mp3"], "Plätze aufgeräumt")
+
+
+def band_shows(s, frm, to):
+    """Beim Ziehen im Leeren ist der Rahmen zu sehen, danach wieder weg"""
+    mid = ((frm[0] + to[0]) // 2, (frm[1] + to[1]) // 2)
+    out = (max(frm[0], to[0]) + 60, mid[1])
+    before = s.pixel(mid, out)
+    s.grab(frm, to)
+    held = s.pixel(mid, out)
+    assert max(abs(a - b) for a, b in zip(before[0], held[0])) > 8, f"kein Rahmen: {before} {held}"
+    assert before[1] == held[1], f"außerhalb verändert: {before} {held}"
+    s.move(*to, button="release")
+    s.until(lambda: s.pixel(mid, out), lambda p: p == before, "Rahmen wieder weg")
+
+
+@test
+def desktop_rahmen_ohne_dateien(s):
+    """Auch ein leerer Schreibtisch hat den Rahmen, ebenso einer mit ausgeblendeten Dateien"""
+    Desk(s, folders=())
+    band_shows(s, (1400, 800), (900, 400))
+    band_shows(s, (500, 300), (1000, 700))
+
+
+@test
+def desktop_rahmen_auf_allen_bildschirmen(s):
+    d = Desk(s, "a.txt", "b.txt")
+    outs = s.ipc(cmd="outputs")["outputs"]
+    assert len(outs) == 2, outs
+    for o in outs:
+        band_shows(s, (o["x"] + 900, o["y"] + 600), (o["x"] + 500, o["y"] + 300))
+    # Ein Klick im Leeren des zweiten Bildschirms hebt die Auswahl auf dem ersten auf
+    click(s, d.pos("a.txt"))
+    click(s, (outs[1]["x"] + 600, 500))
+    click(s, d.pos("b.txt"), "ctrl")
+    time.sleep(0.4)
+    s.key("del")
+    s.until(lambda: names(d.dir), lambda n: n == ["Ordner", "a.txt"], "nur b im Papierkorb")
+
+
+desktop_rahmen_auf_allen_bildschirmen.size = "1600x1000,1280x800"
 
 
 @test
@@ -866,7 +991,7 @@ def oeffnen_mit_und_ausfuehren(s):
 
 def run(name):
     try:
-        with Session() as s:
+        with Session(getattr(tests[name], "size", "1920x1080")) as s:
             try:
                 tests[name](s)
             except Exception:

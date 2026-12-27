@@ -678,7 +678,7 @@ nur hervor (state-hover), ein Klick übernimmt sofort, ein Klick daneben bricht 
 bleibt auf dem Bildschirm, auf dem es geöffnet wurde. Gestaltung nach Vorgabe des Design-Threads.
 **Folgen:** KI-COMP-014.
 
-## D-056 · 2026-12-24 · angenommen · Bild-in-Bild beim Minimieren von Videos
+## D-056 · 2026-12-24 · ersetzt durch D-198 · Bild-in-Bild beim Minimieren von Videos
 **Kontext:** Wunsch: Läuft ein Video (z. B. YouTube) und man minimiert, soll es klein weiterlaufen.
 **Entscheidung:** Der Compositor zählt je Fenster die Bilder der letzten Sekunde. Hat ein Fenster
 beim Minimieren mindestens 15 geliefert, bleibt es als schwebendes Live-Bild unten rechts über
@@ -1433,7 +1433,7 @@ laufen, wenn Bildschirme verschwinden).
 Qt 6.4 ab: `leave` geht vorher raus, duplizierte Bildschirme bekommen einen neuen `Output`, und ein
 Ausgang bleibt den Apps mindestens 1 s erhalten. Das galt ebenso beim Abstecken.
 
-## D-106 · 2026-12-24 · angenommen · Bild-in-Bild: Vorgabe je App, Musik-Player und Spiele aus
+## D-106 · 2026-12-24 · ersetzt durch D-198 · Bild-in-Bild: Vorgabe je App, Musik-Player und Spiele aus
 **Kontext:** Spotify bekam beim Minimieren ein Bild-in-Bild: Seine Animationen liefern mehr als
 15 Bilder je Sekunde (D-056 zählt nur die Bildrate). Vorschlag, Videos am Herunterladen zu
 erkennen: geht nicht, die Verbindungen sind verschlüsselt, und Spotify lädt auch kurze Videos.
@@ -1756,6 +1756,31 @@ Stand schon im veröffentlichten Update steckt, endet ohne Bau; seine Jobs `pc` 
 **Alternativen:** Fester Zeitplan (Fixes kämen immer verzögert an); Warten ohne Obergrenze (viele Änderungen
 hintereinander würden ein Update beliebig aufschieben).
 
+## D-199 · 2026-12-27 · angenommen · Update-Bau am PC nimmt das letzte getestete Abbild und spielt nur das Paket ein
+**Kontext:** Dem Nutzer dauern Updates zu lange. Von rund 25 Minuten am PC gingen 13 ins Zusammensetzen des Abbilds und
+9 in den Boot-Test, davor wartete `sammeln.sh` 8 bis 20 Minuten. Geräte bekommen aber nur das Paket `nocta-desktop`.
+Sein Vorschlag: ein fertiges Nocta in der VM behalten, die neuen Teile einspielen, neu starten.
+**Entscheidung:** Nach einem vollen, bestandenen Bau behält der PC das Abbild (`image/grundlage.sh`). Der nächste Bau
+nimmt eine Kopie, installiert das neue Paket mit `dpkg` und fährt den Boot-Test ohne die vier Installationstests. Jeder
+Lauf beginnt bei derselben Grundlage, nichts schleift sich mit. Voll gebaut wird, wenn sich etwas ändert, das nicht über
+das Paket kommt (`image/`, `/etc`-Vorgaben, Abhängigkeiten) oder das Installer und Startmenü betrifft, wenn die Grundlage
+sieben Tage alt ist, das Einspielen scheitert oder der kurze Test durchfällt. GitHub und ISO bauen immer voll.
+**Außerdem:** `sammeln.sh` wartet drei statt acht ruhige Minuten, höchstens zehn (D-150); was während eines Baus landet,
+kommt ohnehin gemeinsam ins nächste. Tests von `main` laufen bei GitHub, sonst belegen sie den PC vor dem Update-Bau.
+**Alternativen:** Zwei Runner zugleich (verworfen: doppelte Last auf dem PC des Nutzers). Grundlage fortschreiben statt
+kopieren (verworfen: ein schlechtes Paket verdirbt alle folgenden Tests).
+**Grenzen:** Neue Debian-Pakete im Abbild prüft der kurze Weg erst mit der nächsten vollen Grundlage.
+
+## D-203 · 2026-12-27 · angenommen · Beim Spielen fährt die Bau-VM herunter
+**Kontext:** Der Bau läuft nur mit Leerlauf-Rechenzeit, nimmt einem Spiel aber trotzdem Cache, Arbeitsspeicher und
+Platte weg. Dem Nutzer hat ein Spiel geruckelt, während der PC gebaut hat.
+**Entscheidung:** Der Compositor erkennt ein offenes Steam-Spiel und ruft `/usr/lib/nocta/bau-pause an`. Das fährt die VM
+herunter; GitHub merkt, dass der PC weg ist, und baut selbst. Zwei Minuten nach dem letzten Spiel startet sie wieder, aber
+nur, wenn das Spiel sie angehalten hat. Die Pause von Hand und die per Chat bleiben unberührt. Abschalten lässt es sich
+im Rechtsklick-Menü des Widgets „Nocta-Bau“ (`~/.config/nocta/bau-spielpause`).
+**Alternativen:** VM einfrieren (verworfen: GitHub hielte den Auftrag für laufend und übernähme nicht). Weniger Kerne
+(verworfen: Speicher und Platte bleiben belegt).
+
 ## D-151 · 2026-12-25 · angenommen · Der Bau-Helfer läuft in einer VM unter Nocta
 **Kontext:** Der PC des Nutzers startet Nocta neben Windows. Der Nutzer möchte den Bau-Helfer aus D-149
 lieber unter Nocta und in einer VM.
@@ -1824,11 +1849,59 @@ Fenster, nicht nur das Video.
 bekommt dafür einen Knopf in der Leiste und Alt+P (design/chromium/start/first.js, größtes laufendes Video der
 Seite). Sie darf nur auf die Seite zugreifen, auf der man den Knopf drückt (`activeTab`), deshalb fragt Chromium
 nach keinem neuen Recht. Wayland kennt keine eigene Fensterart dafür: Nocta erkennt das Fenster an Titel und
-Kennung (`pip::is_video_window`, auch Firefox), öffnet es unten rechts, heftet es oben an und gibt ihm den Fokus
+Kennung (`video_window::is_video_window`, auch Firefox), öffnet es unten rechts, heftet es oben an und gibt ihm den Fokus
 nicht. Minimiert man Umbra, bleibt nur das Video; das Bild-in-Bild aus D-056 kommt nicht dazu.
 **Alternativen:** Knopf direkt auf jedem Video wie in Firefox (bräuchte Zugriff auf alle Seiten, Chromium würde
 die Erweiterung bis zur Zustimmung abschalten).
 **Folgen:** KI-BROWSER-003.
+
+## D-198 · 2026-12-27 · angenommen · Noctas Bild-in-Bild fällt weg, Umbras Videos springen selbst heraus
+**Kontext:** Der Nutzer will das Bild-in-Bild beim Minimieren (D-056) komplett weg haben. Stattdessen soll ein laufendes
+Video in Umbra von selbst als reines Video schweben, auch wenn man den Browser verlässt. Das × soll nicht pausieren,
+dazu Weiter-Pfeil, Fortschrittsleiste und ein Zahnrad für die Qualität.
+**Entscheidung:** D-056, D-106 und D-163 sind samt Einstellungen entfernt. Das Fenster zeichnet Chromium, es bringt
+Leiste und Weiter-Pfeil mit. Beim Tabwechsel springt das Video durch Chromium selbst heraus
+(`BrowserInitiatedAutomaticPictureInPicture`, Erlaubnis im Profil voreingestellt). Vom Verlassen des Browsers erfährt
+Chromium unter Wayland nichts (`suspended` aus xdg-shell wertet es dafür nicht aus, ausprobiert). Deshalb drückt der
+Compositor in Umbra eine Tastenfolge, sobald das Fenster minimiert oder mehr als halb verdeckt ist, und eine zweite, wenn
+es wieder da ist; das Programm davor behält den Fokus. Die neue Erweiterung Umbra-Video holt darauf das größte
+Video heraus, das mit Ton läuft. Sie lässt es nach dem × weiterlaufen und meldet bei YouTube die Qualitätsstufen über
+`nocta-umbra-video` (Native Messaging) an den Compositor, der das Zahnrad zeichnet.
+Weil sie auf alle Seiten darf, lädt `/usr/bin/umbra` sie über `--load-extension`: Über external_extensions.json
+bliebe sie aus, bis man zustimmt.
+**Alternativen:** Document Picture-in-Picture mit eigenen Knöpfen (verworfen: Chromium setzt eine Titelleiste darüber);
+eigener Chromium-Bau (D-145).
+**Folgen:** KI-BROWSER-003. KI-COMP-015 ist erledigt.
+
+## D-199 · 2026-12-27 · angenommen · Netflix in Umbra: Widevine auf Knopfdruck direkt von Google
+**Kontext:** Der Nutzer will Netflix in Umbra. Debians Chromium kann mit Googles Kopierschutz Widevine umgehen, liefert
+ihn aber nicht mit. Weitergeben darf Nocta ihn auch nicht.
+**Entscheidung:** Ein Knopf unter Einstellungen → Browser (`nocta-ctl browser widevine install`) lädt ihn bei Google. Welche
+Fassung und welche SHA-512-Prüfsumme gelten, steht in Mozillas öffentlicher Liste für Firefox. Er landet in Umbras Profil,
+ohne Administratorrechte; Chromium findet ihn über die Hinweisdatei, die sonst sein eigener Updater schreibt. Ist er
+eingerichtet, sieht Umbra beim Start höchstens einmal je Woche nach einer neuen Fassung.
+**Alternativen:** Google Chrome installieren und sein Widevine verlinken (verworfen: 400 MB und eine fremde Paketquelle).
+**Folgen:** KI-BROWSER-003.
+
+## D-200 · 2026-12-27 · angenommen · Umbra ohne Browser-Anmeldung bei Google
+**Kontext:** Nach jedem Schließen war der Nutzer auf YouTube abgemeldet. Gewöhnliche Cookies überstehen Schließen und
+Neustart (nachgestellt mit Schlüsselbund wie in D-096). Meldet man sich aber auf einer Google-Seite an, koppelt Chromium
+die Sitzung an eine Browser-Anmeldung. Der fehlt ohne Googles eigene API-Schlüssel ein gültiges Token, und beim
+nächsten Start räumt Chromium (`AccountReconcilor`) die Google-Cookies weg. Bekannt aus vielen Chromium-Paketen.
+**Entscheidung:** `/usr/bin/umbra` startet mit `--allow-browser-signin=false`. Das gilt sofort auch für vorhandene Profile;
+Webseiten bleiben angemeldet, die Aufforderung „In Chromium anmelden?“ verschwindet. Synchronisieren ging hier ohnehin nie.
+**Alternativen:** `signin.allowed_on_next_startup` ins Profil schreiben (gilt erst ab dem übernächsten Start).
+**Folgen:** Mit einem echten Google-Konto ungeprüft. Einmal neu anmelden ist nötig.
+
+## D-201 · 2026-12-27 · angenommen · Zoom-Anzeige als Glas-Pillen des Compositors
+- **Wunsch:** Beim Zoomen soll oben mittig eine schwebende Glas-Pille die Prozentzahl mit rollenden Ziffern zeigen, daneben eine
+  zweite „Zurücksetzen“. Beide verschwinden nach einer Weile.
+- **Entscheidung:** Der Compositor zeichnet beide im Fenster der App (`zoom_pill.rs`) nach dem IPC-Befehl
+  `{"cmd": "zoom", "app": …, "percent": …}`. So ist es echtes Glas, und jede App mit Zoom kann denselben Befehl schicken.
+  Umbra meldet über die Erweiterung Umbra-Video und `nocta-umbra-video`. „Zurücksetzen“ drückt Strg+0 in der App, das versteht
+  auch eine Seite, auf die Erweiterungen nicht dürfen.
+- **Chromiums eigene Zoom-Blase** blendet Nocta aus. Bleibt die Meldung der Erweiterung aus, erscheint sie nach 0,4 s doch.
+- **Verworfen:** Pillen in der Seite zeichnen (Seiten könnten sie sehen und verdecken, auf internen Seiten geht es nicht).
 
 ## D-156 · 2026-12-25 · angenommen · Scrolltempo: Programme angleichen, dann ein Regler
 **Kontext:** Wunsch: globale Scrollgeschwindigkeit; Noctas Oberfläche scrollt zu langsam, Claude viel zu schnell. Wie
@@ -1891,7 +1964,7 @@ und den letzten Fehlschlag der Bereitschaft.
 **Alternativen:** Bereitschaft selbst auslösen (verworfen: zwei Stellen entscheiden, „Nichts tun“ würde übergangen).
 **Folgen:** KI-POWER-001.
 
-## D-163 · 2026-12-25 · angenommen · Bild-in-Bild beim Minimieren zeigt nur das Video
+## D-163 · 2026-12-25 · ersetzt durch D-198 · Bild-in-Bild beim Minimieren zeigt nur das Video
 **Kontext:** Rückmeldung mit Foto: Minimiert man YouTube, schwebt das ganze Browserfenster samt Leiste und Vorschlägen
 (D-056), das Video darin ist winzig.
 **Entscheidung:** Programme melden mit jedem Bild, welche Fläche sich geändert hat (Wayland-Damage). Läuft ein Video, ist
@@ -2118,6 +2191,8 @@ Löschen geht nur in den Papierkorb. Starter laufen nur mit Ausführrecht, sonst
 Beim Umbenennen hält die Fläche die Tastatur, das erlaubt der Compositor unter Fenstern nur ihr. Das Menü des freien
 Desktops beginnt mit den Dateien, die Widgets stehen eine Ebene tiefer. Geöffnet wird über `nocta-files --open`, also mit
 derselben Zuordnung wie im Dateimanager (D-166).
+**Nachtrag 2026-12-27:** Den Rahmen gibt es auch ohne Dateien und auf jedem Bildschirm. Dort fängt `nocta-desktop` die Maus;
+eine Fläche `nocta-files` ohne Eingaben zeichnet ihn und besteht nur, solange gezogen wird.
 **Alternativen:** Fenster von `nocta-files` (Qt) als Desktop (verworfen: LayerShellQt gibt es für das Qt der Bauumgebung
 nicht); eine Fläche je Symbol (verworfen: kein Auswahlrahmen darüber).
 **Folgen:** KI-FILES-009.
@@ -2208,6 +2283,35 @@ auf die Fingerspitze.
 (verworfen: Lizenz unklar).
 **Folgen:** Animierte Zeiger (`.ani`) werden nicht übernommen, dort zeichnet Nocta weiter selbst.
 
+## D-197 · 2026-12-27 · angenommen · Terminal-Einstellungen, Strg+C nach Auswahl, Aliase ab Werk
+Wunsch des Nutzers: Tab-Leiste ab Werk ausgeklappt, darin ein Zahnrad, eigene Tasten im Terminal
+(Strg+C statt Strg+Umschalt+C) und die Alias-Datei samt fertigen Aliasen.
+- Die Seite liegt in der Einstellungen-App, das Zahnrad öffnet sie dort. Ein zweites
+  Einstellungsfenster im Terminal hätte Bedienelemente doppelt gebraucht.
+- Strg+C kopiert nur mit Auswahl und hebt sie dabei auf; ohne Auswahl bekommt das Programm die Taste.
+  So bleibt Abbrechen erhalten. Strg+V fügt immer ein. Die Fassungen mit Umschalt gelten weiter.
+- Selbst belegte Tasten gewinnen gegen Vorgaben anderer Aktionen. Zeichen ohne Strg, Alt oder Super
+  werden abgelehnt, weil man sie zum Tippen braucht.
+- Aliase stehen in einer eigenen Datei (`conf.d/aliases.fish`, `~/.bash_aliases`), die die Shell von
+  selbst liest. Aliase aus `config.fish` und `.bashrc` erscheinen mit und werden dort geändert.
+- Ab Werk: `..` bis zu 17 Punkten (1 bis 16 Ordner hoch, je ein einziges `cd`, damit `cd -`
+  zurückführt), `ll`, `la`. Sie kommen beim ersten Start einmalig in die Datei des Benutzers, nie über
+  etwas Eigenes. Der Merker `aliases=added` sorgt dafür, dass Gelöschtes gelöscht bleibt. Eine
+  systemweite Datei wäre einfacher, ließe sich aber weder ansehen noch löschen.
+
+## D-192 · 2026-12-27 · angenommen · Nachfrage, wenn ein Programm nicht mehr reagiert
+**Kontext:** Hängt ein Spiel im Vollbild, soll eine Meldung zur Wahl stellen: warten, neu starten oder schließen.
+**Entscheidung:** Der Compositor fragt das Fenster mit dem Fokus alle 3 Sekunden an (`xdg_wm_base.ping`, `_NET_WM_PING`; Wine
+und Proton antworten darauf, solange das Spiel seine Nachrichten abholt). Weil Spiele beim Laden oft lange nicht antworten,
+zählen auch neue Bilder, Rechenzeit und gelesene Daten: Steht alles still, kommt die Frage nach 12 Sekunden, rechnet oder lädt
+das Programm, erst nach 60. Kommen noch Bilder, kommt sie nicht. Nach „Warten“ ist zwei Minuten Ruhe. Die Karte zeichnet der
+Compositor, damit sie über dem Vollbild liegt; meldet sich das Programm, geht sie weg. Bei Steam-Spielen endet der ganze Zweig
+unter Steams `reaper`, neu gestartet wird über `steam://rungameid/`. Sonst endet nur der Prozess des Fensters und startet mit
+denselben Argumenten. Den Prozess nennt bei X11 der X-Server (X-Resource), weil `_NET_WM_PID` in Containern falsch ist.
+**Alternativen:** Nur die fehlende Antwort werten (verworfen: Fehlalarm bei jedem Ladebildschirm); ein eigenes Programm für
+die Meldung (verworfen: läge unter dem Vollbild und bräuchte Tastatur und Zeiger, die das Spiel festhält).
+**Folgen:** KI-GAME-003.
+
 ## D-182 · 2026-12-26 · angenommen · Anzeigen lösen keine WLAN-Suche aus
 **Kontext:** Am Framework 12 kam das WLAN oft lange nicht zustande, die Einstellungen meldeten zeitweise „nmcli nicht gefunden“
 und „nocta-ctl nicht erreichbar“. `nmcli dev wifi` sucht ohne weitere Angabe neu, sobald die letzte Suche 30 Sekunden her ist,
@@ -2231,6 +2335,29 @@ erfährt man nur über Server im Internet, deshalb fragt Nocta sie erst auf Knop
 bei stärkerem Netz umschalten (verworfen: jede Umschaltung unterbricht Anrufe und Downloads).
 **Folgen:** Neue Abhängigkeit `qrcodegen` (MIT, ohne weitere Abhängigkeiten).
 
+## D-195 · 2026-12-27 · angenommen · Eigenschaften, ganze Dateinamen, wählbare Speicherorte
+**Kontext:** In Dateien endeten lange Namen mit „…“ und ließen sich nirgends ganz lesen, auch das Datum eines
+Fehlerberichts nicht. „Eigenschaften“ fehlte, und Bildschirmfotos und Berichte lagen fest in Bilder und Dokumente.
+**Entscheidung:** Der Name klappt aus, wenn die Datei allein ausgewählt ist oder der Zeiger kurz darauf ruht; auf dem
+Desktop beim Auswählen. Die Kachel liegt dann über den Nachbarn, das Raster bleibt stehen. „Eigenschaften“ (Alt+Eingabe)
+ist eine Karte im Fenster; Ordner zählt ein eigener Thread, der Verknüpfungen nicht folgt und auf dem Laufwerk bleibt.
+Speicherorte stehen in `~/.config/nocta/save-folders`, gelesen nur über `nocta-ctl folders`. Fehlt der gewählte Ordner
+gerade (Stick abgezogen), wird in den üblichen gespeichert statt gar nicht.
+**Alternativen:** Höhere Zeilen für alle (verschwendet Platz bei kurzen Namen); XDG-Ordner umbiegen (träfe jede App).
+**Folgen:** Neue Dinge, die Nocta selbst speichert, bekommen einen Schlüssel in `savedirs.rs`.
+
+## D-201 · 2026-12-27 · angenommen · Dateien: Neuestes oben, Sortieren und Filtern
+**Kontext:** Dateien ordnete fest nach Namen. Neue Dateien landeten irgendwo, der neueste Fehlerbericht war nicht zu finden.
+**Entscheidung:** Ab Werk steht oben, was zuletzt in den Ordner kam, Ordner und Dateien gemischt. Maßgeblich ist die
+Statuszeit (ctime): Kopieren, Herunterladen, Verschieben, Umbenennen und Schreiben setzen sie, auch wenn eine Kopie ihr altes
+Änderungsdatum behält. Dazu Sortieren nach Geändert, Name, Größe und Dateityp, je Ordner gemerkt in
+`~/.config/nocta/files-sort`; „Ordner zuerst“ gilt für alle Ordner und nur nach Datum, sonst stehen Ordner immer vorn. Filter
+nach Name, Art, Endung und Alter zeigt eine Leiste mit „Alles zeigen“; sie werden nie gespeichert, und was sie verbergen, ist
+nie ausgewählt. Die Dateiauswahl anderer Apps nutzt dasselbe Modell (`apps/files/fileview.cpp`).
+**Alternativen:** Änderungsdatum (kopierte alte Dateien landen unten); Erstellzeit (bleibt beim Verschieben alt); eigene
+Liste der Ankunftszeiten (kennt nur, was bei offenem Fenster geschieht).
+**Folgen:** Auch wer eine alte Datei umbenennt oder ihre Rechte ändert, holt sie nach oben (KI-FILES-012).
+
 ## D-188 · 2026-12-26 · angenommen · Fenstervorschau am Dock: Rahmen vom Dock, Bilder vom Compositor
 **Kontext:** Steht der Zeiger auf einer laufenden App, sollen ihre Fenster zu sehen sein. Das Dock ist ein eigener Prozess
 und kennt keine Fensterinhalte.
@@ -2239,7 +2366,10 @@ und kennt keine Fensterinhalte.
 dafür eine Kennung (`id` in `windows`), `activate_window` und `close_window` nehmen sie an.
 **Alternativen:** Bilder über ext-image-copy-capture ins Dock holen (verworfen: jedes Bild würde kopiert, und das Dock sähe
 alle Fensterinhalte); alles im Compositor zeichnen wie Alt+Tab (verworfen: Lage und Verstecken des Docks kennt nur das Dock).
-**Folgen:** Runde Ecken haben die kleinen Bilder nicht. Bei Fingerbedienung gibt es keine Vorschau, ein Tipp öffnet die App.
+**Nachtrag 2026-12-27:** Keine Kachel mehr. Das Dock zeichnet nur Schrift und feine Kanten, der Compositor legt Bild, Schatten
+und je Fenster eine Glas-Pille (`pill` in `dock_preview`) unter die Fläche statt darüber. Nur so kann die Pille auch halb auf
+dem Bild sitzen. Schwebend oder auf der Kante wählt man unter „Dock bearbeiten“ (`look.pill`).
+**Folgen:** Runde Ecken haben die kleinen Bilder nur mit GPU. Bei Fingerbedienung gibt es keine Vorschau, ein Tipp öffnet die App.
 
 ## D-184 · 2026-12-26 · angenommen · Eingebettete Webseiten in Windows-Programmen zeichnet das Chromium des Systems
 **Kontext:** OneNote zeigt seine Anmeldung in der Browser-Komponente von Windows (WebBrowser, früher Internet Explorer). Viele
@@ -2278,3 +2408,43 @@ Auf dem Sperrbildschirm gilt das Schloss nicht, sonst ließe sich umgeklappt kei
 **Alternativen:** Nur in den Einstellungen abschalten (gab es schon, zu weit weg); zweimal antippen zum Entsperren
 (verworfen, der Nutzer will Halten).
 **Folgen:** Handballenregeln aus D-178 gelten auch fürs Schloss.
+
+## D-189 · 2026-12-27 · angenommen · Geprüfte Windows-Programme als eigene Liste im App-Center
+**Kontext:** Der Nutzer will im App-Center Windows-Programme, die nachweislich funktionieren, ohne WinGet. Der WinGet-Katalog
+nennt über 17 000 Pakete, sagt aber nichts darüber, ob ein Programm in Nocta läuft.
+**Entscheidung:** Die Seite „Windows-Apps“ zeigt zuerst „Geprüft in Nocta“: eine von Hand gepflegte Liste
+(`crates/nocta-winget/verified.yaml`), fest im Programm. Auf die Liste kommt nur, was wirklich installiert, benutzt, neu
+gestartet und entfernt wurde. Jeder Eintrag nennt Version, Tag, was geprüft wurde und was fehlt. Der Installer kommt direkt vom
+Hersteller, in genau der geprüften Version und mit fester Prüfsumme. Der WinGet-Katalog bleibt als zweite Ansicht. Beide
+benutzen dieselben Kennungen, ein Programm gilt also in beiden als installiert.
+**Alternativen:** WinGet-Katalog mit Häkchen versehen (verworfen: braucht weiter den Index, und WinGet liefert andere Versionen
+als die geprüfte); immer die neueste Version laden (verworfen: die hat niemand geprüft); Liste aus dem Netz nachladen
+(verworfen: weiterer Dienst, und ein Fehler dort träfe alle sofort).
+**Folgen:** Neue Versionen kommen erst nach erneuter Prüfung mit einem Nocta-Update. Bringt ein Programm eine eigene
+Aktualisierung mit, ist die nicht geprüft.
+
+## D-196 · 2026-12-27 · angenommen · Umgehungen für Spiele setzt Nocta selbst, nicht der Nutzer in Steam
+**Kontext:** VKD3D-Proton 3.2 (DirectX 12) nutzt Descriptor Heaps von Haus aus. Auf RTX-50-Karten lassen sie
+die Karte hängen, ein Fehler im NVIDIA-Treiber; DXVK 3.2.1 schaltet sie dort deshalb ab
+(https://www.phoronix.com/news/DXVK-3.2.1). Der Auftraggeber will nicht bei jedem Spiel Startoptionen eintragen.
+**Entscheidung:** `game-env` erkennt RTX 50 an der PCI-Kennung, nocta-session setzt dann
+`VKD3D_CONFIG=no_descriptor_heap` für alle Programme der Sitzung. Eigene Werte (Umgebung, Startoptionen) gehen vor.
+**Alternativen:** DLSS für alle Spiele abschalten (verworfen: kostet überall Leistung; höchstens für einzelne
+Spiele, die nachweislich daran hängen). Mesh-Shader und raw_access_chains für alle abschalten (verworfen: bisher
+kein Nachweis, dass es hier hilft).
+**Folgen:** Wieder entfernen, sobald NVIDIA den Fehler behebt. Ob The Last Caretaker damit läuft, ist offen (KI-GAME-001).
+
+## D-195 · 2026-12-27 · angenommen · Tonpuffer mindestens 21 ms
+**Kontext:** Am Haupt-PC knackten Spiel und Video zugleich, trotz Echtzeit-Vorrang (D-167). PipeWire richtet den Puffer für
+alle nach dem Programm mit dem knappsten Wunsch. Azahar fordert wie Firefox über cubeb 25 ms, daraus werden 256 Werte (5,3 ms)
+für alles, was gerade spielt. Rechnet der PC nebenbei viel, verpassen die Programme ihren Einsatz, denn sie selbst haben
+keinen Vorrang.
+**Messung** (Container, PipeWire 1.0.5, 4 Kerne ausgelastet, Spiel- und Video-Strom nachgestellt, etwa 15 s): Puffer 256 mit
+13 und 12 Aussetzern, mit der neuen Untergrenze 1024 mit 0 und 1. Das gilt ohne Echtzeit-Vorrang; bekommt PipeWire ihn von
+Hand, blieb auch der Puffer 256 im Test ohne neue Aussetzer. Ob der Vorrang am Haupt-PC ankommt, ist nicht bekannt.
+**Entscheidung:** `/usr/share/pipewire/pipewire-pulse.conf.d/50-nocta.conf` setzt `pulse.min.req` und `pulse.min.quantum` auf
+1024/48000, PipeWires eigene Vorgabe für virtuelle Maschinen. Für Programme, die PipeWire direkt nutzen, gilt mindestens 512.
+Der Fehlerbericht nennt Vorrang, Puffer und Aussetzer je Programm.
+**Alternativen:** Vorrang für alle Programme (verworfen: eine Endlosschleife legt das System lahm); nur die Bau-VM bremsen
+(verworfen: hilft nicht bei anderer Last, sie läuft schon mit niedrigstem Vorrang).
+**Folgen:** Ton kommt in Spielen etwa 15 ms später. Wer Musik einspielt, stellt es in `~/.config/pipewire` zurück. KI-AUDIO-003.

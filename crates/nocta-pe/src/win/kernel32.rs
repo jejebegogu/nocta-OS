@@ -412,8 +412,20 @@ pub(super) unsafe extern "win64" fn ReadFile(h: usize, buf: *mut u8, len: u32, r
         return FALSE;
     };
     let guard = super::procmore::Blocking::new();
+    // Lesen von 0 Bytes aus einer Pipe wartet unter Windows auf Daten (libuv nutzt das als Warteruf)
+    let wait_only = len == 0 && is_fifo(fd);
     loop {
-        let n = libc::read(fd, buf as *mut _, len as usize);
+        let n = if wait_only {
+            let mut p = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+            let n = libc::poll(&mut p, 1, -1);
+            if n > 0 && p.revents & libc::POLLIN == 0 {
+                teb::set_last_error(ERROR_BROKEN_PIPE);
+                return FALSE;
+            }
+            n.min(0) as isize
+        } else {
+            libc::read(fd, buf as *mut _, len as usize)
+        };
         if n < 0 && last_errno() == libc::EINTR {
             if guard.cancelled() {
                 teb::set_last_error(995); // ERROR_OPERATION_ABORTED

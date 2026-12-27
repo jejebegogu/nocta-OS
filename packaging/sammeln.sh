@@ -9,8 +9,8 @@
 # endet der nächste hier sofort.
 set -uo pipefail
 REPO="${GITHUB_REPOSITORY:-jejebegogu/nocta-os}"
-RUHE="${NOCTA_SAMMEL_RUHE:-480}"
-MAX="${NOCTA_SAMMEL_MAX:-1200}"
+RUHE="${NOCTA_SAMMEL_RUHE:-180}"
+MAX="${NOCTA_SAMMEL_MAX:-600}"
 TAKT="${NOCTA_SAMMEL_TAKT:-30}"
 sha=$GITHUB_SHA seit=0
 

@@ -6,6 +6,7 @@
 //! Dateiliste liefert Paketkennungen und Versionen, Manifeste werden bei Bedarf einzeln geholt.
 
 pub mod installed;
+pub mod verified;
 
 use nocta_i18n::{tf, tr};
 use sha2::{Digest, Sha256};

@@ -65,14 +65,16 @@ pub struct Nocta {
     pub switcher: Option<crate::switcher::Switcher>,
     /// Fenstervorschau am Dock (dock_preview.rs)
     pub dock_preview: Option<crate::dock_preview::DockPreview>,
-    /// Bild-in-Bild (pip.rs)
-    pub pip: Option<crate::pip::Pip>,
+    /// Qualitätsmenü am schwebenden Video (video_window.rs)
+    pub video_quality: crate::video_window::QualityMenu,
     /// Maustaste, deren Loslassen nach einem Klick in den Umschalter verschluckt wird
     pub switch_swallow_release: Option<u32>,
     /// Alt wurde während eines Wechsels losgelassen: nach der Taste übernehmen
     pub switch_release: bool,
     /// Letzter Klick auf eine Titelleiste (Doppelklick = maximieren)
     pub last_title_click: Option<(smithay::desktop::Window, std::time::Instant, smithay::utils::Point<f64, smithay::utils::Logical>)>,
+    /// Zoom-Anzeige einer App (zoom_pill.rs)
+    pub zoom_pill: Option<crate::zoom_pill::ZoomPill>,
     /// Einblendung nach Medientasten (osd.rs)
     pub osd: Option<crate::osd::Osd>,
     /// Vollbild je Bildschirm (Name), das alles darunter verdeckt; gesetzt beim Zeichnen (render.rs)
@@ -160,6 +162,8 @@ pub struct Nocta {
     pub window_homes: Vec<(Window, Output)>,
     /// Bildschirme umschalten mit Super+P (projection.rs)
     pub projection: crate::projection::Projection,
+    /// Nachfrage bei Programmen, die nicht mehr antworten (hang.rs)
+    pub hang: crate::hang::Hang,
     /// Nachtlicht (night.rs)
     pub night: crate::night::NightLight,
     /// Einrasten während des Ziehens (snap.rs)
@@ -262,10 +266,11 @@ impl Nocta {
             start_wait: 0,
             switcher: None,
             dock_preview: None,
+            video_quality: Default::default(),
             switch_swallow_release: None,
-            pip: None,
             switch_release: false,
             last_title_click: None,
+            zoom_pill: None,
             osd: None,
             covered: Default::default(),
             desktop_shown: Vec::new(),
@@ -316,6 +321,7 @@ impl Nocta {
             outputs_ui: Default::default(),
             window_homes: Vec::new(),
             projection: Default::default(),
+            hang: Default::default(),
             night: Default::default(),
             snap: None,
             touch: Default::default(),
@@ -460,7 +466,6 @@ impl Nocta {
         let target = self.dock_target(window);
         self.leaving.retain(|(w, _, _)| w != window);
         self.leaving.push((window.clone(), loc, crate::anim::WinAnim::new(crate::anim::Kind::Minimize { target })));
-        self.pip_on_minimize(window);
         self.queue_sound("minimize");
         let serial = smithay::utils::SERIAL_COUNTER.next_serial();
         if let Some(top) = self.top_window() {
@@ -605,13 +610,15 @@ impl Nocta {
         if self.wallpaper.get_mut().animating() {
             self.needs_redraw = true;
         }
-        self.pip_prune();
+        self.notice_left_browsers();
         crate::snap::tick(self);
         if crate::outputs::animating(self)
             | crate::snap::animating(self)
             | crate::osd::animating(self)
+            | crate::zoom_pill::animating(self)
             | crate::switcher::animating(self)
             | crate::projection::animating(self)
+            | crate::hang::animating(self)
         {
             self.needs_redraw = true;
         }

@@ -157,6 +157,11 @@ pub(super) fn guid_string(g: *const u8) -> String {
     )
 }
 
+/// IsEqualGUID (auch IsEqualIID, IsEqualCLSID): in den Kopfdateien ein Makro, Delphi ruft den Export
+unsafe extern "win64" fn IsEqualGUID(a: *const [u8; 16], b: *const [u8; 16]) -> i32 {
+    (a == b || !a.is_null() && !b.is_null() && *a == *b) as i32
+}
+
 /// StringFromGUID2: schreibt "{XXXXXXXX-...}" (39 Zeichen inkl. NUL); liefert die Länge inkl. NUL oder 0
 unsafe extern "win64" fn StringFromGUID2(g: *const u8, out: *mut u16, cch: i32) -> i32 {
     if g.is_null() || out.is_null() {
@@ -585,6 +590,7 @@ pub fn exports() -> super::ExportTable {
         CoTaskMemAlloc,
         CoTaskMemRealloc,
         CoTaskMemFree,
+        IsEqualGUID,
         CoGetMalloc,
         CLSIDFromString,
         CLSIDFromProgID,

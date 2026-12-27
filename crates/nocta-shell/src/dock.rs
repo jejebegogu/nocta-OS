@@ -284,6 +284,15 @@ choice! {
     Running { #[default] All = "all", /** nur Fenster auf diesem Bildschirm */ Screen = "screen", Off = "off" }
 }
 choice! {
+    /// Titel-Pille der Fenstervorschau
+    Pill {
+        /// Mit Abstand über dem Bild
+        #[default] Float = "float",
+        /// Halb auf der Oberkante des Bildes
+        Edge = "edge",
+    }
+}
+choice! {
     Screens {
         /// Nur auf dem Hauptbildschirm
         #[default] Primary = "primary",
@@ -308,6 +317,9 @@ pub struct Look {
     pub hide: Hide,
     pub windows: Windows,
     pub running: Running,
+    /// Laufende Apps zeigen unter dem Zeiger ihre Fenster, sonst nur den Namen
+    pub preview: bool,
+    pub pill: Pill,
 }
 
 impl Default for Look {
@@ -320,6 +332,8 @@ impl Default for Look {
             hide: Hide::default(),
             windows: Windows::default(),
             running: Running::default(),
+            preview: true,
+            pill: Pill::default(),
         }
     }
 }
@@ -337,6 +351,8 @@ impl Look {
             hide: Hide::from_id(s("hide")).unwrap_or_default(),
             windows: Windows::from_id(s("windows")).unwrap_or_default(),
             running: Running::from_id(s("running")).unwrap_or_default(),
+            preview: v["preview"].as_bool().unwrap_or(true),
+            pill: Pill::from_id(s("pill")).unwrap_or_default(),
         }
     }
 
@@ -344,6 +360,8 @@ impl Look {
         json!({
             "size": self.size, "edge": self.edge.id(), "align": self.align.id(), "stretch": self.stretch,
             "hide": self.hide.id(), "windows": self.windows.id(), "running": self.running.id(),
+            "preview": self.preview,
+            "pill": self.pill.id(),
         })
     }
 
@@ -1001,6 +1019,10 @@ mod tests {
         // Kaputtes und Übertriebenes
         let odd = Look::from_json(&json!({"size": 5000, "edge": "oben", "hide": 3}));
         assert_eq!((odd.size, odd.edge, odd.hide), (MAX_SIZE, Edge::Bottom, Hide::Never));
+        // Fenstervorschau: ab Werk an, auch in älteren Dateien; ausgeschaltet bleibt sie aus
+        assert!(odd.preview && odd.pill == Pill::Float);
+        let off = Look { preview: false, pill: Pill::Edge, ..Look::default() };
+        assert_eq!(Look::from_json(&off.json()), off);
     }
 
     #[test]

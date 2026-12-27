@@ -94,20 +94,11 @@ impl CompositorHandler for Nocta {
             }
             if let Some(window) = self.window_for_surface(&root) {
                 window.on_commit();
-                let now = std::time::Instant::now();
-                WindowData::get(&window).commits.record(now);
-                WindowData::get(&window).video.record(&window, now);
+                WindowData::get(&window).commits.record(std::time::Instant::now());
                 if !WindowData::get(&window).placed.get() && window.geometry().size.w > 0 {
                     self.place_new_window(&window);
                 }
                 self.center_fullscreen(&window);
-            } else if let Some(window) = self.pip.as_ref().map(|p| p.window.clone()).filter(|w| w.wl_surface().is_some_and(|s| *s == root))
-            {
-                // Minimiert, läuft aber als Bild-in-Bild weiter
-                let now = std::time::Instant::now();
-                window.on_commit();
-                WindowData::get(&window).video.record(&window, now);
-                self.pip_follow_video(&window, now);
             }
         }
         self.dnd_icon_commit(surface);
@@ -170,6 +161,10 @@ smithay::delegate_drm_syncobj!(Nocta);
 // ---- xdg_shell ----------------------------------------------------------------------------
 
 impl XdgShellHandler for Nocta {
+    fn client_pong(&mut self, client: smithay::wayland::shell::xdg::ShellClient) {
+        crate::hang::pong(&client);
+    }
+
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
         &mut self.xdg_shell_state
     }
@@ -420,7 +415,7 @@ impl Nocta {
         } else {
             area
         };
-        if crate::pip::is_video_window(window) {
+        if crate::video_window::is_video_window(window) {
             self.place_video_window(window, area);
             return;
         }

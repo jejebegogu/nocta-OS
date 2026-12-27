@@ -882,7 +882,7 @@ impl Dock {
         }
         let v = &self.views[i];
         let (screen, label, scale) = (v.name.clone(), e.label.clone(), v.scale);
-        let (key, windows) = (e.key.clone(), e.tile == Tile::App && !e.ids.is_empty() && !editing);
+        let (key, windows) = (e.key.clone(), e.tile == Tile::App && !e.ids.is_empty() && !editing && v.look.preview);
         let known = self.pointed.as_ref().filter(|(s, k, _)| *s == screen && *k == key).map(|p| p.2);
         let since = known.unwrap_or_else(Instant::now);
         self.pointed = Some((screen.clone(), key.clone(), since));
@@ -963,6 +963,7 @@ impl Dock {
                 id: w.id,
                 title: if w.title.trim().is_empty() { e.label.clone() } else { w.title.clone() },
                 minimized: w.minimized,
+                size: (w.rect.2, w.rect.3),
             })
             .collect();
         // In der Reihenfolge des Öffnens: Beim Anklicken soll nichts den Platz tauschen
@@ -980,7 +981,7 @@ impl Dock {
             Edge::Left => (sw - dx - dw - 2 * gap, sh - gap - top),
             Edge::Right => (dx - 2 * gap, sh - gap - top),
         };
-        let grid = Grid::new(cells.len(), room, v.upright());
+        let grid = Grid::new(&cells, room, v.upright(), v.look.pill);
         let (w, h) = grid.size;
         let (cx, cy) = (dx + tile.cx() as i32, dy + tile.cy() as i32);
         let (x, y) = match v.look.edge {
@@ -1008,7 +1009,7 @@ impl Dock {
                 screen,
                 key: key.clone(),
                 cells: Vec::new(),
-                grid,
+                grid: Grid::default(),
                 icon: icon(),
                 scale,
                 pos: (0, 0),
@@ -1104,10 +1105,14 @@ impl Dock {
         let px = c.into_argb();
         let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
         canvas[..px.len()].copy_from_slice(&px);
-        let thumbs: Vec<_> =
-            p.cells.iter().take(p.grid.n).enumerate().map(|(i, c)| serde_json::json!({"id": c.id, "rect": p.grid.thumb(i)})).collect();
-        let fields =
-            serde_json::json!({"cmd": "dock_preview", "output": p.screen, "size": [p.grid.size.0, p.grid.size.1], "thumbs": thumbs});
+        let thumbs: Vec<_> = p
+            .cells
+            .iter()
+            .take(p.grid.len())
+            .enumerate()
+            .map(|(i, c)| serde_json::json!({"id": c.id, "rect": p.grid.thumb(i), "pill": p.grid.pill(i)}))
+            .collect();
+        let fields = serde_json::json!({"cmd": "dock_preview", "output": p.screen, "size": [p.grid.size.0, p.grid.size.1], "radius": Grid::radius(), "thumbs": thumbs});
         if p.sent.as_ref() != Some(&fields) && nocta_shell::ipc(&fields).is_some() {
             p.sent = Some(fields);
         }
@@ -1497,6 +1502,10 @@ impl Dock {
             Hit::Edge(x) => self.change_look(&screen, true, |l| l.edge = x),
             Hit::Align(x) => self.change_look(&screen, true, |l| l.align = x),
             Hit::Hide(x) => self.change_look(&screen, true, |l| l.hide = x),
+            Hit::Preview(on) => self.change_look(&screen, true, |l| {
+                l.preview = on.is_some();
+                l.pill = on.unwrap_or(l.pill);
+            }),
         }
         self.refresh();
     }

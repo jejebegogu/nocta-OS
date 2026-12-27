@@ -14,7 +14,7 @@ use super::*;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-pub const SYSLINK_ATOM: u16 = 0xC10C;
+pub const SYSLINK_ATOM: u16 = 0xC10D;
 pub const NM_CLICK: i32 = -2;
 pub const NM_RETURN: i32 = -4;
 

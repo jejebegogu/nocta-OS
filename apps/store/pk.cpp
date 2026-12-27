@@ -13,6 +13,10 @@ static const char *TX = "org.freedesktop.PackageKit.Transaction";
 static constexpr quint64 F_NONE = 1ull << 1, F_NOT_DEV = 1ull << 5, F_NEWEST = 1ull << 16, F_ARCH = 1ull << 18, F_NOT_SOURCE = 1ull << 21;
 static constexpr quint64 SEARCH_FILTER = F_NOT_DEV | F_NEWEST | F_ARCH | F_NOT_SOURCE;
 static constexpr quint64 ONLY_TRUSTED = 1ull << 1;
+// PkErrorEnum
+static constexpr uint E_NOT_AUTHORIZED = 48;
+// Paket nicht gefunden, Download gescheitert, keine Quelle mehr übrig, Update nicht gefunden
+static bool staleList(uint code) { return code == 8 || code == 10 || code == 43 || code == 49; }
 
 QString infoName(uint info) {
     static const char *n[] = {"unknown", "installed", "available", "low", "enhancement", "normal", "bugfix", "important", "security", "blocked"};
@@ -52,7 +56,7 @@ bool Pk::start(const QString &action, const QString &method, const QVariantList 
     bus.connect(SVC, path, TX, "RequireRestart", this, SLOT(onRequireRestart(uint, QString)));
     QDBusInterface t(SVC, path, TX, bus);
     t.call("SetHints", QStringList{"locale=" + nocta::localeName(), "interactive=true", "background=false"});
-    m_action = action; m_target = target; m_pct = -1; m_collect.clear();
+    m_action = action; m_target = target; m_pct = -1; m_errorCode = 0; m_collect.clear();
     if (!m_error.isEmpty()) { m_error.clear(); emit errorChanged(); }
     const QDBusMessage r = t.callWithArgumentList(QDBus::Block, method, args);
     if (r.type() == QDBusMessage::ErrorMessage) {
@@ -75,6 +79,10 @@ bool Pk::refreshCache() { return start("refresh", "RefreshCache", {false}); }
 bool Pk::install(const QString &id) { return start("install", "InstallPackages", {QVariant::fromValue(ONLY_TRUSTED), QStringList{id}}, id); }
 bool Pk::remove(const QString &id) { return start("remove", "RemovePackages", {QVariant::fromValue(ONLY_TRUSTED), QStringList{id}, true, false}, id); }
 bool Pk::updateAll() {
+    m_retry = Retry::Allowed;
+    return startUpdate();
+}
+bool Pk::startUpdate() {
     QStringList ids;
     for (const QVariant &u : m_updates) ids << u.toMap()["id"].toString();
     if (ids.isEmpty()) return false;
@@ -127,8 +135,8 @@ void Pk::onPackage(uint info, const QString &id, const QString &summary) {
 }
 
 void Pk::onErrorCode(uint code, const QString &details) {
-    // 4 = not-authorized (polkit), sonst Klartext von PackageKit
-    m_error = code == 4 ? nocta::tr("Keine Berechtigung – Anmeldung als Administrator nötig") : details;
+    m_errorCode = code;
+    m_error = code == E_NOT_AUTHORIZED ? nocta::tr("Keine Berechtigung – Anmeldung als Administrator nötig") : details;
     emit errorChanged();
 }
 
@@ -159,6 +167,19 @@ void Pk::onFinished(uint exit, uint) {
     emit busyChanged();
     emit progressChanged();
     emit finished(action, exit == 1);
+    if (action == "update") {
+        const bool again = exit != 1 && m_retry == Retry::Allowed && staleList(m_errorCode);
+        m_retry = again ? Retry::Running : Retry::None;
+        if (again && refreshCache()) return;
+    }
+    if (m_retry == Retry::Running) {
+        if (exit != 1) {
+            m_retry = Retry::None;
+        } else if (action == "updates") {
+            m_retry = Retry::None;
+            if (startUpdate()) return;
+        }
+    }
     if (action == "refresh" && exit == 1) getUpdates();
     if (action == "update") emit restartChanged();
     if (action == "update" && exit == 1) getUpdates();

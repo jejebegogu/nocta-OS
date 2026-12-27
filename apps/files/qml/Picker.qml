@@ -6,6 +6,7 @@ import QtQuick.Window
 import QtQuick.Layouts
 import Qt.labs.folderlistmodel
 import Nocta.Design
+import Nocta.Files 1.0
 import "Selection.js" as Selection
 
 Window {
@@ -29,8 +30,8 @@ Window {
     readonly property var places: fs.places()
     readonly property var drives: fs.drives
 
-    function go(p) { if (p === dir || !pick.isDir(p)) return; back = back.concat([dir]); dir = p; clearSel(); search.text = "" }
-    function goBack() { if (back.length) { const p = back[back.length - 1]; back = back.slice(0, -1); dir = p; clearSel() } }
+    function go(p) { if (p === dir || !pick.isDir(p)) return; back = back.concat([dir]); dir = p; clearSel(); model.clearFilter(); search.text = "" }
+    function goBack() { if (back.length) { const p = back[back.length - 1]; back = back.slice(0, -1); dir = p; clearSel(); model.clearFilter(); search.text = "" } }
     function clearSel() { selected = ({}); selCount = 0 }
     function select(p, add) {
         const s = add && pick.multiple ? Object.assign({}, selected) : ({})
@@ -68,14 +69,14 @@ Window {
         }
     }
 
-    Shortcut { sequence: "Escape"; onActivated: win.confirmPath !== "" ? win.confirmPath = "" : pick.cancel() }
+    Shortcut { sequence: "Escape"; onActivated: viewPanel.visible ? viewPanel.close() : win.confirmPath !== "" ? win.confirmPath = "" : pick.cancel() }
     Shortcut { sequence: "Alt+Left"; onActivated: win.goBack() }
     Shortcut { sequence: "Alt+Up"; onActivated: win.go(fs.parentOf(win.dir)) }
     Shortcut { sequence: "Ctrl+L"; onActivated: search.forceActiveFocus() }
     onClosing: pick.cancel()
 
     FolderListModel {
-        id: model
+        id: folder
         folder: "file://" + win.dir
         showDirsFirst: true
         showFiles: !win.folders
@@ -83,10 +84,15 @@ Window {
         sortCaseSensitive: false
         caseSensitive: false
         nameFilters: {
-            if (search.text) return ["*" + search.text + "*"]
             const f = pick.filters[win.filter]
             return f && !win.folders ? f.globs : ["*"]
         }
+    }
+    // Sortiert und filtert, was im Ordner liegt (D-201). Was der Filter verbirgt, bleibt nie ausgewählt
+    FileView {
+        id: model
+        files: folder; dir: win.dir
+        onFilterChanged: { if (!text && search.text) search.text = ""; win.clearSel(); grid.currentIndex = -1 }
     }
 
     RowLayout {
@@ -194,6 +200,7 @@ Window {
                         Layout.preferredWidth: 180; Layout.preferredHeight: 30; radius: 15
                         color: Theme.colorSurfaceSunken; opacity: 0.9
                         border.width: search.activeFocus ? 1.5 : 1; border.color: search.activeFocus ? Theme.colorFocusRing : Theme.colorBorder
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.IBeamCursor; onClicked: search.forceActiveFocus() }
                         NGlyph { id: sg; x: 10; anchors.verticalCenter: parent.verticalCenter; width: 14; height: 14; name: "search"; color: Theme.colorTextTertiary }
                         TextInput {
                             id: search
@@ -201,9 +208,11 @@ Window {
                             color: Theme.colorTextPrimary; selectionColor: Theme.colorStateSelected; clip: true
                             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                             Accessible.name: qsTr("In diesem Ordner suchen")
-                            Text { visible: !parent.text; text: qsTr("Suchen"); color: Theme.colorTextTertiary; font: parent.font }
+                            onTextChanged: model.text = text.trim()
+                            Text { visible: !parent.text; text: qsTr("Name enthält …"); color: Theme.colorTextTertiary; font: parent.font }
                         }
                     }
+                    ViewButton { id: viewButton; view: model; wide: win.width > 860; onClicked: viewPanel.open(viewButton) }
                     Rectangle {
                         visible: win.saving || win.folders
                         width: 30; height: 30; radius: Theme.radiusMd
@@ -216,6 +225,8 @@ Window {
                 }
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.colorDivider }
             }
+
+            FilterBar { view: model }
 
             // Raster
             GridView {
@@ -244,10 +255,21 @@ Window {
                     required property int index
                     readonly property bool sel: !!win.selected[filePath]
                     width: 104; height: 104
+                    // Voller Name: allein ausgewählt oder kurz draufgehalten. Unten am Rand rückt die Kachel hoch.
+                    readonly property bool open: (sel && win.selCount === 1 || lingers)
+                    property bool lingers: false
+                    Timer { interval: 600; running: dm.containsMouse && !dm.pressed && !cell.lingers; onTriggered: cell.lingers = true }
+                    readonly property real full: open ? Math.max(height, label.y + label.implicitHeight + 10) : height
+                    z: open && full > height ? 2 : 0
+                    transform: Translate { y: cell.full > cell.height ? Math.min(0, grid.contentY + grid.height - cell.y - cell.full) : 0 }
                     property real lift: dm.pressed ? 0.4 : dm.containsMouse ? 1 : 0
                     Behavior on lift { NumberAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                    Rectangle { // deckend, solange der Name über die Nachbarn ragt
+                        visible: cell.full > cell.height; anchors.fill: tile; radius: tile.radius; color: "#F21E2B35"
+                    }
                     Rectangle {
-                        anchors.fill: parent; anchors.margins: 4; radius: Theme.radiusLg
+                        id: tile
+                        x: 4; y: 4; width: parent.width - 8; height: cell.full - 8; radius: Theme.radiusLg
                         color: cell.sel ? Theme.colorStateSelected : (dm.containsMouse ? Theme.colorStateHover : "transparent")
                         Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                         border.width: cell.sel ? 1 : 0; border.color: Qt.rgba(0.37, 0.91, 0.82, 0.35)
@@ -257,15 +279,15 @@ Window {
                         scale: 1 + 0.05 * cell.lift
                         kind: fs.kind(cell.filePath); ext: cell.fileIsDir ? "" : cell.fileSuffix
                     }
-                    Text {
-                        anchors.top: fi.bottom; anchors.topMargin: 6; anchors.horizontalCenter: parent.horizontalCenter
-                        width: parent.width - 12; horizontalAlignment: Text.AlignHCenter
-                        text: cell.fileName; wrapMode: Text.WrapAnywhere; maximumLineCount: 2; elide: Text.ElideRight
-                        color: Theme.colorTextPrimary
-                        font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1; font.weight: cell.sel ? Font.DemiBold : Font.Medium
+                    FileName {
+                        id: label
+                        y: 64 - 3 * cell.lift; anchors.horizontalCenter: parent.horizontalCenter
+                        width: parent.width - 12
+                        text: cell.fileName; open: cell.open; strong: cell.sel
                     }
                     MouseArea {
-                        id: dm; anchors.fill: parent; anchors.margins: 4; hoverEnabled: true
+                        id: dm; anchors.fill: tile; hoverEnabled: true
+                        onContainsMouseChanged: if (!containsMouse) cell.lingers = false
                         onClicked: (m) => {
                             grid.forceActiveFocus()
                             if (pick.multiple && m.modifiers & Qt.ShiftModifier) win.setSelection(Selection.range(model, win.anchorPath, cell.index, m.modifiers & Qt.ControlModifier ? win.selected : {}))
@@ -276,9 +298,9 @@ Window {
                     }
                 }
                 Text {
-                    visible: model.count === 0 && model.status === FolderListModel.Ready
+                    visible: model.count === 0 && folder.status === FolderListModel.Ready
                     anchors.centerIn: parent
-                    text: search.text ? qsTr("Keine Treffer") : win.folders ? qsTr("Keine Unterordner") : qsTr("Keine passenden Dateien")
+                    text: model.filtered && model.total ? qsTr("Der Filter verbirgt alles in diesem Ordner") : win.folders ? qsTr("Keine Unterordner") : qsTr("Keine passenden Dateien")
                     color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                 }
             }
@@ -343,6 +365,8 @@ Window {
             }
         }
     }
+
+    ViewPanel { id: viewPanel; view: model; types: false; z: 10; onClosed: grid.forceActiveFocus() }
 
     // Vorhandene Datei ersetzen?
     Rectangle {

@@ -17,7 +17,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION).
 - **KI-PE-023** · Ziehen und Ablegen (seit 2026-12-19): RegisterDragDrop/RevokeDragDrop
   registrieren Ziele echt (mit Referenzzählung), aber Ablegen aus anderen Wayland-Programmen wird
-  noch nicht an sie zugestellt; DoDragDrop (Ziehen aus dem Programm) fehlt.
+  noch nicht an sie zugestellt; DoDragDrop (Ziehen aus dem Programm) fehlt. DragAcceptFiles merkt sich den
+  Wunsch, WM_DROPFILES kommt aus demselben Grund nicht an.
 - **KI-PE-024** · Fenster-Kleinigkeiten (seit 2026-12-19): LockWindowUpdate unterdrückt das
   Zeichnen nicht; FlashWindow(Ex) blinkt nicht; ShowCursor zählt nur, blendet den Zeiger nicht
   aus; NotifyWinEvent hat keine Empfänger (keine MSAA/UI-Automation). Z-Reihenfolge gibt es
@@ -220,8 +221,11 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   kennt nur diese und liest keine Angabe im HTML. Schriftsysteme (EnumScripts) und IMLangFontLink fehlen.
 - **KI-PE-093** · Text mit Verweisen (SysLink, seit 2026-12-27): `LWS_USEVISUALSTYLE`, `LWS_USECUSTOMTEXT` und `LIS_HOTTRACK` ändern
   das Aussehen nicht.
-- **KI-PE-092** · Angaben für Bedienungshilfen (IAccPropServices, seit 2026-12-27): werden geprüft, aber nicht aufbewahrt. Nocta hat
+- **KI-PE-095** · Angaben für Bedienungshilfen (IAccPropServices, seit 2026-12-27): werden geprüft, aber nicht aufbewahrt. Nocta hat
   keine Bedienungshilfe, die in Windows-Fenster hineinsieht.
+- **KI-PE-092** · Auswahlliste mit Symbolen (ComboBoxEx32, seit 2026-12-27): Im Eingabefeld selbst steht kein Symbol, Überlagerungsbilder
+  und erweiterte Stile (CBES_EX_*) fehlen, ebenso CBEN_GETDISPINFO und CBEN_DRAGBEGIN. 32-Bit-Programme bekommen kein
+  CBEN_ENDEDIT. ImageList_GetIcon und ImageList_ReplaceIcon können Systemsymbole weiter nicht (KI-PE-015).
 - **KI-PE-091** · Eingebettete Browser-Komponente (WebBrowser, seit 2026-12-26, D-184): Vom Dokument (IHTMLDocument2) gibt es nur
   Titel, Adresse, Zustand und Hineinschreiben; Elemente, Skriptobjekt, Fensterobjekt und Rahmen fehlen, ebenso Drucken, Downloads,
   `res:`-Adressen und `mk:`. Der Mauszeiger ändert sich über Links nicht, Rechtsklick zeigt kein Menü, eine
@@ -679,10 +683,19 @@ Windows-Programme nehmen noch nichts an (KI-PE-023). X11-Fenster, die Ablegen nu
 Auf echter Hardware nicht geprüft. Mit dem Finger gibt es keinen Rahmen (Wischen blättert).
 
 ## KI-FILES-009 · Dateien auf dem Desktop: erster Umfang (D-169)
-Auf echter Hardware nicht geprüft. Die Symbole liegen nur auf dem Hauptbildschirm; auf den anderen lassen sich Dateien
-ablegen, aber kein Rahmen ziehen. Keine Vorschaubilder und keine Sortierung per Menü. Die Art einer Datei folgt der
+Die Symbole liegen nur auf dem Hauptbildschirm; auf den anderen lassen sich Dateien ablegen. Ein Rahmen, der dort
+beginnt, endet am Rand dieses Bildschirms und wählt nichts aus. Keine Vorschaubilder und keine Sortierung per Menü. Die Art einer Datei folgt der
 Endung, nicht dem Inhalt. In den Papierkorb geht nur, was auf dem Laufwerk des persönlichen Ordners liegt. Beim
 Kopieren großer Dateien fehlt eine Fortschrittsanzeige. Starter (`.desktop`) ohne Ausführrecht starten nicht.
+
+## KI-FILES-011 · Eigenschaften: erster Umfang (D-195)
+Auf echter Hardware nicht geprüft. Nur ansehen: Rechte, Besitzer und Standard-App lassen sich dort nicht ändern. Mit dem
+Finger klappt ein Name nur durch Antippen aus. Vom Desktop aus geht für die Karte ein Fenster von Dateien auf.
+
+## KI-FILES-012 · Sortieren und Filtern: Grenzen (D-201)
+Auf echter Hardware nicht geprüft. „Neu im Ordner“ steigt auch durch Umbenennen und geänderte Rechte; nach dem Zurückspielen
+einer Sicherung sind alle Dateien gleich neu. Umbenannte Ordner vergessen ihre Sortierung. Gefiltert wird nur der offene
+Ordner, nicht seine Unterordner. Der Desktop behält seine festen Plätze.
 
 ## KI-FILES-007 · Angeheftete Ordner: Grenzen (D-164)
 Auf echter Hardware nicht geprüft. Außerhalb von Dateien umbenannte oder verschobene Ordner verschwinden aus der
@@ -708,21 +721,23 @@ Kann: Shell/Programm im PTY, Farben (16/256/24 Bit, Palette aus den Tokens), fet
 durchgestrichen/invers, Breitzeichen, Schreibmarke (Strich, Block, Unterstrich, hohl ohne Fokus),
 Größenänderung, Verlauf (10 000 Zeilen, Mausrad, Umschalt+Bild↑/↓), Mausrad im Vollbildmodus
 als Pfeiltasten, Tastenwiederholung, Fenstertitel vom Programm, Textauswahl mit der Maus
-(Ziehen, Doppelklick Wort, Dreifachklick Zeile), Strg+Umschalt+C/V über wl_data_device,
+(Ziehen, Doppelklick Wort, Dreifachklick Zeile), Kopieren und Einfügen über wl_data_device (Strg+C
+nur mit Auswahl, sonst geht die Taste ans Programm; Strg+V; beide auch mit Umschalt),
 Auswahl-Puffer (Primary Selection) mit mittlerer Maustaste bzw. Umschalt+Einfg, Bracketed Paste,
 Maus-Weitergabe an Programme (Modi 1000/1002/1003, SGR 1006 und alte X10-Kodierung, Mausrad als
 Taste 64/65; Umschalt hält die eigene Auswahl), Schriftgröße mit Strg+Plus/Minus/0, ganzzahlige
 HiDPI-Skalierung (Puffer in voller Auflösung, geprüft mit NOCTA_SCALE=2 im Headless-Compositor),
 Tabs (Strg+Umschalt+T/W, Strg+Bild↑/↓; endet das Programm eines Tabs, schließt der Tab) mit
 ausklappbarer Anzeige: Griff „Tabs“ oben rechts, darin Klick wählt, × oder Mittelklick schließt,
-Plus öffnet. Beim zweiten Tab klappt sie von selbst auf, beim letzten verbliebenen zu; dazwischen
-bleibt sie, wie der Benutzer sie gestellt hat (nicht über das Fenster hinaus gespeichert).
+Plus öffnet, Zahnrad führt zu Einstellungen → Terminal. Neue Fenster öffnen ausgeklappt oder
+eingeklappt, wie dort eingestellt. Tasten, Schriftgröße und Leiste stehen in ~/.config/nocta/terminal;
+offene Fenster übernehmen neue Tasten, sobald sie wieder den Fokus bekommen (D-197).
+Alias-Verwaltung nur für fish und bash; Aliase, die ein offener Tab schon geladen hat, ändern sich dort nicht.
 Fehlt noch: gebrochene Skalierung (der Compositor bietet wp_fractional_scale inzwischen an, das Terminal nutzt es noch nicht und rundet auf),
 Maus-Kodierung 1005/1015, Auswahl mitziehen beim Rand-Ziehen (kein Auto-Bildlauf), Tabs
 verschieben, neuer Tab startet im Persönlichen Ordner statt im Ordner des aktuellen Tabs,
-kursiv (wird normal gezeichnet), Links anklicken, Kontextmenü, Einstellungsdatei (Schriftgröße
-wird nicht gespeichert). Bis zum Boot-Test `terminal=ok` im Image ist foot das angeheftete
-Terminal; foot bleibt danach als Rückfall in der Paketliste.
+kursiv (wird normal gezeichnet), Links anklicken, Kontextmenü. foot bleibt als Rückfall in der
+Paketliste (D-140).
 
 ## KI-UPD-001 · Nocta-Paketquelle: eingerichtet, erstes Update noch nicht vorgeführt (2026-12-24)
 Öffentlicher Schlüssel „Nocta-Paketquelle“ (Fingerabdruck 05371E22B5AC852DABD6C84328499952EE3418F7)
@@ -908,17 +923,8 @@ Live-Oberflächen nicht maskiert werden. Popups und Unteroberflächen außerhalb
 können über den Rand der Vorschaufläche ragen. Auf echter GPU (GLES) und mit Xwayland-Fenstern
 noch nicht angesehen.
 
-## KI-COMP-015 · Bild-in-Bild: erster Umfang (2026-12-24)
-Headless geprüft: Test (ruhiges Fenster → nichts, Fenster mit 30 Bildern → Bild-in-Bild unten
-rechts, Pixel, Ziehen, Zurück-Knopf, Abschalten) und von Hand mit mpv (Video läuft im kleinen Bild
-weiter, Größe ändern). Grenzen: Nur das Video zeigt es seit D-163; ändert die Seite
-in jedem Bild mehr als das Video (z. B. dauernd laufender Farbschein drumherum), ist dieser Rand mit im Bild, und
-kurz nach dem Scrollen kann es das ganze Fenster sein, bis die Lage feststeht. Geprüft mit Chrome und einer
-nachgebauten Videoseite, nicht mit YouTube selbst. Spiele und Animationen
-lösen es ebenfalls aus, Musik-Apps nicht. Wiedergabe/Pause trifft den aktiven MPRIS-Spieler, nicht
-zwingend dieses Fenster, und der Knopf zeigt den Zustand nicht. Ohne GPU hat das Bild eckige
-Kanten auf rundem Grund. Firefox drosselt minimierte Fenster eventuell trotzdem; auf echter Hardware und mit
-Firefox/YouTube noch nicht ausprobiert.
+## KI-COMP-015 · Bild-in-Bild beim Minimieren (erledigt 2026-12-27)
+Die Funktion ist entfernt (D-198), schwebende Videos gibt es nur noch vom Browser: KI-BROWSER-003.
 
 ## KI-APPS-003 · Discord, Spotify, Obsidian, WhatsApp: erster Umfang (2026-12-24)
 Karten in Software headless angesehen. Installation und Start prüft der Boot-Test mit
@@ -934,11 +940,13 @@ nicht geprüft. Einstellungen ohne Wertliste (Bereiche, Tastenlisten) zeigt Noct
 für Tasten, Gesten und Regeln je App öffnet sich Solaar (GTK-Fenster). Solaars Regeln mit
 App-Bedingung brauchen unter Wayland Zusatzwege, die mit Nocta ungetestet sind.
 
-## KI-STORE-001 · Windows-Apps im App-Center: Öffnen nur direkt nach der Installation
-Deinstallieren nutzt `nocta-winget --json uninstall` (geht nur für Pakete, die nocta-winget selbst
-installiert hat, sonst kommt der Grund als Fehler). Den Desktop-Eintrag kennt das App-Center nur
-aus der done-Zeile der eigenen Installation; für früher installierte Windows-Apps fehlt „Öffnen“,
-bis `nocta-winget --json list` ausgewertet wird. Ungeprüft gegen das echte nocta-winget (PR #3).
+## KI-STORE-001 · Windows-Apps im App-Center: Grenzen (D-189)
+Alle geprüften Programme liefen in der Testumgebung, auf dem echten PC noch nicht. Neue Versionen gibt es erst mit einem
+Nocta-Update. Symbole kommen von den Webseiten der Hersteller; ohne Netz steht ein Buchstabe da. Einen Knopf „Aktualisieren“
+gibt es für Windows-Apps nicht (KI-WG-001). VSCodium lässt nach dem Entfernen einen kleinen Zwischenspeicher von Node liegen.
+Geprüft und nicht aufgenommen, weil etwas fehlt oder abbricht: Joplin 3.7.27 (über 160 Funktionen aus msvcp140), Inno Setup
+6.7.3 (Fenster wächst beim Kompilieren), KeePassXC 2.8.0, Audacity 4.0.2, DB Browser for SQLite 3.13.1, WinDirStat 2.9.3,
+MPC-HC 2.7.2, gVim, PeaZip 11.4.0, HeidiSQL 12.23.
 
 ## KI-APPS-004 · Autostart: erster Umfang (2026-12-24)
 nocta-session startet aktive XDG-Autostart-Einträge (`nocta-ctl autostart run`). Geprüft mit
@@ -1063,6 +1071,9 @@ Das Vollbild prüft `tests/x11_games.rs` mit nachgestellten Wine-Fenstern, nicht
 The Last Caretaker meldet außerdem „Application Hang Detected“; Ursache offen. Der
 Fehlerbericht vom Haupt-PC (Treiber 620.70.10) enthält keine Xid-Meldung, die Karte ist also nicht
 gemeldet abgestürzt. Auch ohne Frame Generation und ohne Mesh-Shader hängt es. Der Bericht sammelt jetzt auch die Protokolle der Proton-Spiele.
+Bericht vom 27.12.: schwarzer Bildschirm, nach 120 s meldet die Engine „GameThread timed out waiting for
+RenderThread“. Der GPU-Wachhalter maß keinen Aussetzer (längste Antwort 9,1 ms), kein Xid; ein Thread steckte aus
+nvngx_dlss heraus in d3d12core. Verdacht: DLSS, unbewiesen; Test ohne DLSS (`PROTON_DISABLE_NVAPI=1`) steht aus.
 
 ## KI-PERF-001 · Direkte Ausgabe bei NVIDIA aus, Vorrang nur ohne echte Karte geprüft (2026-12-25)
 Bei NVIDIA kopiert Nocta Spielbilder weiter, statt sie direkt auszugeben (D-139): Auf RTX-50-Karten gibt
@@ -1087,7 +1098,14 @@ Vorrang“. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werde
 ## KI-BROWSER-003 · Umbra: Grenzen von Bild-in-Bild (2026-12-25)
 - Videos, die eine Seite aus einer anderen einbettet (z. B. YouTube in einem Blog), erreicht der Knopf nicht. Dort
   hilft Rechtsklick auf das Video → „Bild im Bild“, bei YouTube zweimal rechtsklicken.
-- Mit echten Seiten (YouTube, Netflix) und mit Firefox noch nicht ausprobiert, nur mit einem Testvideo.
+- Mit dem echten YouTube und mit Firefox noch nicht ausprobiert, nur mit einem Testvideo und einem nachgestellten
+  YouTube-Player. Die Qualität schaltet eine Funktion von YouTube um, die nicht dokumentiert ist.
+- Netflix, Disney+ und andere mit Kopierschutz spielen erst, wenn man unter Einstellungen → Browser Widevine einrichtet
+  (D-199, nur x86-64). Mit einem Netflix-Konto ungeprüft. Netflix nennt für Linux höchstens Full HD, und das nur für Chrome,
+  Firefox und Opera; in Umbra kann es weniger sein.
+- Das Zahnrad gibt es nur bei YouTube. Andere Seiten bieten Erweiterungen keinen Weg, die Qualität zu wählen.
+- Von selbst springen nur Videos mit Ton heraus. Aus eingebetteten Seiten klappt es beim Tabwechsel nicht.
+- Chromium zeigt Umbra-Video unter den Erweiterungen; wer sie dort abschaltet, verliert Zahnrad und Herausspringen.
 - Das Fenster erkennt Nocta am deutschen oder englischen Titel. In anderen Sprachen öffnet es normal in der Mitte.
 - Es öffnet immer unten rechts; Lage vom letzten Mal merkt Nocta sich nicht.
 
@@ -1114,6 +1132,15 @@ Vorrang“. Spiele, die kleiner sind als der Bildschirm (schwarze Balken), werde
   ganz zu füllen (Texturen eine Stufe niedriger). Am Haupt-PC bisher nicht aufgetreten.
 - ntsync fehlt im Kernel 6.12 von Debian 13; Proton nimmt dann fsync.
 
+## KI-GAME-003 · Nachfrage bei hängenden Programmen: Grenzen (2026-12-27)
+- Geprüft mit nachgestellten Programmen (Wayland und X11 im Vollbild) und einem nachgestellten Steam-Prozessbaum, nicht mit
+  einem echten Proton-Spiel. Ob Steam den Neustart 3 Sekunden nach dem Ende annimmt, ist ungeprüft.
+- X11-Programme, die `_NET_WM_PING` nicht anbieten, werden nicht erkannt. Ebenso ein Spiel, das weiter Bilder liefert, aber
+  keine Eingaben mehr annimmt.
+- „Neu starten“ fehlt bei Windows-Programmen, die über Wine außerhalb von Steam laufen, und bei Steam selbst.
+- Friert der Grafiktreiber oder ganz Nocta ein, kann auch die Karte nicht erscheinen.
+- Stürzt ein Spiel ganz ab, sodass sein Fenster verschwindet, kommt keine Meldung.
+
 ## KI-COMP-024 · Fenstergruppen: Grenzen (2026-12-25)
 Headless geprüft (`snapped_windows_switch_and_minimize_as_a_group`), auf echter Hardware noch nicht.
 X11-Fenster rasten nicht ein und gehören deshalb zu keiner Gruppe. Gruppen gelten je Bildschirm und
@@ -1130,10 +1157,11 @@ ACPI-Stand; dass ein spätes VBlank nicht wieder einschaltet, zeigt nur ein echt
 Rechner am Gerät nicht in Bereitschaft geht, obwohl logind so eingestellt ist, ist offen. Der Abschnitt „Deckel und
 Bereitschaft“ im Fehlerbericht (Einstellungen → System) soll es zeigen. Beim Aufwachen wird nicht gesperrt.
 
-## KI-AUDIO-003 · Knackender Ton in Azahar: Wirkung am Haupt-PC offen (2026-12-26)
-PipeWire läuft mit rtkit (D-167) nachweislich mit Echtzeit-Vorrang, ohne nicht (Container, PipeWire 1.x). Ob das Knacken bei
-100 % Tempo am Haupt-PC damit weg ist, muss sich dort zeigen. Beim Vorspulen knackt Azahar bauartbedingt weiter. Wer in Azahar
-selbst OpenGL wählt, bekommt auf NVIDIA weiter die Meldung; das gilt auch für Azahar als AppImage (dort Vulkan wählen).
+## KI-AUDIO-003 · Knackender Ton unter Last: Wirkung am Haupt-PC offen (2026-12-27)
+Es knackte auch noch mit dem Update, das rtkit bringt (D-167). Dazu kommt ein größerer Tonpuffer (D-195). Im Container sind die
+Aussetzer damit fast weg, auch ohne Vorrang; mit echter Soundkarte und Spiel ist es ungeprüft, die Ursache nicht bewiesen. Knackt es weiter, zeigt der Abschnitt „Ton“ im Fehlerbericht,
+wer aussetzt (während es knackt erstellen). Beim Vorspulen knackt Azahar weiter. Wer in Azahar selbst OpenGL wählt, bekommt
+auf NVIDIA weiter die Meldung; das gilt auch für Azahar als AppImage (dort Vulkan wählen).
 
 ## KI-NOTES-001 · Penumbra: erster Umfang (2026-12-26)
 - Geprüft mit nachgestelltem Stift, Fingern und Maus, headless und ohne Grafikchip. Am Framework Laptop 12 noch nicht:

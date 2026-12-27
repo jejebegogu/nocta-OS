@@ -14,6 +14,9 @@ ColumnLayout {
     property var search: null
     property string wanted: ""  // gewählt, wartet noch auf den Neustart von Umbra
     property bool searchBusy: false
+    property var widevine: null
+    property bool widevineBusy: false
+    property bool widevineFresh: false  // gerade umgestellt, Umbra muss noch neu starten
     readonly property bool isDefault: !!browsers && browsers.current === "umbra"
     readonly property bool present: ctl.installed("chromium")
     spacing: 16
@@ -21,12 +24,17 @@ ColumnLayout {
     function refresh() {
         ctl.runAsync("browser-defaults", ["apps", "defaults"])
         ctl.runAsync("browser-search", ["browser", "search"])
+        ctl.runAsync("browser-widevine", ["browser", "widevine"])
     }
     function pickSearch(id, restart) {
         if (id === "other") return
         page.wanted = id
         page.searchBusy = true
         ctl.runAsync("browser-search-set", ["browser", "search", "set", id].concat(restart ? ["restart"] : []))
+    }
+    function setWidevine(on) {
+        page.widevineBusy = true
+        ctl.runAsync("browser-widevine-set", ["browser", "widevine", on ? "install" : "remove"])
     }
     function open(url) { ctl.launchWith("umbra", url ? [url] : []) }
     onActiveChanged: if (active) refresh()
@@ -43,6 +51,12 @@ ColumnLayout {
                 page.wanted = ""
                 page.error = r && r.ok ? "" : ((r && r.error) || qsTr("Konnte nicht gespeichert werden"))
                 page.refresh()
+            }
+            else if (tag === "browser-widevine") page.widevine = r && r.ok ? r : null
+            else if (tag === "browser-widevine-set") {
+                page.widevineBusy = false
+                page.error = r && r.ok ? "" : ((r && r.error) || qsTr("Konnte nicht gespeichert werden"))
+                if (r && r.ok) { page.widevine = r; page.widevineFresh = true }
             }
             else if (tag === "browser-set") {
                 page.error = r && r.ok ? "" : ((r && r.error) || qsTr("Konnte nicht gespeichert werden"))
@@ -154,6 +168,20 @@ ColumnLayout {
             title: qsTr("Standardbrowser")
             subtitle: page.isDefault ? qsTr("Links aus anderen Apps öffnen sich in Umbra.") : qsTr("Links aus anderen Apps öffnen sich noch in einem anderen Browser.")
             TextButton { visible: !page.isDefault; text: qsTr("Umbra verwenden"); onClicked: ctl.runAsync("browser-set", ["apps", "default", "browser", "umbra"]) }
+        }
+        // Widevine ist nicht frei: Es kommt erst auf Klick, direkt von Google
+        NRow {
+            visible: !!page.widevine && page.widevine.available
+            title: qsTr("Netflix und andere geschützte Videos")
+            subtitle: page.widevineBusy ? qsTr("Einen Moment …")
+                    : page.widevineFresh ? qsTr("Gilt, sobald du Umbra schließt und wieder öffnest.")
+                    : page.widevine && page.widevine.installed ? qsTr("Eingerichtet. Umbra hält Googles Kopierschutz Widevine selbst aktuell.")
+                    : qsTr("Dafür lädt Nocta Googles Kopierschutz Widevine (22 MB, nicht quelloffen) direkt bei Google. Es gelten dessen Bedingungen.")
+            TextButton {
+                enabled: !page.widevineBusy
+                text: page.widevine && page.widevine.installed ? qsTr("Entfernen") : qsTr("Einrichten")
+                onClicked: page.setWidevine(!page.widevine.installed)
+            }
         }
         NRow {
             title: qsTr("Erweiterungen")

@@ -1,0 +1,65 @@
+{
+  "manifest_version": 3,
+  "default_locale": "en",
+  "name": "__MSG_name__",
+  "version": "1.0",
+  "description": "__MSG_description__",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtNTUTtc/e2d6i/wfL4FL5Ah8YqoM8VCibIaCsjZkgMiP59/9V7Z0oAZdJziNKOPNDIvTC7nzWc76hMA5CstSltqhfLkbXa9aZXYoZGIJIMWe3L8a//VPrAShWAh62Qa3uH1ItcTieYQJcEwuRie56XOl+bnLY9aksKgGq/XjeVJbfityPdxP+p/jKb9eO9ms24iLqBvv8xuuA+YNYw1hjP8vmdVQWGZNYPDmvTs6nu/ecryQ9F5aX4QW52AStxmz1xM3yQoaAtpk8E/Xps1BYb7XS9+MJ+VO/hy5vDZiKjdAuadW1W/4EtffYIPZyQm8vgytK0oSQI4y0oLmtN2F3wIDAQAB",
+  "permissions": [
+    "scripting",
+    "storage",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "commands": {
+    "leave": {
+      "suggested_key": {
+        "default": "Alt+Shift+Insert"
+      },
+      "description": "__MSG_leave__"
+    },
+    "return": {
+      "suggested_key": {
+        "default": "Alt+Shift+Delete"
+      },
+      "description": "__MSG_return__"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "page.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "*://*.youtube.com/*"
+      ],
+      "js": [
+        "quality-page.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://*.youtube.com/*"
+      ],
+      "js": [
+        "quality.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}

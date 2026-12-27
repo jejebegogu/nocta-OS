@@ -1,6 +1,6 @@
 # PROGRESS – Tatsächlicher Entwicklungsstand
 
-Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
+Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 
 ## Überblick
 | Bereich | Stand | Nachweis |
@@ -19,9 +19,57 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-27 · Fenstervorschau ohne Kachel, Titel in einer Pille (D-188)
+- Zu sehen sind nur noch die Fensterbilder, darüber je eine Glas-Pille mit Symbol, Titel und ×. „Dock bearbeiten“ hat eine
+  neue Zeile „Vorschau“: Schwebend (ab Werk), Auf der Kante, Aus. Der Schalter in den Einstellungen nutzt denselben Wert.
+- Nachweis: `thumbs_follow_the_shape_of_their_window_and_carry_a_pill`, `tiles_are_dragged_and_edited_right_in_the_dock`,
+  `window_preview_shows_activates_and_closes_windows`, Bilder beider Arten (headless-gles). Auf dem echten PC noch ungesehen.
+
+### 2026-12-27 · Fenstervorschau schlanker und abschaltbar (D-188)
+- Vom Haupt-PC (21:9): dicke leere Balken um das Bild. Die Karte folgt jetzt dem Seitenverhältnis des Fensters, Rand
+  rundum 6 px, runde Bildecken. Neuer Schalter „Fenstervorschau“ unter Einstellungen → Dock → Verhalten, ab Werk an.
+- Nachweis: `thumbs_follow_the_shape_of_their_window_with_an_even_border`, Bilder mit breitem, hohem und mehreren
+  Fenstern (headless-gles). Auf dem echten PC noch ungesehen.
+
+### 2026-12-27 · Größerer Tonpuffer gegen Knacken bei Spiel und Video zugleich (D-195)
+- Größerer Tonpuffer für alle Programme, Abschnitt „Ton“ im Fehlerbericht.
+- Nachweis: nachgestellt mit ausgelasteten Kernen und ohne Echtzeit-Vorrang, 13 und 12 Aussetzer vorher, 0 und 1 nachher. Am Haupt-PC offen (KI-AUDIO-003).
+
+### 2026-12-27 · Auswahlrahmen auf jedem Desktop (D-169)
+- Meldung vom Haupt-PC: Beim Ziehen auf dem Desktop erschien kein Rahmen. Er fehlte auf leerem Schreibtisch und auf allen
+  Nebenbildschirmen; jetzt gibt es ihn überall.
+- Nachweis: `test_dnd.py desktop_rahmen_ohne_dateien` und `desktop_rahmen_auf_allen_bildschirmen` (Bildpunkte, headless);
+  beide scheitern mit dem alten Stand. Auf dem echten PC noch ungesehen.
+
+### 2026-12-27 · Geprüfte Windows-Programme im App-Center (D-189)
+- „Windows-Apps“ zeigt zuerst sieben Programme, die in Nocta wirklich benutzt wurden: Obsidian, Notepad++, 7-Zip, VSCodium,
+  draw.io, WinSCP, WinMerge. Installer direkt vom Hersteller, Version und Prüfsumme fest. Der WinGet-Katalog bleibt daneben.
+- Dafür behoben: Installer von Electron-Programmen stürzten ab, VSCodium blieb beim Beenden hängen, Klicks in die rechte Hälfte
+  von WinMerge gingen verloren, Alt+F4 öffnete in Notepad++ das Menü. Das Drei-Punkte-Menü klappt am unteren Rand nach oben.
+- Nachweis: jedes Programm von Hand installiert, benutzt, neu gestartet, entfernt; 7-Zip auch über die Oberfläche. Tests
+  `app_center_parts`, `app_center_window` (64/32 Bit), `crates/nocta-winget/tests/verified.rs`, `test_winget`. Auf dem echten PC
+  noch ungesehen.
+### 2026-12-27 · Fehlerbericht zeigt, wo ein Spiel hängt
+- Bei Unreal-Spielen unter Proton stehen jetzt die Aufruflisten der hängenden Threads und die Startoptionen im Bericht.
+- Nachweis: `game_logs_keep_the_hang_and_drop_accounts` mit nachgestelltem Absturzbericht.
+- RTX 50: Nocta schaltet Descriptor Heaps für DirectX-12-Spiele selbst ab (D-196). Nachweis nur
+  `tests/system/test_game_env.sh` mit nachgestellten Karten, Wirkung auf der echten Karte offen.
+
+### 2026-12-27 · Terminal: Einstellungen, Tasten, Aliase (D-197)
+- Tab-Leiste ab Werk ausgeklappt, Zahnrad darin öffnet die neue Seite Einstellungen → Terminal: Leiste, Schriftgröße, alle
+  Tasten des Terminals, Aliase anlegen, ändern, löschen und die Datei im Editor öffnen.
+- Strg+C kopiert bei Auswahl, sonst bricht es ab; Strg+V fügt ein. `..` bis 17 Punkte, `ll` und `la` sind vorbelegt.
+- Nachweis: Tests in nocta-design, nocta-shell (mit echter fish und bash) und nocta-terminal; im Headless-Compositor
+  durchgeklickt, samt geänderter Taste und neuem Alias in einem neuen Tab. Auf dem echten PC noch nicht gesehen.
+
 ### 2026-12-26 · Schloss für die Bildschirmtastatur (D-187)
 - Schalter neben dem Tastaturknopf: Antippen sperrt, eine Sekunde halten entsperrt, ein Ring zeigt den Fortschritt.
 - Nachweis: `keyboard_lock_closes_by_tap_and_opens_by_holding`. Auf dem Framework Laptop 12 noch ungesehen.
+
+### 2026-12-27 · Nachfrage, wenn ein Programm nicht mehr reagiert (D-192)
+- Karte über dem hängenden Programm, auch im Vollbild: Warten, Neu starten, Schließen. Maus oder Pfeiltasten und Eingabe.
+- Nachweis: `tests/hang.rs` mit echten Prozessen (erscheint, verschwindet von selbst, alle drei Antworten, längere Frist beim
+  Rechnen, X11-Vollbild) und `steam_tree_ends_as_a_whole`. Mit einem echten Spiel noch ungesehen.
 
 ### 2026-12-26 · Fenstervorschau am Dock (D-188)
 - Zeiger auf einer laufenden App: Ihre Fenster erscheinen als Live-Bilder, auch minimierte. Klick holt eines nach vorn,
@@ -29,6 +77,17 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Nachweis: `window_preview_shows_activates_and_closes_windows` mit zwei echten Fenstern (Bildinhalt geprüft), dazu Bilder
   mit Dock unten und links. Auf dem echten PC noch ungesehen.
 
+
+### 2026-12-27 · Dateien: Neuestes oben, Sortieren und Filtern (D-201)
+- Neues steht sofort ganz oben, auch Kopien mit altem Datum. Sortieren nach Datum, Name, Größe, Typ in beide Richtungen, je
+  Ordner gemerkt; Filter nach Name, Art, Endung, Alter. Gilt auch in der Dateiauswahl anderer Apps.
+- Nachweis: `viewSortsFiltersAndRemembers`, `test_dnd.py sortieren_und_filtern` (headless). Auf dem echten PC noch ungesehen.
+
+### 2026-12-27 · Eigenschaften, ganze Dateinamen, Speicherorte (D-195)
+- Dateien und Desktop: „Eigenschaften“ im Rechtsklick-Menü, lange Namen klappen beim Auswählen aus. Einstellungen → System →
+  Speicherorte: Ordner für Bildschirmfotos und Fehlerberichte.
+- Nachweis: `propertiesShowNameSizeAndDate`, `names_wrap_to_two_lines`, `tests/system/test_save_folders.sh`; dazu im
+  headless-Compositor durchgeklickt, samt Ordnerwahl. Auf dem echten PC noch ungesehen.
 
 ### 2026-12-26 · Tastaturknopf verschiebbar (D-178)
 - Der Knopf der Bildschirmtastatur lässt sich ziehen und merkt sich den Platz; die Hand beim Schreiben löst ihn nicht aus.
@@ -137,6 +196,26 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   angemeldet (`serve_at`). Tests bei GitHub enden außerdem spätestens nach 40 Minuten.
 - Nachweis: `silent_app_neither_blocks_nor_disappears`; 1600 Durchläufe unter Last ohne Hänger.
 
+### 2026-12-27 · Kein 404 mehr, wenn beim Aktualisieren gerade ein Update erscheint
+- Die Paketquelle behält die letzten drei Pakete und alles unter 24 Stunden. Die Listen werden unter anderem Namen
+  hochgeladen und dann zusammen umbenannt, damit apt keine halbe Fassung sieht.
+- Das App-Center lädt bei einer veralteten Liste einmal neu und versucht es dann nochmal. Nebenbei behoben: Ein interner
+  Fehler von PackageKit erschien dort als „Keine Berechtigung“.
+- Nachweis: `pk-test` mit nachgebautem PackageKit; Veröffentlichen mit nachgebautem GitHub (Tausch, gescheiterter
+  Tausch, Aufräumen).
+
+### 2026-12-27 · Schnellere Updates (D-199)
+- Der PC setzt nicht mehr für jedes Update das ganze Abbild neu zusammen, sondern spielt das neue Paket in das letzte
+  getestete ein und startet es. Gebündelt wird drei statt acht Minuten.
+- Nachweis: bei GitHub mit echtem Abbild und Paket durchgespielt (Paket einspielen, Boot-Test, kaputtes Paket führt zum
+  vollen Bau). Dauer am PC noch nicht gemessen.
+
+### 2026-12-27 · Bau-VM macht beim Spielen Platz (D-203)
+- Läuft ein Steam-Spiel, fährt die Bau-VM herunter und startet zwei Minuten nach dem Beenden wieder. Das Widget zeigt
+  „Pausiert, du spielst“; im Rechtsklick-Menü lässt es sich abschalten.
+- Nachweis: Test mit nachgestelltem Spiel im headless-Compositor, Skript mit nachgestelltem `systemctl`, Widget-Test.
+  Mit echter VM und echtem Spiel noch ungesehen.
+
 ### 2026-12-26 · Desktop-Widget „Nocta-Bau“ (D-162)
 - Zeigt, ob die Bau-VM läuft, welche Änderung sie baut, Schritt und Dauer, danach das Ergebnis. Pausieren, Weitermachen
   und der Lauf bei GitHub per Knopf. Starter in der App-Übersicht heißen jetzt auch englisch.
@@ -153,7 +232,35 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   Adressleiste verschiebt sie nicht mehr. Nachweis: `browser_address_field_is_solid_with_gradient`, Chrome bei 125 und 200 %.
 - Titelleiste, Alt+Tab und Fensterauswahl zeigen „… - Umbra“ statt „… - Chromium“ (`decorations::umbra_title`).
 
-### 2026-12-25 · Bild-in-Bild beim Minimieren: nur das Video (D-163)
+### 2026-12-27 · Zoom-Anzeige mit rollenden Zahlen (D-201)
+- Zoomt man in Umbra, stehen oben mittig zwei Glas-Pillen: die Prozentzahl und „Zurücksetzen“. Nach 2,2 s verschwinden sie, unter
+  dem Zeiger bleiben sie. Öffnet man nur eine Seite mit anderem gemerkten Zoom, kommen sie nicht.
+- Nachweis: Test `zoom_pill_resets_the_app_and_goes_away`, Bilder mit Chrome for Testing (Zoomen, Rollen, Klick auf
+  „Zurücksetzen“, Seitenwechsel, Vollbild). Auf echter Hardware ungesehen; andere Apps melden ihren Zoom noch nicht.
+
+### 2026-12-27 · Umbra: Downloads liegen über den Glas-Leisten
+- Meldung mit Bildschirmfoto: Auf dem Download-Fenster waren die Ränder der Lesezeichen-Pillen zu sehen. Fenster, die über den
+  Leisten aufgehen, zeichnet der Compositor jetzt nach dem Glas (`decorations::is_bubble`).
+- Nachweis: Vorher-nachher-Bilder mit Chromium (headless-gles), Test `bubbles_over_the_bars_are_told_from_the_page`.
+
+### 2026-12-27 · Umbra: auf Google-Seiten angemeldet bleiben (D-200)
+- Browser-Anmeldung aus, weil sie einen bei jedem Start auf YouTube und Google abmeldete.
+- Nachweis: `tests/system/test_umbra.sh`: Cookie übersteht Schließen und Neustart, `signin.allowed` ist aus. Mit echtem
+  Google-Konto ungeprüft.
+
+### 2026-12-27 · Netflix in Umbra: Widevine auf Knopfdruck (D-199)
+- Einstellungen → Browser → „Netflix und andere geschützte Videos“ lädt Widevine bei Google, geprüft per SHA-512.
+- Nachweis: `installs_checked_archive_updates_and_removes`; `tests/system/test_umbra.sh` lädt es echt und lässt Debians
+  Chromium damit Schlüssel anlegen. Mit einem Netflix-Konto ungeprüft.
+
+### 2026-12-27 · Videos schweben nur noch aus Umbra (D-198)
+- Noctas Bild-in-Bild beim Minimieren samt Einstellungen entfernt. In Umbra springt ein laufendes Video beim Tabwechsel,
+  Minimieren und Verdecken von selbst heraus und kehrt zurück. × lässt es weiterlaufen, Zahnrad für die Qualität bei YouTube.
+- Nachweis: `umbra_learns_when_it_is_left_and_when_it_is_back`, `quality_gear_on_floating_video_reports_the_choice`,
+  `tests/system/test_umbra.sh` mit Debians Chromium, dazu von Hand mit Chrome for Testing und einem nachgestellten
+  YouTube-Player (Stufe gewählt, Weiter, ×, Pause über MPRIS). Mit dem echten YouTube noch ungesehen.
+
+### 2026-12-25 · Bild-in-Bild beim Minimieren: nur das Video (D-163, entfernt mit D-198)
 - Statt des ganzen Browserfensters schwebt nur noch das Video, mit runden Ecken; wandert es in der Seite, zieht der
   Ausschnitt nach.
 - Nachweis: `picture_in_picture_shows_only_the_video_of_a_page`, Zähltests in `video_area.rs`; Chrome mit nachgebauter
@@ -1307,7 +1414,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   Jetzt arbeitet der Windows Installer immer mit den echten Ordnern (Nachtrag zu D-181, Test `installing_from_a_packaged_program`).
 - Nachweis mit Microsofts Installer in der Testumgebung: derselbe Fehler nachgestellt, danach ist dieser Schritt nach 6 Sekunden fertig.
 - Seine Fehlerseite beendete ihn bisher, weil Angaben für Bedienungshilfen und Text mit Verweisen fehlten. Beides ist da
-  (Tests `accessibility_annotations` und `link_control`, KI-PE-092, KI-PE-093).
+  (Tests `accessibility_annotations` und `link_control`, KI-PE-095, KI-PE-093).
 - Offen: Auf dem PC des Nutzers beendet sich OneNote direkt nach dem Start. In der Testumgebung startet dieselbe Version. Kurz vor
   dem Absturz suchte es dort zwei Dinge, die Nocta fehlten: die Codepage-Dienste (CMultiLanguage) und das System-Bitmap
   OBM_CHECKBOXES. Beides ist jetzt da (Tests `code_pages_of_mlang`, `frames_and_dibits`, KI-PE-094); ob das reicht, zeigt der PC.

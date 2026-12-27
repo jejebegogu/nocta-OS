@@ -2,6 +2,10 @@
 # Test-Ersatz für nocta-winget --json (Format wie mit dem Kern-Thread vereinbart).
 [ "$1" = "--json" ] || { echo "nur --json" >&2; exit 2; }
 shift
+if [ "$1" = "verified" ]; then
+  shift
+  [ "$1" = "search" ] && { echo '[{"id":"7zip.7zip","name":"7-Zip","installed":true,"desktop":"/x/nocta-win-7zip.desktop"},{"id":"WinMerge.WinMerge","name":"WinMerge","installed":false,"desktop":null}]'; exit 0; }
+fi
 case "$1" in
   search)
     case "$2" in
