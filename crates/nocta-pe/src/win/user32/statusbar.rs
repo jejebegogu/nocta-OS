@@ -17,6 +17,16 @@ use super::*;
 
 pub const STATUS_ATOM: u16 = 0xC105;
 
+/// Statusleiste in einem Aufruf (Vorläufer von CreateWindowEx mit STATUSCLASSNAME)
+pub(crate) unsafe extern "win64" fn CreateStatusWindowW(style: i32, text: *const u16, parent: usize, id: u32) -> usize {
+    let class: Vec<u16> = "msctls_statusbar32\0".encode_utf16().collect();
+    CreateWindowExW(0, class.as_ptr() as usize, text, style as u32 | WS_CHILD, 0, 0, 0, 0, parent, id as usize, 0, 0)
+}
+pub(crate) unsafe extern "win64" fn CreateStatusWindowA(style: i32, text: *const u8, parent: usize, id: u32) -> usize {
+    let w: Vec<u16> = str_a(text).encode_utf16().chain([0]).collect();
+    CreateStatusWindowW(style, w.as_ptr(), parent, id)
+}
+
 const WM_DRAWITEM: u32 = 0x002B;
 const CCS_TOP: u32 = 0x0001;
 const CCS_NORESIZE: u32 = 0x0004;
@@ -132,7 +142,9 @@ fn len_kind(p: &Part, wide: bool) -> isize {
 pub extern "win64" fn status_proc(hwnd: usize, msg: u32, wp: usize, lp: isize) -> isize {
     let Some(i) = info(hwnd) else { return 0 };
     if msg == WM_CREATE {
-        bar(hwnd, |_| ());
+        // Der Fenstertext aus CreateWindowEx/CreateStatusWindow steht in Abschnitt 0
+        let title = ui(|u| u.wnds.get(&hwnd).map(|w| w.title.clone())).unwrap_or_default();
+        bar(hwnd, |s| s.parts[0].text = title);
         align(hwnd, &i);
         return 0;
     }

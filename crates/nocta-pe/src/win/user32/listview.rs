@@ -426,9 +426,19 @@ fn dispinfo(hwnd: usize, i: &Info, k: usize, sub: i32, mask: u32) -> Disp {
 
 fn set_cell(row: &mut Row, sub: usize, t: Option<String>) {
     if row.texts.len() <= sub {
-        row.texts.resize(sub + 1, Some(String::new()));
+        let unset = unset_cell(row);
+        row.texts.resize(sub + 1, unset);
     }
     row.texts[sub] = t;
+}
+
+/// Nie gesetztes Unterelement: leer. Kommt der Text des Elements selbst per Rückfrage, werden auch
+/// seine Unterelemente erfragt (Größe und Datum in 7-Zip und WinSCP).
+fn unset_cell(row: &Row) -> Option<String> {
+    row.texts.first().is_some_and(|t| t.is_some()).then(String::new)
+}
+fn cell(row: &Row, sub: i32) -> Option<String> {
+    row.texts.get(sub.max(0) as usize).cloned().unwrap_or_else(|| unset_cell(row))
 }
 
 /// Text eines Unterelements (mit Rückfrage bei Bedarf)
@@ -437,7 +447,7 @@ fn cell_text(hwnd: usize, i: &Info, k: usize, sub: i32) -> String {
         if l.owner {
             return None;
         }
-        Some(l.rows.get(k).map(|r| r.texts.get(sub.max(0) as usize).cloned().unwrap_or(Some(String::new()))))
+        Some(l.rows.get(k).map(|r| cell(r, sub)))
     });
     match local {
         Some(Some(Some(t))) => t,
@@ -1232,7 +1242,7 @@ unsafe fn get_item(hwnd: usize, i: &Info, p: usize, wide: bool) -> isize {
     }
     let k = k as usize;
     if mask & LVIF_TEXT != 0 {
-        let callback = lv(hwnd, |l| l.owner || l.rows[k].texts.get(sub.max(0) as usize).is_some_and(|t| t.is_none()));
+        let callback = lv(hwnd, |l| l.owner || cell(&l.rows[k], sub).is_none());
         if callback && mask & LVIF_NORECOMPUTE != 0 {
             wr_usize(p, LI_TEXT, LPSTR_TEXTCALLBACK);
         } else {
@@ -1902,6 +1912,17 @@ fn draw_check(dc: usize, x: i32, y: i32, checked: bool, fg: u32) {
     }
 }
 
+/// Zu langer Text endet mit „…“, damit er nicht in die nächste Spalte läuft
+fn elide(dc: usize, text: &str, width: i32) -> std::borrow::Cow<'_, str> {
+    let fits = |t: &str| g::text_size(dc, t).0 <= width;
+    if fits(text) {
+        return text.into();
+    }
+    let ends: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
+    let keep = ends.partition_point(|&e| fits(&format!("{}…", &text[..e])));
+    format!("{}…", text[..ends[keep.saturating_sub(1)]].trim_end()).into()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw(dc: usize, i: &Info, s: &Snap, cols: &[(usize, i32, i32, i32, i32)], rows: &[VisRow], hh: i32, rh: i32, top: usize) {
     let (w, h) = (i.cw, i.ch);
@@ -1973,7 +1994,7 @@ fn draw(dc: usize, i: &Info, s: &Snap, cols: &[(usize, i32, i32, i32, i32)], row
             let tr = x + cw - 6;
             if tr > tl {
                 g::text_color(dc, if sel_here && focused { 0xFFFFFF } else { fg_default });
-                g::text(dc, text, tl, y, tr, y + rh, DT_SINGLELINE | DT_VCENTER | align);
+                g::text(dc, &elide(dc, text, tr - tl), tl, y, tr, y + rh, DT_SINGLELINE | DT_VCENTER | align);
             }
             if s.ex_style & LVS_EX_GRIDLINES != 0 && s.report {
                 g::line(dc, x + cw - 1, y, x + cw - 1, y + rh, 1, 0xE5E5E5);

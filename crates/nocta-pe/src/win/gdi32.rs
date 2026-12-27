@@ -199,6 +199,9 @@ fn sys_color(i: usize) -> u32 {
         5 => 0xFFFFFF,              // WINDOW
         6 => 0x646464,              // WINDOWFRAME
         7 | 8 | 9 | 18 => 0x000000, // MENUTEXT, WINDOWTEXT, CAPTIONTEXT, BTNTEXT
+        19 | 23 => 0x000000,        // INACTIVECAPTIONTEXT, INFOTEXT
+        24 => 0xFFFFE1,             // INFOBK
+        26 => 0x0066CC,             // HOTLIGHT
         14 => 0xFFFFFF,             // HIGHLIGHTTEXT
         4 | 15 | 22 => 0xF0F0F0,    // MENU, BTNFACE/3DFACE, 3DLIGHT
         16 => 0xA0A0A0,             // BTNSHADOW
@@ -786,6 +789,13 @@ unsafe extern "win64" fn SetPaletteEntries(hpal: usize, start: u32, n: u32, src:
         std::ptr::copy_nonoverlapping(src, v[s..].as_mut_ptr() as *mut u8, 4 * k);
         k as u32
     })
+}
+/// Zusätzliche Einträge sind schwarz, die feste Palette bleibt, wie sie ist
+extern "win64" fn ResizePalette(hpal: usize, n: u32) -> i32 {
+    if hpal == STOCK_BASE + DEFAULT_PALETTE || n > 1024 {
+        return 0;
+    }
+    palettes(|m| m.get_mut(&hpal).map(|v| v.resize(n as usize, [0; 4])).is_some()) as i32
 }
 /// Der Bildschirm hat keine Palette, für die das eine Rolle spielt: SYSPAL_ERROR
 extern "win64" fn GetSystemPaletteUse(_hdc: usize) -> u32 {
@@ -2492,6 +2502,7 @@ pub fn exports() -> ExportTable {
         RealizePalette,
         GetPaletteEntries,
         SetPaletteEntries,
+        ResizePalette,
         GetSystemPaletteEntries,
         GetSystemPaletteUse,
         GetNearestPaletteIndex,

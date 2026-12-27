@@ -14,7 +14,7 @@ use super::mesh::Mesh;
 use super::paint::*;
 use super::path::{self, Matrix, Path, Point};
 use super::resources::*;
-use super::{filter, geometry, get_factory, point, text, UNSUPPORTED_FORMAT, WRONG_STATE};
+use super::{filter, geometry, get_factory, point, svg, text, UNSUPPORTED_FORMAT, WRONG_STATE};
 use crate::win::{dwrite, gdi32, user32, wic};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -23,6 +23,11 @@ const IBITMAP_TARGET: Iid = guid(0x2cd9_0695, 0x12e2, 0x11dc, 0x9fed_0011_43a0_5
 const IHWND_TARGET: Iid = guid(0x2cd9_0698, 0x12e2, 0x11dc, 0x9fed_0011_43a0_55f9);
 const IDC_TARGET: Iid = guid(0x1c51_bc64, 0xde61, 0x46fd, 0x9899_63a5_d8f0_3950);
 const IGDI_INTEROP: Iid = guid(0xe0db_51c3, 0x6f77, 0x4bae, 0xb3d5_e475_09b3_5838);
+const ICONTEXT1: Iid = guid(0xd37f_57e4, 0x6908, 0x459f, 0xa199_e72f_24f7_9987);
+const ICONTEXT2: Iid = guid(0x394e_a6a3, 0x0c34, 0x4321, 0x950b_6ca2_0f0b_e6c7);
+const ICONTEXT3: Iid = guid(0x235a_7496, 0x8351, 0x414c, 0xbcd4_6672_ab2d_8e00);
+const ICONTEXT4: Iid = guid(0x8c42_7831, 0x3d90, 0x4476, 0xb647_c4fa_e349_e4db);
+const ICONTEXT5: Iid = guid(0x7836_d248, 0x68cc, 0x4df6, 0xb9e8_de99_1bf6_2eb7);
 const ICONTEXT: Iid = guid(0xe8f7_fe7a, 0x191c, 0x466d, 0xad95_9756_78bd_a998);
 
 pub const POP_WITHOUT_PUSH: HResult = 0x8899_0014_u32 as i32;
@@ -427,7 +432,7 @@ macro_rules! face {
 face!(BITMAP_TARGET, [IBITMAP_TARGET], { get_bitmap => b"ww" });
 face!(WINDOW_TARGET, [IHWND_TARGET], { window_state => b"w", window_resize => b"ww", window_handle => b"w" });
 face!(DC_TARGET, [IDC_TARGET], { bind_dc => b"www" });
-face!(CONTEXT, [ICONTEXT], {
+face!(CONTEXT, [ICONTEXT, ICONTEXT1, ICONTEXT2, ICONTEXT3, ICONTEXT4, ICONTEXT5], {
     create_bitmap::<true> => b"wqwwww",
     create_from_wic::<true> => b"wwww",
     create_color => b"wwwww",
@@ -463,6 +468,38 @@ face!(CONTEXT, [ICONTEXT], {
     effect_rects => b"wwww",
     effect_inputs => b"wwwwww",
     fill_mask1 => b"wwwww",
+    // ID2D1DeviceContext1
+    create_filled => b"wwfw",
+    create_stroked => b"wwffww",
+    draw_realization => b"www",
+    // ID2D1DeviceContext2
+    create_ink => b"www",
+    create_ink_style => b"www",
+    create_gradient_mesh => b"wwww",
+    create_source_wic => b"wwwww",
+    create_lookup => b"wwwwwww",
+    create_source_dxgi => b"wwwwww",
+    gradient_mesh_bounds => b"www",
+    draw_ink => b"wwww",
+    draw_gradient_mesh => b"ww",
+    draw_metafile2 => b"wwww",
+    create_transformed_source => b"wwww",
+    // ID2D1DeviceContext3
+    create_sprites => b"ww",
+    draw_sprites => b"wwwwwww",
+    // ID2D1DeviceContext4
+    create_glyph_style => b"ww",
+    draw_text4 => b"wwwwwwwwww",
+    draw_layout4 => b"wqwwwww",
+    draw_color_bitmaps => b"wwqwww",
+    draw_svg_glyphs => b"wqwwwww",
+    color_bitmap_glyph => b"wwqwfwwwffww",
+    svg_glyph => b"wqwfwwwwwwww",
+    // ID2D1DeviceContext5
+    create_svg => b"wwqw",
+    draw_svg => b"ww",
+    create_color_dxgi => b"www",
+    create_color_simple => b"www",
 });
 interface!(GDI_INTEROP, [IGDI_INTEROP], { interop_get => b"www", interop_release => b"ww" });
 
@@ -908,6 +945,195 @@ unsafe extern "win64" fn draw_glyphs1(this: usize, at: u64, run: *const u8, _tex
 }
 unsafe extern "win64" fn clear(this: usize, c: *const [f32; 4]) {
     state(this).clear(opt(c));
+}
+
+// ---- Erweiterungen des Gerätekontexts (ID2D1DeviceContext1 bis 5) ----------------------------------------
+
+const IREALIZATION: Iid = guid(0xa169_07d7, 0xbc02, 0x4801, 0x99e8_8cf7_f485_f774);
+/// ID2D1GeometryRealization: Umriss, fertig zum Füllen
+struct Realization {
+    factory: Ref,
+    path: Path,
+}
+impl Class for Realization {
+    fn interfaces(&self) -> &'static [&'static Interface] {
+        const { &[&REALIZATION] }
+    }
+}
+interface!(REALIZATION, [IRESOURCE, IREALIZATION], { realization_factory => b"ww" });
+unsafe extern "win64" fn realization_factory(this: usize, out: *mut u8) {
+    get_factory(&data::<Realization>(this).factory, out);
+}
+unsafe extern "win64" fn create_filled(this: usize, geometry: usize, _tolerance: f32, out: *mut u8) -> HResult {
+    match geometry::path_of(geometry) {
+        Some(p) => give(out, Realization { factory: factory(this), path: p.clone() }),
+        None => fail(out, E_INVALIDARG),
+    }
+}
+unsafe extern "win64" fn create_stroked(this: usize, geometry: usize, _tolerance: f32, width: f32, style: usize, out: *mut u8) -> HResult {
+    let Some(p) = geometry::path_of(geometry) else { return fail(out, E_INVALIDARG) };
+    let path = path::stroke(p, width, &style_of(style), &Matrix::IDENTITY);
+    give(out, Realization { factory: factory(this), path })
+}
+unsafe extern "win64" fn draw_realization(this: usize, r: usize, brush: usize) {
+    match ours::<Realization>(r) {
+        Some(r) => state(this).fill(&r.path, brush),
+        None => state(this).fail(E_INVALIDARG),
+    }
+}
+/// SVG auf den Platz (0,0) bis zur Größe seines Sichtfensters malen, scharf in der Auflösung des Ziels
+unsafe extern "win64" fn draw_svg(this: usize, document: usize) {
+    let Some(d) = ours::<svg::Document>(document) else { return state(this).fail(E_INVALIDARG) };
+    let Some(picture) = d.picture() else { return };
+    let mut s = state(this);
+    let (world, size) = (s.world(), picture.size());
+    let edge = Path::rect([0.0, 0.0, size.width(), size.height()]).map(&world);
+    let place = cut(s.limit, outer(edge.bounds(1.0)));
+    if is_empty(place) {
+        return;
+    }
+    let (w, h) = ((place[2] - place[0]) as u32, (place[3] - place[1]) as u32);
+    let to = world.then(&Matrix::shift(-place[0] as f32, -place[1] as f32));
+    let Some(pixels) = svg::render(&picture, &to, w, h) else { return s.fail(E_FAIL) };
+    let Some(sheet) = Surface::new(w, h, surface::R8G8B8A8_UNORM) else { return s.fail(E_FAIL) };
+    sheet.write([0, 0, w, h], pixels.data().as_ptr(), w as usize * 4);
+    let sheet = Canvas { surface: Arc::new(sheet), origin: (place[0], place[1]) };
+    let mask = s.mask(&edge, s.smooth());
+    s.paint(&mask, Ok(picture_of(&sheet, false, 1.0)), None);
+}
+unsafe extern "win64" fn create_svg(this: usize, stream: usize, viewport: u64, out: *mut u8) -> HResult {
+    match svg::Document::new(factory(this), stream, viewport) {
+        Ok(d) => give(out, d),
+        Err(e) => fail(out, e),
+    }
+}
+/// Farbige Zeichen kennt [`text`] nicht, dann gilt wie unter Windows die Farbe des Pinsels.
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn draw_text4(
+    this: usize,
+    s: *const u16,
+    n: u32,
+    format: usize,
+    area: *const [f32; 4],
+    brush: usize,
+    _style: usize,
+    _palette: u32,
+    options: u32,
+    measuring: u32,
+) {
+    draw_text(this, s, n, format, area, brush, options, measuring);
+}
+unsafe extern "win64" fn draw_layout4(this: usize, at: u64, layout: usize, brush: usize, _style: usize, _palette: u32, options: u32) {
+    draw_layout(this, at, layout, brush, options);
+}
+unsafe fn no_object(what: &'static str, out: *mut u8) -> HResult {
+    gap(what);
+    fail(out, E_NOTIMPL)
+}
+unsafe fn no_drawing(this: usize, what: &'static str) {
+    gap(what);
+    state(this).fail(E_NOTIMPL);
+}
+unsafe extern "win64" fn create_ink(_: usize, _start: usize, out: *mut u8) -> HResult {
+    no_object("Tinte (CreateInk)", out)
+}
+unsafe extern "win64" fn create_ink_style(_: usize, _props: usize, out: *mut u8) -> HResult {
+    no_object("Stiftformen (CreateInkStyle)", out)
+}
+unsafe extern "win64" fn create_gradient_mesh(_: usize, _patches: usize, _n: u32, out: *mut u8) -> HResult {
+    no_object("Verlaufsnetze (CreateGradientMesh)", out)
+}
+unsafe extern "win64" fn create_source_wic(_: usize, _source: usize, _options: u32, _alpha: u32, out: *mut u8) -> HResult {
+    no_object("Bildquellen (CreateImageSourceFromWic)", out)
+}
+unsafe extern "win64" fn create_lookup(
+    _: usize,
+    _precision: u32,
+    _extents: usize,
+    _data: usize,
+    _n: u32,
+    _strides: usize,
+    out: *mut u8,
+) -> HResult {
+    no_object("Farbtabellen (CreateLookupTable3D)", out)
+}
+unsafe extern "win64" fn create_source_dxgi(_: usize, _all: usize, _n: u32, _space: u32, _options: u32, out: *mut u8) -> HResult {
+    no_object("Bildquellen (CreateImageSourceFromDxgi)", out)
+}
+unsafe extern "win64" fn gradient_mesh_bounds(_: usize, _mesh: usize, out: *mut [f32; 4]) -> HResult {
+    gap("Verlaufsnetze (GetGradientMeshWorldBounds)");
+    if !out.is_null() {
+        out.write_unaligned([0.0; 4]);
+    }
+    E_NOTIMPL
+}
+unsafe extern "win64" fn draw_ink(this: usize, _ink: usize, _brush: usize, _style: usize) {
+    no_drawing(this, "Tinte (DrawInk)");
+}
+unsafe extern "win64" fn draw_gradient_mesh(this: usize, _mesh: usize) {
+    no_drawing(this, "Verlaufsnetze (DrawGradientMesh)");
+}
+unsafe extern "win64" fn draw_metafile2(this: usize, file: usize, _dest: usize, _source: usize) {
+    draw_metafile(this, file, 0);
+}
+unsafe extern "win64" fn create_transformed_source(_: usize, _source: usize, _props: usize, out: *mut u8) -> HResult {
+    no_object("Bildquellen (CreateTransformedImageSource)", out)
+}
+unsafe extern "win64" fn create_sprites(_: usize, out: *mut u8) -> HResult {
+    no_object("Bilderstapel (CreateSpriteBatch)", out)
+}
+unsafe extern "win64" fn draw_sprites(this: usize, _batch: usize, _start: u32, _n: u32, _bitmap: usize, _mode: u32, _options: u32) {
+    no_drawing(this, "Bilderstapel (DrawSpriteBatch)");
+}
+unsafe extern "win64" fn create_glyph_style(_: usize, out: *mut u8) -> HResult {
+    no_object("Farben für SVG-Zeichen (CreateSvgGlyphStyle)", out)
+}
+unsafe extern "win64" fn draw_color_bitmaps(this: usize, _format: u32, _at: u64, _run: usize, _measuring: u32, _snap: u32) {
+    no_drawing(this, "farbige Zeichen (DrawColorBitmapGlyphRun)");
+}
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn draw_svg_glyphs(this: usize, _at: u64, _run: usize, _brush: usize, _style: usize, _palette: u32, _measuring: u32) {
+    no_drawing(this, "SVG-Zeichen (DrawSvgGlyphRun)");
+}
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn color_bitmap_glyph(
+    _: usize,
+    _format: u32,
+    _at: u64,
+    _face: usize,
+    _em: f32,
+    _glyph: u32,
+    _sideways: i32,
+    _world: usize,
+    _x: f32,
+    _y: f32,
+    _m: usize,
+    out: *mut u8,
+) -> HResult {
+    no_object("farbige Zeichen (GetColorBitmapGlyphImage)", out)
+}
+#[allow(clippy::too_many_arguments)]
+unsafe extern "win64" fn svg_glyph(
+    _: usize,
+    _at: u64,
+    _face: usize,
+    _em: f32,
+    _glyph: u32,
+    _sideways: i32,
+    _world: usize,
+    _brush: usize,
+    _style: usize,
+    _palette: u32,
+    _m: usize,
+    out: *mut u8,
+) -> HResult {
+    no_object("SVG-Zeichen (GetSvgGlyphImage)", out)
+}
+unsafe extern "win64" fn create_color_dxgi(_: usize, _space: u32, out: *mut u8) -> HResult {
+    no_object("Farbprofile (CreateColorContextFromDxgiColorSpace)", out)
+}
+unsafe extern "win64" fn create_color_simple(_: usize, _profile: usize, out: *mut u8) -> HResult {
+    no_object("Farbprofile (CreateColorContextFromSimpleColorProfile)", out)
 }
 
 // ---- Zustand -------------------------------------------------------------------------------------------

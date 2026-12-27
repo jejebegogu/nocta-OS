@@ -25,13 +25,19 @@ const IQUEUES: Iid = guid(0xa96d_83d7, 0x9371, 0x4517, 0x9245_d082_4ac1_2c74);
 const IAPI: Iid = guid(0x9974_39fe, 0xf681, 0x4a11, 0xb416_c13a_47e8_ba36);
 const API: &str = "Windows.Foundation.Metadata.ApiInformation";
 /// Alle Klassen, die [`factory`] kennt
-const OWN: [&str; 4] =
-    [API, "Windows.Foundation.PropertyValue", "Windows.System.DispatcherQueue", "Windows.Management.Deployment.PackageManager"];
+const OWN: [&str; 5] = [
+    API,
+    super::winrturi::NAME,
+    "Windows.Foundation.PropertyValue",
+    "Windows.System.DispatcherQueue",
+    "Windows.Management.Deployment.PackageManager",
+];
 
 /// IActivationFactory für eine Klasse von Nocta; `None`, wenn es sie nicht gibt
 pub unsafe fn factory(class: &str) -> Option<usize> {
     match class {
         API => Some(new(Api)),
+        super::winrturi::NAME => Some(new(super::winrturi::Uris)),
         "Windows.Foundation.PropertyValue" => Some(new(Values)),
         "Windows.System.DispatcherQueue" => Some(new(Queues)),
         "Windows.Management.Deployment.PackageManager" => Some(new(super::winrtpackages::Managers)),

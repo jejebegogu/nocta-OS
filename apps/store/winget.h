@@ -3,6 +3,7 @@
 // Ausgabe: search = JSON-Liste, show = JSON-Objekt, install/update = JSON-Zeilen je Schritt
 // ({"stage","progress","message"} bzw. {"error"}); die letzte Zeile (stage "done") kann
 // "desktop" und "exec" der neuen App tragen. NOCTA_WINGET ersetzt das Programm (Tests).
+// Geprüfte Programme (D-189) laufen über dasselbe Programm mit dem Vorsatz „verified“.
 // Dieselbe Klasse bedient nocta-flatpak und nocta-app-install (beliebte Apps, D-054).
 #pragma once
 #include "i18n.h"
@@ -28,6 +29,7 @@ class WinGet : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QStringList installed READ installed NOTIFY changed)
     Q_PROPERTY(QString desktop READ desktop NOTIFY changed)
+    Q_PROPERTY(QVariantMap desktops READ desktops NOTIFY changed)
     Q_PROPERTY(bool canRemove READ canRemove CONSTANT)
 public:
     // Gleiche JSON-Schnittstelle bedienen nocta-winget (Windows-Apps) und nocta-flatpak
@@ -49,6 +51,8 @@ public:
     QString error() const { return m_error; }
     QStringList installed() const { return m_installed; }
     QString desktop() const { return m_desktop; }
+    // Starter-Datei je Kennung, soweit die Quelle sie nennt (auch von früheren Installationen)
+    QVariantMap desktops() const { return m_desktops; }
     bool canRemove() const { return m_canRemove; }
 
     // Aufrufform je Programm: nocta-app-install nimmt die ID ohne Verb und entfernt mit --remove;
@@ -59,8 +63,11 @@ public:
         m_canRemove = canRemove;
     }
 
-    Q_INVOKABLE bool search(const QString &q) { return run("search", {"search", q}, q); }
-    Q_INVOKABLE bool show(const QString &id) { return run("show", {"show", id}, id); }
+    // Vorsatz für Suchen und Nachsehen, z. B. {"verified"}
+    void setPrefix(const QStringList &prefix) { m_prefix = prefix; }
+
+    Q_INVOKABLE bool search(const QString &q) { return run("search", m_prefix + QStringList{"search", q}, q); }
+    Q_INVOKABLE bool show(const QString &id) { return run("show", m_prefix + QStringList{"show", id}, id); }
     Q_INVOKABLE bool install(const QString &id) { return run("install", m_installVerb + QStringList{id}, id); }
     Q_INVOKABLE bool remove(const QString &id) { return m_canRemove && run("remove", m_removeVerb + QStringList{id}, id); }
     // Was die Quelle bei einem Neustart als installiert meldet, ohne Programmaufruf (z. B. Flatpak-Exporte)
@@ -68,6 +75,11 @@ public:
         if (yes == m_installed.contains(id)) return;
         if (yes) m_installed << id; else m_installed.removeAll(id);
         emit changed();
+    }
+    // Dieselbe App über den anderen Weg installiert oder entfernt (Geprüft/WinGet teilen die Kennungen)
+    void adopt(const WinGet &other, const QString &id, bool yes) {
+        if (yes) m_desktops[id] = other.m_desktops.value(id); else m_desktops.remove(id);
+        markInstalled(id, yes);
     }
     Q_INVOKABLE bool refresh() { return run("update", {"update"}, ""); }
 
@@ -96,6 +108,17 @@ signals:
     void finished(const QString &action, bool ok);
 
 private:
+    // Installationsstand aus einem Treffer übernehmen; Quellen ohne diese Angabe ändern nichts
+    void learn(const QVariantMap &x) {
+        const QString id = x.value("id").toString();
+        if (id.isEmpty() || !x.contains("installed")) return;
+        const bool yes = x.value("installed").toBool();
+        if (yes && !m_installed.contains(id)) m_installed << id;
+        if (!yes) m_installed.removeAll(id);
+        const QString desk = x.value("desktop").toString();
+        if (yes && !desk.isEmpty()) m_desktops[id] = desk;
+        if (!yes) m_desktops.remove(id);
+    }
     bool run(const QString &action, QStringList args, const QString &target) {
         if (!available() || m_proc) return false;
         m_action = action;
@@ -124,16 +147,21 @@ private:
                 const auto doc = QJsonDocument::fromJson(m_buf);
                 m_results = doc.isArray() ? doc.array().toVariantList() : QVariantList();
                 ok = doc.isArray();
+                for (const auto &x : std::as_const(m_results)) learn(x.toMap());
             } else if (m_action == "show" && ok) {
                 const auto doc = QJsonDocument::fromJson(m_buf);
                 m_detail = doc.isObject() ? doc.object().toVariantMap() : QVariantMap();
                 ok = doc.isObject();
-                if (ok && m_detail.value("installed").toBool() && !m_installed.contains(m_target)) m_installed << m_target;
+                if (ok) learn(m_detail);
             } else if (!m_buf.trimmed().isEmpty()) {
                 feedLine(m_buf);
             }
             if (ok && m_action == "install" && !m_installed.contains(m_target)) m_installed << m_target;
-            if (ok && m_action == "remove") m_installed.removeAll(m_target);
+            if (ok && m_action == "install" && !m_desktop.isEmpty()) m_desktops[m_target] = m_desktop;
+            if (ok && m_action == "remove") {
+                m_installed.removeAll(m_target);
+                m_desktops.remove(m_target);
+            }
             if (!ok && m_error.isEmpty())
                 m_error = err.isEmpty() ? nocta::tr("%1 ist mit Fehler %2 beendet").arg(m_prog).arg(code) : QString::fromUtf8(err.split('\n').last());
             m_proc->deleteLater();
@@ -148,10 +176,12 @@ private:
     }
 
     QString m_prog, m_bin, m_action, m_target, m_stage, m_message, m_error, m_desktop;
+    QStringList m_prefix;
     QStringList m_installVerb{"install"}, m_removeVerb{"uninstall"};
     bool m_canRemove = false;
     QVariantList m_results;
     QVariantMap m_detail;
+    QVariantMap m_desktops;
     QStringList m_installed;
     double m_progress = 0;
     QByteArray m_buf;

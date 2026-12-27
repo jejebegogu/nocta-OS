@@ -1,6 +1,6 @@
 # PROGRESS – Tatsächlicher Entwicklungsstand
 
-Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
+Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 
 ## Überblick
 | Bereich | Stand | Nachweis |
@@ -22,6 +22,15 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 ### 2026-12-27 · Größerer Tonpuffer gegen Knacken bei Spiel und Video zugleich (D-195)
 - Größerer Tonpuffer für alle Programme, Abschnitt „Ton“ im Fehlerbericht.
 - Nachweis: nachgestellt mit ausgelasteten Kernen und ohne Echtzeit-Vorrang, 13 und 12 Aussetzer vorher, 0 und 1 nachher. Am Haupt-PC offen (KI-AUDIO-003).
+
+### 2026-12-27 · Geprüfte Windows-Programme im App-Center (D-189)
+- „Windows-Apps“ zeigt zuerst sieben Programme, die in Nocta wirklich benutzt wurden: Obsidian, Notepad++, 7-Zip, VSCodium,
+  draw.io, WinSCP, WinMerge. Installer direkt vom Hersteller, Version und Prüfsumme fest. Der WinGet-Katalog bleibt daneben.
+- Dafür behoben: Installer von Electron-Programmen stürzten ab, VSCodium blieb beim Beenden hängen, Klicks in die rechte Hälfte
+  von WinMerge gingen verloren, Alt+F4 öffnete in Notepad++ das Menü. Das Drei-Punkte-Menü klappt am unteren Rand nach oben.
+- Nachweis: jedes Programm von Hand installiert, benutzt, neu gestartet, entfernt; 7-Zip auch über die Oberfläche. Tests
+  `app_center_parts`, `app_center_window` (64/32 Bit), `crates/nocta-winget/tests/verified.rs`, `test_winget`. Auf dem echten PC
+  noch ungesehen.
 
 ### 2026-12-26 · Schloss für die Bildschirmtastatur (D-187)
 - Schalter neben dem Tastaturknopf: Antippen sperrt, eine Sekunde halten entsperrt, ein Ring zeigt den Fortschritt.
@@ -1298,3 +1307,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   ApiInformation, über die Programme fragen, was das System kann.
 - Beides ist da (Test `modern_runtime`, 64/32 Bit). ApiInformation nennt nur Klassen, die Nocta wirklich hat, und keinen Vertrag.
 - Nachweis im echten OneNote: Das Fenster geht auf, zeigt Knöpfe, Tipps und die Aufforderung zur Anmeldung, OneNote läuft weiter.
+
+### OneNote: Symbole in „Sticky Notes“ (2026-12-27)
+- Plus, Schließen, Lupe und die anderen Symbole fehlten, weil OneNote sie als SVG malt und Nocta das in Direct2D nicht konnte. Jetzt
+  liest Nocta SVG, malt es in der Auflösung des Ziels, und Programme können es umfärben und umbauen (Test `svg_pictures`, 64/32 Bit).
+- Dazu die WinRT-Klasse Windows.Foundation.Uri, die OneNote beim Aufbau dieses Fensters verlangt (Test `modern_runtime`).
+- Nachweis im echten OneNote: Alle vorher leeren Stellen im Fenster zeigen ihr Symbol.

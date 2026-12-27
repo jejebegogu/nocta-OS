@@ -146,6 +146,11 @@ fn is_side_entry(name: &str) -> bool {
         .any(|w| n.contains(w))
 }
 
+/// Verknüpfung auf Hilfe, Ordner oder Internetseite (Inno Setup: `isfaq.url`) statt auf ein Programm
+fn is_document(line: &str) -> bool {
+    line.starts_with("Exec=xdg-open ")
+}
+
 /// Aus dem Vergleich vorher/nachher bestimmen, was zu dem Paket gehört
 pub fn record(m: &Manifest, kind: &str, before: &Snapshot, after: &Snapshot) -> Record {
     let name = m.name.clone().unwrap_or_else(|| m.id.clone());
@@ -162,6 +167,7 @@ pub fn record(m: &Manifest, kind: &str, before: &Snapshot, after: &Snapshot) -> 
         .launchers
         .iter()
         .map(|(path, text)| (path, label(text), before.launchers.get(path) != Some(text)))
+        .filter(|(path, _, _)| !after.launchers[*path].lines().any(is_document))
         .filter(|(_, n, fresh)| !is_side_entry(n) && (*fresh || distance(n, &name) == 0))
         .min_by_key(|(_, n, fresh)| (!fresh, distance(n, &name), n.len()));
     Record {
@@ -171,6 +177,17 @@ pub fn record(m: &Manifest, kind: &str, before: &Snapshot, after: &Snapshot) -> 
         kind: kind.to_string(),
         key: program.map(|p| p.key.clone()),
         desktop: launcher.map(|(p, _, _)| p.to_string_lossy().into_owned()),
+    }
+}
+
+impl Record {
+    /// Bei einer Reparatur ändert der Installer womöglich nichts, dann ist kein Eintrag neu. Was beim
+    /// ersten Mal gefunden wurde und noch da ist, gilt weiter.
+    pub fn or_known(mut self, old: Option<Record>, after: &Snapshot) -> Record {
+        let Some(old) = old else { return self };
+        self.key = self.key.or(old.key.filter(|k| after.programs.iter().any(|p| p.key.eq_ignore_ascii_case(k))));
+        self.desktop = self.desktop.or(old.desktop.filter(|d| after.launchers.contains_key(Path::new(d))));
+        self
     }
 }
 
@@ -309,6 +326,14 @@ mod tests {
         let r = record(&m, "inno", &before, &after);
         assert_eq!(r.key.as_deref(), Some("HKLM\\ed"));
         assert_eq!(r.desktop.as_deref(), Some("/a/2.desktop"));
+        // Näher am Namen, öffnet aber nur eine Seite
+        let mut linked = Snapshot { programs: after.programs.clone(), launchers: after.launchers.clone() };
+        linked.launchers.insert("/a/4.desktop".into(), "[Desktop Entry]\nName=Editor\nExec=xdg-open \"/x/faq.url\"\n".into());
+        assert_eq!(record(&m, "inno", &before, &linked).desktop.as_deref(), Some("/a/2.desktop"));
+        // Reparatur: nichts ist neu, die Einträge der ersten Installation bleiben
+        let first = record(&m, "inno", &before, &after);
+        assert_eq!(record(&m, "inno", &after, &after).or_known(Some(first.clone()), &after), first);
+        assert_eq!(record(&m, "inno", &before, &before).or_known(Some(first), &before).key, None);
         // Nichts Neues und kein genau passender Name: lieber nichts als ein fremdes Programm
         let r = record(&m, "inno", &after, &after);
         assert_eq!((r.key, r.desktop), (None, None));
