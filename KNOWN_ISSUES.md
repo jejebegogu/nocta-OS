@@ -256,7 +256,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   ist die Ausgabe nicht verglichen, nur an seiner Dokumentation. Es gibt nur die Klassen der Fassung 6.0.
 - **KI-PE-083** · Mitgebrachte WinRT-Klassen (seit 2026-12-26): Windows.Foundation.PropertyValue verpackt einzelne Werte,
   Felder (CreateInt32Array usw.) melden E_NOTIMPL. Windows.System.DispatcherQueue kennt nur GetForCurrentThread und
-  antwortet immer mit NULL, weil in Nocta niemand solche Warteschlangen anlegen kann.
+  antwortet immer mit NULL, weil in Nocta niemand solche Warteschlangen anlegen kann. ApiInformation nennt nur die Klassen,
+  die Nocta selbst hat; nach Methoden, Eigenschaften, Ereignissen und Verträgen gefragt sagt es immer nein.
 - **KI-PE-082** · Lizenzdienst von Windows (slc, sppc, seit 2026-12-26): meldet absichtlich nie eine gültige Lizenz
   und nimmt keine Produktschlüssel an. Lizenzdokumente (.xrm-ms) legt er nur ab und gibt sie wieder heraus, ihre
   Unterschrift prüft er nicht; Rechte leitet er daraus nie ab, auch Produkte führt er deshalb keine auf. Programme, die nur über ihn freigeschaltet werden (Volumenlizenzen), bleiben gesperrt.
@@ -293,7 +294,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   `OneNoteSetup.exe` läuft bis zum Ende. OneNote startet danach, öffnet ein vorhandenes Notizbuch, legt Seiten an, nimmt
   Text an und zeigt ihn nach einem Neustart wieder. Es meldet sich als nicht lizenziert und sperrt deshalb unter anderem
   neue Notizbücher und die Optionen. „Sign in“ öffnet Microsofts
-  Anmeldeseite (KI-PE-091); was nach der E-Mail-Adresse kommt, ist ungeprüft, der Abgleich ebenso. Ein Klick auf „Sticky Notes“ beendet OneNote (es bricht absichtlich ab, Grund offen). MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
+  Anmeldeseite (KI-PE-091); was nach der E-Mail-Adresse kommt, ist ungeprüft, der Abgleich ebenso. „Sticky Notes“ öffnet sich (seit
+  2026-12-27), einige Symbole darin fehlen, und Notizen verlangen eine Anmeldung. MsiProvideQualifiedComponent installiert Fehlendes nicht nach,
   eine eigene Installationsoberfläche (MsiSetExternalUI) wird gemerkt, aber nie aufgerufen.
 - **KI-PE-074** · ChatGPT und MSIX-Pakete (seit 2026-12-24): Die Windows-Fassung von ChatGPT lässt sich installieren und
   startet bis zur Anmeldung. Die Rückleitung aus dem Browser und das Abholen der Zugangsdaten sind seit 2026-12-25

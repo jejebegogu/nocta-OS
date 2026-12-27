@@ -1249,3 +1249,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 ### Laptopdeckel bei schnellem Auf und Zu (2026-12-26, D-185)
 - Es zählt der wirkliche Deckelstand laut ACPI, ein spätes Bild schaltet den Bildschirm nicht wieder ein. Nachweis:
   `the_real_lid_state_wins_over_lost_and_wrong_reports` in `tests/headless.rs`. VBlank-Teil und Gerät ungeprüft.
+
+### OneNote: „Sticky Notes“ geht auf (2026-12-27)
+- Der Klick beendete OneNote, aus zwei Gründen. xmllite fragte den Datenstrom des Programms nur nach ISequentialStream; der von
+  Office nennt nur IStream. So blieb die Liste der Zusatzpakete leer, und OneNote brach ab. Danach fehlte die WinRT-Klasse
+  ApiInformation, über die Programme fragen, was das System kann.
+- Beides ist da (Test `modern_runtime`, 64/32 Bit). ApiInformation nennt nur Klassen, die Nocta wirklich hat, und keinen Vertrag.
+- Nachweis im echten OneNote: Das Fenster geht auf, zeigt Knöpfe, Tipps und die Aufforderung zur Anmeldung, OneNote läuft weiter.

@@ -1344,8 +1344,8 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   GdipTransformPath, GdipTransformPoints, GdipTransformPointsI, GdipTransformRegion, GdipTranslateClip,
   GdipTranslateMatrix, GdipTranslateRegion, GdipTranslateWorldTransform. Grenzen: KI-PE-030.
 - **OneNote schreibt (2026-12-26, Tests `modern_runtime` und `office_start`, 64/32 Bit):** **combase:**
-  WindowsStringHasEmbeddedNull; RoGetActivationFactory liefert auch Windows.Foundation.PropertyValue und
-  Windows.System.DispatcherQueue. **kernel32:** GetPhysicallyInstalledSystemMemory (aus den Speicherblöcken des
+  WindowsStringHasEmbeddedNull; RoGetActivationFactory liefert auch Windows.Foundation.PropertyValue,
+  Windows.System.DispatcherQueue und Windows.Foundation.Metadata.ApiInformation. **kernel32:** GetPhysicallyInstalledSystemMemory (aus den Speicherblöcken des
   Kernels). **gdi32:** GetCharABCWidthsW. **d2d1:** Ordinalzahlen 2 bis 5. **ntdll:** NtQuerySystemInformation mit
   Klasse 58 (Größe einer Cache-Zeile). Grenzen: KI-PE-075, KI-PE-083.
 - **Netzabrufe (2026-12-26, Tests `winhttp_requests`, `winhttp_and_wininet_tls` und `wininet_requests`, 64/32 Bit):**

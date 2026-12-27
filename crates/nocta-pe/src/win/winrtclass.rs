@@ -22,9 +22,16 @@ const ISTATICS: Iid = guid(0x629b_dbc8, 0xd932, 0x4ff4, 0x96b9_8d96_c5c1_e858);
 const IVALUE: Iid = guid(0x4bd6_82dd, 0x7554, 0x40e9, 0x9a9b_8265_4ede_7e62);
 const IQUEUES: Iid = guid(0xa96d_83d7, 0x9371, 0x4517, 0x9245_d082_4ac1_2c74);
 
+const IAPI: Iid = guid(0x9974_39fe, 0xf681, 0x4a11, 0xb416_c13a_47e8_ba36);
+const API: &str = "Windows.Foundation.Metadata.ApiInformation";
+/// Alle Klassen, die [`factory`] kennt
+const OWN: [&str; 4] =
+    [API, "Windows.Foundation.PropertyValue", "Windows.System.DispatcherQueue", "Windows.Management.Deployment.PackageManager"];
+
 /// IActivationFactory für eine Klasse von Nocta; `None`, wenn es sie nicht gibt
 pub unsafe fn factory(class: &str) -> Option<usize> {
     match class {
+        API => Some(new(Api)),
         "Windows.Foundation.PropertyValue" => Some(new(Values)),
         "Windows.System.DispatcherQueue" => Some(new(Queues)),
         "Windows.Management.Deployment.PackageManager" => Some(new(super::winrtpackages::Managers)),
@@ -58,6 +65,48 @@ pub(super) unsafe extern "win64" fn trust(_: usize, out: *mut i32) -> HResult {
 }
 unsafe extern "win64" fn no_instance(_: usize, out: *mut u8) -> HResult {
     fail(out, E_NOTIMPL)
+}
+
+// ---- Windows.Foundation.Metadata.ApiInformation --------------------------------------------------------------
+
+/// Auskunft, welche Teile von WinRT da sind. Programme fragen vor dem Benutzen und nehmen sonst einen anderen Weg.
+/// Nocta hat nur einzelne Klassen und keinen Vertrag (Contract) vollständig, also nennt es auch nur die Klassen.
+struct Api;
+impl Class for Api {
+    fn interfaces(&self) -> &'static [&'static Interface] {
+        static ALL: [&Interface; 2] = [&API_FACTORY, &API_INFO];
+        &ALL
+    }
+}
+interface!(API_FACTORY, [IFACTORY, IINSPECTABLE, IAGILE], {
+    iids => b"www", api_name => b"ww", trust => b"ww", no_instance => b"ww",
+});
+interface!(API_INFO, [IAPI], {
+    iids => b"www", api_name => b"ww", trust => b"ww",
+    type_present => b"www", member_present => b"wwww", overload_present => b"wwwww", member_present => b"wwww",
+    member_present => b"wwww", member_present => b"wwww", member_present => b"wwww", member_present => b"wwww",
+    member_present => b"wwww", overload_present => b"wwwww",
+});
+unsafe extern "win64" fn api_name(_: usize, out: *mut u8) -> HResult {
+    hstring::give(API, out)
+}
+unsafe extern "win64" fn type_present(_: usize, name: usize, out: *mut u8) -> HResult {
+    if out.is_null() {
+        return E_POINTER;
+    }
+    out.write(OWN.contains(&hstring::to_string(name).as_str()) as u8);
+    S_OK
+}
+/// Methoden, Eigenschaften, Ereignisse, Werte und Verträge
+unsafe extern "win64" fn member_present(_: usize, _name: usize, _member: usize, out: *mut u8) -> HResult {
+    if out.is_null() {
+        return E_POINTER;
+    }
+    out.write(0);
+    S_OK
+}
+unsafe extern "win64" fn overload_present(this: usize, name: usize, member: usize, _n: usize, out: *mut u8) -> HResult {
+    member_present(this, name, member, out)
 }
 
 // ---- Windows.System.DispatcherQueue ------------------------------------------------------------------------
