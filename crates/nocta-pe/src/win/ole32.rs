@@ -221,6 +221,9 @@ pub(super) unsafe extern "win64" fn CoCreateInstance(clsid: *const u8, outer: us
         if class == super::netlist::CLASS {
             return super::netlist::create(iid as *const [u8; 16], out as *mut u8);
         }
+        if class == super::mlang::CLASS {
+            return super::mlang::create(iid as *const [u8; 16], out as *mut u8);
+        }
         if class == super::accprop::CLASS {
             return super::accprop::create(iid as *const [u8; 16], out as *mut u8);
         }

@@ -2860,9 +2860,23 @@ fn link_control() {
         "befehl 8 0",
         "malen 8 art 4 kennung 8 zustand 4 flaeche 60 20 dc 1 fenster 1",
         "malen 9 art 5 kennung 9 zustand 0 flaeche 30 20 dc 1 fenster 1",
+        "malen 8 art 4 kennung 8 zustand 304 flaeche 60 20 dc 1 fenster 1",
+        "rahmen 0 3 3 3",
+        "rahmen 2",
         "ende",
     ];
     assert_eq!(seen, want);
+}
+
+/// Codepages umsetzen und erkennen über CMultiLanguage und mlang.dll
+#[test]
+fn code_pages_of_mlang() {
+    let Some(exe) = build("mlang", "mlang", &["-lole32", "-loleaut32", "-luuid"]) else { return };
+    let (code, stdout, stderr) = run(&exe, &[], &[]);
+    let want = "dienst 0 1\nseite 0 1252 windows-1252 572\nfehlt 80004005\nname 0 utf-8 65001\nzu_unicode 0 4 | 0 5 4 e4 20ac\n\
+        von_unicode 0 4 e4 80 78 3f\nersatz 0 &#8364;\nunbekannt 1 0\nerkannt 0 1 65001\nsprache 0 en-us | 0 407\n\
+        aufzaehlung 0 2 1200 1201 | 1 4\nsprachen 1\nwandler 0 0 2 | 65001 1200\nstrom 0 3 a?b\nziel 0 2 65001 1200\ndll 0 1\nfrei 0\n";
+    assert_eq!((code, stdout.replace("\r\n", "\n").as_str()), (0, want), "{stderr}");
 }
 
 /// Programme aus einem Paket sehen dessen Ordner VFS über den Systemordnern (D-181)

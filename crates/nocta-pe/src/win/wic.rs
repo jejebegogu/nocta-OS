@@ -450,7 +450,7 @@ fn decoded(d: &[u8]) -> Result<Decoder, HResult> {
     Ok(Decoder { file: Mutex::new(Some((kind, frames.into_iter().map(Arc::new).collect()))) })
 }
 /// Datenstrom ab seiner Stelle bis zum Ende lesen (ISequentialStream::Read)
-unsafe fn drain(stream: usize) -> Vec<u8> {
+pub(super) unsafe fn drain(stream: usize) -> Vec<u8> {
     const CHUNK: usize = 64 * 1024;
     let buf = heap::malloc(CHUNK + 8);
     let got = buf.add(CHUNK) as *mut u32;

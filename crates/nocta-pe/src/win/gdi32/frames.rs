@@ -386,9 +386,28 @@ unsafe extern "win64" fn InvertRect(hdc: usize, rc: *const Rect) -> i32 {
     .is_some() as i32
 }
 
+/// OBM_CHECKBOXES: vier Spalten (leer, angekreuzt, beides noch einmal gedrückt), drei Zeilen (Kästchen,
+/// Optionsfeld, Kästchen mit drittem Zustand). Programme teilen Breite durch 4 und Höhe durch 3.
+fn check_boxes() -> usize {
+    const SIZE: i32 = 13;
+    let (w, h) = (4 * SIZE, 3 * SIZE);
+    let mut px = vec![sys_color(C_BTNFACE); (w * h) as usize];
+    let mut c = Canvas::new(&mut px, w, h, false);
+    for (y, kind) in [0, 4, 8].into_iter().enumerate() {
+        for (x, state) in [0, DFCS_CHECKED, DFCS_PUSHED, DFCS_PUSHED | DFCS_CHECKED].into_iter().enumerate() {
+            let (l, t) = (x as i32 * SIZE, y as i32 * SIZE);
+            frame_control(&mut c, Rect { l, t, r: l + SIZE, b: t + SIZE }, DFC_BUTTON, kind | state);
+        }
+    }
+    api::bitmap_from_pixels(w, h, px.into_iter().map(|p| p | 0xFF00_0000).collect())
+}
+
 /// System-Bitmaps OBM_* (LoadBitmap mit hInstance = NULL), gezeichnet wie DrawFrameControl.
 /// None für unbekannte bzw. nicht unterstützte Kennungen.
 pub(crate) fn system_bitmap(id: u16) -> Option<usize> {
+    if id == 32759 {
+        return Some(check_boxes());
+    }
     // (Art, Zustand, Breite, Höhe); Zustand: DFCS_PUSHED (…D) bzw. DFCS_INACTIVE (…I)
     let (kind, state, w, h) = match id {
         32754 => (DFC_CAPTION, 0, 16, 14),               // OBM_CLOSE
@@ -458,6 +477,11 @@ mod tests {
         let (w, h, px) = api::bitmap_pixels(b).unwrap();
         assert_eq!((w, h), (16, 14));
         assert!(px.iter().any(|p| p & 0xFFFFFF == sys_color(C_BTNTEXT)));
-        assert!(system_bitmap(32759).is_none()); // OBM_CHECKBOXES
+        let (w, h, px) = api::bitmap_pixels(system_bitmap(32759).expect("OBM_CHECKBOXES")).unwrap();
+        assert_eq!((w, h), (52, 39));
+        // Leer und angekreuzt unterscheiden sich in jeder Zeile
+        let cell = |x: i32, y: i32| (0..169).map(|i| px[((y * 13 + i / 13) * w + x * 13 + i % 13) as usize]).collect::<Vec<_>>();
+        assert!((0..3).all(|y| cell(0, y) != cell(1, y)));
+        assert!(system_bitmap(1).is_none());
     }
 }

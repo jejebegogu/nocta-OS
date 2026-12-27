@@ -1308,4 +1308,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Nachweis mit Microsofts Installer in der Testumgebung: derselbe Fehler nachgestellt, danach ist dieser Schritt nach 6 Sekunden fertig.
 - Seine Fehlerseite beendete ihn bisher, weil Angaben für Bedienungshilfen und Text mit Verweisen fehlten. Beides ist da
   (Tests `accessibility_annotations` und `link_control`, KI-PE-092, KI-PE-093).
-- Offen: Auf dem PC des Nutzers beendet sich OneNote direkt nach dem Start. In der Testumgebung startet dieselbe Version.
+- Offen: Auf dem PC des Nutzers beendet sich OneNote direkt nach dem Start. In der Testumgebung startet dieselbe Version. Kurz vor
+  dem Absturz suchte es dort zwei Dinge, die Nocta fehlten: die Codepage-Dienste (CMultiLanguage) und das System-Bitmap
+  OBM_CHECKBOXES. Beides ist jetzt da (Tests `code_pages_of_mlang`, `frames_and_dibits`, KI-PE-094); ob das reicht, zeigt der PC.
+- Fokusrahmen erscheinen in Programmen, die danach fragen, erst nach Tastaturbedienung (WM_CHANGEUISTATE, Test `link_control`).
+- Offen: Das Wellenbild im Fenster des Office-Installers verdeckt einen Teil des Fortschrittsbalkens. Ursache ungeklärt.

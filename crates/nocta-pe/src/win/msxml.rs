@@ -1189,7 +1189,7 @@ unsafe extern "win64" fn save(this: usize, to: *const u8) -> HResult {
 }
 words!(save86 = save(*));
 /// In einen Strom des Programms schreiben (ISequentialStream::Write)
-unsafe fn write_stream(p: usize, bytes: &[u8]) -> HResult {
+pub(super) unsafe fn write_stream(p: usize, bytes: &[u8]) -> HResult {
     const ISEQUENTIALSTREAM: Iid = guid(0x0c73_3a30, 0x2a1c, 0x11ce, 0xade5_00aa_0044_773d);
     const WRITE: usize = 4;
     const PIECE: usize = 0x1_0000;

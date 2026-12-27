@@ -70,6 +70,9 @@ int main(void) {
     BITMAP bm;
     PRUEFE(obm && GetObjectW(obm, sizeof bm, &bm) && bm.bmWidth == 16 && bm.bmHeight == 14);
     PRUEFE(LoadBitmapW(NULL, MAKEINTRESOURCEW(OBM_DNARROW)) != NULL);
+    BITMAP kb = {0};
+    HBITMAP kasten = LoadBitmapW(NULL, MAKEINTRESOURCEW(OBM_CHECKBOXES));
+    PRUEFE(kasten && GetObjectW(kasten, sizeof kb, &kb) && kb.bmWidth == 52 && kb.bmHeight == 39);
     UINT routing = 99;
     PRUEFE(SystemParametersInfoW(0x201C, 0, &routing, 0) && routing == 2); /* SPI_GETMOUSEWHEELROUTING */
     printf("systembitmaps=%s\n", fehler ? "FEHLER" : "ok");

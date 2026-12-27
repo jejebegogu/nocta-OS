@@ -80,6 +80,15 @@ int main(void) {
     EnableWindow(k, FALSE);
     UpdateWindow(k);
     UpdateWindow(CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_OWNERDRAW, 90, 100, 30, 20, top, (HMENU)9, NULL, NULL));
+    // Fokusrahmen: Kinder folgen dem Hauptfenster, neue übernehmen den Zustand, Tab zeigt ihn wieder
+    int vorher = (int)SendMessageW(k, WM_QUERYUISTATE, 0, 0);
+    SendMessageW(k, WM_CHANGEUISTATE, MAKEWPARAM(UIS_SET, UISF_HIDEFOCUS | UISF_HIDEACCEL), 0);
+    UpdateWindow(k);
+    HWND neu = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD, 0, 0, 5, 5, top, NULL, NULL, NULL);
+    printf("rahmen %d %d %d %d\n", vorher, (int)SendMessageW(top, WM_QUERYUISTATE, 0, 0), (int)SendMessageW(w, WM_QUERYUISTATE, 0, 0),
+           (int)SendMessageW(neu, WM_QUERYUISTATE, 0, 0));
+    key(top, k, VK_TAB);
+    printf("rahmen %d\n", (int)SendMessageW(neu, WM_QUERYUISTATE, 0, 0));
     printf("ende\n");
     return 0;
 }

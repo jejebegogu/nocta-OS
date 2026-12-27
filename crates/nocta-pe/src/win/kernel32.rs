@@ -923,7 +923,7 @@ pub(crate) fn cp1252_char(b: u8) -> u16 {
         b as u16
     }
 }
-fn sbcs_decode(cp: u32) -> Option<fn(u8) -> u16> {
+pub(super) fn sbcs_decode(cp: u32) -> Option<fn(u8) -> u16> {
     match cp {
         1252 => Some(|b| if (0x80..0xA0).contains(&b) { CP1252_HIGH[(b - 0x80) as usize] } else { b as u16 }),
         28591 => Some(|b| b as u16),
@@ -931,7 +931,7 @@ fn sbcs_decode(cp: u32) -> Option<fn(u8) -> u16> {
     }
 }
 
-fn sbcs_encode(cp: u32, u: u16) -> Option<u8> {
+pub(super) fn sbcs_encode(cp: u32, u: u16) -> Option<u8> {
     let dec = sbcs_decode(cp)?;
     if u < 0x80 || (u < 0x100 && dec(u as u8) == u) {
         return Some(u as u8);

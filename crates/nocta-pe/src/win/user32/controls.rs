@@ -493,7 +493,9 @@ fn draw_by_owner(hwnd: usize, dc: usize, i: &Info, kind: u32, pressed: bool) {
         return;
     }
     // ODS_SELECTED, ODS_DISABLED, ODS_FOCUS
-    let state = pressed as i32 | (disabled(i) as i32) << 2 | (i.focused as i32) << 4;
+    let hidden = ui(|u| u.wnds.get(&hwnd).map_or(0, |w| w.ui_state)) as i32;
+    // dazu ODS_NOFOCUSRECT, ODS_NOACCEL
+    let state = pressed as i32 | (disabled(i) as i32) << 2 | (i.focused as i32) << 4 | (hidden & 1) << 9 | (hidden & 2) << 7;
     // CtlType, CtlID, itemID, itemAction, itemState, hwndItem@24, hDC@32, rcItem@40, itemData@56
     let d = super::nm::Buf::new(64);
     for (at, v) in [(0, kind as i32), (4, i.id as i32), (12, ODA_DRAWENTIRE), (16, state), (48, i.cw), (52, i.ch)] {
@@ -502,6 +504,13 @@ fn draw_by_owner(hwnd: usize, dc: usize, i: &Info, kind: u32, pressed: bool) {
     d.put_u64(24, hwnd as u64);
     d.put_u64(32, dc as u64);
     send(i.parent, WM_DRAWITEM, i.id, d.addr() as isize);
+}
+
+/// Fokusrahmen und Unterstriche gehen an oder aus: selbst gemalte Knöpfe neu zeichnen lassen
+pub(super) fn ui_state_changed(hwnd: usize) {
+    if ui(|u| u.wnds.get(&hwnd).is_some_and(|w| w.class_atom == 0x80 && w.style & BS_TYPEMASK == BS_OWNERDRAW)) {
+        invalidate(hwnd);
+    }
 }
 
 fn paint_button(hwnd: usize, dc: usize, i: &Info) {
@@ -1117,6 +1126,9 @@ pub(super) unsafe fn is_dialog_message(dlg: usize, m: *const MSG) -> bool {
     }
     if msg.message == WM_KEYDOWN {
         let code = send(msg.hwnd, WM_GETDLGCODE, msg.wparam, m as isize);
+        if code & 0x0004 == 0 && matches!(msg.wparam, VK_TAB | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN) {
+            send(msg.hwnd, WM_CHANGEUISTATE, 1 << 16 | 2, 0); // Fokus zeigen: UISF_HIDEFOCUS, UIS_CLEAR
+        }
         match msg.wparam {
             VK_TAB if code & 0x0004 == 0 => {
                 let back = ui(|u| u.shift);
