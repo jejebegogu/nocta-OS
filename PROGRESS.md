@@ -33,6 +33,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Nachweis: jedes Programm von Hand installiert, benutzt, neu gestartet, entfernt; 7-Zip auch über die Oberfläche. Tests
   `app_center_parts`, `app_center_window` (64/32 Bit), `crates/nocta-winget/tests/verified.rs`, `test_winget`. Auf dem echten PC
   noch ungesehen.
+### 2026-12-27 · Fehlerbericht zeigt, wo ein Spiel hängt
+- Bei Unreal-Spielen unter Proton stehen jetzt die Aufruflisten der hängenden Threads und die Startoptionen im Bericht.
+- Nachweis: `game_logs_keep_the_hang_and_drop_accounts` mit nachgestelltem Absturzbericht.
+- RTX 50: Nocta schaltet Descriptor Heaps für DirectX-12-Spiele selbst ab (D-196). Nachweis nur
+  `tests/system/test_game_env.sh` mit nachgestellten Karten, Wirkung auf der echten Karte offen.
 
 ### 2026-12-26 · Schloss für die Bildschirmtastatur (D-187)
 - Schalter neben dem Tastaturknopf: Antippen sperrt, eine Sekunde halten entsperrt, ein Ring zeigt den Fortschritt.
