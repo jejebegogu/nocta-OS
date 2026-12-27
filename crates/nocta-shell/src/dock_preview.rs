@@ -243,36 +243,44 @@ mod tests {
     const NORMAL: (i32, i32) = (1920, 1000);
     const TALL: (i32, i32) = (500, 1300);
 
+    fn win(size: (i32, i32)) -> Cell {
+        Cell { id: 1, title: "Titel".into(), minimized: false, size }
+    }
+
     #[test]
-    fn thumbs_follow_the_shape_of_their_window_with_an_even_border() {
-        for win in [WIDE, NORMAL] {
+    fn thumbs_follow_the_shape_of_their_window_and_carry_a_pill() {
+        for size in [WIDE, NORMAL] {
             for upright in [false, true] {
-                let g = Grid::new(&[win], (1900, 900), upright);
+                let g = Grid::new(&[win(size)], (1900, 900), upright);
                 let [x, y, w, h] = g.thumb(0);
-                let want = win.0 as f32 / win.1 as f32;
-                assert!((w as f32 / h as f32 - want).abs() < 0.03, "{win:?}: {w}×{h}");
-                let rand = PAD + CELL_PAD;
-                assert_eq!((x, g.size.0 - x - w, g.size.1 - y - h), (rand, rand, rand), "Rand rundum gleich");
+                let want = size.0 as f32 / size.1 as f32;
+                assert!((w as f32 / h as f32 - want).abs() < 0.03, "{size:?}: {w}×{h}");
+                assert_eq!((x, g.size.0 - w, g.size.1 - y - h), (0, 0, 0), "kein Rand um das Bild");
+                let [px, py, pw, ph] = g.pill(0);
+                assert_eq!((py, ph, py + ph + gap()), (0, PILL, y), "Pille über dem Bild");
+                assert!(pw < w && (px + pw / 2 - w / 2).abs() <= 1, "nur so breit wie nötig und mittig");
             }
         }
-        // Hohes Fenster: ganz zu sehen, mittig, Karte breit genug für den Titel
-        let g = Grid::new(&[TALL], (1900, 900), false);
+        // Hohes Fenster: ganz zu sehen, die Pille darf breiter sein als das Bild
+        let mut tall = win(TALL);
+        tall.title = "Ein ziemlich langer Titel für so ein schmales Fenster".into();
+        let g = Grid::new(&[tall], (1900, 900), false);
         let [x, _, w, h] = g.thumb(0);
-        assert!(h == ROW.1 && w < 70 && g.size.0 == MIN_CELL + 2 * PAD);
+        assert!(h == ROW.1 && w < 70 && g.size.0 == NARROW);
         assert!((x + w / 2 - g.size.0 / 2).abs() <= 1);
-        assert_eq!(Grid::new(&[(90, 60)], (1900, 900), false).thumb(0)[2..], [90, 60], "nie vergrößert");
+        assert_eq!(Grid::new(&[win((90, 60))], (1900, 900), false).thumb(0)[2..], [90, 60], "nie vergrößert");
     }
 
     #[test]
     fn grid_grows_shrinks_and_stays_on_the_screen() {
         let area = (1900, 900);
-        let mixed = [WIDE, NORMAL, TALL];
+        let mixed = [WIDE, NORMAL, TALL].map(win);
         let (row, column) = (Grid::new(&mixed, area, false), Grid::new(&mixed, area, true));
         assert!((0..2).all(|i| row.cell(i).x + row.cell(i).w < row.cell(i + 1).x), "nebeneinander");
         assert!((0..2).all(|i| column.cell(i).y + column.cell(i).h < column.cell(i + 1).y), "untereinander");
         for (n, area) in [(9, (1000, 500)), (40, (1000, 500)), (500, (1000, 500)), (12, (600, 800))] {
             for upright in [false, true] {
-                let wins: Vec<_> = (0..n).map(|i| mixed[i % 3]).collect();
+                let wins: Vec<_> = (0..n).map(|i| mixed[i % 3].clone()).collect();
                 let g = Grid::new(&wins, area, upright);
                 assert!(g.size.0 <= area.0 && g.size.1 <= area.1, "{n} in {area:?}: {:?}", g.size);
                 assert!(!g.is_empty() && g.len() <= n);
@@ -282,21 +290,24 @@ mod tests {
                 }
             }
         }
-        assert_eq!(Grid::new(&[NORMAL; 9], (1000, 500), false).len(), 9, "kleiner statt weggelassen");
+        assert_eq!(Grid::new(&vec![win(NORMAL); 9], (1000, 500), false).len(), 9, "kleiner statt weggelassen");
     }
 
     #[test]
     fn close_button_and_window_are_told_apart() {
-        let g = Grid::new(&[NORMAL, NORMAL], (1900, 900), false);
+        let cells = [1, 2].map(|id| Cell { id, minimized: id == 2, ..win(NORMAL) });
+        let g = Grid::new(&cells, (1900, 900), false);
         let [x, y, w, h] = g.thumb(1);
         assert_eq!(g.hit((x + w / 2) as f64, (y + h / 2) as f64), Some(Hit::Window(1)));
         let c = g.close(1);
         assert_eq!(g.hit(c.cx() as f64, c.cy() as f64), Some(Hit::Close(1)));
-        assert_eq!(g.hit(1.0, 1.0), None);
-        // × nur auf dem Fenster unter dem Zeiger
-        let cells = [1, 2].map(|id| Cell { id, title: "Titel".into(), minimized: id == 2, size: NORMAL });
+        // Auf dem Weg vom Bild zur Pille bleibt das Fenster gewählt, zwischen den Fenstern ist nichts
+        assert_eq!(g.hit(c.cx() as f64, (PILL + gap().max(0) / 2) as f64), Some(Hit::Window(1)));
+        assert_eq!(g.hit((x - SPACE / 2) as f64, (y + 9) as f64), None);
+        // Die Kante des Bildes läuft nicht durch die Pille; Bild und Lücke bleiben durchsichtig
         let cv = render(&cells, &g, None, &[1.0, 0.0], None, 1.0);
-        let at = |i: usize| cv.pm.pixel(g.close(i).cx() as u32, g.close(i).cy() as u32).unwrap().alpha();
-        assert!(at(0) > at(1) && at(1) == 0);
+        let at = |x: i32, y: i32| cv.pm.pixel(x as u32, y as u32).unwrap().alpha();
+        assert!(at(x + w / 2, y + h / 2) == 0 && at(x + w / 2, y + h - 1) > 0);
+        assert!(at(c.cx() as i32, c.cy() as i32) > 0, "× immer zu sehen");
     }
 }
