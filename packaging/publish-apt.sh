@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Veröffentlicht die Nocta-Paketquelle (D-036) als Anhänge des Releases „apt“ im eigenen Repo:
-# flaches apt-Repository (Packages, Packages.gz, Release, InRelease, Release.gpg und das neueste
-# nocta-desktop_*.deb). Release wird mit dem Schlüssel aus NOCTA_APT_SIGNING_KEY (CI-Secret,
+# flaches apt-Repository (Packages, Packages.gz, Release, InRelease, Release.gpg und nocta-desktop_*.deb;
+# die Listen nennen nur das neueste, frühere bleiben eine Weile liegen). Release wird mit dem Schlüssel aus NOCTA_APT_SIGNING_KEY (CI-Secret,
 # ASCII-armored, ohne Passphrase) signiert; der öffentliche Teil liegt im System unter
 # /usr/share/keyrings/nocta-archive-keyring.gpg. Ohne Schlüssel wird nichts veröffentlicht.
 #   packaging/publish-apt.sh DEB_VERZ
@@ -33,7 +33,7 @@ if [[ -n "$published" && "$published" != "$self" ]]; then
     fi
 fi
 if [[ -z "$published" ]]; then
-    have=$(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep '^nocta-desktop_.*\.deb$' | head -n1 || true)
+    have=$(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep '^nocta-desktop_.*\.deb$' | sort -V | tail -n1 || true)
     if [[ -n "$have" && "$(printf '%s\n%s\n' "$have" "$deb" | sort -V | tail -n1)" != "$deb" ]]; then
         echo "::notice::Paketquelle bleibt: $have ist neuer als $deb"
         exit 0
@@ -57,8 +57,40 @@ if ! gh release view "$TAG" >/dev/null 2>&1; then
 fi
 # Erst das Paket, dann die Indizes (der Index zeigt nie auf ein fehlendes Paket)
 gh release upload "$TAG" "$deb" --clobber
-gh release upload "$TAG" Packages Packages.gz Release InRelease Release.gpg source-commit --clobber
-for old in $(gh release view "$TAG" --json assets --jq '.assets[].name' | grep '^nocta-desktop_.*\.deb$' | grep -vx "$deb"); do
-    gh release delete-asset "$TAG" "$old" -y
+# Die Indizes gehören zusammen: Holt apt gerade die Liste, passen sonst Prüfsummen nicht oder eine Datei fehlt.
+# Deshalb alle unter anderem Namen hochladen und dann auf einen Schlag umbenennen.
+INDEX=(Packages Packages.gz Release InRelease Release.gpg source-commit)
+REPO="${GITHUB_REPOSITORY:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)}"
+anhaenge() { gh api "repos/$REPO/releases/tags/$TAG" --jq '.assets[] | "\(.id) \(.name) \(.created_at)"'; }
+neuer_name() { gh api -X PATCH "repos/$REPO/releases/assets/$1" -f name="$2" >/dev/null; }
+tauschen() {
+    local f liste alt neu pids=() p rc=0
+    mkdir -p neu
+    for f in "${INDEX[@]}"; do cp "$f" "neu/neu-$f"; done
+    gh release upload "$TAG" neu/neu-* --clobber || return 1
+    liste=$(anhaenge) || return 1
+    for f in "${INDEX[@]}"; do
+        alt=$(awk -v n="$f" '$2 == n {print $1}' <<< "$liste")
+        neu=$(awk -v n="neu-$f" '$2 == n {print $1}' <<< "$liste")
+        [[ -n "$neu" ]] || return 1
+        { { [[ -z "$alt" ]] || neuer_name "$alt" "alt-$$-$f"; } && neuer_name "$neu" "$f"; } &
+        pids+=($!)
+    done
+    for p in "${pids[@]}"; do wait "$p" || rc=1; done
+    return $rc
+}
+if ! tauschen; then
+    echo "::warning::Tausch der Indizes gescheitert, lade sie direkt hoch"
+    gh release upload "$TAG" "${INDEX[@]}" --clobber
+fi
+# Wer die Liste vor dem Update geladen hat, will noch das Paket von vorhin: Die letzten drei und alles unter
+# 24 Stunden bleiben liegen. Aufräumen darf scheitern, das nächste Update holt es nach.
+grenze=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+liste=$(anhaenge) || liste=""
+{
+    awk '$2 ~ /^(alt|neu)-/ {print $1}' <<< "$liste"
+    awk '$2 ~ /^nocta-desktop_.*[.]deb$/ {print $2, $1, $3}' <<< "$liste" | sort -rV | awk -v g="$grenze" 'NR > 3 && $3 < g {print $2}'
+} | while read -r id; do
+    gh api -X DELETE "repos/$REPO/releases/assets/$id" >/dev/null || echo "::notice::Anhang $id blieb liegen"
 done
 echo "Paketquelle: $deb veröffentlicht"
