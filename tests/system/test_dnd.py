@@ -187,7 +187,16 @@ class Session:
         self.move(gx + x - w["x"], gy + y - w["y"], button="release")
         return self.until(lambda: self.window(title), lambda w: abs(w["x"] - x) < 3 and abs(w["y"] - y) < 3, f"{title} verschoben")
 
-    def files(self, folder=None, x=40, y=120, title="Persönlicher Ordner"):
+    def by_name(self, folder):
+        """Sortierung vorgeben: Ab Werk steht das Neueste oben, die Tests brauchen feste Plätze"""
+        store = self.t / "conf/nocta/files-sort"
+        store.parent.mkdir(parents=True, exist_ok=True)
+        known = json.loads(store.read_text()) if store.exists() else {}
+        store.write_text(json.dumps(known | {str(folder): "name asc"}))
+
+    def files(self, folder=None, x=40, y=120, title="Persönlicher Ordner", by_name=True):
+        if by_name:
+            self.by_name(folder or self.home)
         self.procs.append(subprocess.Popen([opts.files, folder or self.home], env=self.env))
         w = self.place(title, x, y)
         time.sleep(0.5)
@@ -582,6 +591,7 @@ def anheften_im_menue(s):
 def picker(s, multiple):
     for n in "cdefg":
         (s.home / f"{n}.txt").write_text(n)
+    s.by_name(s.home)
     p = subprocess.Popen([opts.files, "--pick", json.dumps({"mode": "open", "multiple": multiple, "title": "Auswahl", "folder": str(s.home)})],
                          env=s.env, stdout=subprocess.PIPE, text=True)
     s.procs.append(p)
@@ -646,6 +656,67 @@ class Desk:
     def pos(self, name):
         c, r = self.cells()[name]
         return 12 + c * 104 + 52, self.top + r * 112 + 40
+
+
+@test
+def sortieren_und_filtern(s):
+    """D-201: Neues steht sofort oben, auch mit altem Datum; was der Filter verbirgt, löscht Entf nicht"""
+    d = s.home / "Sicht"
+    d.mkdir()
+    (d / "Ordner").mkdir()
+    # Genug für mehrere Bildschirme: Neues muss auch dann ohne Scrollen zu sehen sein
+    for i in range(80):
+        (d / f"a{i:02}.txt").write_text("x")
+    w = s.files(d, title="Sicht", by_name=False)
+    store = s.t / "conf/nocta/files-sort"
+
+    def first_is(name):
+        click(s, w["tile"](0))
+        s.key("del")
+        s.until(lambda: (d / name).exists(), lambda there: not there, f"{name} liegt ganz vorn")
+        time.sleep(0.4)
+
+    # Kopie mit altem Datum, danach etwas von nebenan Verschobenes: beides landet ganz vorn
+    old = s.home / "z-alt.txt"
+    old.write_text("alt")
+    os.utime(old, (time.time() - 900 * 86400,) * 2)
+    shutil.copy2(old, d / "z-kopie.txt")
+    time.sleep(1)
+    s.shot("kopie_oben")
+    first_is("z-kopie.txt")
+    old.rename(d / "z-alt.txt")
+    time.sleep(1)
+    s.shot("verschoben_oben")
+    first_is("z-alt.txt")
+
+    # Nach Namen sortieren: gemerkt
+    button = (w["x"] + w["width"] - 75, w["y"] + 26)
+    click(s, button)
+    time.sleep(0.5)
+    s.shot("platte")
+    left = w["x"] + w["width"] - 46 - 388 + 14  # linke Kante der Platte
+    click(s, (left + 245, w["y"] + 52 + 50))
+    s.until(lambda: json.loads(store.read_text()).get(str(d)) if store.exists() else None, lambda v: v == "name asc", "Sortierung gemerkt")
+    s.key("esc")
+    time.sleep(0.3)
+
+    # Alles auswählen, dann „c“ eintippen: Entf trifft nur, was danach angeklickt wurde
+    (d / "c.txt").write_text("c")
+    time.sleep(0.5)
+    before = names(d)
+    s.combo("ctrl", "a")
+    click(s, (w["x"] + w["width"] - 300, w["y"] + 26))
+    s.key("c")
+    time.sleep(0.5)
+    s.shot("gefiltert")
+    s.key("down")
+    s.key("del")
+    time.sleep(0.5)
+    assert names(d) == before, names(d)
+    x, y = w["tile"](0)
+    click(s, (x, y + 38))
+    s.key("del")
+    s.until(lambda: names(d), lambda n: n == [f for f in before if f != "c.txt"], "nur die sichtbare Datei im Papierkorb")
 
 
 @test

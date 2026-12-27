@@ -2,6 +2,7 @@
 #include "i18n.h"
 #include "motion.h"
 #include "copy.h"
+#include "fileview.h"
 #include "fs.h"
 #include "iconprovider.h"
 #include "openwith.h"
@@ -41,6 +42,7 @@ int main(int argc, char *argv[]) {
         const QString p = a.startsWith("file:") ? QUrl(a).toLocalFile() : QFileInfo(a).absoluteFilePath();
         if (QFileInfo(p).isDir()) start = QDir(p).absolutePath();
     }
+    qmlRegisterType<FileView>("Nocta.Files", 1, 0, "FileView");
     QQmlApplicationEngine engine;
     if (QDir(NOCTA_SRC_QML_DIR "/Nocta/Design").exists()) engine.addImportPath(NOCTA_SRC_QML_DIR);
     engine.addImportPath(NOCTA_QML_DIR);

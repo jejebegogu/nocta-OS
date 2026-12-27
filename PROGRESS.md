@@ -72,6 +72,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   mit Dock unten und links. Auf dem echten PC noch ungesehen.
 
 
+### 2026-12-27 · Dateien: Neuestes oben, Sortieren und Filtern (D-201)
+- Neues steht sofort ganz oben, auch Kopien mit altem Datum. Sortieren nach Datum, Name, Größe, Typ in beide Richtungen, je
+  Ordner gemerkt; Filter nach Name, Art, Endung, Alter. Gilt auch in der Dateiauswahl anderer Apps.
+- Nachweis: `viewSortsFiltersAndRemembers`, `test_dnd.py sortieren_und_filtern` (headless). Auf dem echten PC noch ungesehen.
+
 ### 2026-12-27 · Eigenschaften, ganze Dateinamen, Speicherorte (D-195)
 - Dateien und Desktop: „Eigenschaften“ im Rechtsklick-Menü, lange Namen klappen beim Auswählen aus. Einstellungen → System →
   Speicherorte: Ordner für Bildschirmfotos und Fehlerberichte.

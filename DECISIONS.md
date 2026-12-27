@@ -2271,6 +2271,18 @@ gerade (Stick abgezogen), wird in den üblichen gespeichert statt gar nicht.
 **Alternativen:** Höhere Zeilen für alle (verschwendet Platz bei kurzen Namen); XDG-Ordner umbiegen (träfe jede App).
 **Folgen:** Neue Dinge, die Nocta selbst speichert, bekommen einen Schlüssel in `savedirs.rs`.
 
+## D-201 · 2026-12-27 · angenommen · Dateien: Neuestes oben, Sortieren und Filtern
+**Kontext:** Dateien ordnete fest nach Namen. Neue Dateien landeten irgendwo, der neueste Fehlerbericht war nicht zu finden.
+**Entscheidung:** Ab Werk steht oben, was zuletzt in den Ordner kam, Ordner und Dateien gemischt. Maßgeblich ist die
+Statuszeit (ctime): Kopieren, Herunterladen, Verschieben, Umbenennen und Schreiben setzen sie, auch wenn eine Kopie ihr altes
+Änderungsdatum behält. Dazu Sortieren nach Geändert, Name, Größe und Dateityp, je Ordner gemerkt in
+`~/.config/nocta/files-sort`; „Ordner zuerst“ gilt für alle Ordner und nur nach Datum, sonst stehen Ordner immer vorn. Filter
+nach Name, Art, Endung und Alter zeigt eine Leiste mit „Alles zeigen“; sie werden nie gespeichert, und was sie verbergen, ist
+nie ausgewählt. Die Dateiauswahl anderer Apps nutzt dasselbe Modell (`apps/files/fileview.cpp`).
+**Alternativen:** Änderungsdatum (kopierte alte Dateien landen unten); Erstellzeit (bleibt beim Verschieben alt); eigene
+Liste der Ankunftszeiten (kennt nur, was bei offenem Fenster geschieht).
+**Folgen:** Auch wer eine alte Datei umbenennt oder ihre Rechte ändert, holt sie nach oben (KI-FILES-012).
+
 ## D-188 · 2026-12-26 · angenommen · Fenstervorschau am Dock: Rahmen vom Dock, Bilder vom Compositor
 **Kontext:** Steht der Zeiger auf einer laufenden App, sollen ihre Fenster zu sehen sein. Das Dock ist ein eigener Prozess
 und kennt keine Fensterinhalte.
