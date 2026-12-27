@@ -210,6 +210,19 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 ### 2026-12-25 · Nocta-Symbol im App-Center
 - `nocta-desktop.svg`: Mondsichel mit Stern wie im Boot-Manager, statt der Kachel mit „N“ auf der Update-Seite.
   Nachweis: echtes App-Center unter Xvfb mit nachgestelltem PackageKit. Auf dem echten PC noch ungesehen.
+
+### 2026-12-26 · Touchpad: Tippen zum Klicken (D-186)
+- Einmal tippen klickt, zwei Finger sind Rechtsklick. Ab Werk an, abschaltbar unter Eingabe & Geräte → Touchpad, auch
+  `nocta-ctl set touchpad_tap on|off`.
+- Nachweis: Speichern und Schalter headless (`config_lines`, `touchpad_scroll_direction_is_saved`). Das Tippen selbst
+  braucht ein echtes Touchpad und ist offen (KI-INPUT-004).
+
+### 2026-12-26 · Ein Regler fürs Scrollen (D-191)
+- Eingabe & Geräte → „Scrollen“: eine Scrollgeschwindigkeit für Touchpad und Mausrad statt zwei Reglern; der Abschnitt
+  Touchpad steht direkt darunter. `nocta-ctl set wheel_speed` entfällt, ein nur dort verstellter Wert wird übernommen.
+- Der Schalter „Touchpad-Gesten“ zeigt jetzt den echten Stand (stand immer auf aus, weil `nocta-ctl state` ihn nicht meldete).
+- Nachweis: `config_lines`, `touchpad_scroll_direction_is_saved`, Einstellungen headless. Echtes Touchpad offen (KI-INPUT-005).
+
 ### 2026-12-25 · Globale Scrollgeschwindigkeit (D-156)
 - Eingabe & Geräte: Regler für Touchpad und Mausrad (25 bis 300 %), auch `nocta-ctl set scroll_speed|wheel_speed`.
   Programme scrollen beim selben Wischen jetzt ähnlich weit; vorher lag Faktor 16 dazwischen.
