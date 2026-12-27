@@ -272,7 +272,8 @@ fn capture_output(state: &mut Nocta, output: &Output) -> Result<(u32, u32, Vec<u
     if let Some(shot) = state.frozen_pixels(output) {
         return Ok(shot);
     }
-    match &state.backend {
+    state.capturing = true;
+    let shot = match &state.backend {
         Backend::Drm(_) => crate::drm::capture_output(state, Some(output)),
         Backend::Headless(_) => crate::headless::capture_output(state, output),
         Backend::HeadlessGles(_) => {
@@ -280,5 +281,9 @@ fn capture_output(state: &mut Nocta, output: &Output) -> Result<(u32, u32, Vec<u
             Ok((w, h, rgba.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect()))
         }
         _ => Err("Aufnahme in diesem Backend nicht möglich".into()),
-    }
+    };
+    state.capturing = false;
+    // headless zeichnet die Aufnahme in das gezeigte Bild: Danach gehört die Anzeige wieder hinein
+    state.needs_redraw |= matches!(state.backend, Backend::Headless(_)) && state.recorder_shown();
+    shot
 }

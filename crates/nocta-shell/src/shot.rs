@@ -4,6 +4,7 @@
 //! Alle Koordinaten sind logische Pixel über alle Bildschirme hinweg (wie bei slurp/grim).
 
 use crate::canvas::{fade, mix, Canvas, Rect};
+use crate::shotfile::{Format, Prefs, SECONDS};
 use crate::text::Weight;
 use nocta_design::motion::Anim;
 use nocta_design::{tokens, Color};
@@ -20,15 +21,44 @@ pub enum Mode {
     Window,
     /// Bildschirm anklicken (bei nur einem: sofort)
     Screen,
-    /// Alle Bildschirme zusammen, sofort
+    /// Alle Bildschirme zusammen, sofort (vom letzten Mal vorausgewählt: mit Klick oder Enter)
     All,
     /// Freihand umfahren
     Free,
 }
 
+impl Mode {
+    const KEYS: [(Mode, &str); 5] =
+        [(Mode::Region, "region"), (Mode::Window, "window"), (Mode::Screen, "screen"), (Mode::All, "all"), (Mode::Free, "free")];
+
+    fn from_key(key: &str) -> Option<Mode> {
+        Mode::KEYS.iter().find(|(_, k)| *k == key.trim()).map(|(m, _)| *m)
+    }
+
+    fn file() -> Option<std::path::PathBuf> {
+        crate::timers::Timers::path().map(|p| p.with_file_name("screenshot-mode"))
+    }
+
+    /// Womit das letzte Foto entstand (D-210); beim ersten Mal der Ausschnitt
+    pub fn last() -> Mode {
+        let text = Mode::file().and_then(|f| std::fs::read_to_string(f).ok());
+        text.and_then(|t| Mode::from_key(&t)).unwrap_or(Mode::Region)
+    }
+
+    pub fn remember(self) {
+        let key = Mode::KEYS.iter().find(|(m, _)| *m == self).map_or("region", |(_, k)| k);
+        // Geht es schief, fängt das nächste Foto eben mit der vorigen Art an
+        let _ = Mode::file().map(|f| crate::write_atomic(&f, key));
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Button {
     Mode(Mode),
+    Format(Format),
+    /// Dauer der Aufnahme kürzer und länger, nur bei GIF und WebP zu sehen
+    Less,
+    More,
     Close,
 }
 
@@ -38,7 +68,9 @@ pub fn buttons(screens: usize) -> Vec<Button> {
     if screens > 1 {
         v.push(Button::Mode(Mode::All));
     }
-    v.extend([Button::Mode(Mode::Free), Button::Close]);
+    v.push(Button::Mode(Mode::Free));
+    v.extend(Format::ALL.map(Button::Format));
+    v.extend([Button::Less, Button::More, Button::Close]);
     v
 }
 
@@ -50,7 +82,8 @@ fn label(b: Button, screens: usize) -> &'static str {
         Button::Mode(Mode::Screen) => tr("Ganzer Bildschirm"),
         Button::Mode(Mode::All) => tr("Alle Bildschirme"),
         Button::Mode(Mode::Free) => tr("Freie Form"),
-        Button::Close => "",
+        Button::Format(f) => f.label(),
+        Button::Less | Button::More | Button::Close => "",
     }
 }
 
@@ -191,64 +224,139 @@ const ICON: f32 = 18.0;
 /// Abstand der Leiste vom oberen Bildschirmrand
 const TOP: f32 = 24.0;
 
+/// Platz für die Sekunden zwischen − und +
+const TIME: f32 = 46.0;
+
 pub struct Bar {
     screens: usize,
     items: Vec<(Button, Rect)>,
-    pub width: f32,
+    /// Breite ohne die Dauer; danach richtet sich die Mitte, die Leiste springt so nicht unter dem Zeiger weg
+    base: f32,
+    /// Was die Dauer dazu braucht
+    extra: f32,
+    /// Nur Zeichen statt Beschriftung, wenn ein Bildschirm zu schmal ist
+    compact: bool,
     pub selected: usize,
-    /// Mitte und Breite der Auswahlfläche, gleiten zum neuen Knopf
+    pub prefs: Prefs,
+    /// Anfang und Breite der Auswahlfläche, gleiten zum neuen Knopf
     pill: (Anim, Anim),
+    /// Dasselbe für das Format
+    kind: (Anim, Anim),
+    /// 0…1: Dauer aufgeklappt
+    time: Anim,
     hover: Vec<Anim>,
     /// 0…1: Leiste kommt herein
     enter: Anim,
 }
 
 impl Bar {
-    pub fn new(screens: usize) -> Bar {
+    /// `narrowest`: Breite des schmalsten Bildschirms
+    pub fn new(screens: usize, narrowest: f32, prefs: Prefs) -> Bar {
+        let bar = Bar::build(screens, false, prefs);
+        if bar.base + bar.extra + 16.0 <= narrowest {
+            bar
+        } else {
+            Bar::build(screens, true, prefs)
+        }
+    }
+
+    fn build(screens: usize, compact: bool, prefs: Prefs) -> Bar {
         let t = tokens();
         let probe = Canvas::new(1.0, 1.0, 1.0);
-        let mut x = PAD;
+        let text = |b: Button| probe.width(label(b, screens), t.typography.size_body as f32, Weight::Medium).ceil();
+        let inner = HEIGHT - 2.0 * PAD;
+        let (mut x, mut extra) = (PAD, 0.0);
         let mut items = Vec::new();
         for b in buttons(screens) {
-            let inner = HEIGHT - 2.0 * PAD;
+            // Vor den Formaten und vor dem Schließen steht ein Trennstrich
+            if matches!(b, Button::Format(Format::Png) | Button::Close) {
+                x += 2.0 * PAD;
+            }
             let w = match b {
-                Button::Close => {
-                    x += 2.0 * PAD; // Trennstrich
-                    inner
-                }
-                _ => 12.0 + ICON + 8.0 + probe.width(label(b, screens), t.typography.size_body as f32, Weight::Medium).ceil() + 14.0,
+                Button::Close => inner,
+                Button::Less | Button::More => inner - 8.0,
+                Button::Format(_) => 12.0 + text(b) + 12.0,
+                Button::Mode(_) if compact => 12.0 + ICON + 12.0,
+                Button::Mode(_) => 12.0 + ICON + 8.0 + text(b) + 14.0,
             };
-            items.push((b, Rect::new(x, PAD, w, inner)));
-            x += w + 2.0;
+            match b {
+                // Die Dauer zählt nicht zur Grundbreite, das Schließen rückt um `extra` nach rechts
+                Button::Less | Button::More => {
+                    items.push((b, Rect::new(x + extra + 4.0, PAD, w, inner)));
+                    extra += w + if b == Button::Less { TIME } else { 6.0 };
+                }
+                _ => {
+                    items.push((b, Rect::new(x, PAD, w, inner)));
+                    x += w + 2.0;
+                }
+            }
         }
-        let first = items[0].1;
-        Bar {
+        let mut bar = Bar {
             screens,
             hover: vec![Anim::still(0.0); items.len()],
             items,
-            width: x - 2.0 + PAD,
+            base: x - 2.0 + PAD,
+            extra,
+            compact,
             selected: 0,
-            pill: (Anim::still(first.x), Anim::still(first.w)),
+            prefs,
+            pill: (Anim::still(0.0), Anim::still(0.0)),
+            kind: (Anim::still(0.0), Anim::still(0.0)),
+            time: Anim::still(if prefs.format.moves() { 1.0 } else { 0.0 }),
             enter: Anim::new(0.0, 1.0, t.motion.open, t.motion.ease_out),
-        }
+        };
+        let (m, f) = (bar.items[0].1, bar.format_rect());
+        bar.pill = (Anim::still(m.x), Anim::still(m.w));
+        bar.kind = (Anim::still(f.x), Anim::still(f.w));
+        bar
+    }
+
+    fn format_rect(&self) -> Rect {
+        self.items.iter().find(|(b, _)| *b == Button::Format(self.prefs.format)).map_or(self.items[0].1, |(_, r)| *r)
+    }
+
+    pub fn width(&self) -> f32 {
+        (self.base + self.extra * self.time.value()).ceil()
     }
 
     /// Lage der Leiste auf einem Bildschirm (oben mittig)
     pub fn rect(&self, screen: Rect) -> Rect {
-        Rect::new((screen.x + (screen.w - self.width) / 2.0).round(), screen.y + TOP, self.width, HEIGHT)
+        let w = self.width();
+        // Die Dauer klappt nach rechts auf; reicht der Platz dort nicht, rückt die Leiste nach links
+        let x = (screen.x + (screen.w - self.base) / 2.0).min(screen.x + screen.w - w - 8.0).round();
+        Rect::new(x, screen.y + TOP, w, HEIGHT)
+    }
+
+    /// Knopf samt jetziger Lage; `None`: gerade nicht da
+    fn place(&self, i: usize) -> Option<Rect> {
+        let (b, r) = self.items[i];
+        match b {
+            Button::Less | Button::More => self.prefs.format.moves().then_some(r),
+            Button::Close => Some(Rect::new(r.x + self.extra * self.time.value(), r.y, r.w, r.h)),
+            _ => Some(r),
+        }
     }
 
     pub fn hit(&self, bar: Rect, p: Point) -> Option<usize> {
-        self.items.iter().position(|(_, r)| r.has(p.0 - bar.x, p.1 - bar.y))
+        (0..self.items.len()).find(|i| self.place(*i).is_some_and(|r| r.has(p.0 - bar.x, p.1 - bar.y)))
     }
 
     pub fn button(&self, i: usize) -> Option<Button> {
         self.items.get(i).map(|(b, _)| *b)
     }
 
-    /// Anzahl der Knöpfe samt Schließen
-    pub fn buttons(&self) -> usize {
-        self.items.len()
+    /// Anzahl der Knöpfe, die sagen, was aufgenommen wird (sie stehen vorn)
+    pub fn modes(&self) -> usize {
+        self.items.iter().filter(|(b, _)| matches!(b, Button::Mode(_))).count()
+    }
+
+    /// Beim Öffnen gleich auf `mode` stehen, ohne Gleiten; `false`, wenn es den Knopf hier nicht gibt
+    pub fn start_with(&mut self, mode: Mode) -> bool {
+        let Some(i) = self.items.iter().position(|(b, _)| *b == Button::Mode(mode)) else { return false };
+        let r = self.items[i].1;
+        self.selected = i;
+        self.pill = (Anim::still(r.x), Anim::still(r.w));
+        true
     }
 
     pub fn select(&mut self, i: usize) {
@@ -257,6 +365,22 @@ impl Bar {
         self.selected = i;
         self.pill.0.retarget(r.x, m.normal, m.ease_out);
         self.pill.1.retarget(r.w, m.normal, m.ease_out);
+    }
+
+    pub fn set_format(&mut self, f: Format) {
+        let m = &tokens().motion;
+        self.prefs.format = f;
+        let r = self.format_rect();
+        self.kind.0.retarget(r.x, m.normal, m.ease_out);
+        self.kind.1.retarget(r.w, m.normal, m.ease_out);
+        self.time.retarget(if f.moves() { 1.0 } else { 0.0 }, m.normal, m.ease_out);
+    }
+
+    /// Dauer eine Stufe kürzer oder länger
+    pub fn step_time(&mut self, longer: bool) {
+        let now = self.prefs.seconds;
+        let next = if longer { SECONDS.iter().find(|s| **s > now) } else { SECONDS.iter().rev().find(|s| **s < now) };
+        self.prefs.seconds = next.copied().unwrap_or(now);
     }
 
     /// `true`, wenn sich dadurch etwas ändert
@@ -272,7 +396,8 @@ impl Bar {
     }
 
     pub fn moving(&self) -> bool {
-        !(self.enter.done() && self.pill.0.done() && self.pill.1.done() && self.hover.iter().all(Anim::done))
+        let slides = [&self.enter, &self.pill.0, &self.pill.1, &self.kind.0, &self.kind.1, &self.time];
+        !slides.into_iter().chain(&self.hover).all(Anim::done)
     }
 
     /// 0…1 beim Hereinkommen; im selben Takt wird der Bildschirm dunkel
@@ -291,34 +416,70 @@ impl Bar {
 
     pub fn draw(&self, k: f32) -> Canvas {
         let t = tokens();
-        let mut c = Canvas::new(self.width, HEIGHT, k);
-        let all = Rect::new(0.0, 0.0, self.width, HEIGHT);
+        let mut c = Canvas::new(self.width(), HEIGHT, k);
+        let size = t.typography.size_body as f32;
+        let all = Rect::new(0.0, 0.0, self.width(), HEIGHT);
         // Fast deckend: Die Leiste liegt über einem Standbild, Glas gibt es dort nicht
         c.rrect(all, HEIGHT / 2.0, fade(t.color("surface-sunken"), 0.96));
         c.outline(all, HEIGHT / 2.0, 1.0, t.color("border-strong"));
         let accent = t.color("accent");
         let inner = HEIGHT - 2.0 * PAD;
         c.rrect(Rect::new(self.pill.0.value(), PAD, self.pill.1.value(), inner), inner / 2.0, accent);
-        for (i, (b, r)) in self.items.iter().enumerate() {
+        let kind = Rect::new(self.kind.0.value(), PAD, self.kind.1.value(), inner);
+        c.rrect(kind, inner / 2.0, t.color("accent-subtle"));
+        c.outline(kind, inner / 2.0, 1.2, fade(accent, 0.7));
+        for (i, (b, home)) in self.items.iter().enumerate() {
             let hv = self.hover[i].value();
+            let r = self.place(i).unwrap_or(*home);
             // Schrift wird dunkel, sobald die Auswahlfläche unter ihr liegt
-            let (p0, p1) = (self.pill.0.value(), self.pill.0.value() + self.pill.1.value());
-            let cover = (((r.x + r.w).min(p1) - r.x.max(p0)) / r.w).clamp(0.0, 1.0);
-            if *b == Button::Close {
+            let under = |(x, w): (&Anim, &Anim)| {
+                let (p0, p1) = (x.value(), x.value() + w.value());
+                (((r.x + r.w).min(p1) - r.x.max(p0)) / r.w).clamp(0.0, 1.0)
+            };
+            if matches!(b, Button::Close | Button::Format(Format::Png)) {
                 let x = r.x - 2.0 * PAD + 3.0;
                 c.line(&[(x, PAD + 6.0), (x, HEIGHT - PAD - 6.0)], 1.0, t.color("divider"));
-                c.rrect(*r, inner / 2.0, fade(t.color("danger"), 0.85 * hv));
-                let col = mix(t.color("text-secondary"), t.color("text-on-danger"), hv);
-                let d = 5.0;
-                c.line(&[(r.cx() - d, r.cy() - d), (r.cx() + d, r.cy() + d)], 1.8, col);
-                c.line(&[(r.cx() - d, r.cy() + d), (r.cx() + d, r.cy() - d)], 1.8, col);
-                continue;
             }
-            c.rrect(*r, inner / 2.0, fade(t.color("border"), hv * (1.0 - cover)));
-            let col = mix(mix(t.color("text-secondary"), t.color("text-primary"), hv), t.color("text-on-accent"), cover);
-            let Button::Mode(mode) = *b else { continue };
-            icon(&mut c, mode, r.x + 12.0, r.cy() - ICON / 2.0, col);
-            c.text(label(*b, self.screens), t.typography.size_body as f32, Weight::Medium, r.x + 12.0 + ICON + 8.0, r.cy(), col);
+            let plain = mix(t.color("text-secondary"), t.color("text-primary"), hv);
+            match *b {
+                Button::Close => {
+                    c.rrect(r, inner / 2.0, fade(t.color("danger"), 0.85 * hv));
+                    let col = mix(t.color("text-secondary"), t.color("text-on-danger"), hv);
+                    let d = 5.0;
+                    c.line(&[(r.cx() - d, r.cy() - d), (r.cx() + d, r.cy() + d)], 1.8, col);
+                    c.line(&[(r.cx() - d, r.cy() + d), (r.cx() + d, r.cy() - d)], 1.8, col);
+                }
+                Button::Mode(mode) => {
+                    let cover = under((&self.pill.0, &self.pill.1));
+                    c.rrect(r, inner / 2.0, fade(t.color("border"), hv * (1.0 - cover)));
+                    let col = mix(plain, t.color("text-on-accent"), cover);
+                    icon(&mut c, mode, r.x + 12.0, r.cy() - ICON / 2.0, col);
+                    if !self.compact {
+                        c.text(label(*b, self.screens), size, Weight::Medium, r.x + 12.0 + ICON + 8.0, r.cy(), col);
+                    }
+                }
+                Button::Format(_) => {
+                    let cover = under((&self.kind.0, &self.kind.1));
+                    c.rrect(r, inner / 2.0, fade(t.color("border"), hv * (1.0 - cover)));
+                    c.center(label(*b, self.screens), size, Weight::Medium, r.cx(), r.cy(), mix(plain, accent, cover));
+                }
+                // Erst da, wenn fast aufgeklappt: Vorher läge die Dauer unter dem Schließen
+                Button::Less | Button::More => {
+                    let a = ((self.time.value() - 0.6) / 0.4).clamp(0.0, 1.0);
+                    let more = *b == Button::More;
+                    let end = if more { SECONDS[SECONDS.len() - 1] } else { SECONDS[0] };
+                    let usable = self.prefs.seconds != end;
+                    c.circle(r.cx(), r.cy(), 13.0, fade(t.color("border"), a * if usable { 0.6 + 0.4 * hv } else { 0.3 }));
+                    let col = fade(if usable { plain } else { t.color("text-tertiary") }, a);
+                    c.line(&[(r.cx() - 4.5, r.cy()), (r.cx() + 4.5, r.cy())], 1.8, col);
+                    if more {
+                        c.line(&[(r.cx(), r.cy() - 4.5), (r.cx(), r.cy() + 4.5)], 1.8, col);
+                    } else {
+                        let text = format!("{} s", self.prefs.seconds);
+                        c.center(&text, size, Weight::Medium, r.x + r.w + TIME / 2.0, r.cy(), fade(t.color("text-primary"), a));
+                    }
+                }
+            }
         }
         c
     }
@@ -396,13 +557,50 @@ mod tests {
     fn all_screens_button_only_with_several() {
         assert!(!buttons(1).contains(&Button::Mode(Mode::All)));
         assert!(buttons(2).contains(&Button::Mode(Mode::All)));
-        let bar = Bar::new(2);
-        let r = bar.rect(Rect::new(1000.0, 0.0, 1920.0, 1080.0));
-        for (i, (b, ir)) in bar.items.iter().enumerate() {
-            assert_eq!(bar.hit(r, (r.x + ir.cx(), r.y + ir.cy())), Some(i));
-            assert_eq!(bar.button(i), Some(*b));
+        let screen = Rect::new(1000.0, 0.0, 1920.0, 1080.0);
+        for format in Format::ALL {
+            let mut bar = Bar::new(2, 1920.0, Prefs { format, seconds: 5 });
+            let r = bar.rect(screen);
+            for i in 0..bar.items.len() {
+                let Some(ir) = bar.place(i) else {
+                    assert!(!format.moves(), "Dauer fehlt");
+                    continue;
+                };
+                assert!(ir.x + ir.w <= r.w);
+                assert_eq!(bar.hit(r, (r.x + ir.cx(), r.y + ir.cy())), Some(i));
+            }
+            assert_eq!(bar.hit(r, (r.x - 1.0, r.y + 10.0)), None);
+            // Umschalten auf GIF lässt die Leiste links stehen
+            bar.time = Anim::still(1.0);
+            assert_eq!(bar.rect(screen).x, r.x);
         }
-        assert_eq!(bar.hit(r, (r.x - 1.0, r.y + 10.0)), None);
+    }
+
+    #[test]
+    fn last_mode_is_selected_when_available() {
+        for (m, k) in Mode::KEYS {
+            assert_eq!(Mode::from_key(&format!("{k}\n")), Some(m));
+        }
+        assert_eq!(Mode::from_key("quatsch"), None);
+        let mut bar = Bar::new(2, 1920.0, Prefs::default());
+        assert!(bar.start_with(Mode::All) && bar.button(bar.selected) == Some(Button::Mode(Mode::All)));
+        // Zweiter Bildschirm abgezogen
+        let mut bar = Bar::new(1, 1920.0, Prefs::default());
+        assert!(!bar.start_with(Mode::All) && bar.selected == 0);
+        assert!(bar.start_with(Mode::Free) && bar.button(bar.selected) == Some(Button::Mode(Mode::Free)));
+    }
+
+    #[test]
+    fn narrow_screens_get_icons_only_and_time_moves_in_steps() {
+        // Framework 12 hochkant bei 150 %
+        let mut bar = Bar::new(2, 800.0, Prefs { format: Format::Gif, seconds: 5 });
+        let r = bar.rect(Rect::new(0.0, 0.0, 800.0, 1280.0));
+        assert!(bar.compact && r.x >= 8.0 && r.x + r.w <= 792.0, "{r:?}");
+        assert!(!Bar::new(2, 1920.0, Prefs::default()).compact);
+        bar.step_time(false);
+        assert_eq!(bar.prefs.seconds, 3);
+        (0..20).for_each(|_| bar.step_time(true));
+        assert_eq!(bar.prefs.seconds, 30);
     }
 
     #[test]

@@ -9,7 +9,9 @@ T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 fail() { echo "FEHLER: $*" >&2; exit 1; }
 mkdir -p "$T/bin" "$T/home/Fotos" "$T/ziel mit Leerzeichen"
-for p in wl-copy notify-send nocta-compositor; do printf '#!/bin/sh\nexit 0\n' >"$T/bin/$p"; done
+# shellcheck disable=SC2016 # HOME gehört der Attrappe
+printf '#!/bin/sh\ncat >"$HOME/ablage"\n' >"$T/bin/wl-copy"
+for p in notify-send nocta-compositor; do printf '#!/bin/sh\nexit 0\n' >"$T/bin/$p"; done
 # shellcheck disable=SC2016 # Die Variablen gehören den Attrappen
 {
 printf '#!/bin/sh\nfor f; do :; done\necho bild >"$f"\n' >"$T/bin/grim"
@@ -37,4 +39,34 @@ shot; [ "$(shots "$usual")" = 1 ] || fail "kein Ausweichen, wenn der Ordner fehl
 nocta-ctl folders | grep -q '"missing":true' || fail "Fehlen wird nicht gemeldet"
 nocta-ctl folders reset screenshots >/dev/null
 [ "$(nocta-ctl folders path screenshots)" = "$usual" ] || fail "Zurücksetzen wirkt nicht"
-echo "Speicherorte: in Ordnung"
+
+# Format (D-210): Vorgabe merken, Unsinn ablehnen, JPEG und GIF landen richtig benannt
+rm "$usual"/*
+[ "$(nocta-ctl screenshot default)" = "png 5" ] || fail "Vorgabe ist nicht PNG und 5 Sekunden"
+nocta-ctl screenshot set format bmp >/dev/null && fail "Unbekanntes Format angenommen"
+nocta-ctl screenshot set seconds 7 >/dev/null && fail "Unbekannte Dauer angenommen"
+nocta-ctl screenshot set format gif >/dev/null
+nocta-ctl screenshot set seconds 10 >/dev/null
+[ "$(nocta-ctl screenshot default)" = "gif 10" ] || fail "Vorgabe nicht gemerkt"
+shot; [ "$(shots "$usual")" = 1 ] || fail "Druck macht bei Vorgabe GIF kein PNG"
+nocta-ctl screenshot set format jpeg >/dev/null
+rm "$usual"/*
+# shellcheck disable=SC2016 # Die Variablen gehören der Attrappe
+printf '#!/bin/sh\ncase "${1:-}" in\n--jpeg) cp "$2" "$3" ;;\n--record) echo "$@" >"$2" ;;\n*) echo "$WAHL" ;;\nesac\n' >"$T/bin/nocta-shot"
+chmod +x "$T/bin/nocta-shot"
+shot
+[ "$(find "$usual" -name '*.jpg' | wc -l)" = 1 ] || fail "kein JPEG"
+[ "$(shots "$usual")" = 0 ] || fail "PNG bleibt neben dem JPEG liegen"
+WAHL="gif 3 bereich 1,2 30x40" "$ROOT/system/overlay/usr/bin/nocta-screenshot" --bereich
+grep -q ' 3 bereich 1,2 30x40$' "$usual"/*.gif || fail "GIF bekommt die Wahl nicht"
+sleep 0.3
+grep -q '^file:///.*Bildschirmfotos/Bildschirmfoto%20.*gif' "$HOME/ablage" || fail "GIF liegt nicht als Datei in der Zwischenablage"
+rm "$usual"/*
+WAHL="webp 8 alles" "$ROOT/system/overlay/usr/bin/nocta-screenshot" --bereich
+grep -q ' 8 alles$' "$usual"/*.webp || fail "WebP bekommt die Wahl nicht"
+WAHL="png 5 bildschirm X" "$ROOT/system/overlay/usr/bin/nocta-screenshot" --bereich
+[ "$(shots "$usual")" = 1 ] || fail "PNG aus der Leiste fehlt"
+rm "$usual"/*
+WAHL="" "$ROOT/system/overlay/usr/bin/nocta-screenshot" --bereich
+[ -z "$(ls "$usual")" ] || fail "Abgebrochen und trotzdem gespeichert"
+echo "Speicherorte und Formate: in Ordnung"
