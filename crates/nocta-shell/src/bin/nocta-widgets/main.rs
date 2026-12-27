@@ -12,6 +12,7 @@ mod files;
 use files::{FileAct, Files};
 use nocta_design::motion::{self, Anim};
 use nocta_i18n::tr;
+use nocta_shell::build_vm;
 use nocta_shell::canvas::{hit_at, Canvas, Fx, Rect};
 use nocta_shell::island;
 use nocta_shell::levels::Levels;
@@ -94,6 +95,8 @@ enum Act {
     Widgets,
     Settings,
     Wallpaper,
+    /// Bau-VM beim Spielen anhalten oder nicht
+    GamePause(bool),
     File(FileAct),
 }
 
@@ -433,11 +436,16 @@ impl App {
             PointerEventKind::Press { button: BTN_RIGHT, .. } => {
                 let (item, output) = (w.item.clone(), w.output.clone());
                 let at = (w.at.0 + pos.0 as i32, w.at.1 + pos.1 as i32);
-                let rows = vec![
+                let mut rows = vec![
                     (Row::danger(tr("Entfernen")), Some(Act::Remove(item.id))),
                     (Row::Separator, None),
                     (Row::item(tr("Widgets einstellen …")), Some(Act::Settings)),
                 ];
+                if item.kind == Kind::Build {
+                    let on = build_vm::game_pause();
+                    let label = if on { tr("Beim Spielen weiterbauen") } else { tr("Beim Spielen pausieren") };
+                    rows.insert(0, (Row::item(label), Some(Act::GamePause(!on))));
+                }
                 self.open_menu(output, at, item.kind.name().into(), rows);
                 return;
             }
@@ -539,6 +547,7 @@ impl App {
                 drop(m);
             }
             Act::Settings => nocta_shell::live::settings("Widgets"),
+            Act::GamePause(on) => build_vm::set_game_pause(on),
             Act::Wallpaper => nocta_shell::live::settings("Hintergrund"),
             Act::Remove(id) => {
                 self.layout.remove(id);

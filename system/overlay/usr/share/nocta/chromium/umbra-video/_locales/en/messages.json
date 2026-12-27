@@ -1,0 +1,14 @@
+{
+  "name": {
+    "message": "Umbra Video"
+  },
+  "description": {
+    "message": "Keeps a playing video floating in a small window when you leave Umbra"
+  },
+  "leave": {
+    "message": "Pop the video out (pressed by Nocta when you leave)"
+  },
+  "return": {
+    "message": "Put the video back into its page (pressed by Nocta when you return)"
+  }
+}

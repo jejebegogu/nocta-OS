@@ -487,6 +487,7 @@ mod tests {
         let (log, pause, start) = (Hit::BuildLog, Hit::BuildPause, Hit::BuildStart);
         let dir = std::env::var_os("NOCTA_DUMP_WIDGETS").map(PathBuf::from);
         for (name, vm, job, want) in [
+            ("spiel", Vm::Off, None, vec![log, start]),
             ("baut", Vm::On, Some(job(None)), vec![log, pause]),
             ("fertig", Vm::On, Some(job(Some(End::Good))), vec![log, pause]),
             ("gescheitert", Vm::On, Some(job(Some(End::Bad))), vec![log, pause]),
@@ -496,7 +497,7 @@ mod tests {
             ("startet-nicht", Vm::Failed, None, vec![log, start]),
             ("fehlt", Vm::Missing, None, vec![]),
         ] {
-            *live.build.lock().unwrap() = State { vm, job };
+            *live.build.lock().unwrap() = State { vm, job, game: name == "spiel" };
             let frame = Frame { time: 0.0, levels: Default::default() };
             let note = Note::default();
             let v = View { kind: Kind::Build, live: &live, frame, note: &note, focus: false, caret_on: false, lifted: false };

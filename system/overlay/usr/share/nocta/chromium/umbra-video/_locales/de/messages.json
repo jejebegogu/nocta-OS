@@ -1,0 +1,14 @@
+{
+  "name": {
+    "message": "Umbra-Video"
+  },
+  "description": {
+    "message": "Laufende Videos schweben als kleines Fenster weiter, wenn man Umbra verlässt"
+  },
+  "leave": {
+    "message": "Video herausspringen lassen (drückt Nocta beim Verlassen)"
+  },
+  "return": {
+    "message": "Video in die Seite zurückholen (drückt Nocta beim Zurückkommen)"
+  }
+}

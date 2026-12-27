@@ -94,6 +94,14 @@ impl Canvas {
         }
     }
 
+    /// Rundes Rechteck wieder durchsichtig machen
+    pub fn erase(&mut self, r: Rect, radius: f32) {
+        if let Some(p) = rounded(r.x, r.y, r.w, r.h, radius) {
+            let paint = Paint { blend_mode: tiny_skia::BlendMode::Clear, anti_alias: true, ..Paint::default() };
+            self.pm.fill_path(&p, &paint, FillRule::Winding, self.t(), None);
+        }
+    }
+
     pub fn outline(&mut self, r: Rect, radius: f32, w: f32, c: Color) {
         if let Some(p) = rounded(r.x + w / 2.0, r.y + w / 2.0, r.w - w, r.h - w, radius - w / 2.0) {
             self.stroke(&p, w, c);
