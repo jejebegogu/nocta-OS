@@ -1,7 +1,8 @@
 //! nocta-shot: Auswahl fürs Bildschirmfoto (D-111), gestartet von nocta-screenshot.
 //!
 //! Liegt als durchsichtige Fläche über allen Bildschirmen (Namensraum `selection`: Der Compositor
-//! zeigt darunter das Standbild vom Tastendruck, freeze.rs) und gibt die Wahl auf stdout aus:
+//! zeigt darunter das Standbild vom Tastendruck, freeze.rs) und gibt die Wahl auf stdout aus, davor
+//! Format und Dauer aus der Leiste, z. B. `png 5 bildschirm DP-1` (Vorgabe: Einstellungen, D-210):
 //! - `teil NAME X Y B H [x,y;…]`: Ausschnitt eines Bildschirms in Gerätepixeln, mit Punkten freie Form
 //! - `bereich X,Y BxH`, `form X,Y BxH x,y;…`: über mehrere Bildschirme, logische Pixel
 //! - `bildschirm NAME`, `alles`
@@ -12,14 +13,20 @@
 //! Ohne Ausgabe: abgebrochen. Das Foto macht danach grim aus dem Standbild, die Leiste kann also
 //! nie darauf sein. Zuschneiden, damit bei 125 % oder 150 % kein Pixel umgerechnet wird:
 //! `grim -t ppm -o NAME - | nocta-shot --teil DATEI X Y B H [x,y;…]`; die freie Form aus einem
-//! fertigen Foto schneidet `nocta-shot --form DATEI BREITE x,y;…`.
+//! fertigen Foto schneidet `nocta-shot --form DATEI BREITE x,y;…`. `nocta-shot --jpeg PNG JPG`
+//! wandelt um, `nocta-shot --record DATEI SEKUNDEN WAHL…` nimmt auf (record.rs).
 //!
 //! Finger: Der erste zählt, er wirkt wie die gedrückte linke Maustaste. Ein Stift kommt als Maus an.
-//! Tasten: Esc bricht ab, 1 bis 5 wählen den Knopf, Tab geht weiter.
+//! Tasten: Esc bricht ab, 1 bis 5 wählen den Knopf, Tab geht weiter; P, J, G und W wählen das Format,
+//! + und − die Dauer der Aufnahme. Vorausgewählt ist die Art des letzten Fotos; Enter nimmt auf, wo der
+//! Zeiger steht (Fenster, Bildschirm, alle).
+
+mod record;
 
 use nocta_design::{tokens, Color};
 use nocta_shell::canvas::{fade, Canvas, Rect};
 use nocta_shell::shot::{self, Bar, Button, Mode, Point};
+use nocta_shell::shotfile::{save_jpeg, Format, Prefs};
 use smithay_client_toolkit::reexports::calloop::EventLoop;
 use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
 use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
@@ -167,6 +174,7 @@ impl App {
         match self.mode {
             Mode::Window => self.window_at(p),
             Mode::Screen => Some(s.rect).filter(|r| r.has(p.0, p.1)),
+            Mode::All => Some(s.rect),
             _ => None,
         }
     }
@@ -264,6 +272,7 @@ impl App {
             (Mode::Screen, Some(p)) if self.over_bar(p).is_none() && s.rect.has(p.0, p.1) => {
                 frame(&mut v, s.rect.grow(-2.0 * LINE));
             }
+            (Mode::All, Some(p)) if self.over_bar(p).is_none() => frame(&mut v, s.rect.grow(-2.0 * LINE)),
             _ => {}
         }
         if !dragging && s.rect == self.screens[self.bar_on].rect {
@@ -349,9 +358,22 @@ impl App {
     fn choose(&mut self, i: usize) {
         match self.bar.button(i) {
             Some(Button::Close) => self.done = Some(String::new()),
-            Some(Button::Mode(Mode::All)) => self.done = Some("alles".into()),
+            Some(Button::Mode(Mode::All)) => {
+                self.mode = Mode::All;
+                self.done = Some("alles".into());
+            }
             // Nur ein Bildschirm: Es gibt nichts mehr auszuwählen
-            Some(Button::Mode(Mode::Screen)) if self.screens.len() == 1 => self.done = Some(format!("bildschirm {}", self.screens[0].name)),
+            Some(Button::Mode(Mode::Screen)) if self.screens.len() == 1 => {
+                self.mode = Mode::Screen;
+                self.done = Some(format!("bildschirm {}", self.screens[0].name));
+            }
+            Some(Button::Format(f)) => {
+                self.format(f);
+            }
+            Some(b @ (Button::Less | Button::More)) => {
+                self.bar.step_time(b == Button::More);
+                self.redraw();
+            }
             Some(Button::Mode(m)) => {
                 self.mode = m;
                 self.bar.select(i);
@@ -359,6 +381,11 @@ impl App {
             }
             None => {}
         }
+    }
+
+    fn format(&mut self, f: Format) {
+        self.bar.set_format(f);
+        self.redraw();
     }
 
     fn moved(&mut self, p: Point) {
@@ -379,7 +406,7 @@ impl App {
             self.redraw();
         }
         let over = self.over_bar(p);
-        if self.bar.set_hover(over.flatten()) || matches!(self.mode, Mode::Window | Mode::Screen) {
+        if self.bar.set_hover(over.flatten()) || matches!(self.mode, Mode::Window | Mode::Screen | Mode::All) {
             self.redraw();
         }
     }
@@ -402,6 +429,11 @@ impl App {
             }
             return;
         }
+        self.take(p);
+    }
+
+    /// Mit der gewählten Art an dieser Stelle aufnehmen
+    fn take(&mut self, p: Point) {
         let drag = std::mem::take(&mut self.drag);
         let screens: Vec<Rect> = self.screens.iter().map(|s| s.rect).collect();
         let big = |r: &Rect| r.w > MIN_DRAG || r.h > MIN_DRAG;
@@ -413,6 +445,7 @@ impl App {
             }
             Mode::Window => self.window_at(p).and_then(|r| self.part(r, &[])),
             Mode::Screen => self.screen_at(p).map(|i| format!("bildschirm {}", self.screens[i].name)),
+            Mode::All => Some("alles".into()),
             _ => None,
         };
         self.redraw();
@@ -506,6 +539,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.first().is_some_and(|a| a == "--teil") {
         return crop(&args[1..]);
     }
+    if args.first().is_some_and(|a| a == "--record") {
+        return record::run(&args[1..]);
+    }
+    if let [cmd, from, to] = &args[..] {
+        if cmd == "--jpeg" {
+            return Ok(save_jpeg(&tiny_skia::Pixmap::load_png(from)?, to)?);
+        }
+    }
     nocta_design::motion::set_area("shell");
     let conn = Connection::connect_to_env().map_err(|e| format!("keine Wayland-Verbindung: {e}"))?;
     let (globals, mut queue) = registry_queue_init(&conn)?;
@@ -529,7 +570,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         qh: qh.clone(),
         screens: Vec::new(),
         windows: Vec::new(),
-        bar: Bar::new(1),
+        bar: Bar::new(1, 0.0, Prefs::default()),
         bar_on: 0,
         mode: Mode::Region,
         at: None,
@@ -580,7 +621,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if app.screens.is_empty() {
         return Err("kein Bildschirm gefunden".into());
     }
-    app.bar = Bar::new(app.screens.len());
+    let narrowest = app.screens.iter().map(|s| s.rect.w).fold(f32::MAX, f32::min);
+    app.bar = Bar::new(app.screens.len(), narrowest, Prefs::load());
+    let last = Mode::last();
+    if app.bar.start_with(last) {
+        app.mode = last;
+    }
     let start = std::env::var("NOCTA_SHOT_OUTPUT").unwrap_or_default();
     app.bar_on = app.screens.iter().position(|s| s.name == start).unwrap_or(0);
     let rects: Vec<Rect> = app.screens.iter().map(|s| s.rect).collect();
@@ -602,7 +648,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     if let Some(c) = app.done.filter(|c| !c.is_empty()) {
-        println!("{c}");
+        app.mode.remember();
+        println!("{} {} {c}", app.bar.prefs.format.key(), app.bar.prefs.seconds);
     }
     Ok(())
 }
@@ -633,7 +680,7 @@ impl KeyboardHandler for App {
     }
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32) {}
     fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, ev: KeyEvent) {
-        let n = self.bar.buttons();
+        let n = self.bar.modes();
         match ev.keysym {
             Keysym::Escape => self.done = Some(String::new()),
             _ if !self.drag.is_empty() => {}
@@ -648,8 +695,20 @@ impl KeyboardHandler for App {
                     self.choose(i);
                 }
             }
+            Keysym::Return | Keysym::KP_Enter => {
+                let middle = self.screens[self.bar_on].rect;
+                self.take(self.at.unwrap_or((middle.cx(), middle.cy())));
+            }
+            Keysym::p | Keysym::P => self.format(Format::Png),
+            Keysym::j | Keysym::J => self.format(Format::Jpeg),
+            Keysym::g | Keysym::G => self.format(Format::Gif),
+            Keysym::w | Keysym::W => self.format(Format::WebP),
+            Keysym::plus | Keysym::KP_Add | Keysym::minus | Keysym::KP_Subtract if self.bar.prefs.format.moves() => {
+                self.bar.step_time(matches!(ev.keysym, Keysym::plus | Keysym::KP_Add));
+                self.redraw();
+            }
             _ => {
-                let digit = ev.utf8.and_then(|t| t.parse::<usize>().ok()).filter(|d| (1..n).contains(d));
+                let digit = ev.utf8.and_then(|t| t.parse::<usize>().ok()).filter(|d| (1..=n).contains(d));
                 if let Some(d) = digit {
                     self.choose(d - 1);
                 }

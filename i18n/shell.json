@@ -304,6 +304,7 @@
 "Kein Stand": "No status",
 "Kein Timer, ich wähle selbst": "No timer, I choose myself",
 "Kein Wetter": "No weather",
+"Kein persönlicher Ordner": "No home folder",
 "Kein zweiter Bildschirm angeschlossen": "No second display connected",
 "Keine Antwort vom Gerät.": "No answer from the device.",
 "Keine Antwort. Kein Internet, oder das Netz sperrt UDP.": "No answer. No internet, or the network blocks UDP.",
@@ -787,6 +788,7 @@
 "Du kannst warten oder das Programm schließen.": "You can wait or close the app.",
 "Beim Schließen geht nicht gespeicherter Fortschritt verloren.": "Closing loses any unsaved progress.",
 "Warten": "Wait",
+"Wird gespeichert …": "Saving …",
 "Neu starten": "Restart",
 "Schließen": "Close",
 "Das Programm lässt sich nicht beenden. Es wartet auf ein Gerät oder den Grafiktreiber.": "The app can't be stopped. It is waiting for a device or the graphics driver."

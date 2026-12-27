@@ -132,6 +132,8 @@ pub struct Nocta {
     pub screencopy: crate::screencopy::ScreencopyState,
     /// Bildschirme und einzelne Fenster teilen (capture.rs)
     pub capture: crate::capture::CaptureState,
+    /// Gerade wird eine Aufnahme gezeichnet (screencopy.rs): ohne die Anzeige der GIF-Aufnahme
+    pub capturing: bool,
     /// Standbild fürs Bildschirmfoto (freeze.rs)
     pub freeze: Option<crate::freeze::Freeze>,
     /// Gerade wird fürs Standbild aufgenommen
@@ -306,6 +308,7 @@ impl Nocta {
             relative_pointer_state,
             screencopy: Default::default(),
             capture: crate::capture::CaptureState::new(&dh),
+            capturing: false,
             freeze: None,
             freezing: false,
             popup_grab: None,
