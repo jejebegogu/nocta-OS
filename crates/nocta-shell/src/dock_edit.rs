@@ -4,7 +4,7 @@
 
 use crate::canvas::{fade, Canvas, Fx, Rect, Ui};
 use crate::desktop::App;
-use crate::dock::{self, Align, Edge, Hide, Look, MAX_SIZE, MIN_SIZE};
+use crate::dock::{self, Align, Edge, Hide, Look, Pill, MAX_SIZE, MIN_SIZE};
 use crate::dock_widgets::{self, Kind};
 use crate::live::Live;
 use crate::text::Weight;
@@ -22,6 +22,8 @@ pub enum Hit {
     Edge(Edge),
     Align(Align),
     Hide(Hide),
+    /// Fenstervorschau: Lage der Titel-Pille, None = aus
+    Preview(Option<Pill>),
     /// Seite „Dock“ in den Einstellungen
     More,
 }
@@ -53,7 +55,7 @@ const CELL: (f32, f32) = (88.0, 80.0);
 /// Kantenlänge der Bilder im Angebot
 pub const ICON: f32 = 40.0;
 const ROW: f32 = 42.0;
-const ROWS: f32 = 4.0;
+const ROWS: f32 = 5.0;
 pub const WIDTH: i32 = 568;
 
 /// Höhe bei `rows` sichtbaren Zeilen Angebot
@@ -184,6 +186,13 @@ impl Panel {
         {
             ui.pill(pill(n, y), s, Hit::Hide(h), look.hide == h);
         }
+        y += ROW;
+
+        head(&mut ui, tr("Vorschau"), y);
+        let names = [(Some(Pill::Float), tr("Schwebend")), (Some(Pill::Edge), tr("Auf der Kante")), (None, tr("Aus"))];
+        for (n, (p, s)) in names.into_iter().enumerate() {
+            ui.pill(pill(n, y), s, Hit::Preview(p), look.preview.then_some(look.pill) == p);
+        }
         ui.pill(pill(3, y), tr("Mehr …"), Hit::More, false);
 
         if let Some((o, x, y)) = self.carried.and_then(|(n, x, y)| Some((self.offers.get(n)?, x, y))) {
@@ -240,6 +249,8 @@ mod tests {
             Hit::Edge(Edge::Left),
             Hit::Align(Align::End),
             Hit::Hide(Hide::Smart),
+            Hit::Preview(Some(Pill::Edge)),
+            Hit::Preview(None),
             Hit::More,
         ] {
             let r = p.hits.iter().find(|x| x.1 == h).unwrap_or_else(|| panic!("{h:?} fehlt")).0;

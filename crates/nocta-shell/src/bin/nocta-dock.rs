@@ -981,7 +981,7 @@ impl Dock {
             Edge::Left => (sw - dx - dw - 2 * gap, sh - gap - top),
             Edge::Right => (dx - 2 * gap, sh - gap - top),
         };
-        let grid = Grid::new(&cells, room, v.upright());
+        let grid = Grid::new(&cells, room, v.upright(), v.look.pill);
         let (w, h) = grid.size;
         let (cx, cy) = (dx + tile.cx() as i32, dy + tile.cy() as i32);
         let (x, y) = match v.look.edge {
@@ -1502,6 +1502,10 @@ impl Dock {
             Hit::Edge(x) => self.change_look(&screen, true, |l| l.edge = x),
             Hit::Align(x) => self.change_look(&screen, true, |l| l.align = x),
             Hit::Hide(x) => self.change_look(&screen, true, |l| l.hide = x),
+            Hit::Preview(on) => self.change_look(&screen, true, |l| {
+                l.preview = on.is_some();
+                l.pill = on.unwrap_or(l.pill);
+            }),
         }
         self.refresh();
     }

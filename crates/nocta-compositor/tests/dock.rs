@@ -265,6 +265,19 @@ fn tiles_are_dragged_and_edited_right_in_the_dock() {
     s.wait("Tafel", |s| layer(s, "nocta-dock-edit").is_some());
     std::thread::sleep(Duration::from_millis(500));
 
+    // Letzte Zeile der Tafel: Titel-Pille der Fenstervorschau auf die Kante, dann Vorschau aus
+    let look = |s: &Setup| {
+        let text = std::fs::read_to_string(s.runtime.join("nocta/dock.json")).unwrap_or_default();
+        serde_json::from_str::<serde_json::Value>(&text).unwrap_or_default()["look"].clone()
+    };
+    let (ex, ey, _, eh) = layer(&s, "nocta-dock-edit").unwrap();
+    for (x, preview) in [(282, true), (390, false)] {
+        go(&s, ex + x, ey + eh - 35);
+        button(&s, "left", "press");
+        button(&s, "left", "release");
+        s.wait("Vorschau gewählt", |s| look(s)["pill"] == "edge" && look(s)["preview"] == preview);
+    }
+
     // „Freier Platz“ (zweites Angebot) zwischen beide ziehen: Das Dock streckt sich
     let (ex, ey, ew, _) = layer(&s, "nocta-dock-edit").unwrap();
     let (x, y, w, h) = layer(&s, "nocta-dock").unwrap();

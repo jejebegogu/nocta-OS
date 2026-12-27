@@ -4,6 +4,7 @@
 //! entstehen Maße, Schrift und Kanten.
 
 use crate::canvas::{fade, mix, Canvas, Rect};
+use crate::dock::Pill;
 use crate::text::Weight;
 use nocta_design::tokens;
 use nocta_i18n::tr;
@@ -23,9 +24,12 @@ const PILL: i32 = 30;
 const SPACE: i32 = 14;
 /// Breiteste Pille über einem schmalen Fenster
 const NARROW: i32 = 200;
-/// Abstand der Pille zum Bild (negativ: überlappt)
-fn gap() -> i32 {
-    std::env::var("NOCTA_PILL_GAP").ok().and_then(|v| v.parse().ok()).unwrap_or(8)
+/// Abstand der Pille zum Bild; negativ: Sie sitzt halb auf seiner Oberkante
+fn gap(style: Pill) -> i32 {
+    match style {
+        Pill::Float => tokens().spacing("sm") as i32,
+        Pill::Edge => -PILL / 2,
+    }
 }
 const CLOSE: f32 = 20.0;
 /// Innenabstand der Pille links und rechts vom ×
@@ -92,10 +96,10 @@ fn fit(win: (i32, i32), max: (f32, f32)) -> (i32, i32) {
 
 impl Grid {
     /// Fenster in höchstens `area`; am seitlichen Dock (`upright`) untereinander
-    pub fn new(wins: &[Cell], area: (i32, i32), upright: bool) -> Grid {
+    pub fn new(wins: &[Cell], area: (i32, i32), upright: bool, style: Pill) -> Grid {
         let mut last = Grid::default();
         for s in STEPS {
-            last = Grid::arrange(wins, area, upright, s);
+            last = Grid::arrange(wins, area, upright, gap(style), s);
             if last.cells.len() == wins.len() {
                 break;
             }
@@ -111,7 +115,7 @@ impl Grid {
         self.cells.is_empty()
     }
 
-    fn arrange(wins: &[Cell], area: (i32, i32), upright: bool, s: f32) -> Grid {
+    fn arrange(wins: &[Cell], area: (i32, i32), upright: bool, gap: i32, s: f32) -> Grid {
         let max = if upright { COLUMN } else { ROW };
         let max = (max.0 as f32 * s, max.1 as f32 * s);
         // `along`: in Reihenrichtung, `across`: quer dazu
@@ -120,7 +124,7 @@ impl Grid {
         let thumbs: Vec<(i32, i32)> = wins.iter().map(|w| fit(w.size, max)).collect();
         // Nie breiter als das Bild, über schmalen Fenstern aber so breit, dass etwas zu lesen ist
         let pills: Vec<i32> = wins.iter().zip(&thumbs).map(|(w, t)| w.pill().min((t.0 - 16).max(NARROW))).collect();
-        let cell = |i: usize| turn((thumbs[i].0.max(pills[i]), PILL + gap() + thumbs[i].1));
+        let cell = |i: usize| turn((thumbs[i].0.max(pills[i]), PILL + gap + thumbs[i].1));
         // Reihen füllen, bis die nächste Zelle nicht mehr passt
         let mut lines: Vec<(std::ops::Range<usize>, i32, i32)> = Vec::new();
         let mut used = 0;
@@ -150,7 +154,7 @@ impl Grid {
                 // Bilder stehen auf einer Linie, die Pille folgt ihrem Bild
                 let ty = cy + ch - t.1;
                 let image = [cx + (cw - t.0) / 2, ty, t.0, t.1];
-                cells.push((image, [cx + (cw - pill) / 2, ty - gap() - PILL, pill, PILL]));
+                cells.push((image, [cx + (cw - pill) / 2, ty - gap - PILL, pill, PILL]));
                 x += along + SPACE;
             }
             y += across + SPACE;
@@ -238,6 +242,7 @@ pub fn render(cells: &[Cell], grid: &Grid, hover: Option<Hit>, glow: &[f32], ico
 #[cfg(test)]
 mod tests {
     use super::*;
+    use Pill::{Edge, Float};
 
     const WIDE: (i32, i32) = (3440, 1350);
     const NORMAL: (i32, i32) = (1920, 1000);
@@ -251,37 +256,40 @@ mod tests {
     fn thumbs_follow_the_shape_of_their_window_and_carry_a_pill() {
         for size in [WIDE, NORMAL] {
             for upright in [false, true] {
-                let g = Grid::new(&[win(size)], (1900, 900), upright);
+                let g = Grid::new(&[win(size)], (1900, 900), upright, Float);
                 let [x, y, w, h] = g.thumb(0);
                 let want = size.0 as f32 / size.1 as f32;
                 assert!((w as f32 / h as f32 - want).abs() < 0.03, "{size:?}: {w}×{h}");
                 assert_eq!((x, g.size.0 - w, g.size.1 - y - h), (0, 0, 0), "kein Rand um das Bild");
                 let [px, py, pw, ph] = g.pill(0);
-                assert_eq!((py, ph, py + ph + gap()), (0, PILL, y), "Pille über dem Bild");
+                assert_eq!((py, ph, py + ph + gap(Float)), (0, PILL, y), "Pille über dem Bild");
                 assert!(pw < w && (px + pw / 2 - w / 2).abs() <= 1, "nur so breit wie nötig und mittig");
             }
         }
+        // Auf der Kante: ragt halb ins Bild und spart Höhe
+        let g = Grid::new(&[win(NORMAL)], (1900, 900), false, Edge);
+        assert_eq!((g.pill(0)[1], g.thumb(0)[1]), (0, PILL / 2));
         // Hohes Fenster: ganz zu sehen, die Pille darf breiter sein als das Bild
         let mut tall = win(TALL);
         tall.title = "Ein ziemlich langer Titel für so ein schmales Fenster".into();
-        let g = Grid::new(&[tall], (1900, 900), false);
+        let g = Grid::new(&[tall], (1900, 900), false, Float);
         let [x, _, w, h] = g.thumb(0);
         assert!(h == ROW.1 && w < 70 && g.size.0 == NARROW);
         assert!((x + w / 2 - g.size.0 / 2).abs() <= 1);
-        assert_eq!(Grid::new(&[win((90, 60))], (1900, 900), false).thumb(0)[2..], [90, 60], "nie vergrößert");
+        assert_eq!(Grid::new(&[win((90, 60))], (1900, 900), false, Float).thumb(0)[2..], [90, 60], "nie vergrößert");
     }
 
     #[test]
     fn grid_grows_shrinks_and_stays_on_the_screen() {
         let area = (1900, 900);
         let mixed = [WIDE, NORMAL, TALL].map(win);
-        let (row, column) = (Grid::new(&mixed, area, false), Grid::new(&mixed, area, true));
+        let (row, column) = (Grid::new(&mixed, area, false, Float), Grid::new(&mixed, area, true, Float));
         assert!((0..2).all(|i| row.cell(i).x + row.cell(i).w < row.cell(i + 1).x), "nebeneinander");
         assert!((0..2).all(|i| column.cell(i).y + column.cell(i).h < column.cell(i + 1).y), "untereinander");
         for (n, area) in [(9, (1000, 500)), (40, (1000, 500)), (500, (1000, 500)), (12, (600, 800))] {
             for upright in [false, true] {
                 let wins: Vec<_> = (0..n).map(|i| mixed[i % 3].clone()).collect();
-                let g = Grid::new(&wins, area, upright);
+                let g = Grid::new(&wins, area, upright, Float);
                 assert!(g.size.0 <= area.0 && g.size.1 <= area.1, "{n} in {area:?}: {:?}", g.size);
                 assert!(!g.is_empty() && g.len() <= n);
                 for i in 0..g.len() {
@@ -290,19 +298,25 @@ mod tests {
                 }
             }
         }
-        assert_eq!(Grid::new(&vec![win(NORMAL); 9], (1000, 500), false).len(), 9, "kleiner statt weggelassen");
+        assert_eq!(Grid::new(&vec![win(NORMAL); 9], (1000, 500), false, Float).len(), 9, "kleiner statt weggelassen");
     }
 
     #[test]
     fn close_button_and_window_are_told_apart() {
+        for style in [Float, Edge] {
+            told_apart(style);
+        }
+    }
+
+    fn told_apart(style: Pill) {
         let cells = [1, 2].map(|id| Cell { id, minimized: id == 2, ..win(NORMAL) });
-        let g = Grid::new(&cells, (1900, 900), false);
+        let g = Grid::new(&cells, (1900, 900), false, style);
         let [x, y, w, h] = g.thumb(1);
         assert_eq!(g.hit((x + w / 2) as f64, (y + h / 2) as f64), Some(Hit::Window(1)));
         let c = g.close(1);
         assert_eq!(g.hit(c.cx() as f64, c.cy() as f64), Some(Hit::Close(1)));
         // Auf dem Weg vom Bild zur Pille bleibt das Fenster gewählt, zwischen den Fenstern ist nichts
-        assert_eq!(g.hit(c.cx() as f64, (PILL + gap().max(0) / 2) as f64), Some(Hit::Window(1)));
+        assert_eq!(g.hit(c.cx() as f64, (PILL + gap(style).max(0) / 2) as f64), Some(Hit::Window(1)));
         assert_eq!(g.hit((x - SPACE / 2) as f64, (y + 9) as f64), None);
         // Die Kante des Bildes läuft nicht durch die Pille; Bild und Lücke bleiben durchsichtig
         let cv = render(&cells, &g, None, &[1.0, 0.0], None, 1.0);
