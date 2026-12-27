@@ -677,10 +677,14 @@ Windows-Programme nehmen noch nichts an (KI-PE-023). X11-Fenster, die Ablegen nu
 Auf echter Hardware nicht geprüft. Mit dem Finger gibt es keinen Rahmen (Wischen blättert).
 
 ## KI-FILES-009 · Dateien auf dem Desktop: erster Umfang (D-169)
-Auf echter Hardware nicht geprüft. Die Symbole liegen nur auf dem Hauptbildschirm; auf den anderen lassen sich Dateien
-ablegen, aber kein Rahmen ziehen. Keine Vorschaubilder und keine Sortierung per Menü. Die Art einer Datei folgt der
+Die Symbole liegen nur auf dem Hauptbildschirm; auf den anderen lassen sich Dateien ablegen. Ein Rahmen, der dort
+beginnt, endet am Rand dieses Bildschirms und wählt nichts aus. Keine Vorschaubilder und keine Sortierung per Menü. Die Art einer Datei folgt der
 Endung, nicht dem Inhalt. In den Papierkorb geht nur, was auf dem Laufwerk des persönlichen Ordners liegt. Beim
 Kopieren großer Dateien fehlt eine Fortschrittsanzeige. Starter (`.desktop`) ohne Ausführrecht starten nicht.
+
+## KI-FILES-011 · Eigenschaften: erster Umfang (D-195)
+Auf echter Hardware nicht geprüft. Nur ansehen: Rechte, Besitzer und Standard-App lassen sich dort nicht ändern. Mit dem
+Finger klappt ein Name nur durch Antippen aus. Vom Desktop aus geht für die Karte ein Fenster von Dateien auf.
 
 ## KI-FILES-007 · Angeheftete Ordner: Grenzen (D-164)
 Auf echter Hardware nicht geprüft. Außerhalb von Dateien umbenannte oder verschobene Ordner verschwinden aus der
@@ -1063,6 +1067,9 @@ Das Vollbild prüft `tests/x11_games.rs` mit nachgestellten Wine-Fenstern, nicht
 The Last Caretaker meldet außerdem „Application Hang Detected“; Ursache offen. Der
 Fehlerbericht vom Haupt-PC (Treiber 620.70.10) enthält keine Xid-Meldung, die Karte ist also nicht
 gemeldet abgestürzt. Auch ohne Frame Generation und ohne Mesh-Shader hängt es. Der Bericht sammelt jetzt auch die Protokolle der Proton-Spiele.
+Bericht vom 27.12.: schwarzer Bildschirm, nach 120 s meldet die Engine „GameThread timed out waiting for
+RenderThread“. Der GPU-Wachhalter maß keinen Aussetzer (längste Antwort 9,1 ms), kein Xid; ein Thread steckte aus
+nvngx_dlss heraus in d3d12core. Verdacht: DLSS, unbewiesen; Test ohne DLSS (`PROTON_DISABLE_NVAPI=1`) steht aus.
 
 ## KI-PERF-001 · Direkte Ausgabe bei NVIDIA aus, Vorrang nur ohne echte Karte geprüft (2026-12-25)
 Bei NVIDIA kopiert Nocta Spielbilder weiter, statt sie direkt auszugeben (D-139): Auf RTX-50-Karten gibt
@@ -1139,10 +1146,11 @@ ACPI-Stand; dass ein spätes VBlank nicht wieder einschaltet, zeigt nur ein echt
 Rechner am Gerät nicht in Bereitschaft geht, obwohl logind so eingestellt ist, ist offen. Der Abschnitt „Deckel und
 Bereitschaft“ im Fehlerbericht (Einstellungen → System) soll es zeigen. Beim Aufwachen wird nicht gesperrt.
 
-## KI-AUDIO-003 · Knackender Ton in Azahar: Wirkung am Haupt-PC offen (2026-12-26)
-PipeWire läuft mit rtkit (D-167) nachweislich mit Echtzeit-Vorrang, ohne nicht (Container, PipeWire 1.x). Ob das Knacken bei
-100 % Tempo am Haupt-PC damit weg ist, muss sich dort zeigen. Beim Vorspulen knackt Azahar bauartbedingt weiter. Wer in Azahar
-selbst OpenGL wählt, bekommt auf NVIDIA weiter die Meldung; das gilt auch für Azahar als AppImage (dort Vulkan wählen).
+## KI-AUDIO-003 · Knackender Ton unter Last: Wirkung am Haupt-PC offen (2026-12-27)
+Es knackte auch noch mit dem Update, das rtkit bringt (D-167). Dazu kommt ein größerer Tonpuffer (D-195). Im Container sind die
+Aussetzer damit fast weg, auch ohne Vorrang; mit echter Soundkarte und Spiel ist es ungeprüft, die Ursache nicht bewiesen. Knackt es weiter, zeigt der Abschnitt „Ton“ im Fehlerbericht,
+wer aussetzt (während es knackt erstellen). Beim Vorspulen knackt Azahar weiter. Wer in Azahar selbst OpenGL wählt, bekommt
+auf NVIDIA weiter die Meldung; das gilt auch für Azahar als AppImage (dort Vulkan wählen).
 
 ## KI-NOTES-001 · Penumbra: erster Umfang (2026-12-26)
 - Geprüft mit nachgestelltem Stift, Fingern und Maus, headless und ohne Grafikchip. Am Framework Laptop 12 noch nicht:

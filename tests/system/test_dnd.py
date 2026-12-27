@@ -66,6 +66,9 @@ class App:
 
 
 class Session:
+    def __init__(self, size="1920x1080"):
+        self.size = size
+
     def __enter__(self):
         self.t = pathlib.Path(tempfile.mkdtemp(prefix="nocta-dnd-"))
         self.home = self.t / "home"
@@ -81,7 +84,7 @@ class Session:
         self.procs = []
         self.ipc_path = str(self.t / "ipc")
         self.comp = subprocess.Popen(
-            [opts.bin / "nocta-compositor", "--backend", "headless", "--size", "1920x1080", "--socket", "wl", "--ipc", self.ipc_path],
+            [opts.bin / "nocta-compositor", "--backend", "headless", "--size", self.size, "--socket", "wl", "--ipc", self.ipc_path],
             env=self.env | {"RUST_LOG": os.environ.get("RUST_LOG", "warn")}, stdout=subprocess.DEVNULL)
         self.env["WAYLAND_DISPLAY"] = "wl"
         try:
@@ -162,6 +165,15 @@ class Session:
         if opts.shots:
             opts.shots.mkdir(parents=True, exist_ok=True)
             self.ipc(cmd="screenshot", path=str(opts.shots.resolve() / f"{name}.png"))
+
+    def pixel(self, *at):
+        """Farben an den Punkten `at` auf dem Bildschirm"""
+        png = self.t / "punkt.png"
+        self.ipc(cmd="screenshot", path=str(png))
+        code = ("import gi, sys, json; gi.require_version('GdkPixbuf', '2.0'); from gi.repository import GdkPixbuf; "
+                "p = GdkPixbuf.Pixbuf.new_from_file(sys.argv[1]); d, r, n = p.get_pixels(), p.get_rowstride(), p.get_n_channels(); "
+                "print(json.dumps([list(d[y * r + x * n:][:3]) for x, y in json.loads(sys.argv[2])]))")
+        return json.loads(subprocess.run([PYTHON, "-c", code, png, json.dumps(at)], capture_output=True, check=True, text=True).stdout)
 
     def place(self, title, x, y):
         """Fenster an der Titelleiste an eine Stelle ziehen"""
@@ -615,12 +627,14 @@ class Desk:
 
     def __init__(self, s, *files, folders=("Ordner",)):
         self.s, self.dir = s, s.home / "Schreibtisch"
+        self.dir.mkdir()
         for n in folders:
             (self.dir / n).mkdir(parents=True)
         for n in files:
             (self.dir / n).write_text(n)
         s.procs.append(subprocess.Popen([opts.bin / "nocta-widgets"], env=s.env | {"NOCTA_IPC": s.ipc_path, "NOCTA_LANG": "de"}))
         s.until(self.cells, lambda c: len(c) == len(files) + len(folders), "Symbole")
+        s.until(lambda: [l for l in s.ipc(cmd="layers")["layers"] if l["namespace"] == "nocta-desktop"], bool, "Desktop")
         time.sleep(0.6)
         o = s.ipc(cmd="outputs")["outputs"][0]
         self.top = o["usable"]["y"] + 8
@@ -644,6 +658,46 @@ def desktop_auswaehlen_und_verschieben(s):
     s.drag(d.pos("b.pdf"), d.pos("Ordner"), "desktop-ziehen")
     s.until(lambda: names(d.dir / "Ordner"), lambda n: n == ["a.txt", "b.pdf", "c.png"], "drei im Ordner")
     s.until(d.cells, lambda c: sorted(c) == ["Ordner", "d.zip", "e.mp3"], "Plätze aufgeräumt")
+
+
+def band_shows(s, frm, to):
+    """Beim Ziehen im Leeren ist der Rahmen zu sehen, danach wieder weg"""
+    mid = ((frm[0] + to[0]) // 2, (frm[1] + to[1]) // 2)
+    out = (max(frm[0], to[0]) + 60, mid[1])
+    before = s.pixel(mid, out)
+    s.grab(frm, to)
+    held = s.pixel(mid, out)
+    assert max(abs(a - b) for a, b in zip(before[0], held[0])) > 8, f"kein Rahmen: {before} {held}"
+    assert before[1] == held[1], f"außerhalb verändert: {before} {held}"
+    s.move(*to, button="release")
+    s.until(lambda: s.pixel(mid, out), lambda p: p == before, "Rahmen wieder weg")
+
+
+@test
+def desktop_rahmen_ohne_dateien(s):
+    """Auch ein leerer Schreibtisch hat den Rahmen, ebenso einer mit ausgeblendeten Dateien"""
+    Desk(s, folders=())
+    band_shows(s, (1400, 800), (900, 400))
+    band_shows(s, (500, 300), (1000, 700))
+
+
+@test
+def desktop_rahmen_auf_allen_bildschirmen(s):
+    d = Desk(s, "a.txt", "b.txt")
+    outs = s.ipc(cmd="outputs")["outputs"]
+    assert len(outs) == 2, outs
+    for o in outs:
+        band_shows(s, (o["x"] + 900, o["y"] + 600), (o["x"] + 500, o["y"] + 300))
+    # Ein Klick im Leeren des zweiten Bildschirms hebt die Auswahl auf dem ersten auf
+    click(s, d.pos("a.txt"))
+    click(s, (outs[1]["x"] + 600, 500))
+    click(s, d.pos("b.txt"), "ctrl")
+    time.sleep(0.4)
+    s.key("del")
+    s.until(lambda: names(d.dir), lambda n: n == ["Ordner", "a.txt"], "nur b im Papierkorb")
+
+
+desktop_rahmen_auf_allen_bildschirmen.size = "1600x1000,1280x800"
 
 
 @test
@@ -866,7 +920,7 @@ def oeffnen_mit_und_ausfuehren(s):
 
 def run(name):
     try:
-        with Session() as s:
+        with Session(getattr(tests[name], "size", "1920x1080")) as s:
             try:
                 tests[name](s)
             except Exception:

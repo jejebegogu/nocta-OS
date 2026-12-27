@@ -244,10 +244,21 @@ Window {
                     required property int index
                     readonly property bool sel: !!win.selected[filePath]
                     width: 104; height: 104
+                    // Voller Name: allein ausgewählt oder kurz draufgehalten. Unten am Rand rückt die Kachel hoch.
+                    readonly property bool open: (sel && win.selCount === 1 || lingers)
+                    property bool lingers: false
+                    Timer { interval: 600; running: dm.containsMouse && !dm.pressed && !cell.lingers; onTriggered: cell.lingers = true }
+                    readonly property real full: open ? Math.max(height, label.y + label.implicitHeight + 10) : height
+                    z: open && full > height ? 2 : 0
+                    transform: Translate { y: cell.full > cell.height ? Math.min(0, grid.contentY + grid.height - cell.y - cell.full) : 0 }
                     property real lift: dm.pressed ? 0.4 : dm.containsMouse ? 1 : 0
                     Behavior on lift { NumberAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                    Rectangle { // deckend, solange der Name über die Nachbarn ragt
+                        visible: cell.full > cell.height; anchors.fill: tile; radius: tile.radius; color: "#F21E2B35"
+                    }
                     Rectangle {
-                        anchors.fill: parent; anchors.margins: 4; radius: Theme.radiusLg
+                        id: tile
+                        x: 4; y: 4; width: parent.width - 8; height: cell.full - 8; radius: Theme.radiusLg
                         color: cell.sel ? Theme.colorStateSelected : (dm.containsMouse ? Theme.colorStateHover : "transparent")
                         Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                         border.width: cell.sel ? 1 : 0; border.color: Qt.rgba(0.37, 0.91, 0.82, 0.35)
@@ -257,15 +268,15 @@ Window {
                         scale: 1 + 0.05 * cell.lift
                         kind: fs.kind(cell.filePath); ext: cell.fileIsDir ? "" : cell.fileSuffix
                     }
-                    Text {
-                        anchors.top: fi.bottom; anchors.topMargin: 6; anchors.horizontalCenter: parent.horizontalCenter
-                        width: parent.width - 12; horizontalAlignment: Text.AlignHCenter
-                        text: cell.fileName; wrapMode: Text.WrapAnywhere; maximumLineCount: 2; elide: Text.ElideRight
-                        color: Theme.colorTextPrimary
-                        font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1; font.weight: cell.sel ? Font.DemiBold : Font.Medium
+                    FileName {
+                        id: label
+                        y: 64 - 3 * cell.lift; anchors.horizontalCenter: parent.horizontalCenter
+                        width: parent.width - 12
+                        text: cell.fileName; open: cell.open; strong: cell.sel
                     }
                     MouseArea {
-                        id: dm; anchors.fill: parent; anchors.margins: 4; hoverEnabled: true
+                        id: dm; anchors.fill: tile; hoverEnabled: true
+                        onContainsMouseChanged: if (!containsMouse) cell.lingers = false
                         onClicked: (m) => {
                             grid.forceActiveFocus()
                             if (pick.multiple && m.modifiers & Qt.ShiftModifier) win.setSelection(Selection.range(model, win.anchorPath, cell.index, m.modifiers & Qt.ControlModifier ? win.selected : {}))
