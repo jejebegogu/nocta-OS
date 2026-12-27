@@ -40,7 +40,7 @@ chrome.runtime.onConnect.addListener((page) => {
   nocta.onDisconnect.addListener(() => { void chrome.runtime.lastError; page.disconnect(); });
 });
 
-// Zoom (D-201): Nocta zeigt die Prozentzahl oben im Fenster und setzt sie mit Strg+0 zurück.
+// Zoom (D-211): Nocta zeigt die Prozentzahl oben im Fenster und setzt sie mit Strg+0 zurück.
 let zoomPort, zoomIdle;
 const opened = {};
 chrome.tabs.onUpdated.addListener((id, change) => {

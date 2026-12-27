@@ -1,4 +1,4 @@
-//! Zoom-Anzeige (D-201): Vergrößert oder verkleinert man in einer App den Inhalt, schweben oben mittig im Fenster
+//! Zoom-Anzeige (D-211): Vergrößert oder verkleinert man in einer App den Inhalt, schweben oben mittig im Fenster
 //! zwei Glas-Pillen: die Prozentzahl, deren Ziffern wie bei einem Zahlenschloss rollen, und „Zurücksetzen“.
 //!
 //! Die App meldet ihren Zoom per IPC `zoom` (Umbra über die Erweiterung Umbra-Video und `nocta-umbra-video`).

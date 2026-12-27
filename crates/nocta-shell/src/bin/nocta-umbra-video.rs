@@ -4,7 +4,7 @@
 //! je Nachricht vier Byte Länge, dann JSON). Die Stufen gehen an den Compositor, der das Zahnrad zeichnet; was man
 //! dort wählt, kommt als Datagramm zurück und geht als `{"id": …}` an die Erweiterung.
 //!
-//! Auf demselben Weg meldet Umbra, wie stark eine Seite vergrößert ist: `{"zoom": 125}` (D-201).
+//! Auf demselben Weg meldet Umbra, wie stark eine Seite vergrößert ist: `{"zoom": 125}` (D-211).
 
 use serde_json::{json, Value};
 use std::io::{Read, Write};
