@@ -8,6 +8,7 @@ pub mod look;
 pub mod menus;
 pub mod motion;
 pub mod picture;
+pub mod terminal;
 pub mod wallpaper;
 
 use serde::Deserialize;

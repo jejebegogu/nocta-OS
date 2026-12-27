@@ -1,8 +1,8 @@
 //! Ausklappbare Tab-Anzeige oben im Fenster.
 //!
-//! Zugeklappt liegt rechts im oberen Innenabstand nur ein kleiner Griff („Tabs“ bzw. „3 Tabs“).
-//! Ein Klick darauf klappt die Leiste aus: je Tab eine Karte (Klick wählt, × oder Mittelklick
-//! schließt), dahinter ein Plus für einen neuen Tab. Der Griff bleibt dabei unter dem Zeiger, ein
+//! Ausgeklappt (Vorgabe beim Öffnen): je Tab eine Karte (Klick wählt, × oder Mittelklick
+//! schließt), dahinter ein Plus für einen neuen Tab, rechts Zahnrad und Griff. Zugeklappt bleibt
+//! im oberen Innenabstand nur der Griff („Tabs“ bzw. „3 Tabs“). Er bleibt dabei unter dem Zeiger, ein
 //! zweiter Klick klappt wieder ein. Maße sind logische Pixel, gezeichnet wird in Gerätepixeln.
 
 use crate::font::Ui;
@@ -26,6 +26,7 @@ const CARD_Y: f32 = 6.0;
 const CARD_H: f32 = 28.0;
 const CARD_MAX: f32 = 200.0;
 const PLUS_W: f32 = 28.0;
+const GEAR_W: f32 = 28.0;
 /// Schmalere Karten zeigen nur noch den Titel, das Kreuz bräuchte zu viel Platz
 const CLOSE_MIN_W: f32 = 72.0;
 const CLOSE_W: f32 = 22.0;
@@ -36,6 +37,8 @@ pub enum Hit {
     /// Griff: ein- und ausklappen
     Toggle,
     New,
+    /// Zahnrad: Einstellungen des Terminals
+    Settings,
     Tab(u32),
     Close(u32),
 }
@@ -62,6 +65,7 @@ pub struct TabBar {
     plus_x: Anim,
     plus_hover: Anim,
     pill_hover: Anim,
+    gear_hover: Anim,
     hover: Option<Hit>,
     width: f32,
 }
@@ -71,10 +75,10 @@ fn moved(a: &mut Anim, to: f32, ms: u32) {
 }
 
 impl TabBar {
-    pub fn new(id: u32, title: &str, width: usize) -> TabBar {
+    pub fn new(id: u32, title: &str, width: usize, open: bool) -> TabBar {
         let mut b = TabBar {
-            open: false,
-            unfold: Anim::still(0.0),
+            open,
+            unfold: Anim::still(if open { 1.0 } else { 0.0 }),
             cards: Vec::new(),
             active: id,
             sel_l: Anim::still(0.0),
@@ -82,6 +86,7 @@ impl TabBar {
             plus_x: Anim::still(EDGE),
             plus_hover: Anim::still(0.0),
             pill_hover: Anim::still(0.0),
+            gear_hover: Anim::still(0.0),
             hover: None,
             width: width as f32,
         };
@@ -160,11 +165,11 @@ impl TabBar {
         }
     }
 
-    /// Ziele der Karten: gleich breit, höchstens CARD_MAX, zusammen links vom Griff
+    /// Ziele der Karten: gleich breit, höchstens CARD_MAX, zusammen links vom Zahnrad
     fn layout(&mut self) {
         let m = &tokens().motion;
         let n = self.cards.len().max(1) as f32;
-        let room = self.pill_x() - EDGE - PLUS_W - 2.0 * GAP;
+        let room = self.gear_x() - EDGE - PLUS_W - 2.0 * GAP;
         let w = ((room - GAP * n) / n).clamp(8.0, CARD_MAX);
         for (i, c) in self.cards.iter_mut().enumerate() {
             let x = EDGE + i as f32 * (w + GAP);
@@ -189,13 +194,17 @@ impl TabBar {
 
     pub fn animating(&self) -> bool {
         let now = Instant::now();
-        let mut all = vec![&self.unfold, &self.sel_l, &self.sel_r, &self.plus_x, &self.plus_hover, &self.pill_hover];
+        let mut all = vec![&self.unfold, &self.sel_l, &self.sel_r, &self.plus_x, &self.plus_hover, &self.pill_hover, &self.gear_hover];
         all.extend(self.cards.iter().flat_map(|c| [&c.x, &c.w, &c.hover, &c.close_hover]));
         all.iter().any(|a| !a.done_at(now))
     }
 
     fn pill_x(&self) -> f32 {
         self.width - EDGE - PILL_W
+    }
+
+    fn gear_x(&self) -> f32 {
+        self.pill_x() - GAP - GEAR_W
     }
 
     /// Der Griff wandert beim Ausklappen nur so weit, dass er mittig zu den Karten sitzt
@@ -218,6 +227,9 @@ impl TabBar {
         if x >= self.plus_x.to && x < self.plus_x.to + PLUS_W {
             return Some(Hit::New);
         }
+        if x >= self.gear_x() && x < self.gear_x() + GEAR_W {
+            return Some(Hit::Settings);
+        }
         let c = self.cards.iter().find(|c| x >= c.x.to && x < c.x.to + c.w.to)?;
         if self.closable(c.w.to) && x >= c.x.to + c.w.to - CLOSE_W - 3.0 {
             return Some(Hit::Close(c.id));
@@ -239,6 +251,7 @@ impl TabBar {
         let ms = tokens().motion.hover;
         let on = |b: bool| if b { 1.0 } else { 0.0 };
         moved(&mut self.pill_hover, on(hit == Some(Hit::Toggle)), ms);
+        moved(&mut self.gear_hover, on(hit == Some(Hit::Settings)), ms);
         moved(&mut self.plus_hover, on(hit == Some(Hit::New)), ms);
         for c in &mut self.cards {
             let close = hit == Some(Hit::Close(c.id));
@@ -304,6 +317,15 @@ impl TabBar {
             let col = if hv > 0.5 { accent } else { dim };
             c.stroke(&[(cx - q, cy), (cx + q, cy)], 1.5 * s, col, k);
             c.stroke(&[(cx, cy - q), (cx, cy + q)], 1.5 * s, col, k);
+            // Zahnrad: dreht sich unter dem Zeiger um einen Zahn weiter
+            let hv = self.gear_hover.value();
+            let (cx, cy) = ((self.gear_x() + GEAR_W / 2.0) * s, y + h / 2.0);
+            let fr = 12.0 * s * hv;
+            c.rounded(cx - fr, cy - fr, 2.0 * fr, 2.0 * fr, fr, accent, 0.22 * hv * k);
+            c.stroke(&gear(cx, cy, (6.6 + 0.4 * hv) * s, hv), 1.3 * s, if hv > 0.5 { accent } else { dim }, k);
+            let hole = 2.1 * s;
+            let ring: Vec<_> = (0..=16).map(|i| on_circle(cx, cy, hole, i as f32 / 16.0)).collect();
+            c.stroke(&ring, 1.3 * s, if hv > 0.5 { accent } else { dim }, k);
         }
         // Griff: immer da, Pfeil dreht sich beim Ausklappen
         let hv = self.pill_hover.value();
@@ -325,6 +347,22 @@ impl TabBar {
     }
 }
 
+/// Punkt auf einem Kreis; `turn` in ganzen Umdrehungen
+fn on_circle(cx: f32, cy: f32, r: f32, turn: f32) -> (f32, f32) {
+    let a = turn * std::f32::consts::TAU;
+    (cx + r * a.cos(), cy + r * a.sin())
+}
+
+/// Umriss eines Zahnrads mit acht Zähnen, um `step` Zähne gedreht
+fn gear(cx: f32, cy: f32, r: f32, step: f32) -> Vec<(f32, f32)> {
+    const TEETH: usize = 8;
+    let corners = [(0.0, 0.74), (0.18, 1.0), (0.48, 1.0), (0.66, 0.74)];
+    let mut p: Vec<_> =
+        (0..TEETH).flat_map(|t| corners.map(|(o, k)| on_circle(cx, cy, r * k, (t as f32 + o + step) / TEETH as f32))).collect();
+    p.push(p[0]);
+    p
+}
+
 fn alpha(c: Color) -> f32 {
     c.a as f32 / 255.0
 }
@@ -340,7 +378,7 @@ mod tests {
     const PILL: (f64, f64) = (760.0, 14.0);
 
     fn bar(n: u32) -> TabBar {
-        let mut b = TabBar::new(0, "Terminal", 800);
+        let mut b = TabBar::new(0, "Terminal", 800, false);
         for i in 1..n {
             b.push(i, "Terminal");
         }
@@ -387,7 +425,8 @@ mod tests {
     fn many_tabs_never_run_into_the_handle() {
         let mut b = bar(12);
         b.set_open(true);
-        assert!(b.plus_x.to + PLUS_W <= b.pill_x());
+        assert!(b.plus_x.to + PLUS_W <= b.gear_x());
+        assert_eq!(b.hit((b.gear_x() + 14.0) as f64, 20.0), Some(Hit::Settings));
         let last = b.cards.last().unwrap();
         assert!(last.x.to + last.w.to <= b.plus_x.to);
     }

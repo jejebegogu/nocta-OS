@@ -28,6 +28,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   `app_center_parts`, `app_center_window` (64/32 Bit), `crates/nocta-winget/tests/verified.rs`, `test_winget`. Auf dem echten PC
   noch ungesehen.
 
+### 2026-12-27 · Terminal: Einstellungen, Tasten, Aliase (D-197)
+- Tab-Leiste ab Werk ausgeklappt, Zahnrad darin öffnet die neue Seite Einstellungen → Terminal: Leiste, Schriftgröße, alle
+  Tasten des Terminals, Aliase anlegen, ändern, löschen und die Datei im Editor öffnen.
+- Strg+C kopiert bei Auswahl, sonst bricht es ab; Strg+V fügt ein. `..` bis 17 Punkte, `ll` und `la` sind vorbelegt.
+- Nachweis: Tests in nocta-design, nocta-shell (mit echter fish und bash) und nocta-terminal; im Headless-Compositor
+  durchgeklickt, samt geänderter Taste und neuem Alias in einem neuen Tab. Auf dem echten PC noch nicht gesehen.
+
 ### 2026-12-26 · Schloss für die Bildschirmtastatur (D-187)
 - Schalter neben dem Tastaturknopf: Antippen sperrt, eine Sekunde halten entsperrt, ein Ring zeigt den Fortschritt.
 - Nachweis: `keyboard_lock_closes_by_tap_and_opens_by_holding`. Auf dem Framework Laptop 12 noch ungesehen.

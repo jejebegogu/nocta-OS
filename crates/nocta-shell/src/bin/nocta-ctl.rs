@@ -51,6 +51,9 @@
 //!                                         (QUELLE: builtin:NAME oder own:KENNUNG aus der Liste)
 //! nocta-ctl cursor-import DATEI           → Windows-Zeigerpaket (.zip, .cur) als Zeiger-Theme ablegen
 //! nocta-ctl wallpaper import DATEI | use all|BILDSCHIRM DATEI | remove QUELLE → eigenes Bild
+//! nocta-ctl terminal                   → Einstellungen des Nocta-Terminals und Aliase der Shell (JSON)
+//! nocta-ctl terminal set tabs open|folded | set font 8–40 | key AKTION default|off|TASTE
+//! nocta-ctl terminal alias set | remove NAME | file | defaults → Alias (JSON über stdin), Datei zum Öffnen
 //! nocta-ctl clipboard watch            → Zwischenablage-Verlauf sammeln, bis die Sitzung endet
 //! nocta-ctl clipboard store            → aktuellen Inhalt ablegen (ruft wl-paste --watch auf)
 //! nocta-ctl report                     → Fehlerbericht nach ~/Dokumente schreiben (Pfad als JSON)
@@ -525,6 +528,28 @@ fn main() {
             let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut text);
             report(nocta_shell::shortcuts::save(&text))
         }
+        // Nocta-Terminal: Tasten, Schrift, Tab-Leiste und Aliase der Shell (D-197)
+        ["terminal"] => {
+            println!("{}", nocta_shell::terminal::state_json());
+            true
+        }
+        ["terminal", "set", key, value] => report(nocta_shell::terminal::set(key, value)),
+        ["terminal", "key", id, value] => report(nocta_shell::terminal::set_key(id, value)),
+        ["terminal", "alias", "set"] => {
+            let mut text = String::new();
+            let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut text);
+            report(nocta_shell::terminal::set_alias(&text))
+        }
+        ["terminal", "alias", "remove", name] => report(nocta_shell::terminal::remove_alias(name)),
+        // Beim ersten Start des Terminals: mitgelieferte Aliase einmalig eintragen
+        ["terminal", "alias", "defaults"] => report(nocta_shell::terminal::add_defaults()),
+        ["terminal", "alias", "file"] => match nocta_shell::terminal::alias_file() {
+            Ok(p) => {
+                println!("{}", json!({"ok": true, "path": p}));
+                true
+            }
+            Err(e) => report(Err(e)),
+        },
         // App per Desktop-ID starten (Tastenkürzel „App öffnen“), wie der Starter
         ["launch", id] => {
             let id = id.trim_end_matches(".desktop");
