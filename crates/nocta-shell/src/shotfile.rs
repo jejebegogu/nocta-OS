@@ -1,4 +1,4 @@
-//! Format des Bildschirmfotos (D-203): Vorgabe aus `~/.config/nocta/screenshot`, JPEG, GIF und WebP schreiben.
+//! Format des Bildschirmfotos (D-210): Vorgabe aus `~/.config/nocta/screenshot`, JPEG, GIF und WebP schreiben.
 //!
 //! Das GIF entsteht während der Aufnahme: Je Bild kommt nur hinein, was sich geändert hat, mit
 //! eigener Farbtafel. Unveränderte Punkte bleiben durchsichtig, so flackert nichts nach.

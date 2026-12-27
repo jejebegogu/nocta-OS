@@ -2286,7 +2286,7 @@ gerade (Stick abgezogen), wird in den üblichen gespeichert statt gar nicht.
 **Alternativen:** Höhere Zeilen für alle (verschwendet Platz bei kurzen Namen); XDG-Ordner umbiegen (träfe jede App).
 **Folgen:** Neue Dinge, die Nocta selbst speichert, bekommen einen Schlüssel in `savedirs.rs`.
 
-## D-203 · 2026-12-27 · angenommen · Bildschirmfoto als PNG, JPEG oder GIF, letzte Aufnahmeart bleibt gewählt
+## D-210 · 2026-12-27 · angenommen · Bildschirmfoto als PNG, JPEG oder GIF, letzte Aufnahmeart bleibt gewählt
 **Kontext:** Der Nutzer will rechts in der Aufnahmeleiste zwischen PNG, JPEG und GIF wählen, beim GIF auch die Dauer, und die
 Vorauswahl in den Einstellungen festlegen. Außerdem soll die zuletzt benutzte Aufnahmeart beim nächsten Foto gewählt sein.
 **Entscheidung:** Format und Dauer gelten für dieses eine Foto, jedes neue beginnt mit der Vorgabe aus „System →
@@ -2305,7 +2305,7 @@ Druck-Taste folgt der Vorgabe, macht bei GIF aber ein PNG: Ein Tastendruck soll 
 ## D-202 · 2026-12-27 · angenommen · Aufnahmen auch als WebP
 **Kontext:** GIF kann nur 255 Farben je Bild. Der Nutzer will daneben ein besseres Format; MP4 wurde angeboten, gewählt hat er WebP.
 **Entscheidung:** WebP steht als viertes Format in Leiste und Einstellungen und verhält sich wie GIF (Dauer, Endlosschleife,
-Stopp, Zwischenablage; ergänzt D-203). Von jedem Bild kommt nur das geänderte Rechteck in die Datei, ohne Verlust, solange das
+Stopp, Zwischenablage; ergänzt D-210). Von jedem Bild kommt nur das geänderte Rechteck in die Datei, ohne Verlust, solange das
 höchstens ein Byte je Punkt braucht, sonst mit Güte 90. Gepackt wird mit libwebp (Paket `webp`, wird mitgebaut) auf mehreren
 Kernen, die Hülle für die Animation schreibt Nocta selbst.
 **Alternativen:** Animationsteil von libwebp (verworfen: ein Kern, gemessen rund 300 ms je bewegtem 1920×1080-Bild, zu langsam

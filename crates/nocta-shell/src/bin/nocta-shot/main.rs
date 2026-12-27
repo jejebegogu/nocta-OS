@@ -2,7 +2,7 @@
 //!
 //! Liegt als durchsichtige Fläche über allen Bildschirmen (Namensraum `selection`: Der Compositor
 //! zeigt darunter das Standbild vom Tastendruck, freeze.rs) und gibt die Wahl auf stdout aus, davor
-//! Format und Dauer aus der Leiste, z. B. `png 5 bildschirm DP-1` (Vorgabe: Einstellungen, D-203):
+//! Format und Dauer aus der Leiste, z. B. `png 5 bildschirm DP-1` (Vorgabe: Einstellungen, D-210):
 //! - `teil NAME X Y B H [x,y;…]`: Ausschnitt eines Bildschirms in Gerätepixeln, mit Punkten freie Form
 //! - `bereich X,Y BxH`, `form X,Y BxH x,y;…`: über mehrere Bildschirme, logische Pixel
 //! - `bildschirm NAME`, `alles`

@@ -40,7 +40,7 @@ nocta-ctl folders | grep -q '"missing":true' || fail "Fehlen wird nicht gemeldet
 nocta-ctl folders reset screenshots >/dev/null
 [ "$(nocta-ctl folders path screenshots)" = "$usual" ] || fail "Zurücksetzen wirkt nicht"
 
-# Format (D-203): Vorgabe merken, Unsinn ablehnen, JPEG und GIF landen richtig benannt
+# Format (D-210): Vorgabe merken, Unsinn ablehnen, JPEG und GIF landen richtig benannt
 rm "$usual"/*
 [ "$(nocta-ctl screenshot default)" = "png 5" ] || fail "Vorgabe ist nicht PNG und 5 Sekunden"
 nocta-ctl screenshot set format bmp >/dev/null && fail "Unbekanntes Format angenommen"

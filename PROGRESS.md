@@ -49,7 +49,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   headless bei 1920×1080 und 3440×1440 aufgenommen und mit Pillow gelesen: Dauer stimmt, Tempo wie GIF. Auf dem echten PC
   noch ungesehen.
 
-### 2026-12-27 · Bildschirmfoto als PNG, JPEG oder GIF (D-203)
+### 2026-12-27 · Bildschirmfoto als PNG, JPEG oder GIF (D-210)
 - Rechts in der Aufnahmeleiste: Format, beim GIF auch die Dauer. Vorgabe unter Einstellungen → System → Bildschirmfotos. Die
   zuletzt benutzte Aufnahmeart ist beim nächsten Foto vorausgewählt.
 - Nachweis: Einheitentests (Leiste, GIF, JPEG), `recorder_pill_is_not_recorded_and_unfreeze_resumes`,

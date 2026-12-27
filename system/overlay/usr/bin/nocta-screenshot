@@ -5,7 +5,7 @@
 # Bild in die Zwischenablage. Nutzt grim über wlr-screencopy.
 # Der Compositor hält alle Bildschirme beim Tastendruck an und liefert grim genau diese Pixel
 # (D-103); ohne Kürzel gestartet, bittet das Skript selbst darum.
-# Format PNG, JPEG, GIF oder WebP aus der Leiste, Vorgabe aus den Einstellungen (D-203). Läuft gerade
+# Format PNG, JPEG, GIF oder WebP aus der Leiste, Vorgabe aus den Einstellungen (D-210). Läuft gerade
 # eine Aufnahme (GIF, WebP), beendet dasselbe Kürzel sie.
 set -u
 laufzeit="${XDG_RUNTIME_DIR:-/tmp}"

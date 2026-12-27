@@ -39,7 +39,7 @@ impl Mode {
         crate::timers::Timers::path().map(|p| p.with_file_name("screenshot-mode"))
     }
 
-    /// Womit das letzte Foto entstand (D-203); beim ersten Mal der Ausschnitt
+    /// Womit das letzte Foto entstand (D-210); beim ersten Mal der Ausschnitt
     pub fn last() -> Mode {
         let text = Mode::file().and_then(|f| std::fs::read_to_string(f).ok());
         text.and_then(|t| Mode::from_key(&t)).unwrap_or(Mode::Region)

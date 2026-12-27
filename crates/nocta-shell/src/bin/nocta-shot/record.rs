@@ -1,4 +1,4 @@
-//! `nocta-shot --record DATEI SEKUNDEN WAHL…` (D-203): nimmt die Wahl aus der Leiste als GIF oder WebP auf,
+//! `nocta-shot --record DATEI SEKUNDEN WAHL…` (D-210): nimmt die Wahl aus der Leiste als GIF oder WebP auf,
 //! je nach Endung der Datei.
 //!
 //! Der Bildschirm läuft dabei normal weiter. Um den Bereich liegt ein Rahmen, daneben eine Pille mit

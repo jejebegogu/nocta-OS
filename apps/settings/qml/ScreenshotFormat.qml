@@ -1,4 +1,4 @@
-// Einstellungen → System: womit Bildschirmfotos anfangen (nocta-ctl screenshot, D-203)
+// Einstellungen → System: womit Bildschirmfotos anfangen (nocta-ctl screenshot, D-210)
 import QtQuick
 import QtQuick.Layouts
 import Nocta.Design
