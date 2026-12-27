@@ -2283,7 +2283,8 @@ alle nach dem Programm mit dem knappsten Wunsch. Azahar fordert wie Firefox übe
 für alles, was gerade spielt. Rechnet der PC nebenbei viel, verpassen die Programme ihren Einsatz, denn sie selbst haben
 keinen Vorrang.
 **Messung** (Container, PipeWire 1.0.5, 4 Kerne ausgelastet, Spiel- und Video-Strom nachgestellt, etwa 15 s): Puffer 256 mit
-13 und 12 Aussetzern, mit der neuen Untergrenze 1024 mit 0 und 1.
+13 und 12 Aussetzern, mit der neuen Untergrenze 1024 mit 0 und 1. Das gilt ohne Echtzeit-Vorrang; bekommt PipeWire ihn von
+Hand, blieb auch der Puffer 256 im Test ohne neue Aussetzer. Ob der Vorrang am Haupt-PC ankommt, ist nicht bekannt.
 **Entscheidung:** `/usr/share/pipewire/pipewire-pulse.conf.d/50-nocta.conf` setzt `pulse.min.req` und `pulse.min.quantum` auf
 1024/48000, PipeWires eigene Vorgabe für virtuelle Maschinen. Für Programme, die PipeWire direkt nutzen, gilt mindestens 512.
 Der Fehlerbericht nennt Vorrang, Puffer und Aussetzer je Programm.

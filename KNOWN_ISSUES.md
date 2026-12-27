@@ -1122,8 +1122,8 @@ Rechner am Gerät nicht in Bereitschaft geht, obwohl logind so eingestellt ist, 
 Bereitschaft“ im Fehlerbericht (Einstellungen → System) soll es zeigen. Beim Aufwachen wird nicht gesperrt.
 
 ## KI-AUDIO-003 · Knackender Ton unter Last: Wirkung am Haupt-PC offen (2026-12-27)
-Echtzeit-Vorrang (D-167) allein reichte nicht, dazu kommt ein größerer Tonpuffer (D-195). Im Container sind die Aussetzer damit
-fast weg; mit echter Soundkarte und Spiel ist es ungeprüft. Knackt es weiter, zeigt der Abschnitt „Ton“ im Fehlerbericht,
+Es knackte auch noch mit dem Update, das rtkit bringt (D-167). Dazu kommt ein größerer Tonpuffer (D-195). Im Container sind die
+Aussetzer damit fast weg, auch ohne Vorrang; mit echter Soundkarte und Spiel ist es ungeprüft, die Ursache nicht bewiesen. Knackt es weiter, zeigt der Abschnitt „Ton“ im Fehlerbericht,
 wer aussetzt (während es knackt erstellen). Beim Vorspulen knackt Azahar weiter. Wer in Azahar selbst OpenGL wählt, bekommt
 auf NVIDIA weiter die Meldung; das gilt auch für Azahar als AppImage (dort Vulkan wählen).
 
