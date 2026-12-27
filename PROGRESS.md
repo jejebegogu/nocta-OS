@@ -129,6 +129,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - Nachweis: `fs-test` (Zuordnung, Befehlszeilen, was ausführbar ist) und `test_dnd.py oeffnen_mit_und_ausfuehren` (echtes
   Fenster: wählen, merken, Doppelklick, Ausführen). Java-Installation und .bat aus dem Menü am echten PC noch ungeprüft.
 
+### 2026-12-27 · Statussymbole: kein endloses Warten mehr
+- Eine App, die nicht antwortet, hält die Leiste höchstens eine Sekunde auf; ihr Symbol kommt zurück, sobald sie wieder
+  antwortet. Vorher wartete die Leiste ohne Frist.
+- Der Test dazu hing gelegentlich für immer und blockierte die Prüfung bei GitHub: `object_server().at()` startet den
+  Objektserver erst nach dem Verbinden, Aufrufe davor verwirft zbus. Objekte werden jetzt schon beim Verbinden
+  angemeldet (`serve_at`). Tests bei GitHub enden außerdem spätestens nach 40 Minuten.
+- Nachweis: `silent_app_neither_blocks_nor_disappears`; 1600 Durchläufe unter Last ohne Hänger.
+
 ### 2026-12-26 · Desktop-Widget „Nocta-Bau“ (D-162)
 - Zeigt, ob die Bau-VM läuft, welche Änderung sie baut, Schritt und Dauer, danach das Ergebnis. Pausieren, Weitermachen
   und der Lauf bei GitHub per Knopf. Starter in der App-Übersicht heißen jetzt auch englisch.

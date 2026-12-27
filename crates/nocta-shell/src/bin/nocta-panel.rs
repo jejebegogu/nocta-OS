@@ -1101,7 +1101,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pool = SlotPool::new((1920 * bar::height() * 4) as usize, &shm)?;
     let sys = Arc::new(Mutex::new(Sys::default()));
     // Statussymbole: Nocta ist Watcher auf dem Sitzungsbus (ohne Bus: kein Tray)
-    let tray = zbus::blocking::Connection::session().ok().map(|c| Arc::new(nocta_shell::tray::Host::start(c)));
+    let tray = nocta_shell::tray::Host::session().ok().map(Arc::new);
     spawn_sys(sys.clone(), tray.clone());
     nocta_shell::network::watch_portal();
     nocta_shell::wifi::keep_connected();
