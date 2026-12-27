@@ -17,6 +17,10 @@ pub(super) const WM_NCLBUTTONUP: u32 = 0x00A2;
 pub(super) const WM_NCLBUTTONDBLCLK: u32 = 0x00A3;
 const WM_NCMOUSELEAVE: u32 = 0x02A2;
 pub(super) const WM_NCHITTEST: u32 = 0x0084;
+pub(super) const WM_MOUSEACTIVATE: u32 = 0x0021;
+const MA_ACTIVATE: isize = 1;
+const MA_ACTIVATEANDEAT: isize = 2;
+const MA_NOACTIVATEANDEAT: isize = 4;
 
 pub(super) const SC_SIZE: usize = 0xF000;
 pub(super) const SC_MOVE: usize = 0xF010;
@@ -187,6 +191,15 @@ pub(super) fn retarget(mut m: Msg, remove: bool) -> Msg {
             let (ox, oy) = ui(|u| client_origin(u, m.hwnd));
             m.lparam = mk_lparam(m.pt.0 - ox, m.pt.1 - oy);
         }
+        // Erst nach der Frage, ob das Fenster den Klick überhaupt haben will. MFC macht daran fest,
+        // welche Ansicht in einem geteilten Fenster die aktive ist.
+        let pressed = matches!(raw.message, 0x0201 | 0x0203 | 0x0204 | 0x0206 | 0x0207 | 0x0209);
+        if remove && pressed && ui(|u| u.active) != m.hwnd {
+            let answer = send(m.hwnd, WM_MOUSEACTIVATE, toplevel_of_hwnd(m.hwnd), mk_lparam(hit as i32, raw.message as i32));
+            if matches!(answer, MA_ACTIVATEANDEAT | MA_NOACTIVATEANDEAT) {
+                return Msg { message: 0, wparam: 0, lparam: 0, ..m }; // WM_NULL: der Klick ist verbraucht
+            }
+        }
     }
     if m.message != WM_MOUSEMOVE && m.message != WM_NCMOUSEMOVE {
         return m;
@@ -247,6 +260,18 @@ pub(super) fn hit_test(hwnd: usize, lp: isize) -> isize {
         HTCLIENT
     } else {
         0 // HTNOWHERE
+    }
+}
+
+/// DefWindowProc(WM_MOUSEACTIVATE): Kindfenster fragen zuerst ihr Elternfenster, sonst wird aktiviert
+pub(super) fn mouse_activate(hwnd: usize, wp: usize, lp: isize) -> isize {
+    let up = ui(|u| {
+        let w = u.wnds.get(&hwnd).filter(|w| w.style & WS_CHILD != 0)?;
+        u.wnds.get(&w.parent).filter(|p| p.tid == w.tid).map(|_| w.parent)
+    });
+    match up.map_or(0, |p| send(p, WM_MOUSEACTIVATE, wp, lp)) {
+        0 => MA_ACTIVATE,
+        answer => answer,
     }
 }
 

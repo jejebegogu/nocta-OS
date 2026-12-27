@@ -1,0 +1,150 @@
+# Geprüfte Windows-Programme im App-Center (D-189).
+#
+# Hier steht nur, was in Nocta wirklich installiert, benutzt, gespeichert, neu gestartet und wieder
+# entfernt wurde. Zum Aufnehmen oder Hochziehen einer Version:
+#   1. Installer von der Herstellerseite laden (feste Version, nie „latest“), sha256sum und Größe eintragen.
+#   2. `nocta-winget verified install <Kennung>`, dann das Programm benutzen: etwas anlegen, speichern,
+#      schließen, neu starten, wiederfinden. Zum Schluss `nocta-winget uninstall <Kennung>`.
+#   3. `date` und `tested` auf das ändern, was dabei wirklich geprüft wurde. Was fehlt oder nicht geprüft
+#      ist und auffallen würde, gehört nach `limits`.
+# Fällt ein Programm durch, kommt es nicht auf die Liste. `id` ist dieselbe Kennung wie bei WinGet.
+- id: "Obsidian.Obsidian"
+  name: "Obsidian"
+  version: "1.16.2"
+  publisher: "Obsidian"
+  homepage: "https://obsidian.md"
+  license: "Proprietary"
+  kind: nullsoft
+  url: "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.16.2/Obsidian-1.16.2.exe"
+  sha256: "7091e2cbb364120d9a217a63c9eb95e09998d19cd888d1a5dced8b6f461d7f4c"
+  size: 250394528
+  date: "2026-12-27"
+  summary:
+    de: "Notizen als Markdown-Dateien, untereinander verlinkt"
+    en: "Notes as Markdown files, linked to each other"
+  tested:
+    de: "Notizbuch angelegt, Notiz geschrieben, geschlossen und neu gestartet: Die Notiz war noch da. Entfernen klappt."
+    en: "Created a vault, wrote a note, closed and restarted: the note was still there. Uninstalling works."
+  limits:
+    de: "Obsidian Sync und Community-Erweiterungen sind nicht geprüft."
+    en: "Obsidian Sync and community plugins haven't been tested."
+- id: "Notepad++.Notepad++"
+  name: "Notepad++"
+  version: "8.9.9.1"
+  publisher: "Notepad++ Team"
+  homepage: "https://notepad-plus-plus.org"
+  license: "GPL-3.0-or-later"
+  kind: nullsoft
+  url: "https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.9.9.1/npp.8.9.9.1.Installer.x64.exe"
+  sha256: "ce3267f5c4e7e42f847e00f4b20234da6150647203033cdde34a69593efc3152"
+  size: 7048536
+  date: "2026-12-27"
+  summary:
+    de: "Schneller Texteditor für Code und Notizen"
+    en: "Fast text editor for code and notes"
+  tested:
+    de: "Text geschrieben und gespeichert, geschlossen und neu gestartet: Die Datei war wieder offen. Entfernen klappt."
+    en: "Wrote and saved text, closed and restarted: the file was open again. Uninstalling works."
+- id: "7zip.7zip"
+  name: "7-Zip"
+  version: "26.06"
+  publisher: "Igor Pavlov"
+  homepage: "https://www.7-zip.org"
+  license: "LGPL-2.1-or-later"
+  kind: nullsoft
+  url: "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe"
+  sha256: "9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec"
+  size: 1659704
+  date: "2026-12-27"
+  summary:
+    de: "Archive packen und entpacken, mit eigenem Dateimanager"
+    en: "Pack and unpack archives, with its own file manager"
+  tested:
+    de: "Ordner durchsucht und eine Datei als 7z gepackt. Entfernen klappt."
+    en: "Browsed folders and packed a file as 7z. Uninstalling works."
+  limits:
+    de: "Im Rechtsklick-Menü von Dateien erscheint 7-Zip nicht."
+    en: "7-Zip doesn't show up in the right-click menu of Files."
+- id: "VSCodium.VSCodium"
+  name: "VSCodium"
+  version: "1.143.17232"
+  publisher: "VSCodium"
+  homepage: "https://vscodium.com"
+  license: "MIT"
+  kind: inno
+  custom: "/MERGETASKS=!runcode"
+  url: "https://github.com/VSCodium/vscodium/releases/download/1.143.17232/VSCodiumUserSetup-x64-1.143.17232.exe"
+  sha256: "969c878c06f823e1e48fbc4c8bc5f8b4e25a303c24bc28d1623a492560b5607e"
+  size: 164378936
+  date: "2026-12-27"
+  summary:
+    de: "Code-Editor: Visual Studio Code ohne Microsofts Datensammlung"
+    en: "Code editor: Visual Studio Code without Microsoft's telemetry"
+  tested:
+    de: "Python-Datei angelegt, gespeichert, geändert und nach einem Neustart weiterbearbeitet. Entfernen klappt."
+    en: "Created, saved and changed a Python file and kept editing it after a restart. Uninstalling works."
+  limits:
+    de: "Das eingebaute Terminal startet nicht, weil es PowerShell erwartet. Erweiterungen sind nicht geprüft."
+    en: "The built-in terminal doesn't start because it expects PowerShell. Extensions haven't been tested."
+- id: "JGraph.Draw"
+  name: "draw.io"
+  version: "33.0.9"
+  publisher: "JGraph"
+  homepage: "https://www.drawio.com"
+  license: "Apache-2.0"
+  kind: nullsoft
+  url: "https://github.com/jgraph/drawio-desktop/releases/download/v33.0.9/draw.io-33.0.9-windows-installer.exe"
+  sha256: "6f5ade6338226f7d53cf57875b2324db7d603475f069b7529afb08f97267a3fb"
+  size: 146514816
+  date: "2026-12-27"
+  summary:
+    de: "Diagramme und Ablaufpläne zeichnen"
+    en: "Draw diagrams and flowcharts"
+  tested:
+    de: "Form eingefügt und das Diagramm als Datei gespeichert. Entfernen klappt."
+    en: "Added a shape and saved the diagram as a file. Uninstalling works."
+  limits:
+    de: "Export als Bild oder PDF und Updates aus dem Programm heraus sind nicht geprüft."
+    en: "Exporting to an image or PDF and updating from within the program haven't been tested."
+- id: "WinSCP.WinSCP"
+  name: "WinSCP"
+  version: "6.7.2"
+  publisher: "Martin Prikryl"
+  homepage: "https://winscp.net"
+  license: "GPL-3.0-or-later"
+  kind: inno
+  arch: x86
+  custom: "/CURRENTUSER"
+  url: "https://downloads.sourceforge.net/project/winscp/WinSCP/6.7.2/WinSCP-6.7.2-Setup.exe"
+  sha256: "28bfceab73c0f1e3707e683c6264ef8fabe77183c2700027f35e0ba8dae25aaf"
+  size: 13186936
+  date: "2026-12-27"
+  summary:
+    de: "Dateien auf einen Server hoch- und herunterladen"
+    en: "Upload files to a server and download them"
+  tested:
+    de: "Per SFTP mit Passwort an einem Server angemeldet und eine Datei hochgeladen. Entfernen klappt."
+    en: "Signed in to a server over SFTP with a password and uploaded a file. Uninstalling works."
+  limits:
+    de: "FTP, S3, WebDAV und Anmeldung mit Schlüsseldatei sind nicht geprüft."
+    en: "FTP, S3, WebDAV and signing in with a key file haven't been tested."
+- id: "WinMerge.WinMerge"
+  name: "WinMerge"
+  version: "2.16.60.2"
+  publisher: "Thingamahoochie Software"
+  homepage: "https://winmerge.org"
+  license: "GPL-2.0-or-later"
+  kind: inno
+  url: "https://github.com/WinMerge/winmerge/releases/download/v2.16.60.2/WinMerge-2.16.60.2-x64-PerUser-Setup.exe"
+  sha256: "a1212fd437684dcada6303834277e3f4ea27de88bda4776448dc1833ae143380"
+  size: 18728640
+  date: "2026-12-27"
+  summary:
+    de: "Dateien und Ordner vergleichen und zusammenführen"
+    en: "Compare and merge files and folders"
+  tested:
+    de: "Zwei Dateien und zwei Ordner verglichen, einen Unterschied übernommen und gespeichert. Entfernen klappt."
+    en: "Compared two files and two folders, copied a difference over and saved it. Uninstalling works."
+  limits:
+    de: "Bildvergleich und Erweiterungen sind nicht geprüft."
+    en: "Image compare and plugins haven't been tested."

@@ -1082,6 +1082,21 @@ extern "win64" fn ShowCursor(show: i32) -> i32 {
 fn wchar(c: u16) -> Option<char> {
     char::from_u32(c as u32)
 }
+/// Hilfe im alten Format (.hlp): Windows selbst liefert den Betrachter seit Vista nicht mehr mit.
+/// HELP_QUIT (Programme melden sich beim Beenden ab) gelingt, alles andere schlägt ehrlich fehl.
+extern "win64" fn WinHelpW(_hwnd: usize, file: *const u16, command: u32, _data: usize) -> i32 {
+    const HELP_QUIT: u32 = 2;
+    if command != HELP_QUIT {
+        // SAFETY: Zeichenkette des Programms oder NULL
+        eprintln!("nocta-pe: WinHelp: Hilfe im alten Format wird nicht angezeigt: {}", unsafe { str_w(file) });
+    }
+    (command == HELP_QUIT) as i32
+}
+extern "win64" fn WinHelpA(hwnd: usize, file: *const u8, command: u32, data: usize) -> i32 {
+    // SAFETY: Zeichenkette des Programms oder NULL
+    let w: Vec<u16> = unsafe { str_a(file) }.encode_utf16().chain([0]).collect();
+    WinHelpW(hwnd, w.as_ptr(), command, data)
+}
 extern "win64" fn IsCharAlphaW(c: u16) -> i32 {
     wchar(c).is_some_and(|c| c.is_alphabetic()) as i32
 }
@@ -1114,6 +1129,8 @@ pub(super) fn exports() -> ExportTable {
         FlashWindowEx,
         FlashWindow,
         ShowCursor,
+        WinHelpW,
+        WinHelpA,
         IsCharAlphaW,
         IsCharAlphaNumericW,
         IsCharLowerW,

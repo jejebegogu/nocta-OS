@@ -17,7 +17,8 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION).
 - **KI-PE-023** · Ziehen und Ablegen (seit 2026-12-19): RegisterDragDrop/RevokeDragDrop
   registrieren Ziele echt (mit Referenzzählung), aber Ablegen aus anderen Wayland-Programmen wird
-  noch nicht an sie zugestellt; DoDragDrop (Ziehen aus dem Programm) fehlt.
+  noch nicht an sie zugestellt; DoDragDrop (Ziehen aus dem Programm) fehlt. DragAcceptFiles merkt sich den
+  Wunsch, WM_DROPFILES kommt aus demselben Grund nicht an.
 - **KI-PE-024** · Fenster-Kleinigkeiten (seit 2026-12-19): LockWindowUpdate unterdrückt das
   Zeichnen nicht; FlashWindow(Ex) blinkt nicht; ShowCursor zählt nur, blendet den Zeiger nicht
   aus; NotifyWinEvent hat keine Empfänger (keine MSAA/UI-Automation). Z-Reihenfolge gibt es
@@ -216,6 +217,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016).
+- **KI-PE-092** · Auswahlliste mit Symbolen (ComboBoxEx32, seit 2026-12-27): Im Eingabefeld selbst steht kein Symbol, Überlagerungsbilder
+  und erweiterte Stile (CBES_EX_*) fehlen, ebenso CBEN_GETDISPINFO und CBEN_DRAGBEGIN. 32-Bit-Programme bekommen kein
+  CBEN_ENDEDIT. ImageList_GetIcon und ImageList_ReplaceIcon können Systemsymbole weiter nicht (KI-PE-015).
 - **KI-PE-091** · Eingebettete Browser-Komponente (WebBrowser, seit 2026-12-26, D-184): Vom Dokument (IHTMLDocument2) gibt es nur
   Titel, Adresse, Zustand und Hineinschreiben; Elemente, Skriptobjekt, Fensterobjekt und Rahmen fehlen, ebenso Drucken, Downloads,
   `res:`-Adressen und `mk:`. Der Mauszeiger ändert sich über Links nicht, Rechtsklick zeigt kein Menü, eine
@@ -928,11 +932,13 @@ nicht geprüft. Einstellungen ohne Wertliste (Bereiche, Tastenlisten) zeigt Noct
 für Tasten, Gesten und Regeln je App öffnet sich Solaar (GTK-Fenster). Solaars Regeln mit
 App-Bedingung brauchen unter Wayland Zusatzwege, die mit Nocta ungetestet sind.
 
-## KI-STORE-001 · Windows-Apps im App-Center: Öffnen nur direkt nach der Installation
-Deinstallieren nutzt `nocta-winget --json uninstall` (geht nur für Pakete, die nocta-winget selbst
-installiert hat, sonst kommt der Grund als Fehler). Den Desktop-Eintrag kennt das App-Center nur
-aus der done-Zeile der eigenen Installation; für früher installierte Windows-Apps fehlt „Öffnen“,
-bis `nocta-winget --json list` ausgewertet wird. Ungeprüft gegen das echte nocta-winget (PR #3).
+## KI-STORE-001 · Windows-Apps im App-Center: Grenzen (D-189)
+Alle geprüften Programme liefen in der Testumgebung, auf dem echten PC noch nicht. Neue Versionen gibt es erst mit einem
+Nocta-Update. Symbole kommen von den Webseiten der Hersteller; ohne Netz steht ein Buchstabe da. Einen Knopf „Aktualisieren“
+gibt es für Windows-Apps nicht (KI-WG-001). VSCodium lässt nach dem Entfernen einen kleinen Zwischenspeicher von Node liegen.
+Geprüft und nicht aufgenommen, weil etwas fehlt oder abbricht: Joplin 3.7.27 (über 160 Funktionen aus msvcp140), Inno Setup
+6.7.3 (Fenster wächst beim Kompilieren), KeePassXC 2.8.0, Audacity 4.0.2, DB Browser for SQLite 3.13.1, WinDirStat 2.9.3,
+MPC-HC 2.7.2, gVim, PeaZip 11.4.0, HeidiSQL 12.23.
 
 ## KI-APPS-004 · Autostart: erster Umfang (2026-12-24)
 nocta-session startet aktive XDG-Autostart-Einträge (`nocta-ctl autostart run`). Geprüft mit

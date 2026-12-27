@@ -331,7 +331,10 @@ pub fn shcore_exports() -> super::ExportTable {
     macro_rules! t {
         ($($f:ident),* $(,)?) => { vec![$((stringify!($f), $f as *const () as usize)),*] };
     }
-    t![GetDpiForMonitor, GetProcessDpiAwareness, SetProcessDpiAwareness, GetScaleFactorForMonitor]
+    let mut v: super::ExportTable = t![GetDpiForMonitor, GetProcessDpiAwareness, SetProcessDpiAwareness, GetScaleFactorForMonitor];
+    // api-ms-win-shcore-obsolete-l1-1-0: dieselbe Funktion wie in shell32
+    v.extend(super::shell32::exports().into_iter().filter(|(n, _)| *n == "CommandLineToArgvW"));
+    v
 }
 
 extern "win64" fn GetDpiForWindow(_hwnd: usize) -> u32 {
