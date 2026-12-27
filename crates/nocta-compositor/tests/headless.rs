@@ -2340,7 +2340,7 @@ fn quality_gear_on_floating_video_reports_the_choice() {
     assert!(choices.recv(&mut buf).is_err());
 }
 
-/// Zoomt eine App, stehen oben im Fenster Prozentzahl und „Zurücksetzen“; ein Klick darauf drückt Strg+0 (D-201)
+/// Zoomt eine App, stehen oben im Fenster Prozentzahl und „Zurücksetzen“; ein Klick darauf drückt Strg+0 (D-211)
 #[test]
 fn zoom_pill_resets_the_app_and_goes_away() {
     let c = start("zoompille");

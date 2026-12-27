@@ -106,7 +106,7 @@ wait("Suche geht an DuckDuckGo", lambda: [p for p in pages() if p["url"].startsw
 
 # Kopierschutz gibt es nur auf sicheren Seiten, und erst, wenn die Seite wirklich da ist
 secure = tab("http://127.0.0.1:8095/")
-wait("Seite für den Kopierschutz geladen", lambda: "Anmeldung" in run(secure, "document.body.innerText"))
+wait("Seite für den Kopierschutz geladen", lambda: run(secure, "document.body?.innerText.includes('Anmeldung')"))
 run(secure, """navigator.requestMediaKeySystemAccess('com.widevine.alpha', [{initDataTypes: ['cenc'], videoCapabilities:
     [{contentType: 'video/mp4; codecs="avc1.640028"', robustness: 'SW_SECURE_DECODE'}]}])
     .then((a) => a.createMediaKeys()).then(() => { window.drm = 'ja' }, (e) => { window.drm = String(e) }); 0""")

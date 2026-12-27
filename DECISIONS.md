@@ -1893,7 +1893,7 @@ Webseiten bleiben angemeldet, die Aufforderung „In Chromium anmelden?“ versc
 **Alternativen:** `signin.allowed_on_next_startup` ins Profil schreiben (gilt erst ab dem übernächsten Start).
 **Folgen:** Mit einem echten Google-Konto ungeprüft. Einmal neu anmelden ist nötig.
 
-## D-201 · 2026-12-27 · angenommen · Zoom-Anzeige als Glas-Pillen des Compositors
+## D-211 · 2026-12-27 · angenommen · Zoom-Anzeige als Glas-Pillen des Compositors
 - **Wunsch:** Beim Zoomen soll oben mittig eine schwebende Glas-Pille die Prozentzahl mit rollenden Ziffern zeigen, daneben eine
   zweite „Zurücksetzen“. Beide verschwinden nach einer Weile.
 - **Entscheidung:** Der Compositor zeichnet beide im Fenster der App (`zoom_pill.rs`) nach dem IPC-Befehl
