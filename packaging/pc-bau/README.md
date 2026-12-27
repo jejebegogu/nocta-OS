@@ -39,6 +39,9 @@ weitermachen“; Pause gilt bis zur nächsten Anmeldung. Der Bau nimmt nur Reche
 braucht. Woran sie arbeitet, zeigt das Desktop-Widget „Nocta-Bau“ (Rechtsklick auf den Schreibtisch, D-162), dort
 kann man sie auch pausieren. Stand im Terminal: `systemctl --user status nocta-bau`, Konsole der VM: `~/.local/share/nocta-bau/konsole.log`.
 
+Ist ein Steam-Spiel offen, fährt die VM herunter und kommt zwei Minuten nach dem Beenden wieder; GitHub baut solange
+(D-203). Abschalten: Rechtsklick auf das Widget, „Beim Spielen weiterbauen“.
+
 ## Sicherheit
 - Der Runner ist nur im privaten `nocta-bau` angemeldet, nie in diesem öffentlichen Repo.
 - `pc-bau.yml` baut nur Commits, die auf `main` liegen. `pc-test.yml` testet nur Commits, die auf einem Zweig von

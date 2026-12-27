@@ -1771,6 +1771,16 @@ kommt ohnehin gemeinsam ins nächste. Tests von `main` laufen bei GitHub, sonst 
 kopieren (verworfen: ein schlechtes Paket verdirbt alle folgenden Tests).
 **Grenzen:** Neue Debian-Pakete im Abbild prüft der kurze Weg erst mit der nächsten vollen Grundlage.
 
+## D-203 · 2026-12-27 · angenommen · Beim Spielen fährt die Bau-VM herunter
+**Kontext:** Der Bau läuft nur mit Leerlauf-Rechenzeit, nimmt einem Spiel aber trotzdem Cache, Arbeitsspeicher und
+Platte weg. Dem Nutzer hat ein Spiel geruckelt, während der PC gebaut hat.
+**Entscheidung:** Der Compositor erkennt ein offenes Steam-Spiel und ruft `/usr/lib/nocta/bau-pause an`. Das fährt die VM
+herunter; GitHub merkt, dass der PC weg ist, und baut selbst. Zwei Minuten nach dem letzten Spiel startet sie wieder, aber
+nur, wenn das Spiel sie angehalten hat. Die Pause von Hand und die per Chat bleiben unberührt. Abschalten lässt es sich
+im Rechtsklick-Menü des Widgets „Nocta-Bau“ (`~/.config/nocta/bau-spielpause`).
+**Alternativen:** VM einfrieren (verworfen: GitHub hielte den Auftrag für laufend und übernähme nicht). Weniger Kerne
+(verworfen: Speicher und Platte bleiben belegt).
+
 ## D-151 · 2026-12-25 · angenommen · Der Bau-Helfer läuft in einer VM unter Nocta
 **Kontext:** Der PC des Nutzers startet Nocta neben Windows. Der Nutzer möchte den Bau-Helfer aus D-149
 lieber unter Nocta und in einer VM.

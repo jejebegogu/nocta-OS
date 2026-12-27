@@ -210,6 +210,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Nachweis: bei GitHub mit echtem Abbild und Paket durchgespielt (Paket einspielen, Boot-Test, kaputtes Paket führt zum
   vollen Bau). Dauer am PC noch nicht gemessen.
 
+### 2026-12-27 · Bau-VM macht beim Spielen Platz (D-203)
+- Läuft ein Steam-Spiel, fährt die Bau-VM herunter und startet zwei Minuten nach dem Beenden wieder. Das Widget zeigt
+  „Pausiert, du spielst“; im Rechtsklick-Menü lässt es sich abschalten.
+- Nachweis: Test mit nachgestelltem Spiel im headless-Compositor, Skript mit nachgestelltem `systemctl`, Widget-Test.
+  Mit echter VM und echtem Spiel noch ungesehen.
+
 ### 2026-12-26 · Desktop-Widget „Nocta-Bau“ (D-162)
 - Zeigt, ob die Bau-VM läuft, welche Änderung sie baut, Schritt und Dauer, danach das Ergebnis. Pausieren, Weitermachen
   und der Lauf bei GitHub per Knopf. Starter in der App-Übersicht heißen jetzt auch englisch.

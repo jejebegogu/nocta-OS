@@ -997,6 +997,9 @@ pub fn build(ui: &mut Ui<Hit>, r: Rect, live: &Live, f: &Frame) {
             _ => (tr("Bau gescheitert, GitHub übernimmt"), j.title.clone(), t.color("warning")),
         },
         Show::Idle(None) => (tr("Wartet auf Arbeit"), tr("Seit dem Start kam noch kein Bau an.").into(), dim()),
+        Show::Vm(Vm::Off | Vm::Stopping) if state.game => {
+            (tr("Pausiert, du spielst"), tr("Danach geht es von selbst weiter.").into(), dim())
+        }
         Show::Vm(Vm::Off) => (tr("Pausiert"), tr("Bis zur nächsten Anmeldung baut GitHub.").into(), dim()),
         Show::Vm(Vm::Stopping) => (tr("Hält an …"), tr("Die VM fährt herunter.").into(), dim()),
         Show::Vm(Vm::Starting) => (tr("Startet …"), tr("Die VM fährt hoch.").into(), accent()),
