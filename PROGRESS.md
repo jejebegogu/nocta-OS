@@ -43,6 +43,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Der Knopf der Bildschirmtastatur lässt sich ziehen und merkt sich den Platz; die Hand beim Schreiben löst ihn nicht aus.
 - Nachweis: `keyboard_button_moves_and_ignores_the_palm`. Auf dem Framework Laptop 12 noch ungesehen.
 
+### 2026-12-26 · Hand-Zeiger aus einem Windows-Zeigerpaket (D-190)
+- Einstellungen → Eingabe & Geräte → Hand-Zeiger: Paket einfügen, nur die Hände tauschen; Pfeil und Farbe bleiben.
+- Nachweis: `package_becomes_a_theme_with_the_fitting_size`, `imported_hands_replace_only_the_hands`,
+  `small_sizes_come_smooth_from_the_large_image`, dazu das echte Paket des
+  Nutzers eingelesen und das Bild geprüft. Auf dem Haupt-PC noch ungesehen.
+
 ### 2026-12-26 · Bildschirmfoto-Knopf im umgeklappten Laptop (D-177)
 - Leiste zeigt umgeklappt ein Symbol fürs Bildschirmfoto; die Auswahl geht mit Finger und Stift.
 - Nachweis: headless durchgespielt (Ausschnitt mit Finger und Stift, Fenster antippen, Fotos geprüft),
@@ -1260,9 +1266,19 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Nachweis: Test `web_browser_control` in 64 und 32 Bit mit eigenem Server (Laden, Ereignisse, `window.external`, Bild, Klicken und
   Tippen, Formular, Umleitung, Hineinschreiben), dazu ein Unit-Test der Verbindung zu Chromium. Beide überspringen sich, wenn kein
   Chromium installiert ist; `NOCTA_PE_CHROMIUM` nennt ein anderes.
-- Im echten OneNote geht nach „Sign in“ das Fenster auf und verlangt Microsofts Anmeldeseite. Die Testumgebung sperrt diesen
-  Server, die Seite selbst ist deshalb noch nicht gesehen.
+- Im echten OneNote erscheint nach „Sign in“ Microsofts Anmeldeseite mit dem Feld für die E-Mail-Adresse (vier von vier Läufen).
+  Angemeldet hat sich dort noch niemand.
+- Davor blieb das Fenster meist weiß: OneNote schaltet über einen Zeitgeber vom Wartebild zur Seite um, und Nocta nahm immer den
+  ersten fälligen Zeitgeber der Liste. Ein schneller davor ließ die anderen verhungern. Jetzt kommt der am längsten fällige dran,
+  Nachsehen ohne Abholen und Filter verbrauchen keinen mehr (Test `timers_take_turns`).
 
 ### Laptopdeckel bei schnellem Auf und Zu (2026-12-26, D-185)
 - Es zählt der wirkliche Deckelstand laut ACPI, ein spätes Bild schaltet den Bildschirm nicht wieder ein. Nachweis:
   `the_real_lid_state_wins_over_lost_and_wrong_reports` in `tests/headless.rs`. VBlank-Teil und Gerät ungeprüft.
+
+### OneNote: „Sticky Notes“ geht auf (2026-12-27)
+- Der Klick beendete OneNote, aus zwei Gründen. xmllite fragte den Datenstrom des Programms nur nach ISequentialStream; der von
+  Office nennt nur IStream. So blieb die Liste der Zusatzpakete leer, und OneNote brach ab. Danach fehlte die WinRT-Klasse
+  ApiInformation, über die Programme fragen, was das System kann.
+- Beides ist da (Test `modern_runtime`, 64/32 Bit). ApiInformation nennt nur Klassen, die Nocta wirklich hat, und keinen Vertrag.
+- Nachweis im echten OneNote: Das Fenster geht auf, zeigt Knöpfe, Tipps und die Aufforderung zur Anmeldung, OneNote läuft weiter.

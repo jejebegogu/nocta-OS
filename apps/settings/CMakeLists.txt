@@ -26,6 +26,8 @@ qt_add_resources(nocta-settings "qml_browser" PREFIX "/" FILES qml/BrowserPage.q
 qt_add_resources(nocta-settings "qml_funk" PREFIX "/" FILES qml/JoinForm.qml qml/WifiInfo.qml qml/Bluetooth.qml)
 # Touchpad: Scrollrichtung mit Abbildung und Testfeld
 qt_add_resources(nocta-settings "qml_touchpad" PREFIX "/" FILES qml/Touchpad.qml qml/ScrollSpeed.qml)
+# Hand-Zeiger aus Zeigerpaketen (D-190)
+qt_add_resources(nocta-settings "qml_zeiger" PREFIX "/" FILES qml/HandPointer.qml)
 # Übersetzungen (D-160)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../shared/i18n.cmake)
 nocta_i18n(nocta-settings)

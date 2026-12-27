@@ -1,4 +1,4 @@
-// Dateiauswahl für Hintergrundbilder: Ordner durchgehen, Bild anklicken, übernehmen.
+// Dateiauswahl für Hintergrundbilder und Zeigerpakete: Ordner durchgehen, Datei anklicken, übernehmen.
 // Zeigt nur Ordner und Bilder, Bilder mit Vorschau. Liegt als Platte über dem ganzen Fenster.
 import QtQuick
 import QtQuick.Layouts
@@ -8,6 +8,11 @@ import Nocta.Design
 FocusScope {
     id: p
     property var formats: []
+    property string title: qsTr("Bild auswählen")
+    property string hint: qsTr("JPG, PNG und WebP")
+    property string emptyText: qsTr("Hier liegen keine Ordner oder Bilder")
+    property bool preview: true // Dateien sind Bilder
+    property url start: places.length ? places[0].url : "file:///"
     property bool busy: false
     property string error: ""
     property string selected: ""
@@ -24,7 +29,7 @@ FocusScope {
 
     FolderListModel {
         id: files
-        folder: p.places.length ? p.places[0].url : "file:///"
+        folder: p.start
         showDirsFirst: true; showDotAndDotDot: false
         caseSensitive: false
         nameFilters: p.formats.map(f => "*." + f)
@@ -45,7 +50,7 @@ FocusScope {
             anchors.fill: parent; anchors.margins: Theme.spacingLg
             spacing: Theme.spacingMd
             Text {
-                text: qsTr("Bild auswählen"); color: Theme.colorTextPrimary
+                text: p.title; color: Theme.colorTextPrimary
                 font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold
             }
             Flow {
@@ -91,14 +96,14 @@ FocusScope {
                                 Image {
                                     id: img
                                     anchors.fill: parent; visible: status === Image.Ready
-                                    source: f.fileIsDir ? "" : f.fileUrl
+                                    source: f.fileIsDir || !p.preview || !p.visible ? "" : f.fileUrl
                                     // Klein und im Hintergrund lesen, sonst hängt die Liste bei großen Fotos
                                     asynchronous: true; autoTransform: true; sourceSize: Qt.size(320, 200)
                                     fillMode: Image.PreserveAspectFit; smooth: true
                                 }
                                 NGlyph {
                                     anchors.centerIn: parent; visible: !img.visible; width: 28; height: 28
-                                    name: f.fileIsDir ? "folder" : "image"; color: f.fileIsDir ? Theme.colorAccent : Theme.colorTextTertiary
+                                    name: f.fileIsDir ? "folder" : (p.preview ? "image" : "doc"); color: f.fileIsDir ? Theme.colorAccent : Theme.colorTextTertiary
                                 }
                             }
                             Text {
@@ -121,7 +126,7 @@ FocusScope {
                 }
                 Text {
                     anchors.centerIn: parent; visible: files.count === 0
-                    text: qsTr("Hier liegen keine Ordner oder Bilder")
+                    text: p.emptyText
                     color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                 }
             }
@@ -129,7 +134,7 @@ FocusScope {
                 spacing: Theme.spacingSm
                 Text {
                     Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
-                    text: p.error !== "" ? p.error : (p.busy ? qsTr("Wird eingelesen …") : qsTr("JPG, PNG und WebP"))
+                    text: p.error !== "" ? p.error : (p.busy ? qsTr("Wird eingelesen …") : p.hint)
                     color: p.error !== "" ? Theme.colorDanger : Theme.colorTextTertiary
                     font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                 }
