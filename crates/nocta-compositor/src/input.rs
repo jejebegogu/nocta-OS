@@ -573,10 +573,9 @@ impl Nocta {
         if !frozen {
             self.switch_pointer_motion(pos);
             self.projection_motion(pos);
+            self.quality_motion(pos);
+            self.zoom_motion(pos);
             self.hang_motion(pos);
-            if self.pip_motion(pos) {
-                return;
-            }
             self.update_button_hover(pos);
         }
         let serial = SERIAL_COUNTER.next_serial();
@@ -720,8 +719,14 @@ impl Nocta {
             self.switch_swallow_release = Some(button);
             return;
         }
-        // Bild-in-Bild liegt über allem (außer dem Umschalter)
-        if self.switcher.is_none() && self.pip_button(button, state == ButtonState::Pressed, pos) {
+        // Zoom-Anzeige
+        if state == ButtonState::Pressed && self.switcher.is_none() && self.zoom_click(pos) {
+            self.switch_swallow_release = Some(button);
+            return;
+        }
+        // Zahnrad und Qualitätsliste am schwebenden Video liegen über den Fenstern
+        if state == ButtonState::Pressed && self.switcher.is_none() && self.quality_click(pos) {
+            self.switch_swallow_release = Some(button);
             return;
         }
         // Offener Alt+Tab-Umschalter: Klick auf eine Zelle übernimmt, daneben bricht ab; der Klick

@@ -1,0 +1,9 @@
+{
+  "name": "de.nocta.umbra_video",
+  "description": "Umbra video quality for Nocta",
+  "path": "/usr/bin/nocta-umbra-video",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://cmcbopjahigakopaiemembilimdagmdk/"
+  ]
+}

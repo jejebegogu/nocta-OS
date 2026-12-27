@@ -702,7 +702,7 @@ Window {
                             onPicked: (v) => ctl.set("cursor_theme", v)
                         }
                     }
-                    // Nur die Hände aus einem anderen Theme, auch aus einem Windows-Zeigerpaket (D-190)
+                    // Nur die Hände aus einem anderen Theme, auch aus einem Windows-Zeigerpaket (D-198)
                     HandPointer {
                         fx: win.st.pointer_fx || null
                         overlay: overlayRoot
@@ -798,40 +798,6 @@ Window {
                             current: win.st.touch ? win.st.touch.osk : "auto"
                             onPicked: (v) => ctl.set("osk", v)
                         }
-                    }
-                }
-
-                // Bild-in-Bild (Compositor, pip.rs)
-                NGroup {
-                    title: qsTr("Videos")
-                    objectName: "Eingabe & Geräte" // Seite für die Suche (D-097)
-                    visible: win.pages[win.page].name === "Eingabe & Geräte"
-                    Layout.fillWidth: true
-                    NRow {
-                        title: qsTr("Bild-in-Bild beim Minimieren")
-                        subtitle: qsTr("Läuft in einem Fenster ein Video, schwebt es nach dem Minimieren klein über allem weiter.")
-                        NSwitch { checked: win.st.pip !== false; onToggled: ctl.set("pip", checked ? "on" : "off") }
-                    }
-                    // Je App (D-106): Apps erscheinen hier, sobald sie einmal eins bekommen hätten.
-                    // Musik-Player und Spiele sind von sich aus aus.
-                    Repeater {
-                        model: win.st.pip !== false ? (win.st.pip_apps || []) : []
-                        delegate: NRow {
-                            required property var modelData
-                            required property int index
-                            title: modelData.name
-                            subtitle: index === 0 ? qsTr("Bild-in-Bild für diese App") : ""
-                            NSwitch {
-                                checked: modelData.on
-                                onToggled: { ctl.run(["set", "pip_app", modelData.id, checked ? "on" : "off"]); ctl.refresh() }
-                            }
-                        }
-                    }
-                    NRow {
-                        visible: win.st.pip !== false && (win.st.pip_apps || []).length === 0
-                        divider: false
-                        title: qsTr("Noch keine Apps")
-                        subtitle: qsTr("Apps erscheinen hier nach dem ersten Minimieren mit laufendem Bild. Musik-Player und Spiele sind von sich aus aus.")
                     }
                 }
 

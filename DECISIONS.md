@@ -678,7 +678,7 @@ nur hervor (state-hover), ein Klick übernimmt sofort, ein Klick daneben bricht 
 bleibt auf dem Bildschirm, auf dem es geöffnet wurde. Gestaltung nach Vorgabe des Design-Threads.
 **Folgen:** KI-COMP-014.
 
-## D-056 · 2026-12-24 · angenommen · Bild-in-Bild beim Minimieren von Videos
+## D-056 · 2026-12-24 · ersetzt durch D-198 · Bild-in-Bild beim Minimieren von Videos
 **Kontext:** Wunsch: Läuft ein Video (z. B. YouTube) und man minimiert, soll es klein weiterlaufen.
 **Entscheidung:** Der Compositor zählt je Fenster die Bilder der letzten Sekunde. Hat ein Fenster
 beim Minimieren mindestens 15 geliefert, bleibt es als schwebendes Live-Bild unten rechts über
@@ -1433,7 +1433,7 @@ laufen, wenn Bildschirme verschwinden).
 Qt 6.4 ab: `leave` geht vorher raus, duplizierte Bildschirme bekommen einen neuen `Output`, und ein
 Ausgang bleibt den Apps mindestens 1 s erhalten. Das galt ebenso beim Abstecken.
 
-## D-106 · 2026-12-24 · angenommen · Bild-in-Bild: Vorgabe je App, Musik-Player und Spiele aus
+## D-106 · 2026-12-24 · ersetzt durch D-198 · Bild-in-Bild: Vorgabe je App, Musik-Player und Spiele aus
 **Kontext:** Spotify bekam beim Minimieren ein Bild-in-Bild: Seine Animationen liefern mehr als
 15 Bilder je Sekunde (D-056 zählt nur die Bildrate). Vorschlag, Videos am Herunterladen zu
 erkennen: geht nicht, die Verbindungen sind verschlüsselt, und Spotify lädt auch kurze Videos.
@@ -1839,11 +1839,59 @@ Fenster, nicht nur das Video.
 bekommt dafür einen Knopf in der Leiste und Alt+P (design/chromium/start/first.js, größtes laufendes Video der
 Seite). Sie darf nur auf die Seite zugreifen, auf der man den Knopf drückt (`activeTab`), deshalb fragt Chromium
 nach keinem neuen Recht. Wayland kennt keine eigene Fensterart dafür: Nocta erkennt das Fenster an Titel und
-Kennung (`pip::is_video_window`, auch Firefox), öffnet es unten rechts, heftet es oben an und gibt ihm den Fokus
+Kennung (`video_window::is_video_window`, auch Firefox), öffnet es unten rechts, heftet es oben an und gibt ihm den Fokus
 nicht. Minimiert man Umbra, bleibt nur das Video; das Bild-in-Bild aus D-056 kommt nicht dazu.
 **Alternativen:** Knopf direkt auf jedem Video wie in Firefox (bräuchte Zugriff auf alle Seiten, Chromium würde
 die Erweiterung bis zur Zustimmung abschalten).
 **Folgen:** KI-BROWSER-003.
+
+## D-198 · 2026-12-27 · angenommen · Noctas Bild-in-Bild fällt weg, Umbras Videos springen selbst heraus
+**Kontext:** Der Nutzer will das Bild-in-Bild beim Minimieren (D-056) komplett weg haben. Stattdessen soll ein laufendes
+Video in Umbra von selbst als reines Video schweben, auch wenn man den Browser verlässt. Das × soll nicht pausieren,
+dazu Weiter-Pfeil, Fortschrittsleiste und ein Zahnrad für die Qualität.
+**Entscheidung:** D-056, D-106 und D-163 sind samt Einstellungen entfernt. Das Fenster zeichnet Chromium, es bringt
+Leiste und Weiter-Pfeil mit. Beim Tabwechsel springt das Video durch Chromium selbst heraus
+(`BrowserInitiatedAutomaticPictureInPicture`, Erlaubnis im Profil voreingestellt). Vom Verlassen des Browsers erfährt
+Chromium unter Wayland nichts (`suspended` aus xdg-shell wertet es dafür nicht aus, ausprobiert). Deshalb drückt der
+Compositor in Umbra eine Tastenfolge, sobald das Fenster minimiert oder mehr als halb verdeckt ist, und eine zweite, wenn
+es wieder da ist; das Programm davor behält den Fokus. Die neue Erweiterung Umbra-Video holt darauf das größte
+Video heraus, das mit Ton läuft. Sie lässt es nach dem × weiterlaufen und meldet bei YouTube die Qualitätsstufen über
+`nocta-umbra-video` (Native Messaging) an den Compositor, der das Zahnrad zeichnet.
+Weil sie auf alle Seiten darf, lädt `/usr/bin/umbra` sie über `--load-extension`: Über external_extensions.json
+bliebe sie aus, bis man zustimmt.
+**Alternativen:** Document Picture-in-Picture mit eigenen Knöpfen (verworfen: Chromium setzt eine Titelleiste darüber);
+eigener Chromium-Bau (D-145).
+**Folgen:** KI-BROWSER-003. KI-COMP-015 ist erledigt.
+
+## D-199 · 2026-12-27 · angenommen · Netflix in Umbra: Widevine auf Knopfdruck direkt von Google
+**Kontext:** Der Nutzer will Netflix in Umbra. Debians Chromium kann mit Googles Kopierschutz Widevine umgehen, liefert
+ihn aber nicht mit. Weitergeben darf Nocta ihn auch nicht.
+**Entscheidung:** Ein Knopf unter Einstellungen → Browser (`nocta-ctl browser widevine install`) lädt ihn bei Google. Welche
+Fassung und welche SHA-512-Prüfsumme gelten, steht in Mozillas öffentlicher Liste für Firefox. Er landet in Umbras Profil,
+ohne Administratorrechte; Chromium findet ihn über die Hinweisdatei, die sonst sein eigener Updater schreibt. Ist er
+eingerichtet, sieht Umbra beim Start höchstens einmal je Woche nach einer neuen Fassung.
+**Alternativen:** Google Chrome installieren und sein Widevine verlinken (verworfen: 400 MB und eine fremde Paketquelle).
+**Folgen:** KI-BROWSER-003.
+
+## D-200 · 2026-12-27 · angenommen · Umbra ohne Browser-Anmeldung bei Google
+**Kontext:** Nach jedem Schließen war der Nutzer auf YouTube abgemeldet. Gewöhnliche Cookies überstehen Schließen und
+Neustart (nachgestellt mit Schlüsselbund wie in D-096). Meldet man sich aber auf einer Google-Seite an, koppelt Chromium
+die Sitzung an eine Browser-Anmeldung. Der fehlt ohne Googles eigene API-Schlüssel ein gültiges Token, und beim
+nächsten Start räumt Chromium (`AccountReconcilor`) die Google-Cookies weg. Bekannt aus vielen Chromium-Paketen.
+**Entscheidung:** `/usr/bin/umbra` startet mit `--allow-browser-signin=false`. Das gilt sofort auch für vorhandene Profile;
+Webseiten bleiben angemeldet, die Aufforderung „In Chromium anmelden?“ verschwindet. Synchronisieren ging hier ohnehin nie.
+**Alternativen:** `signin.allowed_on_next_startup` ins Profil schreiben (gilt erst ab dem übernächsten Start).
+**Folgen:** Mit einem echten Google-Konto ungeprüft. Einmal neu anmelden ist nötig.
+
+## D-201 · 2026-12-27 · angenommen · Zoom-Anzeige als Glas-Pillen des Compositors
+- **Wunsch:** Beim Zoomen soll oben mittig eine schwebende Glas-Pille die Prozentzahl mit rollenden Ziffern zeigen, daneben eine
+  zweite „Zurücksetzen“. Beide verschwinden nach einer Weile.
+- **Entscheidung:** Der Compositor zeichnet beide im Fenster der App (`zoom_pill.rs`) nach dem IPC-Befehl
+  `{"cmd": "zoom", "app": …, "percent": …}`. So ist es echtes Glas, und jede App mit Zoom kann denselben Befehl schicken.
+  Umbra meldet über die Erweiterung Umbra-Video und `nocta-umbra-video`. „Zurücksetzen“ drückt Strg+0 in der App, das versteht
+  auch eine Seite, auf die Erweiterungen nicht dürfen.
+- **Chromiums eigene Zoom-Blase** blendet Nocta aus. Bleibt die Meldung der Erweiterung aus, erscheint sie nach 0,4 s doch.
+- **Verworfen:** Pillen in der Seite zeichnen (Seiten könnten sie sehen und verdecken, auf internen Seiten geht es nicht).
 
 ## D-156 · 2026-12-25 · angenommen · Scrolltempo: Programme angleichen, dann ein Regler
 **Kontext:** Wunsch: globale Scrollgeschwindigkeit; Noctas Oberfläche scrollt zu langsam, Claude viel zu schnell. Wie
@@ -1906,7 +1954,7 @@ und den letzten Fehlschlag der Bereitschaft.
 **Alternativen:** Bereitschaft selbst auslösen (verworfen: zwei Stellen entscheiden, „Nichts tun“ würde übergangen).
 **Folgen:** KI-POWER-001.
 
-## D-163 · 2026-12-25 · angenommen · Bild-in-Bild beim Minimieren zeigt nur das Video
+## D-163 · 2026-12-25 · ersetzt durch D-198 · Bild-in-Bild beim Minimieren zeigt nur das Video
 **Kontext:** Rückmeldung mit Foto: Minimiert man YouTube, schwebt das ganze Browserfenster samt Leiste und Vorschlägen
 (D-056), das Video darin ist winzig.
 **Entscheidung:** Programme melden mit jedem Bild, welche Fläche sich geändert hat (Wayland-Damage). Läuft ein Video, ist

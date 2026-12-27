@@ -10,10 +10,10 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use wayland_client::protocol::{
-    wl_buffer, wl_callback, wl_compositor, wl_output, wl_pointer, wl_region, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_subcompositor,
-    wl_subsurface, wl_surface,
+    wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_output, wl_pointer, wl_region, wl_registry, wl_seat, wl_shm, wl_shm_pool,
+    wl_subcompositor, wl_subsurface, wl_surface,
 };
-use wayland_client::{Connection, Dispatch, QueueHandle};
+use wayland_client::{Connection, Dispatch, QueueHandle, WEnum};
 use wayland_protocols::wp::fractional_scale::v1::client::{wp_fractional_scale_manager_v1, wp_fractional_scale_v1};
 use wayland_protocols::wp::pointer_gestures::zv1::client::{
     zwp_pointer_gesture_pinch_v1, zwp_pointer_gesture_swipe_v1, zwp_pointer_gestures_v1,
@@ -95,6 +95,9 @@ struct Client {
     gestures: Option<zwp_pointer_gestures_v1::ZwpPointerGesturesV1>,
     /// Empfangene Touchpad-Gesten
     gesture_log: Vec<String>,
+    /// Gedrückte Tasten: xkb-Modifikatoren und evdev-Code
+    keys: Vec<(u32, u32)>,
+    modifiers: u32,
     /// Zuletzt gewünschte Skalierung in 1/120
     preferred: u32,
     configured: bool,
@@ -240,6 +243,15 @@ impl Dispatch<zwp_pointer_gesture_swipe_v1::ZwpPointerGestureSwipeV1, ()> for Cl
         }
     }
 }
+impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
+    fn event(st: &mut Self, _: &wl_keyboard::WlKeyboard, ev: wl_keyboard::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match ev {
+            wl_keyboard::Event::Modifiers { mods_depressed, .. } => st.modifiers = mods_depressed,
+            wl_keyboard::Event::Key { key, state: WEnum::Value(wl_keyboard::KeyState::Pressed), .. } => st.keys.push((st.modifiers, key)),
+            _ => {}
+        }
+    }
+}
 macro_rules! ignore {
     ($($t:ty),*) => {$(
         impl Dispatch<$t, ()> for Client {
@@ -342,19 +354,6 @@ impl TestWindow {
         (w, h): (i32, i32),
         color: impl Fn(i32, i32) -> u32,
     ) {
-        self.paint_part(conn, q, st, (w, h), (0, 0, w, h), color);
-    }
-
-    /// Wie `paint`, gemeldet wird nur die geänderte Fläche `part` (x, y, Breite, Höhe)
-    fn paint_part(
-        &self,
-        conn: &Connection,
-        q: &mut wayland_client::EventQueue<Client>,
-        st: &mut Client,
-        (w, h): (i32, i32),
-        part: (i32, i32, i32, i32),
-        color: impl Fn(i32, i32) -> u32,
-    ) {
         let path = self.runtime.join(format!("shm-{}-{w}x{h}-{}", self.argb, std::process::id()));
         let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
@@ -363,7 +362,7 @@ impl TestWindow {
         let pool = self.shm.create_pool(file.as_fd(), w * h * 4, &self.qh, ());
         let buffer = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Argb8888, &self.qh, ());
         self.surface.attach(Some(&buffer), 0, 0);
-        self.surface.damage_buffer(part.0, part.1, part.2, part.3);
+        self.surface.damage_buffer(0, 0, w, h);
         self.surface.frame(&self.qh, ());
         st.frame_done = false;
         self.surface.commit();
@@ -2278,123 +2277,95 @@ fn browser_video_window_floats_on_top_without_focus() {
     assert_eq!(window_by_title(&c, "Seite")["focused"], true);
 }
 
+/// Verlässt man Umbra, bekommt es die Tastenfolge für sein Video, beim Zurückkommen die andere (D-198). Das
+/// Programm davor behält den Fokus und merkt nichts davon.
 #[test]
-fn minimizing_a_playing_video_shows_picture_in_picture_still_window_does_not() {
-    let home = std::env::temp_dir().join(format!("nocta-test-piphome-{}", std::process::id()));
-    std::fs::create_dir_all(&home).unwrap();
-    let c = start_backend_env("pip", "headless", "1280x800", &[("HOME", home.to_str().unwrap())]);
-    let super_m = |c: &Compositor| {
-        key(c, 125, "press");
-        key(c, 50, "press");
-        key(c, 50, "release");
-        key(c, 125, "release");
+fn umbra_learns_when_it_is_left_and_when_it_is_back() {
+    const LEAVE: (u32, u32) = (9, 110);
+    const RETURN: (u32, u32) = (9, 111);
+    let c = start("verlassen");
+    let (_c1, mut q1, mut umbra, _t1) = open_app_window(&c.runtime, &c.socket, "Seite", "umbra", 0xFF00FF00);
+    let _k1 = umbra.seat.as_ref().unwrap().get_keyboard(&q1.handle(), ());
+    let mut expect = |what: &str, keys: &[(u32, u32)]| {
+        std::thread::sleep(Duration::from_millis(400));
+        q1.roundtrip(&mut umbra).unwrap();
+        assert_eq!(umbra.keys.iter().filter(|(_, k)| *k >= 110 && *k <= 111).copied().collect::<Vec<_>>(), keys, "{what}");
+        umbra.keys.clear();
     };
-    // Ein ruhiges Fenster minimieren: kein Bild-in-Bild
-    let (_c1, _q1, _s1, _t1) = open_window(&c.runtime, &c.socket, "Ruhig", 0xFF00FF00);
-    std::thread::sleep(std::time::Duration::from_millis(1100));
-    super_m(&c);
-    assert_eq!(ipc(&c, serde_json::json!({"cmd": "pip"}))["active"], false);
-    // Ein Fenster, das laufend neue Bilder liefert (wie ein Video): Bild-in-Bild unten rechts
-    let (conn, mut q, mut st, win) = open_resizable(&c.runtime, &c.socket, "Video", 0xFFFF0000);
-    for _ in 0..30 {
-        win.draw(&conn, &mut q, &mut st, W, H);
-    }
-    super_m(&c);
-    let pip = ipc(&c, serde_json::json!({"cmd": "pip"}));
-    assert_eq!(pip["active"], true, "{pip}");
-    assert_eq!(pip["title"], "Video");
-    let (x, y, w, h) = ["x", "y", "width", "height"].map(|k| pip[k].as_f64().unwrap()).into();
-    let usable = ipc(&c, serde_json::json!({"cmd": "outputs"}))["outputs"][0]["usable"].clone();
-    assert!(x + w > usable["width"].as_f64().unwrap() - 40.0 && x + w < usable["width"].as_f64().unwrap(), "unten rechts");
-    assert!((h / w - H as f64 / W as f64).abs() < 0.01, "Seitenverhältnis bleibt");
-    // Das Live-Bild ist zu sehen (Mitte unten, abseits der Knöpfe)
-    let shot = c.runtime.join("pip.png");
-    ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
-    assert_eq!(pixel(shot.to_str().unwrap(), (x + w * 0.25) as u32, (y + h * 0.8) as u32)[..3], [255, 0, 0]);
-    // Ziehen verschiebt
-    let (gx, gy) = (x + w * 0.25, y + h * 0.8);
-    ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx, "y": gy}));
-    ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx, "y": gy, "button": "press"}));
-    ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx - 300.0, "y": gy - 200.0}));
-    ipc(&c, serde_json::json!({"cmd": "pointer", "x": gx - 300.0, "y": gy - 200.0, "button": "release"}));
-    let moved = ipc(&c, serde_json::json!({"cmd": "pip"}));
-    assert_eq!((moved["x"].as_f64().unwrap(), moved["y"].as_f64().unwrap()), (x - 300.0, y - 200.0));
-    // Knopf oben links holt das Fenster zurück
-    let (bx, by) = (x - 300.0 + 24.0, y - 200.0 + 24.0);
-    ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by}));
-    ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "press"}));
-    ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "release"}));
-    assert_eq!(ipc(&c, serde_json::json!({"cmd": "pip"}))["active"], false);
-    assert_eq!(window_by_title(&c, "Video")["minimized"], false);
-    assert_eq!(focused_title(&c), "Video");
-    // Die App steht danach mit ihrer Vorgabe in der Liste je App (Einstellungen)
-    let apps = std::fs::read_to_string(home.join(".config/nocta/pip-apps")).unwrap();
-    assert_eq!(apps, "nocta.video on\n");
-    // Für diese App abgeschaltet: kein Bild-in-Bild
-    std::fs::write(home.join(".config/nocta/pip-apps"), "nocta.video off\n").unwrap();
-    for _ in 0..30 {
-        win.draw(&conn, &mut q, &mut st, W, H);
-    }
-    super_m(&c);
-    assert_eq!(window_by_title(&c, "Video")["minimized"], true);
-    assert_eq!(ipc(&c, serde_json::json!({"cmd": "pip"}))["active"], false);
-    assert_eq!(ipc(&c, serde_json::json!({"cmd": "restore"}))["ok"], true);
-    std::fs::write(home.join(".config/nocta/pip-apps"), "nocta.video on\n").unwrap();
-    // Abgeschaltet in den Einstellungen: kein Bild-in-Bild mehr
-    std::fs::create_dir_all(home.join(".config/nocta")).unwrap();
-    std::fs::write(home.join(".config/nocta/pip"), "off\n").unwrap();
-    for _ in 0..30 {
-        win.draw(&conn, &mut q, &mut st, W, H);
-    }
-    super_m(&c);
-    assert_eq!(window_by_title(&c, "Video")["minimized"], true);
-    assert_eq!(ipc(&c, serde_json::json!({"cmd": "pip"}))["active"], false);
-    let _ = std::fs::remove_dir_all(&home);
-}
-
-/// Läuft das Video nur in einem Teil des Fensters (YouTube im Browser), schwebt nur dieser Teil (D-163).
-/// Rückt es in der Seite an eine andere Stelle, zieht der Ausschnitt nach.
-#[test]
-fn picture_in_picture_shows_only_the_video_of_a_page() {
-    let home = std::env::temp_dir().join(format!("nocta-test-pipteil-{}", std::process::id()));
-    std::fs::create_dir_all(&home).unwrap();
-    let c = start_backend_env("pipteil", "headless", "1280x800", &[("HOME", home.to_str().unwrap())]);
-    let (conn, mut q, mut st, win) = open_resizable(&c.runtime, &c.socket, "Seite", 0xFF00FF00);
-    let page = |(x, y, w, h): (i32, i32, i32, i32)| {
-        move |px: i32, py: i32| if (x..x + w).contains(&px) && (y..y + h).contains(&py) { 0xFFFF0000u32 } else { 0xFF00FF00 }
-    };
-    let size = (420, 320);
-    let video = (30, 60, 240, 135);
-    win.paint(&conn, &mut q, &mut st, size, page(video));
-    for _ in 0..30 {
-        win.paint_part(&conn, &mut q, &mut st, size, video, page(video));
-    }
+    expect("sichtbar", &[]);
     key(&c, 125, "press");
     key(&c, 50, "press");
     key(&c, 50, "release");
     key(&c, 125, "release");
-    // Seitenverhältnis des Videos, und bis an die Ränder nur Video
-    let only_video = |ratio: f64, name: &str| {
-        let pip = ipc(&c, serde_json::json!({"cmd": "pip"}));
-        assert_eq!(pip["active"], true, "{pip}");
-        let (x, y, w, h): (f64, f64, f64, f64) = ["x", "y", "width", "height"].map(|k| pip[k].as_f64().unwrap()).into();
-        assert!((h / w - ratio).abs() < 0.01, "{name}: {pip}");
-        let shot = c.runtime.join("pipteil.png");
-        ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}));
-        for (fx, fy) in [(0.02, 0.5), (0.98, 0.5), (0.5, 0.03), (0.5, 0.97)] {
-            let p = pixel(shot.to_str().unwrap(), (x + w * fx) as u32, (y + h * fy) as u32);
-            assert_eq!(p[..3], [255, 0, 0], "{name} bei {fx}, {fy}");
-        }
-        (x + w, y + h)
+    assert_eq!(window_by_title(&c, "Seite")["minimized"], true);
+    expect("minimiert", &[LEAVE]);
+    ipc(&c, serde_json::json!({"cmd": "restore"}));
+    expect("zurück", &[RETURN]);
+    let (_c2, mut q2, mut other, _t2) = open_app_window(&c.runtime, &c.socket, "Davor", "nocta.test", 0xFF0000FF);
+    let _k2 = other.seat.as_ref().unwrap().get_keyboard(&q2.handle(), ());
+    expect("verdeckt", &[LEAVE]);
+    q2.roundtrip(&mut other).unwrap();
+    assert_eq!((focused_title(&c).as_str(), other.keys.iter().any(|(_, k)| *k == LEAVE.1)), ("Davor", false));
+}
+
+/// Meldet die Erweiterung Qualitätsstufen, liegt ein Zahnrad auf dem schwebenden Video; die Wahl geht zurück (D-198)
+#[test]
+fn quality_gear_on_floating_video_reports_the_choice() {
+    let c = start("quali");
+    let (_c1, _q1, _s1, _t1) = open_app_window(&c.runtime, &c.socket, "Bild im Bild", "", 0xFFFF0000);
+    let v = window_by_title(&c, "Bild im Bild");
+    let n = |k: &str| v[k].as_f64().unwrap();
+    let gear = (n("x") + n("width") - 94.0, n("y") + n("height") - 19.0);
+    let click = |(x, y): (f64, f64)| {
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": x, "y": y}));
+        ipc(&c, serde_json::json!({"cmd": "pointer", "button": "press"}));
+        ipc(&c, serde_json::json!({"cmd": "pointer", "button": "release"}));
     };
-    let corner = only_video(135.0 / 240.0, "Video");
-    let moved = (100, 20, 200, 150);
-    win.paint(&conn, &mut q, &mut st, size, page(moved));
-    for _ in 0..15 {
-        win.paint_part(&conn, &mut q, &mut st, size, moved, page(moved));
-    }
-    assert_eq!(only_video(150.0 / 200.0, "verschoben"), corner, "untere rechte Ecke bleibt");
-    let _ = std::fs::remove_dir_all(&home);
+    let reply = c.runtime.join("wahl.sock");
+    let choices = std::os::unix::net::UnixDatagram::bind(&reply).unwrap();
+    choices.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let levels = serde_json::json!([{"id": "hd1080", "label": "1080p"}, {"id": "large", "label": "480p"}, {"id": "auto", "label": ""}]);
+    ipc(&c, serde_json::json!({"cmd": "video_quality", "levels": levels, "current": "hd1080", "reply": reply}));
+    click(gear);
+    // Drei Zeilen zu 28 stehen 8 über dem Zahnrad (Durchmesser 26), darunter 8 Rand: die mittlere
+    click((gear.0, gear.1 - 13.0 - 8.0 - 8.0 - 42.0));
+    let mut buf = [0; 32];
+    let len = choices.recv(&mut buf).unwrap();
+    assert_eq!(&buf[..len], b"large");
+    // Ohne Stufen ist es weg, und der Klick geht an den Browser
+    ipc(&c, serde_json::json!({"cmd": "video_quality", "levels": []}));
+    choices.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+    click(gear);
+    click((gear.0, gear.1 - 71.0));
+    assert!(choices.recv(&mut buf).is_err());
+}
+
+/// Zoomt eine App, stehen oben im Fenster Prozentzahl und „Zurücksetzen“; ein Klick darauf drückt Strg+0 (D-201)
+#[test]
+fn zoom_pill_resets_the_app_and_goes_away() {
+    let c = start("zoompille");
+    let (_c1, mut q, mut umbra, _t1) = open_app_window(&c.runtime, &c.socket, "Seite", "umbra", 0xFF00FF00);
+    let _k = umbra.seat.as_ref().unwrap().get_keyboard(&q.handle(), ());
+    q.roundtrip(&mut umbra).unwrap();
+    let v = window_by_title(&c, "Seite");
+    let n = |k: &str| v[k].as_f64().unwrap();
+    // Unter den Leisten (120) mit 12 Abstand, 40 hoch; „Zurücksetzen“ steht rechts neben der Zahl (96 + 8 breit)
+    let reset = (n("x") + n("width") / 2.0 + 52.0, n("y") + 120.0 + 12.0 + 20.0);
+    let mut click = || {
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": reset.0, "y": reset.1}));
+        ipc(&c, serde_json::json!({"cmd": "pointer", "button": "press"}));
+        ipc(&c, serde_json::json!({"cmd": "pointer", "button": "release"}));
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": 1.0, "y": 1.0}));
+        q.roundtrip(&mut umbra).unwrap();
+        std::mem::take(&mut umbra.keys).iter().any(|(_, k)| *k == 11)
+    };
+    assert!(!click(), "ohne Zoom ist nichts da");
+    ipc(&c, serde_json::json!({"cmd": "zoom", "app": "andere", "percent": 125}));
+    assert!(!click(), "eine andere App");
+    ipc(&c, serde_json::json!({"cmd": "zoom", "app": "umbra", "percent": 125}));
+    assert!(click(), "Strg+0 kommt an");
+    std::thread::sleep(Duration::from_millis(3000));
+    assert!(!click(), "nach einer Weile weg");
 }
 
 /// Eigene Tastenkürzel (D-085): lange Folge mit wiederholter Taste startet einen Befehl,
