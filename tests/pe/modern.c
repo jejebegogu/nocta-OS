@@ -337,6 +337,31 @@ static void builtin(void) {
     printf(" feld=%lx %d\n", r, v == NULL);
     CALL(f, 2, release_t)(f);
 
+    // Internetadressen: zerlegen, verbinden, Falsches ablehnen
+    static const GUID URIS = {0x44a9796f, 0x723e, 0x4fdf, {0xa2, 0x18, 0x03, 0x3e, 0x75, 0xb0, 0xc0, 0x84}};
+    typedef HRESULT(WINAPI * uri_t)(void *, void *, void **);
+    void *uri = NULL, *joined = NULL;
+    int port = 0;
+    r = get(text(&h, L"Windows.Foundation.Uri"), &URIS, &f);
+    printf("adresse=%lx", r);
+    printf(" %lx", CALL(f, 6, uri_t)(f, text(&h, L"HTTPS://Nocta.Example:8443/a/b c.svg?x=1#y"), &uri));
+    static const int PARTS[] = {6, 9, 10, 11, 13, 14, 17};
+    for (int i = 0; i < 7; i++) {
+        CALL(uri, PARTS[i], out_t)(uri, &name);
+        printf(" %ls", raw(name, NULL));
+        drop(name);
+    }
+    CALL(uri, 19, out_t)(uri, &port);
+    r = CALL(uri, 22, uri_t)(uri, text(&h, L"../d"), &joined);
+    CALL(joined, 6, out_t)(joined, &name);
+    printf(" %d %lx %ls", port, r, raw(name, NULL));
+    drop(name);
+    CALL(joined, 2, release_t)(joined);
+    r = CALL(f, 6, uri_t)(f, text(&h, L"ohne Protokoll"), &joined);
+    printf(" falsch=%lx %d\n", r, joined == NULL);
+    CALL(uri, 2, release_t)(uri);
+    CALL(f, 2, release_t)(f);
+
     r = get(text(&h, L"Windows.System.DispatcherQueue"), &QUEUES, &f);
     v = f;
     HRESULT q = CALL(f, 6, out_t)(f, &v);

@@ -1294,3 +1294,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   ApiInformation, über die Programme fragen, was das System kann.
 - Beides ist da (Test `modern_runtime`, 64/32 Bit). ApiInformation nennt nur Klassen, die Nocta wirklich hat, und keinen Vertrag.
 - Nachweis im echten OneNote: Das Fenster geht auf, zeigt Knöpfe, Tipps und die Aufforderung zur Anmeldung, OneNote läuft weiter.
+
+### OneNote: Symbole in „Sticky Notes“ (2026-12-27)
+- Plus, Schließen, Lupe und die anderen Symbole fehlten, weil OneNote sie als SVG malt und Nocta das in Direct2D nicht konnte. Jetzt
+  liest Nocta SVG, malt es in der Auflösung des Ziels, und Programme können es umfärben und umbauen (Test `svg_pictures`, 64/32 Bit).
+- Dazu die WinRT-Klasse Windows.Foundation.Uri, die OneNote beim Aufbau dieses Fensters verlangt (Test `modern_runtime`).
+- Nachweis im echten OneNote: Alle vorher leeren Stellen im Fenster zeigen ihr Symbol.

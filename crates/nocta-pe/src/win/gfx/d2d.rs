@@ -13,6 +13,7 @@ mod mesh;
 pub mod paint;
 pub mod path;
 mod resources;
+mod svg;
 mod target;
 mod text;
 

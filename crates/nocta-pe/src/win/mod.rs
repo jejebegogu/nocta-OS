@@ -164,6 +164,7 @@ mod winmm;
 mod winrt;
 mod winrtclass;
 mod winrtpackages;
+mod winrturi;
 pub mod wl;
 mod wow32k;
 mod ws2_32;
