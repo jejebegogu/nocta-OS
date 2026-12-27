@@ -858,6 +858,8 @@
 "Obere Stifttaste": "Upper pen button",
 "Offen": "Open",
 "Offene Apps zeigen": "Show open apps",
+"Fenstervorschau": "Window preview",
+"Maus auf einer offenen App zeigt ihre Fenster, sonst nur den Namen.": "Pointing at an open app shows its windows, otherwise just the name.",
 "Ohne Anmeldeserver prüft Nocta nicht, ob das Netz echt ist. Kennst du seinen Namen (steht oft in der WLAN-Anleitung der Schule), trag ihn unter „Mehr“ ein.": "Without an authentication server, Nocta can't check whether the network is genuine. If you know its name (often in the school's Wi-Fi guide), enter it under “More”.",
 "Ohne Beschreibung": "No description",
 "Ohne Bestätigung zurück in ": "Without confirmation, reverting in ",
