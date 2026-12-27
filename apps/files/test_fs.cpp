@@ -2,6 +2,7 @@
 #include "copy.h"
 #include "fs.h"
 #include "openwith.h"
+#include "properties.h"
 #include "transfer.h"
 #include <QDir>
 #include <QFile>
@@ -53,6 +54,38 @@ private slots:
         QVERIFY(QFile::exists(d + "/src (Kopie)/sub/f.txt"));
         QVERIFY(QFile::exists(d + "/n (Kopie).tar.gz"));
         QCOMPARE(paste({d + "/src"}, d + "/src/sub", false), 0); // nicht in sich selbst
+    }
+    void propertiesShowNameSizeAndDate() {
+        const QString d = tmp.path() + "/eig"; QDir().mkpath(d + "/sub/leer");
+        const QString lang = "nocta-error-report-2026-12-27-020002.txt";
+        touch(d + "/" + lang, QByteArray(100352, 'x')); touch(d + "/sub/.versteckt", "12345");
+        QFile::link(d, d + "/sub/kreis"); // darf nicht endlos laufen
+        Properties p;
+        const auto value = [](const QVariantMap &m, const QString &label) {
+            for (const QVariant &r : m["rows"].toList()) if (r.toMap()["label"] == label) return r.toMap()["value"].toString();
+            return QString();
+        };
+        QVariantMap m = p.describe({d + "/" + lang});
+        QCOMPARE(m["name"].toString(), lang);
+        QCOMPARE(value(m, "Größe"), QString("98 KB (100.352 Byte)"));
+        QCOMPARE(value(m, "Ort"), d);
+        QVERIFY2(value(m, "Geändert").startsWith("Heute, "), qPrintable(value(m, "Geändert")));
+        QVERIFY(!m["counting"].toBool());
+
+        QSignalSpy total(&p, &Properties::total);
+        QVERIFY(p.describe({d})["counting"].toBool());
+        QTRY_VERIFY(!total.isEmpty() && total.last().at(2).toBool());
+        QCOMPARE(total.last().at(0).toString(), QString("98 KB (100.357 Byte)"));
+        QCOMPARE(total.last().at(1).toString(), QString("3 Dateien, 2 Ordner"));
+        // Verknüpfung auf einen Ordner zählt das Ziel, eine ins Leere sagt es
+        total.clear(); p.describe({d + "/sub/kreis"});
+        QTRY_VERIFY(!total.isEmpty() && total.last().at(2).toBool());
+        QCOMPARE(total.last().at(1).toString(), QString("3 Dateien, 2 Ordner"));
+        QFile::link(d + "/weg", d + "/tot");
+        QCOMPARE(value(p.describe({d + "/tot"}), "Art"), QString("Verknüpfung ins Leere"));
+        // Abgebrochen kommt nichts mehr
+        total.clear(); p.describe({d}); p.stop();
+        QTest::qWait(100); QVERIFY(total.isEmpty());
     }
     void moveAndTrash() {
         const QString d = tmp.path() + "/mv"; QDir().mkpath(d + "/ziel"); touch(d + "/m.txt");

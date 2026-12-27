@@ -2259,6 +2259,17 @@ erfährt man nur über Server im Internet, deshalb fragt Nocta sie erst auf Knop
 bei stärkerem Netz umschalten (verworfen: jede Umschaltung unterbricht Anrufe und Downloads).
 **Folgen:** Neue Abhängigkeit `qrcodegen` (MIT, ohne weitere Abhängigkeiten).
 
+## D-195 · 2026-12-27 · angenommen · Eigenschaften, ganze Dateinamen, wählbare Speicherorte
+**Kontext:** In Dateien endeten lange Namen mit „…“ und ließen sich nirgends ganz lesen, auch das Datum eines
+Fehlerberichts nicht. „Eigenschaften“ fehlte, und Bildschirmfotos und Berichte lagen fest in Bilder und Dokumente.
+**Entscheidung:** Der Name klappt aus, wenn die Datei allein ausgewählt ist oder der Zeiger kurz darauf ruht; auf dem
+Desktop beim Auswählen. Die Kachel liegt dann über den Nachbarn, das Raster bleibt stehen. „Eigenschaften“ (Alt+Eingabe)
+ist eine Karte im Fenster; Ordner zählt ein eigener Thread, der Verknüpfungen nicht folgt und auf dem Laufwerk bleibt.
+Speicherorte stehen in `~/.config/nocta/save-folders`, gelesen nur über `nocta-ctl folders`. Fehlt der gewählte Ordner
+gerade (Stick abgezogen), wird in den üblichen gespeichert statt gar nicht.
+**Alternativen:** Höhere Zeilen für alle (verschwendet Platz bei kurzen Namen); XDG-Ordner umbiegen (träfe jede App).
+**Folgen:** Neue Dinge, die Nocta selbst speichert, bekommen einen Schlüssel in `savedirs.rs`.
+
 ## D-188 · 2026-12-26 · angenommen · Fenstervorschau am Dock: Rahmen vom Dock, Bilder vom Compositor
 **Kontext:** Steht der Zeiger auf einer laufenden App, sollen ihre Fenster zu sehen sein. Das Dock ist ein eigener Prozess
 und kennt keine Fensterinhalte.
@@ -2320,3 +2331,29 @@ als die geprüfte); immer die neueste Version laden (verworfen: die hat niemand 
 (verworfen: weiterer Dienst, und ein Fehler dort träfe alle sofort).
 **Folgen:** Neue Versionen kommen erst nach erneuter Prüfung mit einem Nocta-Update. Bringt ein Programm eine eigene
 Aktualisierung mit, ist die nicht geprüft.
+
+## D-196 · 2026-12-27 · angenommen · Umgehungen für Spiele setzt Nocta selbst, nicht der Nutzer in Steam
+**Kontext:** VKD3D-Proton 3.2 (DirectX 12) nutzt Descriptor Heaps von Haus aus. Auf RTX-50-Karten lassen sie
+die Karte hängen, ein Fehler im NVIDIA-Treiber; DXVK 3.2.1 schaltet sie dort deshalb ab
+(https://www.phoronix.com/news/DXVK-3.2.1). Der Auftraggeber will nicht bei jedem Spiel Startoptionen eintragen.
+**Entscheidung:** `game-env` erkennt RTX 50 an der PCI-Kennung, nocta-session setzt dann
+`VKD3D_CONFIG=no_descriptor_heap` für alle Programme der Sitzung. Eigene Werte (Umgebung, Startoptionen) gehen vor.
+**Alternativen:** DLSS für alle Spiele abschalten (verworfen: kostet überall Leistung; höchstens für einzelne
+Spiele, die nachweislich daran hängen). Mesh-Shader und raw_access_chains für alle abschalten (verworfen: bisher
+kein Nachweis, dass es hier hilft).
+**Folgen:** Wieder entfernen, sobald NVIDIA den Fehler behebt. Ob The Last Caretaker damit läuft, ist offen (KI-GAME-001).
+
+## D-195 · 2026-12-27 · angenommen · Tonpuffer mindestens 21 ms
+**Kontext:** Am Haupt-PC knackten Spiel und Video zugleich, trotz Echtzeit-Vorrang (D-167). PipeWire richtet den Puffer für
+alle nach dem Programm mit dem knappsten Wunsch. Azahar fordert wie Firefox über cubeb 25 ms, daraus werden 256 Werte (5,3 ms)
+für alles, was gerade spielt. Rechnet der PC nebenbei viel, verpassen die Programme ihren Einsatz, denn sie selbst haben
+keinen Vorrang.
+**Messung** (Container, PipeWire 1.0.5, 4 Kerne ausgelastet, Spiel- und Video-Strom nachgestellt, etwa 15 s): Puffer 256 mit
+13 und 12 Aussetzern, mit der neuen Untergrenze 1024 mit 0 und 1. Das gilt ohne Echtzeit-Vorrang; bekommt PipeWire ihn von
+Hand, blieb auch der Puffer 256 im Test ohne neue Aussetzer. Ob der Vorrang am Haupt-PC ankommt, ist nicht bekannt.
+**Entscheidung:** `/usr/share/pipewire/pipewire-pulse.conf.d/50-nocta.conf` setzt `pulse.min.req` und `pulse.min.quantum` auf
+1024/48000, PipeWires eigene Vorgabe für virtuelle Maschinen. Für Programme, die PipeWire direkt nutzen, gilt mindestens 512.
+Der Fehlerbericht nennt Vorrang, Puffer und Aussetzer je Programm.
+**Alternativen:** Vorrang für alle Programme (verworfen: eine Endlosschleife legt das System lahm); nur die Bau-VM bremsen
+(verworfen: hilft nicht bei anderer Last, sie läuft schon mit niedrigstem Vorrang).
+**Folgen:** Ton kommt in Spielen etwa 15 ms später. Wer Musik einspielt, stellt es in `~/.config/pipewire` zurück. KI-AUDIO-003.

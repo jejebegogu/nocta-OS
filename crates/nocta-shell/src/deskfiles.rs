@@ -309,6 +309,21 @@ pub fn wrap(s: &str, max: f32, width: impl Fn(&str) -> f32, ellipsize: impl Fn(&
     vec![s[..cut].trim_end().to_string(), ellipsize(s[cut..].trim_start())]
 }
 
+/// Alle Zeilen eines Namens, für die ausgewählte Datei
+pub fn wrap_full(s: &str, max: f32, width: impl Fn(&str) -> f32) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut rest = s.to_string();
+    loop {
+        let mut v = wrap(&rest, max, &width, |s| s.to_string());
+        let tail = if v.len() > 1 { v.pop() } else { None };
+        lines.append(&mut v);
+        match tail {
+            Some(t) if !t.is_empty() => rest = t,
+            _ => return lines,
+        }
+    }
+}
+
 // ---- Dateien bewegen ---------------------------------------------------------------------------
 
 /// Freier Name in `dir`: „Name“, „Name (Kopie)“, „Name (Kopie 2)“ …
@@ -594,6 +609,8 @@ mod tests {
         assert_eq!(wrap("kurz", 10.0, w, e), ["kurz"]);
         assert_eq!(wrap("Meine lange Datei.txt", 10.0, w, e), ["Meine", "lange Date"]);
         assert_eq!(wrap("ÄÄÄÄÄÄÄÄÄÄÄÄ", 10.0, w, e), ["ÄÄÄÄÄÄÄÄÄÄ", "ÄÄ"]);
+        assert_eq!(wrap_full("bericht-2026-12-27-020002.txt", 10.0, w), ["bericht-", "2026-12-", "27-", "020002.txt"]);
+        assert_eq!(wrap_full("kurz", 10.0, w), ["kurz"]);
     }
 
     #[test]

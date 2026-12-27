@@ -2,6 +2,7 @@
 #pragma once
 #include "i18n.h"
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QObject>
 #include <QHash>
 #include <QPointer>
@@ -136,6 +137,26 @@ public:
         add(nocta::tr("Videos"), QStandardPaths::MoviesLocation);
         add(nocta::tr("Persönlicher Ordner"), QStandardPaths::HomeLocation);
         return out;
+    }
+    // Ordner mit der Dateiauswahl von Nocta wählen (nocta-files --pick, D-135). Antwort über
+    // done(tag, {ok, path}); beim Abbrechen {ok: false} ohne error.
+    Q_INVOKABLE void pickFolder(const QString &tag, const QString &title, const QString &start) {
+        const QString env = qEnvironmentVariable("NOCTA_FILES");
+        const QJsonObject ask{{"mode", "folder"}, {"title", title}, {"folder", start}};
+        auto *p = new QProcess(this);
+        connect(p, &QProcess::finished, this, [this, p, tag](int code) {
+            const QString path = QJsonDocument::fromJson(p->readAllStandardOutput())["paths"][0].toString();
+            const bool ok = code == 0 && !path.isEmpty();
+            emit done(tag, ok ? QVariantMap{{"ok", true}, {"path", path}} : QVariantMap{{"ok", false}});
+            p->deleteLater();
+        });
+        connect(p, &QProcess::errorOccurred, this, [this, p, tag](QProcess::ProcessError e) {
+            if (e != QProcess::FailedToStart) return;
+            emit done(tag, {{"ok", false}, {"error", nocta::tr("Dateiauswahl nicht gefunden")}});
+            p->deleteLater();
+        });
+        p->start(env.isEmpty() ? QStringLiteral("nocta-files") : env,
+                 {"--pick", QString::fromUtf8(QJsonDocument(ask).toJson(QJsonDocument::Compact))});
     }
     // Programm unabhängig starten (z. B. die Druckerverwaltung); false, wenn es fehlt
     Q_INVOKABLE bool launch(const QString &program) { return QProcess::startDetached(program, {}); }

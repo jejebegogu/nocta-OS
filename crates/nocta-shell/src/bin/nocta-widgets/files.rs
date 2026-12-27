@@ -61,6 +61,7 @@ pub enum FileAct {
     NewFolder,
     Paste,
     Toggle,
+    Properties,
 }
 
 struct Surface {
@@ -307,11 +308,35 @@ impl Files {
         }
     }
 
+    /// Die eine ausgewählte Datei, deren Name nicht in zwei Zeilen passt: Karte mit allen Zeilen (D-195).
+    /// Unten am Rand rückt sie nach oben über das Symbol.
+    fn full_name(&self) -> Option<(Rect, Vec<String>)> {
+        let name = self.sel.first().filter(|_| self.sel.len() == 1 && self.rename.is_none())?;
+        let (tile, e) = (self.tile(name)?, self.entry(name)?);
+        let c = Canvas::new(1.0, 1.0, 1.0);
+        let lines = deskfiles::wrap_full(&e.label, tile.w - 6.0, |s| c.width(s, LABEL, Weight::SemiBold));
+        if lines.len() < 3 {
+            return None;
+        }
+        let h = LINE * lines.len() as f32 + 10.0;
+        let bottom = (self.area.y + self.area.rows() * CELL.1) as f32;
+        let y = (tile.y + 6.0 + ICON as f32).min(bottom - h).max(self.area.y as f32);
+        Some((Rect::new(tile.x, y, tile.w, h), lines))
+    }
+
+    fn mark_full_name(&mut self) {
+        if let Some((r, _)) = self.full_name() {
+            self.mark(r.grow(2.0));
+        }
+    }
+
     fn set_sel(&mut self, sel: BTreeSet<String>) {
+        self.mark_full_name();
         for n in self.sel.symmetric_difference(&sel).cloned().collect::<Vec<_>>() {
             self.mark_tile(&n);
         }
         self.sel = sel;
+        self.mark_full_name();
     }
 
     fn only(&mut self, name: &str) {
@@ -412,6 +437,14 @@ impl Files {
                     c.center(l, LABEL, wt, tile.cx() + dx, y + dy, Color { r: 0, g: 0, b: 0, a });
                 }
                 c.center(l, LABEL, wt, tile.cx(), y, t.color("text-primary"));
+            }
+        }
+        if let Some((card, lines)) = self.full_name().filter(|(card, _)| touches(card.grow(2.0), r)) {
+            let card = Rect::new(card.x - r.x, card.y - r.y, card.w, card.h);
+            c.rrect(card, t.radius("lg") as f32, Color { a: 240, ..t.color("surface-sunken") });
+            c.outline(card, t.radius("lg") as f32, 1.0, Color { a: 140, ..t.color("accent") });
+            for (i, l) in lines.iter().enumerate() {
+                c.center(l, LABEL, Weight::SemiBold, card.cx(), card.y + 5.0 + LINE * (i as f32 + 0.5), t.color("text-primary"));
             }
         }
         if let Some(b) = &self.band {
@@ -824,6 +857,8 @@ impl App {
         let mut rows: Vec<_> = rows.into_iter().map(|(r, a)| (r, Some(Act::File(a)))).collect();
         rows.push((Row::Separator, None));
         rows.push((Row::danger(tr("In den Papierkorb")), Some(Act::File(FileAct::Trash))));
+        rows.push((Row::Separator, None));
+        rows.push((Row::item(tr("Eigenschaften")), Some(Act::File(FileAct::Properties))));
         // Der Titel steht in einer Zeile fester Breite
         let c = Canvas::new(1.0, 1.0, 1.0);
         let title = c.ellipsize(&title, 13.0, Weight::SemiBold, nocta_shell::menu::WIDTH as f32 - 36.0);
@@ -866,6 +901,11 @@ impl App {
                     live::spawn("nocta-files", &["--open-with", p]);
                 }
             }
+            FileAct::Properties => {
+                let paths = self.files.paths();
+                let args: Vec<&str> = std::iter::once("--properties").chain(paths.iter().filter_map(|p| p.to_str())).collect();
+                live::spawn("nocta-files", &args);
+            }
             FileAct::Wallpaper => {
                 if let Some(p) = self.files.paths().first().and_then(|p| p.to_str()) {
                     live::spawn("nocta-ctl", &["wallpaper", "use", "all", p]);
@@ -875,6 +915,7 @@ impl App {
                 if let [e] = self.files.chosen()[..] {
                     let (name, caret) = (e.name.clone(), stem(&e.name));
                     self.files.mark_tile(&name);
+                    self.files.mark_full_name();
                     self.files.rename = Some(Rename { text: Note { text: name.clone(), caret }, name, fresh: true });
                     self.files_keyboard(true);
                 }
@@ -932,6 +973,7 @@ impl App {
     fn files_rename_end(&mut self, keep: bool) {
         let Some(r) = self.files.rename.take() else { return };
         self.files.mark_tile(&r.name);
+        self.files.mark_full_name();
         self.files_keyboard(false);
         if !keep || r.text.text.trim() == r.name {
             return self.files_draw();
