@@ -2180,6 +2180,18 @@ für Programme, deren EXE in einem Paket liegt. Dateien des Pakets gehen vor, Or
 **Alternativen:** Alle Dateifunktionen durch die eigenen Nt-Funktionen leiten, damit die DLL von Office sie umbiegen kann
 (verworfen: großer Umbau, hilft MSIX nicht); Dateien beim Einrichten kopieren (verworfen: Updates träfen die Kopien nicht).
 
+## D-190 · 2026-12-26 · angenommen · Windows-Zeigerpakete einlesen, Hände einzeln tauschbar
+**Kontext:** Der Nutzer will die Handschuh-Hände vom Mac aus einem Windows-Zeigerpaket, sein Nocta-Pfeil soll bleiben. Die README
+des Pakets nennt zugleich MIT und Apples Nutzungsvertrag, die Bilder gehören deshalb nicht in dieses öffentliche Repo.
+**Entscheidung:** Nocta liefert keine fremden Bilder mit, sondern liest `.cur`-Pakete (ZIP oder ausgepackt) auf dem Gerät ein und
+legt sie als XCursor-Theme des Benutzers ab. `hands=` in `~/.config/nocta/pointer` nimmt nur Link-, offene und greifende Hand
+daraus; dieselben Bilder kommen in das Theme „nocta-zeiger“ des Benutzers, damit Apps mit eigenen Zeigerbildern sie auch zeigen.
+Eingelesen wird in einem eigenen Prozess, nicht im Compositor. Liegt der Klickpunkt eines Pakets in einer leeren Ecke, rückt er
+auf die Fingerspitze.
+**Alternativen:** Die Hände im Mac-Stil selbst zeichnen (verworfen: der Nutzer will genau diese Bilder); das Paket beilegen
+(verworfen: Lizenz unklar).
+**Folgen:** Animierte Zeiger (`.ani`) werden nicht übernommen, dort zeichnet Nocta weiter selbst.
+
 ## D-182 · 2026-12-26 · angenommen · Anzeigen lösen keine WLAN-Suche aus
 **Kontext:** Am Framework 12 kam das WLAN oft lange nicht zustande, die Einstellungen meldeten zeitweise „nmcli nicht gefunden“
 und „nocta-ctl nicht erreichbar“. `nmcli dev wifi` sucht ohne weitere Angabe neu, sobald die letzte Suche 30 Sekunden her ist,
