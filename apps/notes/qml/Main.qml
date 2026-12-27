@@ -23,7 +23,7 @@ Window {
             fineliner: { color: "#1c2733", width: 0.4, colors: ["#1c2733", "#2a9d8f", "#d9822b"], widths: [0.2, 0.4, 0.7] },
             highlighter: { color: "#ffe14d", width: 5, colors: ["#ffe14d", "#9cf06b", "#7fe3ff", "#ff9ecb"], widths: [3, 5, 8] }
         },
-        eraser: { size: 4, sizes: [2, 4, 9], whole: false, markerOnly: false },
+        eraser: { size: 4, sizes: [2, 4, 9], mode: "exact", markerOnly: false },
         text: { family: "", size: 14, color: "#1c2733", colors: ["#1c2733", "#1f3a93", "#c0392b", "#2e8b57"], bold: false, italic: false, aligned: true, frame: true },
         note: { fill: "#ffe98a" },
         lasso: { rect: false }, laser: { trail: true, seconds: 1.5, color: "#ff463c" },
@@ -31,10 +31,12 @@ Window {
         wheel: [{ tool: "gel", color: "#1f3a93", width: 0.6 }, { tool: "gel", color: "#c0392b", width: 0.6 }, { tool: "highlighter", color: "#ffe14d", width: 5 }, { tool: "eraser", width: 4 },
             { tool: "lasso" }, { tool: "fountain", color: "#1c2733", width: 0.8 }, { tool: "highlighter", color: "#7fe3ff", width: 5 }, { tool: "fineliner", color: "#1c2733", width: 0.4 }]
     })
-    property var cfg: merge(defaults, library.loadSettings() || {})
+    property var cfg: merge(defaults, earlier(library.loadSettings() || {}))
     property string previous: ""
     readonly property var sheet: editor.canvas // das Blatt, für das Glas darüber
+    readonly property var eraserModes: [{ value: "exact", label: qsTr("Nur in der Lupe") }, { value: "part", label: qsTr("Teilstrich") }, { value: "whole", label: qsTr("Ganzer Strich") }]
     readonly property var noteColors: ["#ffe98a", "#ffc7d6", "#bfe6ff", "#cbf0b4", "#ffd2a1", "#dccbff", "#ffffff"]
+    function earlier(c) { if (c.eraser && c.eraser.whole && !c.eraser.mode) c.eraser = Object.assign({}, c.eraser, { mode: "whole" }); return c } // bis 26.12.2026
     function merge(a, b) {
         const out = Object.assign({}, a)
         for (const k in b) {

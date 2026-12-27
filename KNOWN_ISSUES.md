@@ -1012,6 +1012,10 @@ im Starter ebenso. Wischen vom Bildschirmrand holt nur verstecktes Dock und Leis
 Speichern und Bedienung sind headless geprüft. Ob libinput das Touchpad erkennt (Merkmal: Tippen zum Klicken) und die
 Richtung umdreht, muss ein echtes Gerät zeigen.
 
+## KI-INPUT-009 · Lämpchen der Tastatur: am Gerät ungeprüft (2026-12-26)
+Der Compositor merkt sich den Zustand und gibt ihn an libinput weiter (leds.rs). Dass die Feststelltaste am Framework
+Laptop 12 wirklich leuchtet, muss das Gerät zeigen.
+
 ## KI-INPUT-005 · Scrolltempo: Annahmen ohne Messung (2026-12-25)
 Gemessen sind Chromium, Qt und GTK 3 mit nachgestelltem Scrollen. Nicht gemessen: Claude selbst (gleicher Unterbau wie
 Chromium), Firefox und GTK 4 (Werte aus deren Vorgaben) und Windows-Programme (Umrechnung in Rasten). Unter Xwayland gilt
@@ -1110,7 +1114,8 @@ X11-Fenster rasten nicht ein und gehören deshalb zu keiner Gruppe. Gruppen gelt
 - Ordner im Persönlichen Ordner (Bilder, Dokumente) behalten den Namen, mit dem sie angelegt wurden.
 
 ## KI-POWER-001 · Zuklappen: Bereitschaft am Framework Laptop 12 ungeklärt (2026-12-25)
-Den Bildschirm schaltet Nocta beim Zuklappen selbst aus (D-159), geprüft headless mit nachgestelltem Schalter. Warum der
+Den Bildschirm schaltet Nocta beim Zuklappen selbst aus (D-159, D-185), geprüft headless mit nachgestelltem Schalter und
+ACPI-Stand; dass ein spätes VBlank nicht wieder einschaltet, zeigt nur ein echtes Gerät. Warum der
 Rechner am Gerät nicht in Bereitschaft geht, obwohl logind so eingestellt ist, ist offen. Der Abschnitt „Deckel und
 Bereitschaft“ im Fehlerbericht (Einstellungen → System) soll es zeigen. Beim Aufwachen wird nicht gesperrt.
 
@@ -1135,6 +1140,7 @@ selbst OpenGL wählt, bekommt auf NVIDIA weiter die Meldung; das gilt auch für 
 - Zusammengeschriebene Ziffern (ein Strich für „10“) werden nicht getrennt.
 - Brüche, Wurzeln, Hochzahlen, sin, cos, tan, ln und log gehen, Winkel nur in Grad. Nicht: x unter einer Wurzel oder in
   sin(…), π, Logarithmus mit anderer Basis, das Ergebnis als Bruch.
+- Von 300 nachgestellten Gleichungen mit x wurden 295 richtig gelesen. Meist verlesen: ein steiler Schrägstrich als 1.
 
 ## KI-FILES-010 · Kopieren und Laufwerke im Hintergrund: Grenzen (2026-12-25)
 - Geprüft mit nachgestelltem `udisksctl` und headless, nicht mit echtem Stick, echter Windows-Platte oder polkitd.

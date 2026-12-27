@@ -36,6 +36,17 @@ fn keyboard_layout_follows_file() {
     let layout = || ipc(&sock, r#"{"cmd":"keymap"}"#)["layout"].clone();
     assert_eq!(layout(), "de");
 
+    // Feststelltaste (evdev 58) und Num (69) schalten ihr Lämpchen an und wieder aus
+    let leds = |code: u32| {
+        assert_eq!(ipc(&sock, &format!(r#"{{"cmd":"key","code":{code}}}"#))["ok"], true);
+        let l = ipc(&sock, r#"{"cmd":"leds"}"#);
+        (l["caps"].as_bool().unwrap(), l["num"].as_bool().unwrap())
+    };
+    assert_eq!(leds(58), (true, false));
+    assert_eq!(leds(69), (true, true));
+    assert_eq!(leds(58), (false, true));
+    assert_eq!(leds(69), (false, false));
+
     // Änderung im Betrieb (wie nocta-sysconf set input.keyboard_layout fr)
     std::thread::sleep(Duration::from_millis(1100)); // andere Änderungszeit erzwingen
     std::fs::write(&kb, "XKBMODEL=\"pc105\"\nXKBLAYOUT=\"fr\"\nXKBVARIANT=\"\"\n").unwrap();

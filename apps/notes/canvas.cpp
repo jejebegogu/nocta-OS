@@ -43,6 +43,12 @@ NoteCanvas::NoteCanvas(QQuickItem *parent) : QQuickItem(parent) {
     m_pool.setMaxThreadCount(qBound(1, QThread::idealThreadCount() - 1, 6));
     m_mathWait.setSingleShot(true);
     connect(&m_mathWait, &QTimer::timeout, this, &NoteCanvas::tryMath);
+    m_solveWait.setSingleShot(true);
+    connect(&m_solveWait, &QTimer::timeout, this, &NoteCanvas::trySolve);
+    m_eraserHold.setSingleShot(true);
+    connect(&m_eraserHold, &QTimer::timeout, this, [this] { m_eraserKept = !m_eraserKept; emit pointerChanged(); }); // nochmal halten nimmt es zurück
+    m_eraserGone.setSingleShot(true);
+    connect(&m_eraserGone, &QTimer::timeout, this, [this] { m_eraserKept = false; emit pointerChanged(); });
     m_rollTimer.setInterval(55);
     connect(&m_rollTimer, &QTimer::timeout, this, &NoteCanvas::rollTick);
     m_hold.setSingleShot(true);

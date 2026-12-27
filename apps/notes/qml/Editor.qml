@@ -82,7 +82,7 @@ Item {
         penColor: e.app.isPen(c.tool) ? c.pens[c.tool].color : "#1c2733"
         penWidth: e.app.isPen(c.tool) ? c.pens[c.tool].width : 0.5
         stabilize: c.stabilize; pressureGain: c.gain; straighten: c.straighten
-        eraserSize: c.eraser.size; eraserWhole: c.eraser.whole; eraserMarkerOnly: c.eraser.markerOnly
+        eraserSize: c.eraser.size; eraserMode: c.eraser.mode; eraserMarkerOnly: c.eraser.markerOnly
         lassoRect: c.lasso.rect; laserTrail: c.laser.trail; laserSeconds: c.laser.seconds; laserColor: c.laser.color
         palmMode: c.palm; fingerDraw: c.finger; math: c.math; soundVolume: c.sound
         penToOverlay: wheel.visible
@@ -96,6 +96,7 @@ Item {
         onMessage: (t) => e.app.say(t)
         onMathCard: (line, box) => sums.show(line, box)
         onMathDone: (text, box) => sums.said(text, box)
+        onMathOffer: (line, text, box) => sums.offer(line, text, box)
         property string before: ""
         onPenButton: (down, pos) => {
             const what = e.app.cfg.button

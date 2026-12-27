@@ -123,6 +123,16 @@ private slots:
         QCOMPARE(ink::cut(p, {12, -10}, {12, 10}, 1).size(), 2);
     }
 
+    void eraserStopsAtCrossings() { // Kreuz: vom waagrechten Strich geht nur der rechte Arm
+        const auto line = [](QPointF a, QPointF b) { ink::Points p; for (int i = 0; i <= 20; i++) { const QPointF q = a + (b - a) * i / 20; p << ink::Point{float(q.x()), float(q.y()), 0.3f}; } return p; };
+        const ink::Points across = line({0, 0}, {20, 0}), down = line({8, -10}, {8, 10});
+        const auto left = ink::cutToCrossings(across, {&down}, {15, -1}, {15, 1}, 1);
+        QCOMPARE(left.size(), 1);
+        QVERIFY(std::abs(ink::bounds(left[0]).right() - 8.3) < 0.05);
+        QCOMPARE(ink::cutToCrossings(across, {}, {15, -1}, {15, 1}, 1).size(), 0); // ohne Kreuzung ganz
+        QCOMPARE(ink::cutToCrossings(across, {&down}, {15, 5}, {15, 6}, 1).size(), 1); // daneben
+    }
+
     // ---- Ablage
 
     void pageRoundTrip() {
@@ -197,6 +207,42 @@ private slots:
         stroke({250, 200}, {250, 400}, true);
         QCOMPARE(items().size(), 3);
         m_c->setProperty("eraserMarkerOnly", false);
+    }
+    void eraserButtonStaysAfterHold() {
+        m_c->openNotebook(book());
+        for (int i = 0; i < 5; i++) stroke({200.0 + 60 * i, 200}, {200.0 + 60 * i, 500});
+        const auto hover = [&](bool rubber) { near(true); tablet(QEvent::TabletMove, {300, 150}, Qt::NoButton, Qt::NoButton, rubber); };
+        // Taste nur angetippt: der Stift schreibt weiter
+        hover(true);
+        near(false);
+        hover(false);
+        QVERIFY(!m_c->erasing());
+        // Kurz gehalten, losgelassen: ein Strich lang Radierer
+        hover(true);
+        QTest::qWait(230);
+        near(false);
+        hover(false);
+        QVERIFY(m_c->erasing());
+        stroke({180, 300}, {280, 300});
+        QCOMPARE(items().size(), 7);
+        QVERIFY(!m_c->erasing());
+        stroke({180, 400}, {280, 400});
+        QCOMPARE(items().size(), 8);
+        // Taste mitten im Radieren losgelassen: es geht radierend weiter
+        near(true);
+        tablet(QEvent::TabletPress, {300, 300}, Qt::LeftButton, Qt::LeftButton, true);
+        for (int i = 1; i <= 10; i++) tablet(QEvent::TabletMove, {300.0 + 4 * i, 300}, Qt::NoButton, Qt::LeftButton, true);
+        tablet(QEvent::TabletRelease, {340, 300}, Qt::LeftButton, Qt::NoButton, true);
+        near(false);
+        stroke({342, 300}, {460, 300});
+        QCOMPARE(items().size(), 11);
+        QTest::qWait(120);
+        stroke({342, 600}, {460, 600});
+        QCOMPARE(items().size(), 12);
+        QVERIFY(!m_c->erasing());
+        // Zweimal gehalten: doch nicht
+        for (int i = 0; i < 2; i++) { hover(true); QTest::qWait(230); near(false); hover(false); }
+        QVERIFY(!m_c->erasing());
     }
     void holdMakesStraight() {
         m_c->openNotebook(book());
@@ -529,6 +575,12 @@ private slots:
         QCOMPARE(calc::evaluate("2x+3=3x-4").values, QVector<double>{7});
         QCOMPARE(calc::evaluate("xx=9").values, (QVector<double>{-3, 3}));
         QVERIFY(!calc::evaluate("x+1=x").ok);
+        QVERIFY(std::abs(calc::evaluate("324/12=24/x").values.value(0) - 8 / 9.) < 1e-12);
+        QCOMPARE(calc::evaluate("(x+1)/(x-1)=2").values, QVector<double>{3});
+        QCOMPARE(calc::evaluate("x²/x=3").values, QVector<double>{3}); // 0 fiele in den Nenner
+        QCOMPARE(calc::evaluate("2/x²=8").values, (QVector<double>{-0.5, 0.5}));
+        QVERIFY(!calc::evaluate("1/x=0").ok);
+        QVERIFY(!calc::evaluate("5/0").ok);
         QVERIFY(!calc::evaluate("102+x=").ok);
         QCOMPARE(one("³√600/sin(6²)*116="), "1664,5227"); // Winkel in Grad
         QCOMPARE(one("-3²"), "-9");
@@ -696,6 +748,41 @@ private slots:
         draw(dice::written("=", {71, 86}, 8, 0.3));
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 2, 3000);
         QCOMPARE(done[1][0].toString(), QStringLiteral("³√600 / sin(6²) = 14,3493"));
+    }
+    void offersSolution() { // flach und mit Bruchstrichen; hingeschrieben wird erst auf Wunsch
+        m_c->openNotebook(book({{"kind", "blank"}}));
+        const double z = m_c->pxPerMm();
+        const auto draw = [&](const QVector<ink::Points> &v) {
+            const QPointF page(450 - 105 * z, 12);
+            for (const ink::Points &s : v) {
+                near(true);
+                tablet(QEvent::TabletPress, page + s[0].pos() * z, Qt::LeftButton, Qt::LeftButton);
+                for (const ink::Point &p : s) tablet(QEvent::TabletMove, page + p.pos() * z, Qt::NoButton, Qt::LeftButton);
+                tablet(QEvent::TabletRelease, page + s.last().pos() * z, Qt::LeftButton, Qt::NoButton);
+                near(false);
+            }
+        };
+        QSignalSpy offer(m_c, &NoteCanvas::mathOffer), done(m_c, &NoteCanvas::mathDone);
+        QVector<ink::Points> flat = dice::written("324", {20, 30}, 8, 0.3);
+        double x = 20 + dice::writtenWidth("324", 8) + 1;
+        const auto slash = [&] { flat << drawn({{x + 4, 29}, {x, 39}}); x += 5.5; };
+        slash();
+        flat += dice::written("12=24", {x, 30}, 8, 0.3);
+        x += dice::writtenWidth("12=24", 8) + 1;
+        slash();
+        draw(flat + dice::written("x", {x, 30}, 8, 0.3));
+        QTRY_COMPARE_WITH_TIMEOUT(offer.size(), 1, 4000);
+        QCOMPARE(offer[0][0].toString(), QStringLiteral("324/12=24/x"));
+        QCOMPARE(offer[0][1].toString(), QStringLiteral("x = 0,8889"));
+        QCOMPARE(done.size(), 0);
+        const int before = int(items().size());
+        m_c->mathWrite(offer[0][0].toString(), false);
+        QVERIFY(items().size() > before);
+        // 324 und 24 oben, 12 und x unten
+        draw(dice::written("324", {20, 80}, 7, 0.3) + QVector<ink::Points>{drawn({{19, 89}, {36, 89}})} + dice::written("12", {23, 91}, 7, 0.3) + dice::written("=", {39, 85}, 8, 0.3)
+             + dice::written("24", {48, 80}, 7, 0.3) + QVector<ink::Points>{drawn({{47, 89}, {60, 89}})} + dice::written("x", {51, 89.5}, 7, 0.3));
+        QTRY_COMPARE_WITH_TIMEOUT(offer.size(), 2, 4000);
+        QCOMPARE(offer[1][0].toString(), QStringLiteral("324/12=24/x"));
     }
     void lenientBrackets() {
         m_c->openNotebook(book({{"kind", "blank"}}));

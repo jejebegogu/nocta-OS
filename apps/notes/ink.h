@@ -71,6 +71,8 @@ QPainterPath outline(const Points &pts);
 QRectF bounds(const Points &pts);
 // Trifft die Radiererspur a→b (Radius mm) den Strich?
 bool hits(const Points &pts, QPointF a, QPointF b, double radius);
+// Strich ohne das Stück unter der Spur, das bis zur nächsten Kreuzung mit einem anderen Strich reicht (oder mit sich selbst)
+QVector<Points> cutToCrossings(const Points &pts, const QVector<const Points *> &others, QPointF a, QPointF b, double radius);
 // Strich ohne den Teil unter der Radiererspur
 QVector<Points> cut(const Points &pts, QPointF a, QPointF b, double radius);
 double segmentDistance(QPointF p, QPointF a, QPointF b);

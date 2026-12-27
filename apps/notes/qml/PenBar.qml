@@ -155,9 +155,9 @@ Item {
             // Radierer
             Chips {
                 visible: bar.tool === "eraser"; tight: bar.upright; width: tight ? bar.column - 12 : line + 1
-                model: [{ value: false, label: qsTr("Genau") }, { value: true, label: qsTr("Ganzer Strich") }]
-                current: bar.app.cfg.eraser.whole
-                onPicked: (v) => bar.app.setPart("eraser", { whole: v })
+                model: bar.app.eraserModes
+                current: bar.app.cfg.eraser.mode
+                onPicked: (v) => bar.app.setPart("eraser", { mode: v })
             }
             NSwitch { visible: bar.tool === "eraser"; checked: bar.app.cfg.eraser.markerOnly; onToggled: bar.app.setPart("eraser", { markerOnly: checked }); Accessible.name: qsTr("Nur Textmarker radieren") }
             Hint { visible: bar.tool === "eraser"; dim: false; text: qsTr("Nur Textmarker radieren") }

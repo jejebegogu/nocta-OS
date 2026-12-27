@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-26 · Fenstervorschau am Dock (D-188)
+- Zeiger auf einer laufenden App: Ihre Fenster erscheinen als Live-Bilder, auch minimierte. Klick holt eines nach vorn,
+  × oder Mausrad-Klick schließt es. Nebenbei behoben: Minimierte Fenster ließen sich vom Dock aus nicht schließen.
+- Nachweis: `window_preview_shows_activates_and_closes_windows` mit zwei echten Fenstern (Bildinhalt geprüft), dazu Bilder
+  mit Dock unten und links. Auf dem echten PC noch ungesehen.
+
 ### 2026-12-26 · Tastaturknopf verschiebbar (D-178)
 - Der Knopf der Bildschirmtastatur lässt sich ziehen und merkt sich den Platz; die Hand beim Schreiben löst ihn nicht aus.
 - Nachweis: `keyboard_button_moves_and_ignores_the_palm`. Auf dem Framework Laptop 12 noch ungesehen.
@@ -29,12 +35,24 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   `screenshot_waits_with_rotation_and_hides_the_keyboard_button`, `screenshot_button_only_when_folded`. Auf dem Framework
   Laptop 12 noch ungesehen.
 
+### 2026-12-26 · Feststelltaste leuchtet
+- Nocta sagte der Tastatur nie, welche Lämpchen an sein sollen. Jetzt folgen Feststell-, Num- und Rollen-Licht den Tasten,
+  auch an später angesteckten Tastaturen.
+- Nachweis: `keyboard_layout_follows_file` prüft den Zustand im Compositor. Auf echter Tastatur noch ungesehen (KI-INPUT-009).
+
 ### 2026-12-26 · Direct2D, Textsatz, Direct3D 10 und WIC in der Windows-Schicht (D-172, D-173)
 - Windows-Programme malen jetzt mit Direct2D und Direct3D 10 (vom Prozessor) und lesen Bilder über WIC. Dazu Musterpinsel,
   Adressen zerlegen (WinHTTP, WinINet) und Klassen in Strömen. DirectWrite setzt Text: Umbruch, Kürzung, Schreibrichtung.
 - OneNote öffnet damit in der Testumgebung sein erstes Fenster, ein Meldungsfenster, noch ohne sichtbaren Inhalt. Offen: KI-PE-054, KI-PE-075, KI-PE-077,
   KI-PE-078.
 - Nachweis: Tests `software_graphics`, `text_layout` und `office_start` in 64 und 32 Bit. Auf dem echten PC noch ungesehen.
+
+### 2026-12-26 · Penumbra: Radierer per Stifttaste, Gleichungen mit x im Nenner
+- Untere Stifttaste kurz halten, loslassen, radieren bis zum Abheben. Antippen löst nichts aus.
+- Radierer nimmt nur das unter dem Kreis, den Teilstrich bis zur nächsten Kreuzung oder den ganzen Strich; Größe und Art auch in
+  den Einstellungen.
+- „324/12=24/x“ wird gelöst, auch mit Bruchstrichen. Die Lösung erscheint von selbst und wird auf Antippen hingeschrieben.
+- Am Framework Laptop 12 noch nicht geprüft.
 
 ### 2026-12-26 · Penumbra: Brüche, Wurzeln, Hochzahlen, sin
 - Vom Framework 12: ³√600 über sin(6²), mal 116, blieb ohne Ergebnis. Gestapelte Brüche, Wurzeln mit Exponent, Hochzahlen
@@ -1230,3 +1248,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-25.
   Chromium installiert ist; `NOCTA_PE_CHROMIUM` nennt ein anderes.
 - Im echten OneNote geht nach „Sign in“ das Fenster auf und verlangt Microsofts Anmeldeseite. Die Testumgebung sperrt diesen
   Server, die Seite selbst ist deshalb noch nicht gesehen.
+
+### Laptopdeckel bei schnellem Auf und Zu (2026-12-26, D-185)
+- Es zählt der wirkliche Deckelstand laut ACPI, ein spätes Bild schaltet den Bildschirm nicht wieder ein. Nachweis:
+  `the_real_lid_state_wins_over_lost_and_wrong_reports` in `tests/headless.rs`. VBlank-Teil und Gerät ungeprüft.
