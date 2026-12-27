@@ -244,13 +244,18 @@ ColumnLayout {
             }
         }
         NRow {
-            title: qsTr("Offene Apps zeigen"); divider: false
+            title: qsTr("Offene Apps zeigen")
             subtitle: qsTr("Apps, die laufen, aber nicht fest im Dock liegen")
             NSelect {
                 model: [{ value: "all", label: qsTr("Alle") }, { value: "screen", label: qsTr("Nur von diesem Bildschirm") }, { value: "off", label: qsTr("Keine") }]
                 current: p.look ? p.look.running : "all"
                 onPicked: (v) => p.setLook("running", v)
             }
+        }
+        NRow {
+            title: qsTr("Fenstervorschau"); divider: false
+            subtitle: qsTr("Maus auf einer offenen App zeigt ihre Fenster, sonst nur den Namen.")
+            NSwitch { checked: !!p.look && p.look.preview !== false; onToggled: p.setLook("preview", checked) }
         }
     }
 

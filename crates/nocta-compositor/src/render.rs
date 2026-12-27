@@ -830,7 +830,8 @@ fn shell_elements<R>(
             decorations::ELEMENT_ALPHA.with(|a| a.set(1.0));
             acc.splice(0..0, apply_xform(group, &lx, scale));
             if l.namespace() == crate::dock_preview::NAMESPACE {
-                acc.splice(0..0, crate::dock_preview::thumbnails(renderer, state, output, geo, &lx, scale));
+                let thumbs = crate::dock_preview::thumbnails(renderer, state, output, geo, &lx, scale, acc, (phys.w, phys.h));
+                acc.splice(0..0, thumbs);
             }
         }
     }

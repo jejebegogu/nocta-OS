@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-27 · Fenstervorschau schlanker und abschaltbar (D-188)
+- Vom Haupt-PC (21:9): dicke leere Balken um das Bild. Die Karte folgt jetzt dem Seitenverhältnis des Fensters, Rand
+  rundum 6 px, runde Bildecken. Neuer Schalter „Fenstervorschau“ unter Einstellungen → Dock → Verhalten, ab Werk an.
+- Nachweis: `thumbs_follow_the_shape_of_their_window_with_an_even_border`, Bilder mit breitem, hohem und mehreren
+  Fenstern (headless-gles). Auf dem echten PC noch ungesehen.
+
 ### 2026-12-27 · Größerer Tonpuffer gegen Knacken bei Spiel und Video zugleich (D-195)
 - Größerer Tonpuffer für alle Programme, Abschnitt „Ton“ im Fehlerbericht.
 - Nachweis: nachgestellt mit ausgelasteten Kernen und ohne Echtzeit-Vorrang, 13 und 12 Aussetzer vorher, 0 und 1 nachher. Am Haupt-PC offen (KI-AUDIO-003).

@@ -308,6 +308,8 @@ pub struct Look {
     pub hide: Hide,
     pub windows: Windows,
     pub running: Running,
+    /// Laufende Apps zeigen unter dem Zeiger ihre Fenster, sonst nur den Namen
+    pub preview: bool,
 }
 
 impl Default for Look {
@@ -320,6 +322,7 @@ impl Default for Look {
             hide: Hide::default(),
             windows: Windows::default(),
             running: Running::default(),
+            preview: true,
         }
     }
 }
@@ -337,6 +340,7 @@ impl Look {
             hide: Hide::from_id(s("hide")).unwrap_or_default(),
             windows: Windows::from_id(s("windows")).unwrap_or_default(),
             running: Running::from_id(s("running")).unwrap_or_default(),
+            preview: v["preview"].as_bool().unwrap_or(true),
         }
     }
 
@@ -344,6 +348,7 @@ impl Look {
         json!({
             "size": self.size, "edge": self.edge.id(), "align": self.align.id(), "stretch": self.stretch,
             "hide": self.hide.id(), "windows": self.windows.id(), "running": self.running.id(),
+            "preview": self.preview,
         })
     }
 
@@ -1001,6 +1006,10 @@ mod tests {
         // Kaputtes und Übertriebenes
         let odd = Look::from_json(&json!({"size": 5000, "edge": "oben", "hide": 3}));
         assert_eq!((odd.size, odd.edge, odd.hide), (MAX_SIZE, Edge::Bottom, Hide::Never));
+        // Fenstervorschau: ab Werk an, auch in älteren Dateien; ausgeschaltet bleibt sie aus
+        assert!(odd.preview);
+        let off = Look { preview: false, ..Look::default() };
+        assert_eq!(Look::from_json(&off.json()), off);
     }
 
     #[test]
