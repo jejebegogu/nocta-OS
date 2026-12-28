@@ -25,6 +25,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Nachweis: `thumbs_follow_the_shape_of_their_window_and_carry_a_pill`, `tiles_are_dragged_and_edited_right_in_the_dock`,
   `window_preview_shows_activates_and_closes_windows`, Bilder beider Arten (headless-gles). Auf dem echten PC noch ungesehen.
 
+### 2026-12-28 · Insel: Zufall und Wiederholen
+- Musikseite in Insel und Desktop-Widget schaltet Zufall und Wiederholen (aus, alles, nur dieser Titel) um. Was
+  an ist, leuchtet in der Coverfarbe mit Punkt darunter.
+- Nachweis: Unit-Tests in `nocta-shell::player` und `pages`, Bedienung im headless-Compositor mit einem nachgebauten
+  Player, der verzögert antwortet, und einem, der ablehnt. Echtes Spotify offen.
+
 ### 2026-12-27 · Fenstervorschau schlanker und abschaltbar (D-188)
 - Vom Haupt-PC (21:9): dicke leere Balken um das Bild. Die Karte folgt jetzt dem Seitenverhältnis des Fensters, Rand
   rundum 6 px, runde Bildecken. Neuer Schalter „Fenstervorschau“ unter Einstellungen → Dock → Verhalten, ab Werk an.

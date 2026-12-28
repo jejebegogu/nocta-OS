@@ -232,6 +232,16 @@ impl Live {
             Hit::Back => self.player.send(Cmd::SeekBy(-10_000)),
             Hit::Forward => self.player.send(Cmd::SeekBy(10_000)),
             Hit::Mute => self.player.send(Cmd::Mute),
+            Hit::Shuffle => {
+                if let Some(on) = self.player.get().and_then(|t| t.shuffle) {
+                    self.player.send(Cmd::Shuffle(!on));
+                }
+            }
+            Hit::Repeat => {
+                if let Some(r) = self.player.get().and_then(|t| t.repeat) {
+                    self.player.send(Cmd::Repeat(r.next()));
+                }
+            }
             Hit::Minutes(m) => self.timers.minutes = m as i64,
             Hit::Fewer => self.timers.step_minutes(false),
             Hit::More => self.timers.step_minutes(true),
