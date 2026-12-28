@@ -1434,3 +1434,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   OBM_CHECKBOXES. Beides ist jetzt da (Tests `code_pages_of_mlang`, `frames_and_dibits`, KI-PE-094); ob das reicht, zeigt der PC.
 - Fokusrahmen erscheinen in Programmen, die danach fragen, erst nach Tastaturbedienung (WM_CHANGEUISTATE, Test `link_control`).
 - Offen: Das Wellenbild im Fenster des Office-Installers verdeckt einen Teil des Fortschrittsbalkens. Ursache ungeklärt.
+
+### OneNote: großes Fenster und Absturzberichte (2026-12-28)
+- Bei 3440×1440 verlor OneNote nach dem Öffnen die Verbindung zum Compositor. Zeichnet ein Programm schneller, als der Compositor
+  nachkommt, wuchs der gemeinsame Bildspeicher ohne Grenze, bis Wayland ihn bei 2 GiB ablehnte. Jetzt sind je Fläche höchstens
+  drei Bilder unterwegs, danach wartet nur das jüngste. Nachweis: echtes OneNote bleibt in dieser Größe offen.
+- Offen: Auf dem PC des Nutzers stürzt OneNote eine Sekunde nach dem Hauptfenster ab, mit anderer Ursache (KI-PE-096).
+- Dafür schreibt Nocta bei jedem Absturz eines Windows-Programms einen Bericht mit Aufrufkette, Registern und Zustand des
+  angesprochenen Speichers nach `~/.local/state/nocta/windows/`. Der Fehlerbericht der Einstellungen nimmt die drei jüngsten mit
+  (Tests `unhandled_exception`, `report_takes_the_latest_windows_crashes`).
+- Neu: WM_MOUSEHOVER und WM_NCMOUSEHOVER (Test `own_title_bar`).
+- timeKillEvent mit TIME_KILL_SYNCHRONOUS wartet einen laufenden Aufruf ab; `sound_playback_and_loopback` scheiterte daran zufällig.
