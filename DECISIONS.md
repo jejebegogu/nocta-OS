@@ -2474,3 +2474,13 @@ Der Fehlerbericht nennt Vorrang, Puffer und Aussetzer je Programm.
 **Alternativen:** Vorrang für alle Programme (verworfen: eine Endlosschleife legt das System lahm); nur die Bau-VM bremsen
 (verworfen: hilft nicht bei anderer Last, sie läuft schon mit niedrigstem Vorrang).
 **Folgen:** Ton kommt in Spielen etwa 15 ms später. Wer Musik einspielt, stellt es in `~/.config/pipewire` zurück. KI-AUDIO-003.
+
+## D-212 · 2026-12-28 · angenommen · Super klappt das Dock mit dem Startmenü aus
+**Kontext:** War das Dock versteckt oder ein Spiel im Vollbild, brachte Super nur das Startmenü. Gewünscht ist beides.
+**Entscheidung:** `nocta-launcher` öffnet beim Start eine Verbindung zum Socket des Docks, nennt seinen Bildschirm und hält
+sie bis zum Programmende. So lange bleibt das Dock ausgeklappt; im Vollbild wechselt es dafür auf die Ebene `Overlay`
+und gleitet vom Rand herein. Hat der Bildschirm kein Dock, klappt das auf den anderen aus. Das Menü rechnet den Platz
+des ausgeklappten Docks von vornherein ein. Solange das Menü offen ist, hält kein Spiel den Mauszeiger fest.
+**Alternativen:** Compositor zeichnet im Vollbild das Dock mit (verworfen: brächte die Leiste und das Verstecken nicht
+unter einen Hut); Dock fragt per IPC ab (verworfen: bis zu 0,4 s zu spät).
+**Folgen:** Stürzt das Menü ab, fällt die Verbindung weg und das Dock geht von selbst.

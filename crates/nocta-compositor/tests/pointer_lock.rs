@@ -29,11 +29,15 @@ impl Drop for Compositor {
 }
 
 fn start(name: &str) -> Compositor {
+    start_sized(name, "800x600")
+}
+
+fn start_sized(name: &str, size: &str) -> Compositor {
     let runtime = std::env::temp_dir().join(format!("nocta-test-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&runtime).unwrap();
     let ipc = runtime.join("ipc.sock");
     let mut child = Command::new(env!("CARGO_BIN_EXE_nocta-compositor"))
-        .args(["--backend", "headless", "--size", "800x600", "--socket", "wl", "--ipc"])
+        .args(["--backend", "headless", "--size", size, "--socket", "wl", "--ipc"])
         .arg(&ipc)
         .env("XDG_RUNTIME_DIR", &runtime)
         .env("XDG_CONFIG_HOME", &runtime)
@@ -305,4 +309,39 @@ fn confined_pointer_cannot_leave_window() {
     let (x, _) = nudge(&c, 500.0, 0.0);
     assert_eq!(x, g.center.0 + 50.0, "Zeiger hat das Fenster verlassen");
     until(&g.conn, &mut g.q, &mut g.st, |s| s.rel.0 == 550.0);
+}
+
+/// Super im Spiel: Startmenü und Dock sind mit der Maus erreichbar, danach hat das Spiel sie wieder
+#[test]
+fn start_menu_frees_the_pointer_from_a_game() {
+    let launcher = PathBuf::from(env!("CARGO_BIN_EXE_nocta-compositor")).with_file_name("nocta-launcher");
+    if !launcher.exists() {
+        assert!(std::env::var_os("CI").is_none(), "nocta-launcher fehlt");
+        eprintln!("übersprungen: erst `cargo build -p nocta-shell` ausführen");
+        return;
+    }
+    // Groß genug, dass das Menü unten nicht schon unter dem Zeiger liegt
+    let c = start_sized("lock-super", "1600x1400");
+    let mut g = open_game(&c);
+    let qh = g.q.handle();
+    let life = zwp_pointer_constraints_v1::Lifetime::Persistent;
+    g.st.constraints.clone().unwrap().lock_pointer(&g.surface, &g.pointer, None, life, &qh, ());
+    g.surface.commit();
+    until(&g.conn, &mut g.q, &mut g.st, |s| s.locked);
+    assert_eq!(nudge(&c, 40.0, 0.0), g.center);
+
+    let tap = || ipc(&c, serde_json::json!({"cmd": "key", "code": 125}));
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let wait = |what: &str, ok: &dyn Fn() -> bool| {
+        while !ok() {
+            assert!(std::time::Instant::now() < end, "{what}");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    };
+    tap();
+    wait("Zeiger frei", &|| nudge(&c, 1.0, 0.0) != g.center);
+    let at = nudge(&c, 0.0, 0.0);
+    assert_eq!(nudge(&c, 30.0, 20.0), (at.0 + 30.0, at.1 + 20.0), "bleibt frei, solange das Menü offen ist");
+    tap();
+    wait("Spiel hält ihn wieder", &|| nudge(&c, 1.0, 0.0) == nudge(&c, 1.0, 0.0));
 }

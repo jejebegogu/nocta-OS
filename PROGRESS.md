@@ -19,6 +19,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-28 · Super klappt das Dock aus (D-212)
+- Ein Tipp auf Super holt mit dem Startmenü auch das versteckte Dock, auch über ein Spiel im Vollbild. Hielt das Spiel die
+  Maus fest, ist sie so lange frei; vorher waren Menü und Dock dann nicht anklickbar.
+- Nachweis: `super_unfolds_the_dock_even_over_a_fullscreen_window`, `start_menu_frees_the_pointer_from_a_game`. Mit einem
+  echten Spiel am PC noch ungesehen.
 ### 2026-12-27 · Fenstervorschau ohne Kachel, Titel in einer Pille (D-188)
 - Zu sehen sind nur noch die Fensterbilder, darüber je eine Glas-Pille mit Symbol, Titel und ×. „Dock bearbeiten“ hat eine
   neue Zeile „Vorschau“: Schwebend (ab Werk), Auf der Kante, Aus. Der Schalter in den Einstellungen nutzt denselben Wert.
