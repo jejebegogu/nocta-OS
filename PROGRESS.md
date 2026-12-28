@@ -19,6 +19,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-28 · „Siehst du dieses Bild?“ nimmt jeden Klick an (D-112)
+- Meldung des Nutzers: Der Klick behielt das Bild nicht. Er zählte nur auf der Karte, obwohl dort „Klick behält es“ steht.
+  Jetzt zählt er überall, und der Zeiger zieht mit auf den zweiten Bildschirm.
+- Ein Bildschirmfoto hält den Countdown an, auch den der Bildschirm-Einstellungen. Eingabe und Esc wirken auch, wenn die
+  App alle Kürzel hat. Meldet sich der abgeschaltete Hauptbildschirm kurz ab und wieder an, bleibt er aus.
+- Nachweis: `a_click_anywhere_keeps_the_picture_and_a_screenshot_stops_the_countdown`,
+  `a_sleeping_main_screen_that_reconnects_stays_off`. Am Gerät noch nicht bestätigt.
+
 ### 2026-12-27 · Fenstervorschau ohne Kachel, Titel in einer Pille (D-188)
 - Zu sehen sind nur noch die Fensterbilder, darüber je eine Glas-Pille mit Symbol, Titel und ×. „Dock bearbeiten“ hat eine
   neue Zeile „Vorschau“: Schwebend (ab Werk), Auf der Kante, Aus. Der Schalter in den Einstellungen nutzt denselben Wert.
