@@ -776,7 +776,8 @@ pointer-constraints-v1 und relative-pointer-v1 sind da und mit einem echten Wayl
 getestet (`tests/pointer_lock.rs`: festgehaltener Zeiger bleibt stehen, das Spiel bekommt jede
 rohe Bewegung; eingesperrter Zeiger verlässt das Fenster nicht). Xwayland nutzt dieselben
 Protokolle für X11-Spiele, das ist aber nur über den Protokollweg abgedeckt, nicht mit einem echten
-X11-Spiel geprüft. Fokuswechsel per Tastatur gibt den Zeiger frei. Offen: Einsperr-Regionen werden
+X11-Spiel geprüft. Nur das Fenster mit dem
+Tastaturfokus hält den Zeiger (2026-12-28), Alt+Tab, Startmenü und Fokuswechsel geben ihn frei. Offen: Einsperr-Regionen werden
 nur an der Zielposition geprüft (kein Gleiten entlang des Rands wie bei KWin), in der VM mit
 Tablet-Zeiger (absolute Position) gibt es keine relative Bewegung.
 

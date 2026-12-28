@@ -138,6 +138,7 @@ impl Nocta {
             return;
         }
         let output = self.space.output_under(self.pointer_location).next().cloned().or_else(|| self.primary_output());
+        self.free_pointer_for_switcher();
         self.switcher = Some(Switcher {
             list,
             sel: 0,
@@ -193,6 +194,7 @@ impl Nocta {
                 self.focus_window(&w, smithay::utils::SERIAL_COUNTER.next_serial());
             }
         }
+        self.settle_pointer_after_switch();
         self.needs_redraw = true;
     }
 
@@ -204,6 +206,7 @@ impl Nocta {
                 self.focus_window(&w, smithay::utils::SERIAL_COUNTER.next_serial());
             }
         }
+        self.settle_pointer_after_switch();
         self.needs_redraw = true;
     }
 
