@@ -107,7 +107,25 @@ fn sound() -> String {
     let threads = run("ps", &["-eLo", "pid=,comm=,cls=,rtprio="]).unwrap_or_default();
     let mut out: String = threads.lines().filter(|l| l.contains("data-loop") || l.contains("pipewire")).map(|l| format!("{l}\n")).collect();
     out += &run("timeout", &["8", "pw-top", "-b", "-n", "3"]).map(|t| last_frame(&t)).unwrap_or_default();
-    out
+    // Gilt der eigene Puffer schon? Neue Vorgaben liest PipeWire erst beim nächsten Start
+    let settings = run("timeout", &["5", "pw-metadata", "-n", "settings"]).unwrap_or_default();
+    out += &settings.lines().filter(|l| l.contains("quantum") || l.contains("rate")).map(|l| format!("{l}\n")).collect::<String>();
+    let graph = crate::audio::parse_dump(&run("timeout", &["5", "pw-dump"]).unwrap_or_default());
+    out + &volume_lines(&graph, |id| crate::audio::volume(&id.to_string()).map(|v| (v.level, v.muted)))
+}
+
+/// Lautstärke je Gerät (`*` = Standard) und App. Über 100 % übersteuert laute Musik, und das klingt
+/// wie ein Aussetzer, ohne dass jemand seinen Einsatz verpasst. Die Skala ist kubisch.
+fn volume_lines(g: &crate::audio::Graph, level: impl Fn(u32) -> Option<(f32, bool)>) -> String {
+    let line = |n: &crate::audio::Node, kind: &str| {
+        let vol = level(n.id).map_or("?".into(), |(v, muted)| {
+            let db = if v > 0.0 { format!("{:+.1} dB", 60.0 * v.log10()) } else { "-inf dB".into() };
+            format!("{:.0} % ({db}){}", v * 100.0, if muted { " MUTED" } else { "" })
+        });
+        format!("{kind} {}: {vol}\n", n.label)
+    };
+    let sinks = g.sinks.iter().map(|n| line(n, if g.default_sink.as_ref() == Some(&n.name) { "sink *" } else { "sink" }));
+    sinks.chain(g.streams.iter().map(|n| line(n, "app"))).collect()
 }
 
 /// Letztes Bild von `pw-top -b`; jedes beginnt mit der Kopfzeile
@@ -630,6 +648,20 @@ mod tests {
         assert!(v[1].ends_with("SSID 'NETZ'"), "{v:?}");
         assert!(v[2].ends_with("address=IP"), "{v:?}");
         assert!(v[3].ends_with("auto-activating NETZ1, via IP."), "{v:?}");
+    }
+
+    #[test]
+    fn report_shows_volumes_above_full() {
+        use crate::audio::{Graph, Node};
+        let n = |id, name: &str| Node { id, name: name.into(), label: name.into(), icon: String::new() };
+        let g = Graph {
+            sinks: vec![n(1, "hdmi"), n(2, "kabel")],
+            streams: vec![n(3, "Spotify"), n(4, "Spiel")],
+            default_sink: Some("kabel".into()),
+            ..Default::default()
+        };
+        let t = volume_lines(&g, |id| [None, Some((0.0, true)), Some((1.0, false)), Some((1.5, false)), None][id as usize]);
+        assert_eq!(t, "sink hdmi: 0 % (-inf dB) MUTED\nsink * kabel: 100 % (+0.0 dB)\napp Spotify: 150 % (+10.6 dB)\napp Spiel: ?\n");
     }
 
     #[test]
