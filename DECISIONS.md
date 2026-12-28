@@ -2474,3 +2474,12 @@ Der Fehlerbericht nennt Vorrang, Puffer und Aussetzer je Programm.
 **Alternativen:** Vorrang für alle Programme (verworfen: eine Endlosschleife legt das System lahm); nur die Bau-VM bremsen
 (verworfen: hilft nicht bei anderer Last, sie läuft schon mit niedrigstem Vorrang).
 **Folgen:** Ton kommt in Spielen etwa 15 ms später. Wer Musik einspielt, stellt es in `~/.config/pipewire` zurück. KI-AUDIO-003.
+
+## D-212 · 2026-12-28 · angenommen · Kabel vor WLAN, umkehrbar mit einem Schalter
+**Kontext:** Sind Kabel und WLAN zugleich verbunden, soll das Kabel Vorrang haben, bis der Nutzer „WLAN bevorzugen“ einschaltet.
+**Entscheidung:** NetworkManager entscheidet nach der Routenmetrik, Kabel 100, WLAN 600; das Kabel hat also schon Vorrang.
+„WLAN bevorzugen“ setzt die Metrik der WLAN-Profile auf 50 und lässt die Karte sie mit `device reapply` übernehmen, ohne zu
+trennen. Neue Netze bekommen sie beim ersten Verbinden von der Leiste. Fällt ein Weg aus oder hat er laut Verbindungsprüfung
+(D-148) kein Internet, nimmt NetworkManager den anderen. Laufende Übertragungen können beim Umschalten abbrechen.
+**Alternativen:** Das andere Netz trennen (verworfen: dann fehlt der Ersatz); Vorgabe in `/etc/NetworkManager` (verworfen: braucht
+das Passwort).
