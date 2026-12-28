@@ -373,7 +373,12 @@ impl Nocta {
             if pressed && (keysyms::KEY_XF86Switch_VT_1..=keysyms::KEY_XF86Switch_VT_12).contains(&sym) {
                 return FilterResult::Intercept(Action::SwitchVt((sym - keysyms::KEY_XF86Switch_VT_1 + 1) as i32));
             }
-            if locked || shortcuts_off {
+            // „Siehst du dieses Bild?“ beantwortet man auch, wenn die App alle Kürzel hat (Spiele, Fernsteuerung)
+            let answer = pressed && st.projection_asking() && {
+                let raw = handle.raw_syms().first().map(|k| k.raw());
+                matches!(raw, Some(keysyms::KEY_Return | keysyms::KEY_KP_Enter | keysyms::KEY_Escape))
+            };
+            if locked || (shortcuts_off && !answer) {
                 // Gesperrt: keine Kürzel, alles geht an die Lock-Surface. Kürzel abgegeben: an die App.
                 if shortcuts_off {
                     st.super_launch = false;

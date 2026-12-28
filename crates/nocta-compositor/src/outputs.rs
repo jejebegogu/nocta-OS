@@ -528,6 +528,9 @@ pub fn revert(state: &mut Nocta) -> Result<(), String> {
     }
 }
 
+/// Abstand der Prüfungen in `tick`
+pub const TICK: Duration = Duration::from_millis(250);
+
 /// Sekunden bis zum automatischen Zurücksetzen
 pub fn trial_left(state: &Nocta) -> Option<f64> {
     state.outputs_ui.trial.as_ref().map(|t| t.deadline.saturating_duration_since(Instant::now()).as_secs_f64())
@@ -540,9 +543,9 @@ pub fn trial_left(state: &Nocta) -> Option<f64> {
 pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), Box<dyn std::error::Error>> {
     apply_saved(state);
     crate::projection::init(state);
-    event_loop.handle().insert_source(Timer::from_duration(Duration::from_millis(250)), |_, _, state: &mut Nocta| {
+    event_loop.handle().insert_source(Timer::from_duration(TICK), |_, _, state: &mut Nocta| {
         tick(state);
-        TimeoutAction::ToDuration(Duration::from_millis(250))
+        TimeoutAction::ToDuration(TICK)
     })?;
     Ok(())
 }
@@ -597,6 +600,12 @@ pub fn apply_saved(state: &mut Nocta) {
 
 fn tick(state: &mut Nocta) {
     crate::projection::tick(state);
+    // Wie dort: ein Bildschirmfoto hält auch die Probezeit an
+    if state.is_frozen() {
+        if let Some(t) = state.outputs_ui.trial.as_mut() {
+            t.deadline += TICK;
+        }
+    }
     if state.outputs_ui.trial.as_ref().is_some_and(|t| Instant::now() >= t.deadline) {
         tracing::info!("Bildschirm-Änderung nicht bestätigt – wird zurückgesetzt");
         if let Err(e) = revert(state) {
