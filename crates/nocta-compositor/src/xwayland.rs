@@ -21,7 +21,7 @@ use smithay::wayland::selection::primary_selection::{
 };
 use smithay::wayland::selection::SelectionTarget;
 use smithay::wayland::xwayland_shell::{XWaylandShellHandler, XWaylandShellState};
-use smithay::xwayland::xwm::{Reorder, ResizeEdge, XwmId};
+use smithay::xwayland::xwm::{Reorder, ResizeEdge, WmWindowProperty, XwmId};
 use smithay::xwayland::{X11Surface, X11Wm, XWayland, XWaylandEvent, XwmHandler};
 use std::os::unix::io::OwnedFd;
 
@@ -228,6 +228,15 @@ impl Nocta {
         let top = crate::decorations::frame_top(&w);
         let area = Rectangle::new((area.loc.x, area.loc.y + top).into(), (area.size.w, area.size.h - top).into());
         let data = WindowData::get(&w);
+        // Im Vollbild nur vormerken: Spiele verlangen gern beides, und Verschieben risse das Bild vom Rand
+        if let Some(before) = data.fullscreen.get() {
+            if data.restore.get().is_none() {
+                data.restore.set(Some(before));
+            }
+            data.fullscreen.set(Some(area));
+            let _ = x.set_maximized(true);
+            return;
+        }
         if data.restore.get().is_none() {
             data.restore.set(Some(Rectangle::new(self.space.element_location(&w).unwrap_or_default(), x.geometry().size)));
         }
@@ -242,6 +251,14 @@ impl Nocta {
 
     pub fn x11_unmaximize(&mut self, x: &X11Surface) {
         let Some(w) = window_of(self, x) else { return };
+        let data = WindowData::get(&w);
+        if data.fullscreen.get().is_some() {
+            let _ = x.set_maximized(false);
+            if let Some(back) = data.restore.take() {
+                data.fullscreen.set(Some(back));
+            }
+            return;
+        }
         if x.is_maximized() {
             self.queue_sound("unmaximize");
         }
@@ -269,6 +286,7 @@ impl Nocta {
         } else {
             let _ = x.set_fullscreen(false);
             data.fullscreen_auto.set(false);
+            data.wants_screen.set(false);
             if let Some(back) = data.fullscreen.take() {
                 let _ = x.configure(back);
                 self.relocate(&window, back.loc);
@@ -397,6 +415,7 @@ impl XwmHandler for Nocta {
             let full = self.output_of_window(&win).and_then(|o| self.space.output_geometry(&o)).map(|g| g.size);
             let size = (w.map_or(x.geometry().size.w, |w| w as i32), h.map_or(x.geometry().size.h, |h| h as i32));
             let covers = full.is_some_and(|f| size == (f.w, f.h));
+            WindowData::get(&win).wants_screen.set(covers);
             if !crate::decorations::is_fullscreen(&win) && covers && x11_borderless(&x) {
                 WindowData::get(&win).fullscreen_auto.set(true);
                 self.x11_set_fullscreen(&x, true);
@@ -418,6 +437,11 @@ impl XwmHandler for Nocta {
                 let _ = x.configure(geo);
                 self.relocate(&win, geo.loc);
                 self.needs_redraw = true;
+                return;
+            }
+            // Maximiert bleibt maximiert: Größer hinge das Fenster unten über den Bildschirm hinaus
+            if x.is_maximized() && !x.is_override_redirect() {
+                let _ = x.configure(x.geometry());
                 return;
             }
         }
@@ -465,6 +489,27 @@ impl XwmHandler for Nocta {
             self.relocate(&w, geometry.loc);
             self.needs_redraw = true;
         }
+    }
+
+    fn property_notify(&mut self, _xwm: XwmId, x: X11Surface, property: WmWindowProperty) {
+        // Den Rahmen legen Spiele oft erst nach dem Maximieren oder nach der neuen Größe ab, etwa wenn
+        // DLSS Frame Generation das Bild neu anlegt
+        if property != WmWindowProperty::MotifHints || x.is_override_redirect() {
+            return;
+        }
+        let Some(win) = window_of(self, &x) else { return };
+        let data = WindowData::get(&win);
+        if data.fullscreen.get().is_some() {
+            return;
+        }
+        if x11_borderless(&x) && data.wants_screen.get() {
+            data.fullscreen_auto.set(true);
+            self.x11_set_fullscreen(&x, true);
+        } else if x.is_maximized() {
+            // Mit oder ohne Titelleiste: neu in den nutzbaren Bereich einpassen
+            self.x11_maximize(&x);
+        }
+        self.needs_redraw = true;
     }
 
     fn maximize_request(&mut self, _xwm: XwmId, x: X11Surface) {

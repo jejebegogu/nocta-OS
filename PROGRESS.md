@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-29 · Spielfenster rutschen nicht mehr unter die Titelleiste
+- The Last Caretaker saß am Haupt-PC 70 Pixel zu tief und war unten abgeschnitten. Ursache: Das Spiel war maximiert,
+  verlangte Bildschirmgröße und legte erst danach den Rahmen ab. Nocta erkannte das nicht als Vollbild. Jetzt zählt auch
+  der spätere Rahmenwechsel, und Maximieren verschiebt ein Vollbild nicht mehr.
+- Nachweis: `tests/x11_games.rs` spielt 19 Reihenfolgen durch, fünf davon schlugen vorher fehl. Am Haupt-PC noch ungesehen.
+
 ### 2026-12-27 · Fenstervorschau ohne Kachel, Titel in einer Pille (D-188)
 - Zu sehen sind nur noch die Fensterbilder, darüber je eine Glas-Pille mit Symbol, Titel und ×. „Dock bearbeiten“ hat eine
   neue Zeile „Vorschau“: Schwebend (ab Werk), Auf der Kante, Aus. Der Schalter in den Einstellungen nutzt denselben Wert.
