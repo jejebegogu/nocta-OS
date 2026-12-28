@@ -238,6 +238,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Nachweis: Test mit nachgestelltem Spiel im headless-Compositor, Skript mit nachgestelltem `systemctl`, Widget-Test.
   Mit echter VM und echtem Spiel noch ungesehen.
 
+### 2026-12-29 · Hinweis auf Neustart nach Nocta-Updates, Bau-VM gibt Speicher zurück (D-217)
+- Kommt ein Nocta-Update in eine laufende Sitzung, auch über `apt`, erscheint eine Mitteilung. Vorher fehlten Neuerungen
+  ohne Erklärung, zuletzt die Spielpause der Bau-VM am Haupt-PC.
+- Nachweis: Test mit ersetztem Programm; `pc-bau-test.yml` misst den Speicher der VM und prüft die Spielpause mit echtem
+  systemd.
+
 ### 2026-12-26 · Desktop-Widget „Nocta-Bau“ (D-162)
 - Zeigt, ob die Bau-VM läuft, welche Änderung sie baut, Schritt und Dauer, danach das Ergebnis. Pausieren, Weitermachen
   und der Lauf bei GitHub per Knopf. Starter in der App-Übersicht heißen jetzt auch englisch.
