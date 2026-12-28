@@ -2765,6 +2765,46 @@ fn external_only_moves_windows_over_and_back() {
     assert_eq!(project(&c, "external")["asking"], false);
 }
 
+/// Meldung vom Laptop: „das funktioniert nicht“ zur Nachfrage „Siehst du dieses Bild?“
+#[test]
+fn a_click_anywhere_keeps_the_picture_and_a_screenshot_stops_the_countdown() {
+    let c = start_backend_env("proj-ask", "headless", "800x600,1024x768", &[("NOCTA_OUTPUT_TRIAL_SECS", "2")]);
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 300.0, "y": 300.0}));
+    assert_eq!(project(&c, "external")["asking"], true);
+    // Der Zeiger ist mit auf den zweiten Bildschirm gezogen
+    let r = ipc(&c, serde_json::json!({"cmd": "outputs"}));
+    assert_eq!(r["outputs"][0]["pointer"], true, "{r}");
+    // Während eines Bildschirmfotos läuft die Zeit nicht ab
+    let mut owner = Command::new("sleep").arg("20").spawn().unwrap();
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "freeze", "area": true, "pid": owner.id()}))["ok"], true);
+    std::thread::sleep(Duration::from_millis(3000));
+    assert_eq!(projection(&c)["asking"], true, "Bildschirmfoto hält die Zeit an: {}", projection(&c));
+    ipc(&c, serde_json::json!({"cmd": "unfreeze"}));
+    owner.kill().unwrap();
+    owner.wait().unwrap();
+    // Klick neben die Karte
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 60.0, "y": 700.0, "button": "press"}));
+    ipc(&c, serde_json::json!({"cmd": "pointer", "x": 60.0, "y": 700.0, "button": "release"}));
+    assert_eq!(projection(&c)["asking"], false);
+    std::thread::sleep(Duration::from_millis(2500));
+    assert_eq!(projection(&c)["mode"], "external", "nach der Antwort bleibt es dabei");
+}
+
+/// Abgeschaltete Monitore melden sich oft kurz ab und wieder an. Das darf nichts zurückdrehen.
+#[test]
+fn a_sleeping_main_screen_that_reconnects_stays_off() {
+    let c = start_with_size("proj-hpd", "800x600,1024x768");
+    project(&c, "external");
+    tap(&c, 28);
+    for action in ["remove", "add"] {
+        let r = ipc(&c, serde_json::json!({"cmd": "hotplug", "action": action, "name": "HEADLESS-1", "width": 800, "height": 600}));
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!((projection(&c)["mode"].as_str(), screens(&c)), (Some("external"), vec![("HEADLESS-2".to_string(), 0)]));
+    }
+    assert_eq!(project(&c, "extend")["mode"], "extend");
+    assert_eq!(screens(&c), [("HEADLESS-1".to_string(), 0), ("HEADLESS-2".to_string(), 800)]);
+}
+
 /// Qt 6.4 stürzt ab, wenn zu einem zurückgezogenen wl_output noch etwas ankommt oder wenn er
 /// verschwindet, bevor seine Werte da waren. Beides passierte beim Umschalten.
 #[test]

@@ -508,13 +508,23 @@ pub fn keep_connected() {
         let mut next = Instant::now();
         let mut failed: HashMap<String, u32> = HashMap::new();
         let mut ranked = Instant::now();
+        let mut linked = Vec::new();
         loop {
             std::thread::sleep(Duration::from_secs(5));
+            // Neue Netze kennen „WLAN bevorzugen“ noch nicht
+            let devices = run(&["-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"]).unwrap_or_default();
+            let now = connected_wifi(&devices);
+            if now != linked {
+                if link() == Link::Wifi && !now.is_empty() {
+                    apply_link(Link::Wifi);
+                }
+                linked = now;
+            }
             if prefer() == Prefer::Best && ranked.elapsed() > Duration::from_secs(60) {
                 rank();
                 ranked = Instant::now();
             }
-            let Some(card) = run(&["-t", "-f", "DEVICE,TYPE,STATE", "device"]).as_deref().and_then(idle_card) else {
+            let Some(card) = idle_card(&devices) else {
                 idle_since = None;
                 failed.clear();
                 continue;
@@ -546,6 +556,87 @@ pub fn keep_connected() {
             next = Instant::now() + Duration::from_secs((15u64 << tries.min(5)).min(300));
         }
     });
+}
+
+// ---------------------------------------------------------------- Kabel oder WLAN (D-212)
+
+/// Worüber das Internet läuft, wenn Kabel und WLAN zugleich verbunden sind
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Link {
+    #[default]
+    Wired,
+    Wifi,
+}
+
+impl Link {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "wired" => Some(Self::Wired),
+            "wifi" => Some(Self::Wifi),
+            _ => None,
+        }
+    }
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Wired => "wired",
+            Self::Wifi => "wifi",
+        }
+    }
+    /// Metrik der WLAN-Profile, kleiner gewinnt. NetworkManager gibt Kabel 100 und WLAN 600 (-1 = so lassen)
+    fn metric(self) -> &'static str {
+        match self {
+            Self::Wired => "-1",
+            Self::Wifi => "50",
+        }
+    }
+}
+
+fn link_path() -> Option<std::path::PathBuf> {
+    crate::config_dir().map(|d| d.join("network-link"))
+}
+
+pub fn link() -> Link {
+    link_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| Link::parse(t.trim())).unwrap_or_default()
+}
+
+/// Metrik eines WLAN-Profils setzen. `Some(true)`, wenn sich etwas geändert hat
+fn set_metric(name: &str, metric: &str) -> Option<bool> {
+    let now = run(&["-t", "-e", "no", "-f", "ipv4.route-metric,ipv6.route-metric", "connection", "show", "id", name])?;
+    if parse_device(&now).iter().all(|(_, v)| v == metric) {
+        return Some(false);
+    }
+    run(&["connection", "modify", "id", name, "ipv4.route-metric", metric, "ipv6.route-metric", metric]).map(|_| true)
+}
+
+/// Karten und Profile der stehenden WLAN-Verbindungen aus `nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device`
+fn connected_wifi(devices: &str) -> Vec<(String, String)> {
+    let fields = devices.lines().map(split_terse).filter(|f| f.len() >= 4 && f[1] == "wifi" && f[2] == "connected");
+    fields.map(|f| (f[0].clone(), f[3].clone())).collect()
+}
+
+/// Vorrang auf die stehenden WLAN-Verbindungen anwenden, ohne sie zu trennen
+fn apply_link(l: Link) -> bool {
+    let devices = run(&["-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"]).unwrap_or_default();
+    connected_wifi(&devices).iter().all(|(card, name)| match set_metric(name, l.metric()) {
+        Some(true) => run(&["device", "reapply", card]).is_some(),
+        Some(false) => true,
+        None => false,
+    })
+}
+
+/// `nocta-ctl wifi link wired|wifi`
+pub fn set_link(l: Link) -> Result<(), String> {
+    let denied = || tr("Keine Berechtigung, das Netzwerk zu ändern.").to_string();
+    // Alle gespeicherten Netze, damit es auch beim nächsten Verbinden gleich stimmt. Die stehenden kommen
+    // danach dran: Nur für sie muss die Karte die Änderung übernehmen
+    let all = saved();
+    if !all.iter().filter(|s| !s.active).all(|s| set_metric(&s.name, l.metric()).is_some()) || !apply_link(l) {
+        return Err(denied());
+    }
+    let path = link_path().ok_or("HOME?")?;
+    std::fs::create_dir_all(path.parent().unwrap())
+        .and_then(|_| std::fs::write(&path, l.id()))
+        .map_err(|e| tf!("nicht gespeichert: {e}", "not saved: {e}"))
 }
 
 #[cfg(test)]
@@ -617,6 +708,14 @@ mod tests {
         ] {
             assert_eq!(idle_card(busy), None, "{busy}");
         }
+    }
+
+    #[test]
+    fn finds_connected_wifi_cards() {
+        let t = "wlan0:wifi:connected:Heim\\: 5G\nenp5s0:ethernet:connected:Kabel\nwlan1:wifi:connecting (prepare):Heim\n";
+        assert_eq!(connected_wifi(t), [("wlan0".to_string(), "Heim: 5G".to_string())]);
+        assert_eq!(Link::parse("wifi"), Some(Link::Wifi));
+        assert_eq!(Link::default(), Link::Wired);
     }
 
     /// Server, der jedem Frager dessen Port plus `shift` nennt

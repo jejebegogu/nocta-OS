@@ -187,7 +187,7 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   unter Einstellungen → Dock abschaltbar, dann erscheint nur der Name. Hover: Kante `accent`, Pille `state-hover`, ×
   auf `danger`. Minimierte in `text-secondary`.
   Die Vorschau bleibt 300 ms stehen, damit der Zeiger hinüberkommt.
-  Mit dem Startmenü (Super) klappt es aus, auch über einem Vollbild, und geht mit ihm wieder (D-212).
+  Mit dem Startmenü (Super) klappt es aus, auch über einem Vollbild, und geht mit ihm wieder (D-213).
   Verschieben (D-119): Ab 8 px Zug hängt die Kachel angehoben am Zeiger, die anderen gleiten mit
   `motion.normal` beiseite. Platzhalter sind unsichtbar; beim Ziehen und Bearbeiten zeigen sie einen
   Umriss in `accent` auf `accent-subtle`, der dehnbare mit Doppelpfeil. „Dock bearbeiten“ öffnet
