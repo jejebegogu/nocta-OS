@@ -81,6 +81,23 @@ impl X {
         self.0.flush().unwrap();
     }
 
+    /// Zustände an- oder abschalten, wie Wine es für abgebildete Fenster tut (höchstens zwei je Nachricht)
+    fn state(&self, id: u32, on: bool, atoms: &[&str]) {
+        let root = self.0.setup().roots[self.1].root;
+        let a: Vec<u32> = atoms.iter().map(|n| self.atom(n)).collect();
+        let data = [on as u32, a[0], a.get(1).copied().unwrap_or(0), 1, 0];
+        let ev = ClientMessageEvent::new(32, id, self.2, data);
+        self.0.send_event(false, root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, ev).unwrap();
+        self.0.flush().unwrap();
+    }
+
+    /// Titelleiste an- oder abwählen (Motif)
+    fn frame(&self, id: u32, on: bool) {
+        let m = self.atom("_MOTIF_WM_HINTS");
+        self.0.change_property32(PropMode::REPLACE, id, m, m, &[2, 0, on as u32, 0, 0]).unwrap();
+        self.0.flush().unwrap();
+    }
+
     fn resize(&self, id: u32, w: u32, h: u32) {
         self.0.configure_window(id, &ConfigureWindowAux::new().x(0).y(0).width(w).height(h)).unwrap();
         self.0.flush().unwrap();
@@ -236,4 +253,45 @@ fn proton_style_fullscreen_is_recognized() {
         x.0.destroy_window(id).unwrap();
         x.0.flush().unwrap();
     }
+
+    // Alle Reihenfolgen, in denen ein Spiel Rahmen, Maximieren, Größe und Vollbild ändert
+    const MAX: [&str; 2] = ["_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_STATE_MAXIMIZED_HORZ"];
+    let act = |id: u32, k: char| match k {
+        'm' => x.state(id, true, &MAX),
+        'M' => x.state(id, false, &MAX),
+        'f' => x.state(id, true, &["_NET_WM_STATE_FULLSCREEN"]),
+        'd' => x.frame(id, false),
+        'g' => x.resize(id, 1280, 540),
+        _ => unreachable!(),
+    };
+    let mut bad = Vec::new();
+    for order in [
+        "mdf", "mfd", "dmf", "dfm", "fdm", "fmd", "mdg", "dmg", "dgm", "gdm", "mgd", "gmd", "fdmM", "mfdM", "mdfg", "dgmM", "mdgM", "dgmg",
+        "fmg",
+    ] {
+        let title = format!("folge {order}");
+        let id = x.open(&title, (0, 0, 400, 300), false, false, false);
+        window(&c, &title, |w| w["width"] == 400);
+        for k in order.chars() {
+            act(id, k);
+            std::thread::sleep(Duration::from_millis(60));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        let w = window(&c, &title, |_| true);
+        if w["fullscreen"] != true || rect(&w) != [0, 0, 1280, 540] {
+            bad.push(format!("{order}: Vollbild {} {:?}", w["fullscreen"], rect(&w)));
+        }
+        x.0.destroy_window(id).unwrap();
+        x.0.flush().unwrap();
+    }
+    // Maximiert mit Rahmen und größer verlangt: bleibt unter der Titelleiste und ragt unten nicht hinaus
+    let id = x.open("maximiert", (0, 0, 400, 300), false, false, false);
+    window(&c, "maximiert", |w| w["width"] == 400);
+    act(id, 'm');
+    window(&c, "maximiert", |w| w["width"] == 1280);
+    act(id, 'g');
+    std::thread::sleep(Duration::from_millis(200));
+    let r = rect(&window(&c, "maximiert", |_| true));
+    assert!(r[1] > 0 && r[1] + r[3] <= 540, "{r:?}");
+    assert!(bad.is_empty(), "{bad:#?}");
 }
