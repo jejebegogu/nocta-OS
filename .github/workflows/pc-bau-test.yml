@@ -8,6 +8,36 @@ on:
 permissions:
   contents: read
 jobs:
+  # Zuschauerfenster (D-213): findet zuschauen.py das laufende Protokoll des Runners und das Bild einer VM?
+  zuschauen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      NOCTA_BAU_KONSOLE: /tmp/konsole.log
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -y -q qemu-system-x86 ovmf python3-pil >/dev/null
+          touch "$NOCTA_BAU_KONSOLE"
+          seiten=$(sudo find / -xdev -type d -path '*_diag/pages' 2>/dev/null | head -n1)
+          echo "Protokolle: $seiten"; test -n "$seiten"
+          echo "NOCTA_BAU_SEITEN=$seiten" >> "$GITHUB_ENV"
+      - run: packaging/pc-bau/melden.sh 1
+      - name: Ausgabe und Bild
+        run: |
+          for i in $(seq 200); do echo "ZEILE-FUERS-FENSTER $i"; done
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/vars
+          timeout 25 qemu-system-x86_64 -accel tcg -m 512 -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+            -drive if=pflash,format=raw,file=/tmp/vars -display none -vga none -device virtio-gpu-pci \
+            -serial null -monitor "unix:$RUNNER_TEMP/nocta-besuch/monitor,server=on,wait=off" || true
+      - run: packaging/pc-bau/melden.sh ende success
+      - name: Kam beides an?
+        run: |
+          cat "$RUNNER_TEMP/nocta-lauf.log"
+          grep -c 'NOCTA-BILD: /9j/' "$NOCTA_BAU_KONSOLE"
+          grep 'NOCTA-AUSGABE: ' "$NOCTA_BAU_KONSOLE" | grep -c 'ZEILE-FUERS-FENSTER'
+          tail -n 1 "$NOCTA_BAU_KONSOLE" | grep '"ende":"success"'
+          ! pgrep -f zuschauen.py
   vm:
     runs-on: ubuntu-24.04
     timeout-minutes: 40

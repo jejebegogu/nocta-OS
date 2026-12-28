@@ -295,8 +295,12 @@ impl Live {
                     self.build.lock().unwrap().vm = if on { Vm::Starting } else { Vm::Stopping };
                 }
             }
-            Hit::BuildLog => {
-                spawn("xdg-open", &[&build_vm::url(self.build().job.as_ref())]);
+            Hit::BuildView => {
+                // Schon offen: das Fenster holen statt eines zweiten
+                let open = crate::ipc(&serde_json::json!({"cmd": "activate_app", "app_id": "nocta-build-view"}));
+                if !open.is_some_and(|v| v["ok"] == true) {
+                    spawn("nocta-build-view", &[]);
+                }
             }
             Hit::Seek | Hit::Volume | Hit::Tab(_) | Hit::Open(_) | Hit::Text => {}
         }

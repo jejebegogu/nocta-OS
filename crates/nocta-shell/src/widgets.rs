@@ -478,23 +478,25 @@ mod tests {
         let job = |end| Job {
             title: "Dock: Der Pfeil zum Verschieben ist nicht mehr abgeschnitten".into(),
             sha: "872e36e".into(),
+            test: false,
             step: 3,
             start: now - 12 * 60,
             at: now - 60,
             run: 77,
             end,
         };
-        let (log, pause, start) = (Hit::BuildLog, Hit::BuildPause, Hit::BuildStart);
+        let (all, view, pause, start) = (Hit::BuildView, Hit::BuildView, Hit::BuildPause, Hit::BuildStart);
         let dir = std::env::var_os("NOCTA_DUMP_WIDGETS").map(PathBuf::from);
         for (name, vm, job, want) in [
-            ("spiel", Vm::Off, None, vec![log, start]),
-            ("baut", Vm::On, Some(job(None)), vec![log, pause]),
-            ("fertig", Vm::On, Some(job(Some(End::Good))), vec![log, pause]),
-            ("gescheitert", Vm::On, Some(job(Some(End::Bad))), vec![log, pause]),
-            ("wartet", Vm::On, None, vec![log, pause]),
-            ("pausiert", Vm::Off, None, vec![log, start]),
-            ("haelt-an", Vm::Stopping, None, vec![log]),
-            ("startet-nicht", Vm::Failed, None, vec![log, start]),
+            ("spiel", Vm::Off, None, vec![all, view, start]),
+            ("baut", Vm::On, Some(job(None)), vec![all, view, pause]),
+            ("testet", Vm::On, Some(Job { test: true, ..job(None) }), vec![all, view, pause]),
+            ("fertig", Vm::On, Some(job(Some(End::Good))), vec![all, view, pause]),
+            ("gescheitert", Vm::On, Some(job(Some(End::Bad))), vec![all, view, pause]),
+            ("wartet", Vm::On, None, vec![all, view, pause]),
+            ("pausiert", Vm::Off, None, vec![all, view, start]),
+            ("haelt-an", Vm::Stopping, None, vec![all, view]),
+            ("startet-nicht", Vm::Failed, None, vec![all, view, start]),
             ("fehlt", Vm::Missing, None, vec![]),
         ] {
             *live.build.lock().unwrap() = State { vm, job, game: name == "spiel" };

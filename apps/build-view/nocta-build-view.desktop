@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Nocta build window
+Name[de]=Nocta-Bau-Fenster
+Comment=Watch the build VM at work
+Comment[de]=Der Bau-VM bei der Arbeit zuschauen
+Exec=nocta-build-view
+Icon=nocta-build-view
+Categories=System;
+NoDisplay=true

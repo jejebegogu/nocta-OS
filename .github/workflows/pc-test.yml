@@ -36,6 +36,9 @@ jobs:
           git fetch -q --prune origin '+refs/heads/*:refs/remotes/origin/*'
           [ "$(git rev-parse HEAD)" = "$SHA" ]
           [ -n "$(git for-each-ref --contains "$SHA" refs/remotes/origin)" ] || { echo "::error::$SHA liegt auf keinem Zweig von nocta-os"; exit 1; }
+      - name: Dem Widget am PC sagen, dass es losgeht
+        # Ältere Zweige kennen die Meldung für Tests noch nicht
+        run: "[ ! -x packaging/pc-bau/zuschauen.py ] || packaging/pc-bau/melden.sh test"
       - name: Aufräumen und mit main zusammenführen
         run: |
           sudo rm -rf build
@@ -60,3 +63,7 @@ jobs:
         run: |
           sudo rm -rf build
           if [ -n "$TEST_LAUFZEIT" ]; then rm -rf "$TEST_LAUFZEIT"; fi
+      - name: Dem Widget am PC das Ergebnis sagen
+        if: always()
+        run: |
+          [ ! -x packaging/pc-bau/zuschauen.py ] || packaging/pc-bau/melden.sh ende "${{ job.status }}"
