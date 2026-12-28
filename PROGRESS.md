@@ -19,6 +19,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-29 · Mixer zeigt die richtigen Symbole und Spielnamen (D-214)
+- Meldung des Nutzers: Spotify und „Voyage“ hatten im Kontrollzentrum nur Buchstabenkacheln.
+- Der Mixer findet Name und Symbol jetzt über Flatpak-Kennung, Programmdatei oder Steam-AppID, auch in Einstellungen → Ton.
+- „Cable · Wi-Fi an“ heißt auf Englisch jetzt „on“ bzw. „off“.
+- Nachweis: Tests in `stream_app.rs` und `audio.rs`; dazu im Container mit echtem PipeWire nachgestellte Ströme (Spotify über
+  den Programmnamen, Spiel über `SteamAppId`). Echtes Spotify und Proton-Spiel am Haupt-PC noch nicht gesehen.
+
 ### 2026-12-28 · „Siehst du dieses Bild?“ nimmt jeden Klick an (D-112)
 - Meldung des Nutzers: Der Klick behielt das Bild nicht. Er zählte nur auf der Karte, obwohl dort „Klick behält es“ steht.
   Jetzt zählt er überall, und der Zeiger zieht mit auf den zweiten Bildschirm.

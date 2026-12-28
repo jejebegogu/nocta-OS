@@ -171,7 +171,7 @@ pub fn graphics_line(stats: &Value) -> String {
 }
 
 /// Steam-Bibliotheken des Nutzers (auch auf anderen Platten, laut libraryfolders.vdf)
-fn steam_libraries(home: &Path) -> Vec<PathBuf> {
+pub(crate) fn steam_libraries(home: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = Vec::new();
     for root in [".local/share/Steam", ".steam/steam", ".steam/debian-installation", ".var/app/com.valvesoftware.Steam/.local/share/Steam"]
     {

@@ -2483,3 +2483,16 @@ trennen. Neue Netze bekommen sie beim ersten Verbinden von der Leiste. Fällt ei
 (D-148) kein Internet, nimmt NetworkManager den anderen. Laufende Übertragungen können beim Umschalten abbrechen.
 **Alternativen:** Das andere Netz trennen (verworfen: dann fehlt der Ersatz); Vorgabe in `/etc/NetworkManager` (verworfen: braucht
 das Passwort).
+
+## D-214 · 2026-12-29 · angenommen · Mixer: Name und Symbol aus dem Programm statt aus seiner Selbstauskunft
+**Kontext:** Im Mixer standen Buchstabenkacheln. Nocta suchte nur das Symbol, das ein Programm PipeWire meldet. Spotify nennt
+`spotify-client`, als Flatpak heißt es `com.spotify.Client`; Spiele unter Proton melden bloß `wine64-preloader` und oft einen
+internen Namen.
+**Entscheidung:** `stream_app.rs` bestimmt die App in dieser Reihenfolge: Flatpak-Kennung vom PipeWire-Client, Programmdatei
+gegen die Starterdateien, Steam-AppID aus der Umgebung des Prozesses oder seiner Eltern (Name aus dem Manifest, Symbol aus
+Steams Bildspeicher), zuletzt der gemeldete Symbolname. Das gilt für Kontrollzentrum und Einstellungen. Die Insel ordnet
+Ströme weiter über die rohen Angaben ihrem Player zu und zeigt kein App-Symbol.
+**Alternativen:** Feste Liste „spotify-client heißt com.spotify.Client“ (verworfen: hilft nur einer App); Steam-Symbole aus dem
+Netz laden (verworfen: Steam hat sie schon auf der Platte).
+**Folgen:** Steam selbst hinzugefügte Spiele haben kein Manifest und behalten Namen und Kachel. Mit echtem Spotify und Proton
+am Haupt-PC noch nicht gesehen.
