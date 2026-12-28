@@ -118,7 +118,7 @@ impl Setup {
 const A: &str = "HEADLESS-1";
 const B: &str = "HEADLESS-2";
 
-/// Zoom je Bildschirm (D-132): Der zweite wird kleiner gestellt, nur dort ändern sich Platz und
+/// Zoom je Bildschirm (D-132): Der zweite wird größer gestellt, nur dort ändern sich Platz und
 /// Dock. Der Nachbar rückt mit, der Wert übersteht Speichern und Wiederanstecken.
 #[test]
 fn zoom_applies_to_one_screen_only() {
@@ -131,27 +131,58 @@ fn zoom_applies_to_one_screen_only() {
         ["x", "y", "width", "height"].map(|k| o[k].as_i64().unwrap())
     };
     let before = s.docks();
-    let r = s.ipc(json!({"cmd": "set_scale", "scale": 0.8, "output": B}));
+    let r = s.ipc(json!({"cmd": "set_scale", "scale": 1.25, "output": B}));
     assert_eq!(r["ok"], true, "{r}");
     assert_eq!(out(&s, A), [0, 0, 800, 600], "der erste bleibt, wie er war");
-    assert_eq!(out(&s, B), [800, 0, 800, 600], "640×480 bei 80 %");
-    // Dock gleich groß in logischen Pixeln (also 20 % kleiner), wieder unten am Rand
+    assert_eq!(out(&s, B), [800, 0, 512, 384], "640×480 bei 125 %");
+    // Dock gleich groß in logischen Pixeln (also 25 % größer), wieder unten am Rand
     s.wait("Dock am neuen Rand", |s| {
         let d = s.docks();
-        d.len() == 2 && d[0] == before[0] && d[1].3 == before[1].3 && d[1].2 == before[1].2 + 120
+        d.len() == 2 && d[0] == before[0] && d[1].3 == before[1].3 && d[1].2 == before[1].2 - 96
     });
     // Der erste größer: der zweite rückt lückenlos nach
     s.ipc(json!({"cmd": "set_scale", "scale": 2, "output": A}));
-    assert_eq!((out(&s, A), out(&s, B)), ([0, 0, 400, 300], [400, 0, 800, 600]));
+    assert_eq!((out(&s, A), out(&s, B)), ([0, 0, 400, 300], [400, 0, 512, 384]));
     // Falscher Name und falscher Wert ändern nichts
-    for bad in [json!({"cmd": "set_scale", "scale": 1, "output": "X"}), json!({"cmd": "set_scale", "scale": 0.1, "output": A})] {
+    for bad in [json!({"cmd": "set_scale", "scale": 1, "output": "X"}), json!({"cmd": "set_scale", "scale": 0.8, "output": A})] {
         assert_eq!(s.ipc(bad)["ok"], false);
     }
     let saved = std::fs::read_to_string(s.runtime.join("nocta/display")).unwrap();
-    assert!(saved.contains("output HEADLESS-2 mode=640x480@60000 pos=400,0 transform=normal scale=0.8"), "{saved}");
+    assert!(saved.contains("output HEADLESS-2 mode=640x480@60000 pos=400,0 transform=normal scale=1.25"), "{saved}");
     s.ipc(json!({"cmd": "hotplug", "action": "remove", "name": B}));
     s.ipc(json!({"cmd": "hotplug", "action": "add", "name": B, "width": 640, "height": 480}));
-    assert_eq!(out(&s, B), [400, 0, 800, 600], "nach dem Wiederanstecken");
+    assert_eq!(out(&s, B), [400, 0, 512, 384], "nach dem Wiederanstecken");
+}
+
+/// Größe von Leiste und Dock je Bildschirm (D-215): Nur das Dock dort wird kleiner, Zoom und Platz
+/// der Fenster bleiben. Der Zeiger kommt auf dem Nachbarn auf derselben Höhe an.
+#[test]
+fn dock_can_be_smaller_on_one_screen() {
+    let Some(mut s) = Setup::new("uisize") else { return };
+    s.config(json!({"screens": "mirror"}));
+    s.wait("Dock auf beiden", |s| s.on(&[A, B]) && s.usable(B)["height"].as_i64() < Some(480));
+    let (before, free) = (s.docks(), s.usable(B)["height"].as_i64().unwrap());
+    let r = s.ipc(json!({"cmd": "set_ui", "output": B, "size": 0.5}));
+    assert_eq!(r["ok"], true, "{r}");
+    s.wait("Dock halb so groß", |s| {
+        let d = s.docks();
+        d.len() == 2 && d[0] == before[0] && (2 * d[1].4 - before[1].4).abs() <= 1 && (2 * d[1].3 - before[1].3).abs() <= 1
+    });
+    s.wait("mehr Platz für Fenster", |s| s.usable(B)["height"].as_i64() > Some(free));
+    let o = s.ipc(json!({"cmd": "outputs"}));
+    assert_eq!((o["outputs"][1]["ui"].as_f64(), o["outputs"][1]["scale"].as_f64()), (Some(0.5), Some(1.0)), "{o}");
+    assert!(std::fs::read_to_string(s.runtime.join("nocta/display")).unwrap().contains("ui HEADLESS-2 0.5\n"));
+    assert_eq!(s.ipc(json!({"cmd": "set_ui", "output": B, "size": 0.33}))["ok"], false);
+
+    // 800×600 neben 640×480, oben bündig
+    let cross = |s: &Setup| {
+        s.ipc(json!({"cmd": "pointer", "x": 795, "y": 300}));
+        s.ipc(json!({"cmd": "pointer", "dx": 10, "dy": 0}))["y"].as_f64().unwrap()
+    };
+    assert_eq!(cross(&s), 300.0, "ohne Millimeter zählen Pixel");
+    assert_eq!(s.ipc(json!({"cmd": "set_span", "span": "equal"}))["ok"], true);
+    assert_eq!(cross(&s), 240.0, "Mitte bleibt Mitte");
+    assert!(std::fs::read_to_string(s.runtime.join("nocta/display")).unwrap().contains("span=equal\n"));
 }
 
 #[test]

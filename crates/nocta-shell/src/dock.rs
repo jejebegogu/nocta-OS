@@ -747,8 +747,14 @@ pub fn render(
             (Tile::Widget(kind), _) => widget(&mut cv, kind, at, hov),
             (_, Some(icon)) => {
                 let q = at.scaled(zoom);
-                let s = q.w * k / icon.width() as f32;
-                let tr = Transform::from_row(s, 0.0, 0.0, s, q.x * k, q.y * k);
+                // In Ruhe Pixel für Pixel, sonst werden die Symbole unscharf
+                let still = hov <= 0.001 && prs <= 0.001 && (q.w * k - icon.width() as f32).abs() < 1.0;
+                let tr = if still {
+                    Transform::from_translate((q.x * k).round(), (q.y * k).round())
+                } else {
+                    let s = q.w * k / icon.width() as f32;
+                    Transform::from_row(s, 0.0, 0.0, s, q.x * k, q.y * k)
+                };
                 let paint = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
                 cv.pm.draw_pixmap(0, 0, icon.as_ref(), &paint, tr, None);
             }

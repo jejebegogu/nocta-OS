@@ -14,6 +14,7 @@ mod bau_pause;
 mod capture;
 mod chrome;
 mod constraints;
+mod crossing;
 mod cursor;
 mod cursor_import;
 mod decorations;

@@ -500,7 +500,9 @@ impl App {
             a.retarget(on as u8 as f32, if on { mt.hover } else { mt.normal }, mt.ease_out);
         }
         let hov: Vec<f32> = m.anims.iter().map(|a| a.value()).collect();
-        let (w, h, px) = menu::render(Some(&m.title), &m.rows, &hov);
+        let c = menu::render(Some(&m.title), &m.rows, &hov, 1.0);
+        let (w, h) = (c.pm.width() as i32, c.pm.height() as i32);
+        let px = c.into_argb();
         let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
         canvas[..px.len()].copy_from_slice(&px);
         let s = m.layer.wl_surface();

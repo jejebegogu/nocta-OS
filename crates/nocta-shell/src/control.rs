@@ -405,7 +405,7 @@ fn stroke(w: f32) -> tiny_skia::Stroke {
     tiny_skia::Stroke { width: w, line_cap: tiny_skia::LineCap::Round, line_join: tiny_skia::LineJoin::Round, ..Default::default() }
 }
 
-pub(crate) fn glyph_speaker(pm: &mut Pixmap, x: f32, cy: f32, c: Color, muted: bool) {
+pub(crate) fn glyph_speaker(pm: &mut Pixmap, k: f32, x: f32, cy: f32, c: Color, muted: bool) {
     let mut pb = tiny_skia::PathBuilder::new();
     pb.move_to(x, cy - 3.5);
     pb.line_to(x + 4.0, cy - 3.5);
@@ -426,7 +426,7 @@ pub(crate) fn glyph_speaker(pm: &mut Pixmap, x: f32, cy: f32, c: Color, muted: b
         pb.quad_to(x + 22.0, cy, x + 16.0, cy + 8.0);
     }
     if let Some(p) = pb.finish() {
-        pm.stroke_path(&p, &paint(c, 1.0), &stroke(1.75), Transform::identity(), None);
+        pm.stroke_path(&p, &paint(c, 1.0), &stroke(1.75), Transform::from_scale(k, k), None);
     }
 }
 
@@ -444,7 +444,7 @@ fn glyph_sun(pm: &mut Pixmap, cx: f32, cy: f32, c: Color) {
 }
 
 /// Netzwerkkabel: Stecker mit drei Kontakten, Kabel nach unten (gleiche Strichstärke wie WLAN)
-pub(crate) fn glyph_ethernet(pm: &mut Pixmap, cx: f32, cy: f32, c: Color) {
+pub(crate) fn glyph_ethernet(pm: &mut Pixmap, k: f32, cx: f32, cy: f32, c: Color) {
     let mut pb = tiny_skia::PathBuilder::new();
     if let Some(r) = tiny_skia::Rect::from_xywh(cx - 6.0, cy - 6.0, 12.0, 9.0) {
         pb.push_rect(r);
@@ -456,11 +456,11 @@ pub(crate) fn glyph_ethernet(pm: &mut Pixmap, cx: f32, cy: f32, c: Color) {
     pb.move_to(cx, cy + 3.0);
     pb.line_to(cx, cy + 7.5);
     if let Some(p) = pb.finish() {
-        pm.stroke_path(&p, &paint(c, 1.0), &stroke(1.75), Transform::identity(), None);
+        pm.stroke_path(&p, &paint(c, 1.0), &stroke(1.75), Transform::from_scale(k, k), None);
     }
 }
 
-pub(crate) fn glyph_wifi(pm: &mut Pixmap, cx: f32, cy: f32, c: Color) {
+pub(crate) fn glyph_wifi(pm: &mut Pixmap, k: f32, cx: f32, cy: f32, c: Color) {
     let mut pb = tiny_skia::PathBuilder::new();
     for r in [4.5f32, 9.0, 13.5] {
         let a0 = -std::f32::consts::FRAC_PI_4 * 3.0;
@@ -469,12 +469,12 @@ pub(crate) fn glyph_wifi(pm: &mut Pixmap, cx: f32, cy: f32, c: Color) {
         pb.quad_to(cx, cy + 5.0 - r * 1.42, cx + a1.cos() * r, cy + 5.0 + a1.sin() * r);
     }
     if let Some(p) = pb.finish() {
-        pm.stroke_path(&p, &paint(c, 1.0), &stroke(1.75), Transform::identity(), None);
+        pm.stroke_path(&p, &paint(c, 1.0), &stroke(1.75), Transform::from_scale(k, k), None);
     }
     let mut dot = tiny_skia::PathBuilder::new();
     dot.push_circle(cx, cy + 5.0, 1.6);
     if let Some(p) = dot.finish() {
-        pm.fill_path(&p, &paint(c, 1.0), tiny_skia::FillRule::Winding, Transform::identity(), None);
+        pm.fill_path(&p, &paint(c, 1.0), tiny_skia::FillRule::Winding, Transform::from_scale(k, k), None);
     }
 }
 
@@ -749,8 +749,8 @@ fn draw_tile(pm: &mut Pixmap, s: &State, tile: Tile, x0: f32, y0: f32, y1: f32, 
     let ic = if on || wired { t.color("accent") } else { t.color("text-secondary") };
     let cy = (y0 + y1) / 2.0;
     match tile {
-        Tile::Wifi if wired => glyph_ethernet(pm, x0 + 24.0, cy, ic),
-        Tile::Wifi => glyph_wifi(pm, x0 + 24.0, cy - 2.0, ic),
+        Tile::Wifi if wired => glyph_ethernet(pm, 1.0, x0 + 24.0, cy, ic),
+        Tile::Wifi => glyph_wifi(pm, 1.0, x0 + 24.0, cy - 2.0, ic),
         Tile::Bluetooth => glyph_bluetooth(pm, x0 + 24.0, cy, ic),
     }
     text::draw(pm, title, body, Weight::SemiBold, x0 + 46.0, y0 + 24.0, t.color("text-primary"));
@@ -795,7 +795,7 @@ pub fn render(s: &State, hover: HoverAmount) -> Vec<u8> {
             Part::Volume => {
                 let v = s.volume.as_ref().unwrap();
                 let c = mix(t.color("text-secondary"), t.color("text-primary"), hover.mute);
-                glyph_speaker(&mut pm, PAD + 2.0, track_y(y0), c, v.muted);
+                glyph_speaker(&mut pm, 1.0, PAD + 2.0, track_y(y0), c, v.muted);
                 let max = crate::audio::MAX_VOLUME;
                 slider(
                     &mut pm,
@@ -812,7 +812,7 @@ pub fn render(s: &State, hover: HoverAmount) -> Vec<u8> {
                 let a = &s.apps[i];
                 let hot = hover.app_mute == Some(i);
                 let c = if hot { t.color("text-primary") } else { t.color("text-tertiary") };
-                glyph_speaker(&mut pm, PAD + 2.0, track_y(y0), c, a.muted);
+                glyph_speaker(&mut pm, 1.0, PAD + 2.0, track_y(y0), c, a.muted);
                 let label = text::ellipsize(&a.label, body, Weight::Medium, TRACK_X1 - TRACK_X0 - 60.0 - APP_ICON as f32 - 6.0);
                 let max = crate::audio::MAX_VOLUME;
                 let ic = app_icon(&a.icon, &a.label);

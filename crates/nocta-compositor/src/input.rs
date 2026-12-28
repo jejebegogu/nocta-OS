@@ -532,14 +532,13 @@ impl Nocta {
         }
     }
 
-    /// Relative Bewegung (echte Mäuse/Touchpads über libinput): auf die Bildschirme begrenzen.
+    /// Relative Bewegung (echte Mäuse/Touchpads über libinput): auf die Bildschirme begrenzen (crossing.rs).
     /// Spiele bekommen die rohe Bewegung immer; festgehaltener/eingesperrter Zeiger bleibt stehen.
     pub fn pointer_relative(&mut self, delta: Point<f64, Logical>, delta_unaccel: Point<f64, Logical>, utime: u64, time: u32) {
-        let bounds = self.space.outputs().filter_map(|o| self.space.output_geometry(o)).reduce(|a, b| a.merge(b));
-        let Some(bounds) = bounds else { return };
-        let mut pos = self.pointer_location + delta;
-        pos.x = pos.x.clamp(bounds.loc.x as f64, (bounds.loc.x + bounds.size.w - 1) as f64);
-        pos.y = pos.y.clamp(bounds.loc.y as f64, (bounds.loc.y + bounds.size.h - 1) as f64);
+        if self.space.outputs().next().is_none() {
+            return;
+        }
+        let pos = self.pointer_glide(self.pointer_location + delta);
         match self.constrain_motion(delta, delta_unaccel, utime, pos) {
             crate::constraints::Motion::Free => self.pointer_moved(pos, time),
             crate::constraints::Motion::Hold => {

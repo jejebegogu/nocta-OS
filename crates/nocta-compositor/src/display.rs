@@ -1,7 +1,9 @@
 //! Bildschirmskalierung (HiDPI, KI-COMP-006).
 //!
-//! Jeder Ausgang hat seinen eigenen Zoom ([`STEPS`], D-132). Unter 100 % ist alles kleiner als
-//! gezeichnet. Gebrochene Werte bekommen Clients über wp_fractional_scale_v1, Fenster immer den
+//! Jeder Ausgang hat seinen eigenen Zoom ([`STEPS`], D-132), wie unter Windows ab 100 %: Darunter
+//! zeichnen Programme (Qt, Chromium, alles unter X11) nicht kleiner, ihr Bild würde nur gestaucht
+//! und unscharf. Kleiner als normal gibt es deshalb nur Leiste und Dock ([`UI_STEPS`], D-215), die
+//! sich in der gewünschten Größe selbst scharf zeichnen. Gebrochene Werte bekommen Clients über wp_fractional_scale_v1, Fenster immer den
 //! ihres Bildschirms; Clients ohne das Protokoll rendern mit aufgerundeter Ganzzahl und werden
 //! verkleinert. Quelle beim Start: `NOCTA_SCALE` (Tests, für alle), sonst in
 //! `~/.config/nocta/display` das `scale=N` in der `output`-Zeile des Bildschirms (outputs.rs),
@@ -20,7 +22,10 @@ use smithay::wayland::compositor::{with_surface_tree_downward, TraversalAction};
 use std::path::PathBuf;
 
 /// Erlaubte Werte, alle in 1/120 darstellbar (wp_fractional_scale_v1)
-pub const STEPS: [f64; 12] = [0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
+pub const STEPS: [f64; 7] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
+
+/// Größe von Leiste und Dock, zusätzlich zum Zoom
+pub const UI_STEPS: [f64; 10] = [0.5, 0.6, 0.7, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5];
 
 fn valid(s: f64) -> bool {
     STEPS.iter().any(|v| (v - s).abs() < 1e-6)
@@ -99,6 +104,111 @@ pub fn write_config(text: &str) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     std::fs::write(p, text)
+}
+
+// ---- Leiste, Dock und Übergang (D-215) --------------------------------------------------------
+
+/// Zeilen `ui NAME FAKTOR`
+fn parse_ui(text: &str) -> Vec<(String, f64)> {
+    let line = |l: &str| {
+        let mut it = l.split_whitespace();
+        let name = it.next().filter(|w| *w == "ui").and_then(|_| it.next())?;
+        let v = it.next()?.parse().ok()?;
+        UI_STEPS.contains(&v).then(|| (name.to_string(), v))
+    };
+    text.lines().filter_map(line).collect()
+}
+
+/// Bis Pre-Alpha 0.x ging der Zoom unter 100 %. Solche Werte werden zur Größe von Leiste und Dock,
+/// der Zoom geht auf 100 %, und die Bildschirme rücken wieder aneinander. `None`: nichts zu tun.
+fn migrate(text: &str) -> Option<String> {
+    let small = |v: &str| v.replace(',', ".").parse::<f64>().ok().filter(|v| (0.25..1.0).contains(v));
+    let all = text.lines().find_map(|l| small(l.trim().strip_prefix("scale=")?));
+    let own: Vec<(String, f64)> = text
+        .lines()
+        .filter_map(|l| {
+            let mut it = l.split_whitespace();
+            let name = it.next().filter(|w| *w == "output").and_then(|_| it.next())?;
+            Some((name.to_string(), it.find_map(|t| small(t.strip_prefix("scale=")?))?))
+        })
+        .collect();
+    if all.is_none() && own.is_empty() {
+        return None;
+    }
+    let nearest = |v: f64| UI_STEPS.into_iter().min_by(|a, b| (a - v).abs().total_cmp(&(b - v).abs())).unwrap_or(1.0);
+    let mut confs = crate::outputs::parse(text);
+    let size = |c: &OutputConf, s: f64| c.mode.map(|(w, h, _)| crate::outputs::logical_size((w, h), c.transform, s));
+    let before = |c: &OutputConf| own.iter().find(|(n, _)| *n == c.name).map(|o| o.1).or(c.scale).or(all).unwrap_or(1.0);
+    let old: Option<Vec<_>> = confs.iter().map(|c| Some(Rectangle::new(c.pos.into(), size(c, before(c))?))).collect();
+    let new: Option<Vec<_>> = confs.iter().map(|c| size(c, before(c).max(1.0))).collect();
+    let locs = old.zip(new).map(|(old, new)| rearrange(&old, &new));
+    for (i, c) in confs.iter_mut().enumerate() {
+        c.scale = Some(before(c).max(1.0));
+        c.pos = locs.as_ref().map_or(c.pos, |l| l[i]);
+    }
+    let known = parse_ui(text);
+    let mut out: String = text
+        .lines()
+        .filter(|l| {
+            !l.trim().is_empty() && !l.trim().starts_with("output ") && !l.trim().strip_prefix("scale=").is_some_and(|v| small(v).is_some())
+        })
+        .map(|l| format!("{l}\n"))
+        .collect();
+    for (name, v) in all.map(|v| ("*".to_string(), v)).into_iter().chain(own.iter().cloned()) {
+        if !known.iter().any(|k| k.0 == name) {
+            out += &format!("ui {name} {}\n", nearest(v));
+        }
+    }
+    Some(out + &crate::outputs::format(&confs))
+}
+
+/// Beim Start: alte Werte umschreiben, Größe von Leiste und Dock und den Übergang lesen
+pub fn load(state: &mut Nocta) {
+    let Some(mut text) = read_config() else { return };
+    if let Some(new) = migrate(&text) {
+        if let Err(e) = write_config(&new) {
+            tracing::warn!("Zoom unter 100 % nicht umgeschrieben: {e}");
+        }
+        text = new;
+    }
+    state.outputs_ui.ui = parse_ui(&text);
+    let span = text.lines().find_map(|l| crate::crossing::Span::from_id(l.trim().strip_prefix("span=")?));
+    state.outputs_ui.span = span.unwrap_or_default();
+}
+
+/// Eine Zeile ersetzen (`old` erkennt die bisherige), übrige behalten
+fn replace_line(old: impl Fn(&str) -> bool, new: &str) -> Result<(), String> {
+    let mut text: String =
+        read_config().unwrap_or_default().lines().filter(|l| !old(l) && !l.trim().is_empty()).map(|l| format!("{l}\n")).collect();
+    text = format!("{new}\n{text}");
+    write_config(&text).map_err(|e| tf!("Nicht gespeichert: {e}", "Not saved: {e}"))
+}
+
+/// Größe von Leiste und Dock auf einem Bildschirm
+pub fn ui_of(state: &Nocta, name: &str) -> f64 {
+    let find = |n: &str| state.outputs_ui.ui.iter().find(|u| u.0 == n).map(|u| u.1);
+    find(name).or_else(|| find("*")).unwrap_or(1.0)
+}
+
+/// Größe von Leiste und Dock ändern; beide lesen die Datei und zeichnen sich neu
+pub fn set_ui(state: &mut Nocta, name: &str, v: f64) -> Result<(), String> {
+    let Some(v) = UI_STEPS.into_iter().find(|s| (s - v).abs() < 1e-6) else {
+        return Err(tf!("Größe {v} nicht erlaubt (erlaubt: {UI_STEPS:?})", "Size {v} not allowed (allowed: {UI_STEPS:?})"));
+    };
+    if !state.space.outputs().any(|o| o.name() == name) {
+        return Err(tf!("Bildschirm {name} ist nicht an", "Display {name} is not on"));
+    }
+    state.outputs_ui.ui.retain(|u| u.0 != name);
+    state.outputs_ui.ui.push((name.into(), v));
+    state.needs_redraw = true;
+    replace_line(|l| parse_ui(l).iter().any(|u| u.0 == name), &format!("ui {name} {v}"))
+}
+
+/// Wie der Zeiger zwischen den Bildschirmen wechselt
+pub fn set_span(state: &mut Nocta, id: &str) -> Result<(), String> {
+    let span = crate::crossing::Span::from_id(id).ok_or_else(|| tf!("Unbekannter Übergang: {id}", "Unknown crossing: {id}"))?;
+    state.outputs_ui.span = span;
+    replace_line(|l| l.trim().starts_with("span="), &format!("span={id}"))
 }
 
 /// `scale=` ersetzen, übrige Zeilen (Bildschirme) behalten
@@ -277,5 +387,23 @@ mod tests {
         assert_eq!(super::parse("scale=1.3"), None);
         assert_eq!(super::parse("scale=9"), None);
         assert_eq!(super::parse(""), None);
+        assert_eq!(super::parse("scale=0.8"), None, "unter 100 % nur noch Leiste und Dock");
+    }
+
+    #[test]
+    fn small_zoom_becomes_the_size_of_bar_and_dock() {
+        let old = "span=equal\noutput DP-3 mode=3440x1440@143923 pos=2400,0 transform=normal scale=1 primary\n\
+                   output HDMI-A-1 mode=1920x1080@60000 pos=0,90 transform=normal scale=0.8\n";
+        let new = super::migrate(old).unwrap();
+        assert_eq!(super::parse_ui(&new), [("HDMI-A-1".to_string(), 0.8)]);
+        assert!(new.contains("span=equal\n"), "{new}");
+        assert!(new.contains("output DP-3 mode=3440x1440@143923 pos=1920,0 transform=normal scale=1 primary"), "{new}");
+        assert!(new.contains("output HDMI-A-1 mode=1920x1080@60000 pos=0,"), "{new}");
+        assert!(!new.contains("scale=0.8"), "{new}");
+        assert_eq!(super::migrate(&new), None, "einmal genügt");
+        let all = super::migrate("scale=0.9\n").unwrap();
+        assert_eq!(super::parse_ui(&all), [("*".to_string(), 0.9)]);
+        assert_eq!(super::migrate(&all), None);
+        assert_eq!(super::migrate("scale=1.5\n"), None);
     }
 }

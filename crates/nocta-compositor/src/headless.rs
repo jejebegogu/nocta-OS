@@ -122,6 +122,13 @@ pub fn render_headless(state: &mut Nocta) -> Result<(), Box<dyn std::error::Erro
     Ok(())
 }
 
+/// Tests: echte Größe, z. B. `NOCTA_HEADLESS_MM=HEADLESS-1:797x334,HEADLESS-2:598x336`
+fn millimetres(name: &str) -> (i32, i32) {
+    let all = std::env::var("NOCTA_HEADLESS_MM").unwrap_or_default();
+    let own = all.split(',').find_map(|e| e.strip_prefix(name)?.strip_prefix(':')?.split_once('x'));
+    own.and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).unwrap_or((0, 0))
+}
+
 fn new_screen(
     renderer: &mut PixmanRenderer,
     state: &mut Nocta,
@@ -131,8 +138,8 @@ fn new_screen(
 ) -> Result<Screen, Box<dyn std::error::Error>> {
     let buffer: Image<'static, 'static> = renderer.create_buffer(Fourcc::Argb8888, size.into())?;
     let output = Output::new(
-        name,
-        PhysicalProperties { size: (0, 0).into(), subpixel: Subpixel::Unknown, make: "Nocta".into(), model: "Headless".into() },
+        name.clone(),
+        PhysicalProperties { size: millimetres(&name).into(), subpixel: Subpixel::Unknown, make: "Nocta".into(), model: "Headless".into() },
     );
     let mode = Mode { size: size.into(), refresh: 60_000 };
     let global = crate::hotplug::show_global(&state.display_handle, &output);

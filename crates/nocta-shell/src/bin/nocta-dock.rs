@@ -21,15 +21,16 @@ use nocta_shell::live::Live;
 use nocta_shell::menu;
 use nocta_shell::player;
 use nocta_shell::reveal::{self, Reveal};
+use nocta_shell::sheet::{ui_of, Sheet, Sheets, Zoomed};
 use smithay_client_toolkit::reexports::calloop::channel;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::calloop::{EventLoop, LoopHandle};
 use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
 use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
-use smithay_client_toolkit::reexports::client::protocol::{wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
+use smithay_client_toolkit::reexports::client::protocol::{wl_output, wl_pointer, wl_seat, wl_surface};
 use smithay_client_toolkit::reexports::client::{Connection, QueueHandle};
 use smithay_client_toolkit::{
-    compositor::{CompositorHandler, CompositorState, Region},
+    compositor::{CompositorHandler, CompositorState},
     delegate_compositor, delegate_layer, delegate_output, delegate_pointer, delegate_registry, delegate_seat, delegate_shm,
     output::{OutputHandler, OutputState},
     registry::{ProvidesRegistryState, RegistryState},
@@ -65,10 +66,10 @@ const PREVIEW_LINGER: Duration = Duration::from_millis(300);
 
 /// Name der Kachel unter dem Zeiger (Layer-Fläche `nocta-dock-tip`, lässt Klicks durch)
 struct Tip {
-    layer: LayerSurface,
+    layer: Sheet,
     screen: String,
     label: String,
-    scale: i32,
+    k: f32,
     pos: (i32, i32),
     requested: (u32, u32),
     configured: Option<(u32, u32)>,
@@ -76,14 +77,14 @@ struct Tip {
 
 /// Vorschau der Fenster einer laufenden App (Layer-Fläche `nocta-dock-preview`)
 struct Preview {
-    layer: LayerSurface,
+    layer: Sheet,
     screen: String,
     /// Kachel, zu der sie gehört
     key: String,
     cells: Vec<Cell>,
     grid: Grid,
     icon: Option<Pixmap>,
-    scale: i32,
+    k: f32,
     pos: (i32, i32),
     requested: (u32, u32),
     configured: Option<(u32, u32)>,
@@ -103,7 +104,7 @@ struct Preview {
 /// Offenes Kontextmenü (eigene Layer-Fläche `nocta-dock-menu`; der Compositor schließt sie bei
 /// einem Klick daneben)
 struct Menu {
-    layer: LayerSurface,
+    layer: Sheet,
     /// Bildschirm des Docks, zu dem es gehört
     screen: String,
     /// Kachel, auf die geklickt wurde
@@ -120,13 +121,12 @@ struct Menu {
 
 /// Tafel zum Bearbeiten (Layer-Fläche `nocta-dock-edit`)
 struct Edit {
-    layer: LayerSurface,
+    layer: Sheet,
     /// Bildschirm des Docks, das bearbeitet wird
     screen: String,
     panel: Panel,
     /// Lage auf dem Bildschirm
     pos: (i32, i32),
-    scale: i32,
     requested: (u32, u32),
     configured: Option<(u32, u32)>,
     frame_pending: bool,
@@ -160,14 +160,12 @@ struct View {
     output: wl_output::WlOutput,
     /// Name des Bildschirms
     name: String,
-    layer: LayerSurface,
-    strip: LayerSurface,
-    strip_size: Option<(u32, u32)>,
+    layer: Sheet,
+    strip: Sheet,
     look: Look,
     items: Vec<String>,
     entries: Vec<Entry>,
     layout: Layout,
-    scale: i32,
     hover: Option<usize>,
     pressed: Option<usize>,
     /// Kachel, auf der die Taste gedrückt wurde, und wo (entlang des Rands zählt fürs Verschieben)
@@ -206,7 +204,7 @@ struct Shown {
     hover: Option<usize>,
     pressed: Option<usize>,
     layout: Layout,
-    scale: i32,
+    k: f32,
     editing: bool,
     badge: Option<usize>,
     /// Gezogene Kachel und ihre Stelle
@@ -219,6 +217,7 @@ struct Dock {
     seat_state: SeatState,
     shm: Shm,
     pool: SlotPool,
+    sheets: Sheets,
     compositor: CompositorState,
     layer_shell: LayerShell,
     handle: LoopHandle<'static, Dock>,
@@ -287,9 +286,18 @@ fn margin() -> i32 {
     nocta_design::tokens().dock.margin as i32
 }
 
+fn icon_px(size: f32, k: f32) -> u32 {
+    ((size * k).round() as u32).max(1)
+}
+
 impl View {
     fn upright(&self) -> bool {
         self.look.edge != Edge::Bottom
+    }
+
+    /// Kantenlänge der Symbole in Gerätepixeln
+    fn icon_px(&self) -> u32 {
+        icon_px(self.layout.icon, self.layer.k())
     }
 }
 
@@ -298,6 +306,30 @@ impl Dock {
 
     fn output_name(&self, o: &wl_output::WlOutput) -> String {
         self.output_state.info(o).and_then(|i| i.name).unwrap_or_default()
+    }
+
+    /// Neue Fläche auf einem Bildschirm, in dessen Größe von Leiste und Dock
+    fn sheet(&self, layer: Layer, namespace: &str, output: &wl_output::WlOutput) -> Sheet {
+        let surface = self.compositor.create_surface(&self.qh);
+        let l = self.layer_shell.create_layer_surface(&self.qh, surface, layer, Some(namespace), Some(output));
+        // Den genauen Zoom kennt das Dock dieses Bildschirms schon
+        let known = self.views.iter().find(|v| v.output == *output).map(|v| v.layer.zoom());
+        let zoom = known.unwrap_or_else(|| self.output_state.info(output).map_or(1, |o| o.scale_factor).max(1) as f64);
+        self.sheets.sheet(&self.qh, l, ui_of(&self.output_name(output)), zoom)
+    }
+
+    /// Größe des Bildschirms in den Punkten seines Docks
+    fn room(&self, v: &View) -> (i32, i32) {
+        let (_, _, w, h) = self.screen(&v.output);
+        ((w as f64 / v.layer.ui) as i32, (h as f64 / v.layer.ui) as i32)
+    }
+
+    /// Fläche des ausgeklappten Docks in globalen Koordinaten (logisch, wie die Fenster)
+    fn global(&self, v: &View) -> (i32, i32, i32, i32) {
+        let (sx, sy, ..) = self.screen(&v.output);
+        let (x, y, w, h) = self.rect(v);
+        let l = &v.layer;
+        (sx + l.out(x), sy + l.out(y), l.out(w), l.out(h))
     }
 
     /// Lage und Größe eines Bildschirms (logisch)
@@ -310,7 +342,7 @@ impl Dock {
 
     /// Bereich entlang des Rands, in dem das Dock liegen darf: (Anfang, Länge)
     fn span(&self, v: &View) -> (i32, i32) {
-        let (_, _, w, h) = self.screen(&v.output);
+        let (w, h) = self.room(v);
         let gap = bar::margin();
         if !v.upright() {
             return (gap, w - 2 * gap);
@@ -375,7 +407,25 @@ impl Dock {
             })
             .collect();
         // Anderer Rand: neue Flächen, sie blenden dort ein
-        self.views.retain(|v| want.iter().any(|(_, o, l, _)| *o == v.output && l.edge == v.look.edge));
+        // Andere Größe von Leiste und Dock ebenso
+        let same_size = |v: &View| !self.sheets.fine() || (ui_of(&v.name) - v.layer.ui).abs() < 1e-6;
+        let keep: Vec<bool> =
+            self.views.iter().map(|v| same_size(v) && want.iter().any(|(_, o, l, _)| *o == v.output && l.edge == v.look.edge)).collect();
+        let gone: Vec<String> = self.views.iter().zip(&keep).filter(|(_, k)| !**k).map(|(v, _)| v.name.clone()).collect();
+        let mut k = keep.into_iter();
+        self.views.retain(|_| k.next().unwrap_or(true));
+        if self.preview.as_ref().is_some_and(|p| gone.contains(&p.screen)) {
+            self.close_preview();
+        }
+        if self.tip.as_ref().is_some_and(|t| gone.contains(&t.screen)) {
+            self.tip = None;
+        }
+        if self.menu.as_ref().is_some_and(|m| gone.contains(&m.screen)) {
+            self.menu = None;
+        }
+        if self.edit.as_ref().is_some_and(|e| gone.contains(&e.screen)) {
+            self.edit = None;
+        }
         for (name, output, look, items) in want {
             match self.views.iter_mut().find(|v| v.output == output) {
                 Some(v) => (v.name, v.look, v.items) = (name, look, items),
@@ -394,8 +444,7 @@ impl Dock {
     }
 
     fn open(&mut self, name: String, output: wl_output::WlOutput, look: Look, items: Vec<String>) {
-        let surface = self.compositor.create_surface(&self.qh);
-        let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Top, Some("nocta-dock"), Some(&output));
+        let layer = self.sheet(Layer::Top, "nocta-dock", &output);
         // Die Lage rechnet das Dock selbst aus (`place`), unabhängig von anderen Flächen
         layer.set_anchor(match look.edge {
             Edge::Bottom => Anchor::BOTTOM | Anchor::LEFT,
@@ -404,8 +453,7 @@ impl Dock {
         });
         layer.set_exclusive_zone(-1);
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
-        let surface = self.compositor.create_surface(&self.qh);
-        let strip = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Top, Some("nocta-dock-edge"), Some(&output));
+        let strip = self.sheet(Layer::Top, "nocta-dock-edge", &output);
         let depth = margin() as u32;
         match look.edge {
             Edge::Bottom => {
@@ -422,7 +470,6 @@ impl Dock {
             }
         }
         strip.set_keyboard_interactivity(KeyboardInteractivity::None);
-        let scale = self.output_state.info(&output).map_or(1, |o| o.scale_factor).clamp(1, 3);
         let layout = Layout::new(&[], &look, 1);
         let mut reveal = Reveal::default();
         if look.hide != Hide::Never {
@@ -434,12 +481,10 @@ impl Dock {
             name,
             layer,
             strip,
-            strip_size: None,
             look,
             items,
             entries: Vec::new(),
             layout,
-            scale,
             hover: None,
             pressed: None,
             grabbed: None,
@@ -512,12 +557,12 @@ impl Dock {
         v.hover = v.hover.filter(|h| *h < entries.len());
         v.pressed = v.pressed.filter(|h| *h < entries.len());
         (v.entries, v.layout) = (entries, layout);
-        let px = v.layout.icon.round() as u32 * v.scale as u32;
+        let px = v.icon_px();
         for e in v.entries.iter().filter(|e| e.tile == Tile::App) {
             self.icons.entry((e.key.clone(), px)).or_insert_with(|| icons::for_app(&e.icon, &e.label, px));
         }
-        let mut used: Vec<u32> = self.views.iter().map(|v| v.layout.icon.round() as u32 * v.scale as u32).collect();
-        used.extend(self.edit.as_ref().map(|e| dock_edit::ICON as u32 * e.scale as u32));
+        let mut used: Vec<u32> = self.views.iter().map(View::icon_px).collect();
+        used.extend(self.edit.as_ref().map(|e| icon_px(dock_edit::ICON as f32, e.layer.k())));
         self.icons.retain(|(_, s), _| used.contains(s));
     }
 
@@ -565,27 +610,27 @@ impl Dock {
             _ if v.look.stretch => start,
             dock::Align::Start => start,
             // Mitte des Bildschirms, nicht der Restfläche
-            dock::Align::Center if !v.upright() => (self.screen(&v.output).2 - len) / 2,
+            dock::Align::Center if !v.upright() => (self.room(v).0 - len) / 2,
             dock::Align::Center => start + (room - len) / 2,
             dock::Align::End => start + room - len,
         }
     }
 
-    /// Fläche des ausgeklappten Docks in globalen Koordinaten
+    /// Fläche des ausgeklappten Docks auf seinem Bildschirm, in seinen Punkten
     fn rect(&self, v: &View) -> (i32, i32, i32, i32) {
-        let (sx, sy, sw, sh) = self.screen(&v.output);
+        let (sw, sh) = self.room(v);
         let (a, m, l) = (self.along(v), margin(), &v.layout);
         match v.look.edge {
-            Edge::Bottom => (sx + a, sy + sh - m - l.h, l.w, l.h),
-            Edge::Left => (sx + m, sy + a, l.w, l.h),
-            Edge::Right => (sx + sw - m - l.w, sy + a, l.w, l.h),
+            Edge::Bottom => (a, sh - m - l.h, l.w, l.h),
+            Edge::Left => (m, a, l.w, l.h),
+            Edge::Right => (sw - m - l.w, a, l.w, l.h),
         }
     }
 
     /// Entscheiden, ob das Dock gerade zu sehen ist, und es dorthin gleiten lassen
     fn settle(&mut self, i: usize) {
         let v = &self.views[i];
-        let area = self.rect(v);
+        let area = self.global(v);
         let covered = self.wins.iter().any(|w| !w.minimized && overlap(w.rect, area));
         // Menü, Bearbeiten und Verschieben halten es offen
         let busy = self.editing(v) || self.dragging(v).is_some();
@@ -699,17 +744,13 @@ impl Dock {
         }
         v.strip_set = Some((reserve, input));
         v.strip.set_exclusive_zone(reserve);
-        if let Ok(r) = Region::new(&self.compositor) {
-            if input > 0 {
-                let (d, far) = (margin(), 1 << 16);
-                match v.look.edge {
-                    Edge::Bottom => r.add(0, d - input, far, input),
-                    Edge::Left => r.add(0, 0, input, far),
-                    Edge::Right => r.add(d - input, 0, input, far),
-                }
-            }
-            v.strip.wl_surface().set_input_region(Some(r.wl_region()));
-        }
+        let (d, i, far) = (margin() as f32, input as f32, 65536.0);
+        let area = match v.look.edge {
+            Edge::Bottom => (0.0, d - i, far, i),
+            Edge::Left => (0.0, 0.0, i, far),
+            Edge::Right => (d - i, 0.0, i, far),
+        };
+        v.strip.set_input(&self.compositor, (input > 0).then_some(area));
         v.strip.commit();
     }
 
@@ -759,7 +800,8 @@ impl Dock {
                 *a = Anim::still(start + along as f32);
             }
             // Auf ganze Pixel, sonst werden die Symbole unscharf
-            drawn.put(j, a.value().round() - along as f32);
+            let k = v.layer.k();
+            drawn.put(j, (a.value() * k).round() / k - along as f32);
         }
         let carried = carried.map(|(j, _)| (j, drawn.extent(j).0 as i32));
         let animating = v.entries.iter().any(|e| !v.hov_anim[&e.key].done() || !v.press_anim[&e.key].done() || !v.slots[&e.key].done());
@@ -771,7 +813,7 @@ impl Dock {
             hover: v.hover,
             pressed: v.pressed,
             layout: v.layout.clone(),
-            scale: v.scale,
+            k: v.layer.k(),
             editing,
             badge: v.badge,
             carried,
@@ -785,7 +827,7 @@ impl Dock {
         }
         let mut hov: Vec<f32> = v.entries.iter().map(|e| v.hov_anim[&e.key].value()).collect();
         let prs: Vec<f32> = v.entries.iter().map(|e| v.press_anim[&e.key].value()).collect();
-        let px = v.layout.icon.round() as u32 * v.scale as u32;
+        let px = v.icon_px();
         let mut icons: Vec<Option<Pixmap>> = v.entries.iter().map(|e| self.icons.get(&(e.key.clone(), px)).cloned()).collect();
         let (mut entries, mut prs) = (v.entries.clone(), prs);
         if let Some((j, _)) = carried {
@@ -797,24 +839,18 @@ impl Dock {
             hov[j..].rotate_left(1);
             prs[j..].rotate_left(1);
         }
-        let mut c = dock::render(&entries, &drawn, v.scale as f32, &icons, &hov, &prs, |c, k, r, h| dock_widgets::draw(c, k, r, h, live));
+        let mut c = dock::render(&entries, &drawn, v.layer.k(), &icons, &hov, &prs, |c, k, r, h| dock_widgets::draw(c, k, r, h, live));
         if editing || carried.is_some() {
             let over = v.badge.and_then(|j| v.entries.get(j)).map(|e| e.key.as_str());
             dock::render_marks(&mut c, &entries, &drawn, editing && carried.is_none(), over);
         }
         let (w, h) = (c.pm.width() as i32, c.pm.height() as i32);
-        let px = c.into_argb();
-        let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
-        canvas[..px.len()].copy_from_slice(&px); // Slot ist auf 64 Byte aufgerundet
         let s = v.layer.wl_surface();
-        s.set_buffer_scale(v.scale);
-        s.damage_buffer(0, 0, w, h);
         if (animating || carried.is_some()) && !v.frame_pending {
             s.frame(&self.qh, s.clone()); // nächstes Bild, solange sich etwas bewegt
             v.frame_pending = true;
         }
-        if buffer.attach_to(s).is_ok() {
-            v.layer.commit();
+        if v.layer.show(&mut self.pool, (w, h), &c.into_argb(), None) {
             v.shown = Some(state);
         }
         self.send_icons(i);
@@ -826,7 +862,8 @@ impl Dock {
         let mut map = serde_json::Map::new();
         for (e, r) in v.entries.iter().zip(&v.layout.tiles) {
             for id in &e.windows {
-                map.insert(id.clone(), serde_json::json!([r.x, r.y, r.w, r.h]));
+                let ui = v.layer.ui as f32;
+                map.insert(id.clone(), serde_json::json!([r.x * ui, r.y * ui, r.w * ui, r.h * ui]));
             }
         }
         let icons = serde_json::Value::Object(map);
@@ -839,14 +876,7 @@ impl Dock {
 
     /// Unsichtbarer Inhalt für den Randstreifen (ohne Puffer gilt er nicht als vorhanden)
     fn draw_strip(&mut self, i: usize) {
-        let Some((w, h)) = self.views[i].strip_size.filter(|(w, h)| *w > 0 && *h > 0) else { return };
-        let (w, h) = (w as i32, h as i32);
-        let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
-        canvas.fill(0);
-        let strip = &self.views[i].strip;
-        if buffer.attach_to(strip.wl_surface()).is_ok() {
-            strip.commit();
-        }
+        self.views[i].strip.show(&mut self.pool, (0, 0), &[], None);
     }
 
     // ---- Name und Vorschau unter dem Zeiger --------------------------------------------------
@@ -881,7 +911,7 @@ impl Dock {
             return self.close_preview();
         }
         let v = &self.views[i];
-        let (screen, label, scale) = (v.name.clone(), e.label.clone(), v.scale);
+        let (screen, label, k) = (v.name.clone(), e.label.clone(), v.layer.k());
         let (key, windows) = (e.key.clone(), e.tile == Tile::App && !e.ids.is_empty() && !editing && v.look.preview);
         let known = self.pointed.as_ref().filter(|(s, k, _)| *s == screen && *k == key).map(|p| p.2);
         let since = known.unwrap_or_else(Instant::now);
@@ -914,9 +944,9 @@ impl Dock {
         self.close_preview();
         let Some(v) = self.views.get(i) else { return };
         let (w, h) = dock::tip_size(&label);
-        let (sx, sy, sw, sh) = self.screen(&v.output);
+        let (sw, sh) = self.room(v);
         let (dx, dy, dw, _) = self.rect(v);
-        let (dx, dy, tile) = (dx - sx, dy - sy, v.layout.tiles[j]);
+        let tile = v.layout.tiles[j];
         let gap = nocta_design::tokens().spacing("sm") as i32;
         let (cx, cy) = (dx + tile.cx() as i32, dy + tile.cy() as i32);
         let (x, y) = match v.look.edge {
@@ -926,23 +956,20 @@ impl Dock {
         };
         let pos = (x.clamp(gap, (sw - w - gap).max(gap)), y.clamp(gap, (sh - h - gap).max(gap)));
         if self.tip.as_ref().is_none_or(|t| t.screen != screen) {
-            let surface = self.compositor.create_surface(&self.qh);
-            let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Overlay, Some("nocta-dock-tip"), Some(&v.output));
+            let layer = self.sheet(Layer::Overlay, "nocta-dock-tip", &v.output);
             layer.set_anchor(Anchor::TOP | Anchor::LEFT);
             layer.set_exclusive_zone(-1);
             layer.set_keyboard_interactivity(KeyboardInteractivity::None);
-            if let Ok(none) = Region::new(&self.compositor) {
-                layer.wl_surface().set_input_region(Some(none.wl_region()));
-            }
-            self.tip = Some(Tip { layer, screen, label: String::new(), scale, pos: (0, 0), requested: (0, 0), configured: None });
+            layer.set_input(&self.compositor, []);
+            self.tip = Some(Tip { layer, screen, label: String::new(), k, pos: (0, 0), requested: (0, 0), configured: None });
         }
         let Some(t) = &mut self.tip else { return };
         let want = (w as u32, h as u32);
-        if t.label == label && t.pos == pos && t.scale == scale {
+        if t.label == label && t.pos == pos && t.k == k {
             return;
         }
         let same = t.requested == want;
-        (t.label, t.pos, t.scale, t.requested) = (label, pos, scale, want);
+        (t.label, t.pos, t.k, t.requested) = (label, pos, k, want);
         t.layer.set_margin(pos.1, 0, 0, pos.0);
         t.layer.set_size(want.0, want.1);
         t.layer.commit();
@@ -971,9 +998,9 @@ impl Dock {
         if cells.is_empty() {
             return self.close_preview();
         }
-        let (sx, sy, sw, sh) = self.screen(&v.output);
+        let (sw, sh) = self.room(v);
         let (dx, dy, dw, _) = self.rect(v);
-        let (dx, dy, tile) = (dx - sx, dy - sy, v.layout.tiles[j]);
+        let tile = v.layout.tiles[j];
         let gap = nocta_design::tokens().spacing("sm") as i32;
         let top = if self.bar_reserves { bar::margin() + bar::height() } else { 0 } + gap;
         let room = match v.look.edge {
@@ -990,17 +1017,15 @@ impl Dock {
             Edge::Right => (dx - gap - w, cy - h / 2),
         };
         let pos = (x.clamp(gap, (sw - w - gap).max(gap)), y.clamp(gap, (sh - h - gap).max(gap)));
-        let (screen, key, scale) = (v.name.clone(), e.key.clone(), v.scale);
+        let (screen, key, k) = (v.name.clone(), e.key.clone(), v.layer.k());
         if self.preview.as_ref().is_some_and(|p| p.screen != screen) {
             self.close_preview();
         }
         let v = &self.views[i];
         let Some(e) = v.entries.get(j) else { return };
-        let icon = || Some(icons::for_app(&e.icon, &e.label, (dock_preview::ICON * scale) as u32));
+        let icon = || Some(icons::for_app(&e.icon, &e.label, icon_px(dock_preview::ICON as f32, k)));
         if self.preview.is_none() {
-            let surface = self.compositor.create_surface(&self.qh);
-            let ns = Some("nocta-dock-preview");
-            let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Overlay, ns, Some(&v.output));
+            let layer = self.sheet(Layer::Overlay, "nocta-dock-preview", &v.output);
             layer.set_anchor(Anchor::TOP | Anchor::LEFT);
             layer.set_exclusive_zone(-1);
             layer.set_keyboard_interactivity(KeyboardInteractivity::None);
@@ -1011,7 +1036,7 @@ impl Dock {
                 cells: Vec::new(),
                 grid: Grid::default(),
                 icon: icon(),
-                scale,
+                k,
                 pos: (0, 0),
                 requested: (0, 0),
                 configured: None,
@@ -1028,11 +1053,11 @@ impl Dock {
         if !p.inside {
             p.left = None;
         }
-        if p.key != key || p.scale != scale {
+        if p.key != key || p.k != k {
             p.icon = icon();
         }
         let want = (w as u32, h as u32);
-        if p.key == key && p.cells == cells && p.pos == pos && p.requested == want && p.scale == scale {
+        if p.key == key && p.cells == cells && p.pos == pos && p.requested == want && p.k == k {
             return;
         }
         // Andere Fenster unter dem Zeiger als eben: Hervorhebung und Druck gelten nicht mehr
@@ -1041,7 +1066,7 @@ impl Dock {
             p.glow.retain(|id, _| cells.iter().any(|c| c.id == *id));
         }
         let same = p.requested == want;
-        (p.key, p.cells, p.grid, p.pos, p.scale, p.requested) = (key, cells, grid, pos, scale, want);
+        (p.key, p.cells, p.grid, p.pos, p.k, p.requested) = (key, cells, grid, pos, k, want);
         p.layer.set_margin(pos.1, 0, 0, pos.0);
         p.layer.set_size(want.0, want.1);
         p.layer.commit();
@@ -1100,35 +1125,29 @@ impl Dock {
                 a.value()
             })
             .collect();
-        let c = dock_preview::render(&p.cells, &p.grid, p.hover, &glow, p.icon.as_ref(), p.scale as f32);
+        let c = dock_preview::render(&p.cells, &p.grid, p.hover, &glow, p.icon.as_ref(), p.layer.k());
         let (w, h) = (c.pm.width() as i32, c.pm.height() as i32);
-        let px = c.into_argb();
-        let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
-        canvas[..px.len()].copy_from_slice(&px);
         let thumbs: Vec<_> = p
             .cells
             .iter()
             .take(p.grid.len())
             .enumerate()
-            .map(|(i, c)| serde_json::json!({"id": c.id, "rect": p.grid.thumb(i), "pill": p.grid.pill(i)}))
+            .map(|(i, c)| serde_json::json!({"id": c.id, "rect": p.layer.out_rect(p.grid.thumb(i)), "pill": p.layer.out_rect(p.grid.pill(i))}))
             .collect();
-        let fields = serde_json::json!({"cmd": "dock_preview", "output": p.screen, "size": [p.grid.size.0, p.grid.size.1], "radius": Grid::radius(), "thumbs": thumbs});
+        let fields = serde_json::json!({"cmd": "dock_preview", "output": p.screen, "size": p.layer.outer_size(), "radius": p.layer.out(Grid::radius()), "thumbs": thumbs});
         if p.sent.as_ref() != Some(&fields) && nocta_shell::ipc(&fields).is_some() {
             p.sent = Some(fields);
         }
         let s = p.layer.wl_surface();
-        s.set_buffer_scale(p.scale);
-        s.damage_buffer(0, 0, w, h);
         if !p.frame_pending && p.glow.values().any(|a| !a.done()) {
             s.frame(&self.qh, s.clone());
             p.frame_pending = true;
         }
-        if buffer.attach_to(s).is_ok() {
-            p.layer.commit();
-        }
+        p.layer.show(&mut self.pool, (w, h), &c.into_argb(), None);
     }
 
     fn preview_pointer(&mut self, ev: &PointerEvent) {
+        let Some(ev) = &self.preview.as_ref().map(|p| p.layer.pointer(ev)) else { return };
         use dock_preview::Hit;
         let Some(p) = &mut self.preview else { return };
         let at = p.grid.hit(ev.position.0, ev.position.1);
@@ -1167,17 +1186,9 @@ impl Dock {
 
     fn draw_tip(&mut self) {
         let Some(t) = self.tip.as_ref().filter(|t| t.configured == Some(t.requested)) else { return };
-        let c = dock::render_tip(&t.label, t.scale as f32);
+        let c = dock::render_tip(&t.label, t.layer.k());
         let (w, h) = (c.pm.width() as i32, c.pm.height() as i32);
-        let px = c.into_argb();
-        let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
-        canvas[..px.len()].copy_from_slice(&px);
-        let s = t.layer.wl_surface();
-        s.set_buffer_scale(t.scale);
-        s.damage_buffer(0, 0, w, h);
-        if buffer.attach_to(s).is_ok() {
-            t.layer.commit();
-        }
+        t.layer.show(&mut self.pool, (w, h), &c.into_argb(), None);
     }
 
     // ---- Verschieben -------------------------------------------------------------------------
@@ -1290,8 +1301,7 @@ impl Dock {
 
     fn start_edit(&mut self, screen: String) {
         let Some(v) = self.views.iter().find(|v| v.name == screen) else { return };
-        let surface = self.compositor.create_surface(&self.qh);
-        let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Overlay, Some("nocta-dock-edit"), Some(&v.output));
+        let layer = self.sheet(Layer::Overlay, "nocta-dock-edit", &v.output);
         layer.set_anchor(Anchor::TOP | Anchor::LEFT);
         layer.set_exclusive_zone(-1);
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
@@ -1300,7 +1310,6 @@ impl Dock {
             screen,
             panel: Panel::default(),
             pos: (0, 0),
-            scale: v.scale,
             requested: (0, 0),
             configured: None,
             frame_pending: false,
@@ -1322,9 +1331,8 @@ impl Dock {
     fn update_edit(&mut self) {
         let Some(e) = &self.edit else { return };
         let Some(v) = self.views.iter().find(|v| v.name == e.screen) else { return };
-        let (sx, sy, sw, sh) = self.screen(&v.output);
+        let (sw, sh) = self.room(v);
         let (dx, dy, dw, _) = self.rect(v);
-        let (dx, dy) = (dx - sx, dy - sy);
         let gap = nocta_design::tokens().spacing("sm") as i32;
         let top = if self.bar_reserves { bar::margin() + bar::height() } else { 0 } + gap;
         let bottom = if v.upright() { sh - gap } else { dy - gap };
@@ -1336,14 +1344,13 @@ impl Dock {
             Edge::Right => (dx - gap - w, top + (bottom - top - h) / 2),
         };
         let pos = (x.clamp(gap, (sw - w - gap).max(gap)), y.max(0));
-        let (look, scale) = (v.look.clone(), v.scale);
+        let look = v.look.clone();
         let offers = if self.drag.is_none() { Some(dock_edit::offers(&v.items, &self.apps)) } else { None };
         let filled = look.stretch && v.entries.iter().any(|e| e.tile == Tile::Flex);
         let Some(e) = &mut self.edit else { return };
         e.panel.filled = filled;
         e.panel.look = look;
         e.panel.rows = rows;
-        e.scale = scale;
         if let Some(o) = offers {
             e.panel.offers = o;
         }
@@ -1365,29 +1372,23 @@ impl Dock {
         if e.configured != Some(e.requested) || e.frame_pending {
             return;
         }
-        let px = dock_edit::ICON as u32 * e.scale as u32;
+        let px = icon_px(dock_edit::ICON as f32, e.layer.k());
         for o in e.panel.offers.iter().filter(|o| !o.icon.is_empty()).skip(e.panel.scroll.saturating_sub(4) * 6).take(48) {
             self.icons.entry((o.id.clone(), px)).or_insert_with(|| icons::for_app(&o.icon, &o.label, px));
         }
         let icons = &self.icons;
-        let c = e.panel.render(e.scale as f32, self.live.as_ref(), |o| icons.get(&(o.id.clone(), px)).cloned());
+        let c = e.panel.render(e.layer.k(), self.live.as_ref(), |o| icons.get(&(o.id.clone(), px)).cloned());
         let (w, h) = (c.pm.width() as i32, c.pm.height() as i32);
-        let px = c.into_argb();
-        let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
-        canvas[..px.len()].copy_from_slice(&px);
         let s = e.layer.wl_surface();
-        s.set_buffer_scale(e.scale);
-        s.damage_buffer(0, 0, w, h);
         if e.panel.fx.moving || e.panel.carried.is_some() {
             s.frame(&self.qh, s.clone());
             e.frame_pending = true;
         }
-        if buffer.attach_to(s).is_ok() {
-            e.layer.commit();
-        }
+        e.layer.show(&mut self.pool, (w, h), &c.into_argb(), None);
     }
 
     fn edit_pointer(&mut self, ev: &PointerEvent) {
+        let Some(ev) = &self.edit.as_ref().map(|e| e.layer.pointer(ev)) else { return };
         use dock_edit::Hit;
         let Some(e) = self.edit.as_mut() else { return };
         let (x, y) = (ev.position.0 as f32, ev.position.1 as f32);
@@ -1468,10 +1469,9 @@ impl Dock {
         let Some(i) = self.views.iter().position(|v| v.name == d.screen) else { return };
         let upright = self.views[i].upright();
         d.pos = if upright { on_screen.1 } else { on_screen.0 };
-        let (sx, sy, ..) = self.screen(&self.views[i].output);
         let (dx, dy, dw, dh) = self.rect(&self.views[i]);
         let near = |p: f32, a: i32, l: i32| p >= a as f32 - 24.0 && p <= (a + l) as f32 + 24.0;
-        let over = near(on_screen.0, dx - sx, dw) && near(on_screen.1, dy - sy, dh);
+        let over = near(on_screen.0, dx, dw) && near(on_screen.1, dy, dh);
         if let Some(d) = &mut self.drag {
             d.over = over;
         }
@@ -1531,9 +1531,8 @@ impl Dock {
         let key = e.map(|e| e.key.clone());
         let (mw, mh) = menu::size(Some(&title), &rows);
         // Neben dem Dock, mittig zur Kachel, im Bildschirm gehalten
-        let (sx, sy, sw, sh) = self.screen(&v.output);
+        let (sw, sh) = self.room(v);
         let (dx, dy, dw, _) = self.rect(v);
-        let (dx, dy) = (dx - sx, dy - sy);
         let gap = nocta_design::tokens().spacing("sm") as i32;
         let (cx, cy) = match (e, at) {
             (Some(_), Some(j)) => (v.layout.tiles[j].cx() as i32, v.layout.tiles[j].cy() as i32),
@@ -1545,8 +1544,7 @@ impl Dock {
             Edge::Right => (dx - gap - mw, dy + cy - mh / 2),
         };
         let (x, y) = (x.clamp(gap, (sw - mw - gap).max(gap)), y.clamp(gap, (sh - mh - gap).max(gap)));
-        let surface = self.compositor.create_surface(&self.qh);
-        let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Overlay, Some("nocta-dock-menu"), Some(&v.output));
+        let layer = self.sheet(Layer::Overlay, "nocta-dock-menu", &v.output);
         layer.set_anchor(Anchor::TOP | Anchor::LEFT);
         layer.set_margin(y, 0, 0, x);
         layer.set_size(mw as u32, mh as u32);
@@ -1598,18 +1596,14 @@ impl Dock {
         }
         let hov: Vec<f32> = m.anims.iter().map(|a| a.value()).collect();
         let animating = m.anims.iter().any(|a| !a.done());
-        let (w, h, px) = menu::render(Some(&m.title), &m.rows, &hov);
-        let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
-        canvas[..px.len()].copy_from_slice(&px);
+        let c = menu::render(Some(&m.title), &m.rows, &hov, m.layer.k());
+        let (w, h) = (c.pm.width() as i32, c.pm.height() as i32);
         let s = m.layer.wl_surface();
-        s.damage_buffer(0, 0, w, h);
         if animating && !m.frame_pending {
             s.frame(&self.qh, s.clone());
             m.frame_pending = true;
         }
-        if buffer.attach_to(s).is_ok() {
-            m.layer.commit();
-        }
+        m.layer.show(&mut self.pool, (w, h), &c.into_argb(), None);
     }
 
     fn menu_action(&mut self, idx: usize) {
@@ -1659,6 +1653,7 @@ impl Dock {
     // ---- Zeiger ------------------------------------------------------------------------------
 
     fn menu_pointer(&mut self, ev: &PointerEvent) {
+        let Some(ev) = &self.menu.as_ref().map(|m| m.layer.pointer(ev)) else { return };
         let Some(m) = self.menu.as_mut() else { return };
         let at = menu::hit(Some(&m.title), &m.rows, ev.position.0, ev.position.1);
         match ev.kind {
@@ -1685,6 +1680,7 @@ impl Dock {
     }
 
     fn dock_pointer(&mut self, i: usize, ev: &PointerEvent) {
+        let ev = &self.views[i].layer.pointer(ev);
         let along = self.along(&self.views[i]);
         let editing = self.editing(&self.views[i]);
         let v = &mut self.views[i];
@@ -1764,6 +1760,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         output_state: OutputState::new(&globals, &qh),
         seat_state: SeatState::new(&globals, &qh),
         pool: SlotPool::new(1024 * 128 * 4, &shm)?,
+        sheets: Sheets::bind(&globals, &qh),
         shm,
         compositor,
         layer_shell,
@@ -1824,58 +1821,56 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 impl LayerShellHandler for Dock {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, l: &LayerSurface) {
         // Menü geschlossen (Klick daneben)
-        if self.menu.as_ref().is_some_and(|m| &m.layer == l) {
+        if self.menu.as_ref().is_some_and(|m| m.layer == *l) {
             self.close_menu();
             return;
         }
-        if self.edit.as_ref().is_some_and(|e| &e.layer == l) {
+        if self.edit.as_ref().is_some_and(|e| e.layer == *l) {
             self.end_edit();
             return;
         }
-        if self.tip.as_ref().is_some_and(|t| &t.layer == l) {
+        if self.tip.as_ref().is_some_and(|t| t.layer == *l) {
             self.tip = None;
             return;
         }
-        if self.preview.as_ref().is_some_and(|p| &p.layer == l) {
+        if self.preview.as_ref().is_some_and(|p| p.layer == *l) {
             return self.close_preview();
         }
         // Bildschirm weg: `refresh` öffnet das Dock dort, wo es jetzt hingehört
-        self.views.retain(|v| &v.layer != l && &v.strip != l);
+        self.views.retain(|v| v.layer != *l && v.strip != *l);
     }
 
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, l: &LayerSurface, c: LayerSurfaceConfigure, _: u32) {
-        if let Some(m) = self.menu.as_mut().filter(|m| &m.layer == l) {
+        if let Some(m) = self.menu.as_mut().filter(|m| m.layer == *l) {
+            m.layer.configured(c.new_size);
             m.configured = true;
             self.draw_menu();
             return;
         }
-        if let Some(t) = self.tip.as_mut().filter(|t| &t.layer == l) {
-            t.configured = Some(if c.new_size.0 == 0 || c.new_size.1 == 0 { t.requested } else { c.new_size });
+        if let Some(t) = self.tip.as_mut().filter(|t| t.layer == *l) {
+            t.configured = Some(t.layer.configured(c.new_size));
             self.draw_tip();
             return;
         }
-        if let Some(p) = self.preview.as_mut().filter(|p| &p.layer == l) {
-            p.configured = Some(if c.new_size.0 == 0 || c.new_size.1 == 0 { p.requested } else { c.new_size });
+        if let Some(p) = self.preview.as_mut().filter(|p| p.layer == *l) {
+            p.configured = Some(p.layer.configured(c.new_size));
             self.draw_preview();
             return;
         }
-        if let Some(e) = self.edit.as_mut().filter(|e| &e.layer == l) {
-            e.configured = Some(if c.new_size.0 == 0 || c.new_size.1 == 0 { e.requested } else { c.new_size });
+        if let Some(e) = self.edit.as_mut().filter(|e| e.layer == *l) {
+            e.configured = Some(e.layer.configured(c.new_size));
             e.frame_pending = false;
             self.draw_edit();
             return;
         }
-        if let Some(i) = self.views.iter().position(|v| &v.strip == l) {
-            if self.views[i].strip_size != Some(c.new_size) {
-                self.views[i].strip_size = Some(c.new_size);
-                self.draw_strip(i);
-            }
+        if let Some(i) = self.views.iter().position(|v| v.strip == *l) {
+            self.views[i].strip.configured(c.new_size);
+            self.draw_strip(i);
             return;
         }
-        let Some(i) = self.views.iter().position(|v| &v.layer == l) else { return };
+        let Some(i) = self.views.iter().position(|v| v.layer == *l) else { return };
         let v = &mut self.views[i];
-        let size = if c.new_size.0 == 0 || c.new_size.1 == 0 { v.requested } else { c.new_size };
-        v.configured = Some(size);
+        v.configured = Some(v.layer.configured(c.new_size));
         v.shown = None;
         self.redraw(i);
     }
@@ -1919,13 +1914,36 @@ impl SeatHandler for Dock {
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
 }
 
-impl CompositorHandler for Dock {
-    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &wl_surface::WlSurface, factor: i32) {
-        let Some(i) = self.views.iter().position(|v| v.layer.wl_surface() == surface) else { return };
-        if self.views[i].scale != factor.clamp(1, 3) {
-            self.views[i].scale = factor.clamp(1, 3);
+impl Zoomed for Dock {
+    fn zoomed(&mut self, surface: &wl_surface::WlSurface, zoom: f64) {
+        let fresh = |l: &Sheet| l.wl_surface() == surface && l.set_zoom(zoom);
+        if self.menu.as_ref().is_some_and(|m| fresh(&m.layer)) {
+            return self.draw_menu();
+        }
+        if self.edit.as_ref().is_some_and(|e| fresh(&e.layer)) {
+            return self.draw_edit();
+        }
+        if self.tip.as_ref().is_some_and(|t| fresh(&t.layer)) {
+            return self.draw_tip();
+        }
+        if self.preview.as_ref().is_some_and(|p| fresh(&p.layer)) {
+            return self.draw_preview();
+        }
+        if let Some(i) = self.views.iter().position(|v| fresh(&v.strip)) {
+            return self.draw_strip(i);
+        }
+        if let Some(i) = self.views.iter().position(|v| fresh(&v.layer)) {
             self.fill(i);
             self.redraw(i);
+        }
+    }
+}
+nocta_shell::delegate_sheets!(Dock);
+
+impl CompositorHandler for Dock {
+    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &wl_surface::WlSurface, factor: i32) {
+        if !self.sheets.fine() {
+            self.zoomed(surface, factor.max(1) as f64);
         }
     }
     fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}

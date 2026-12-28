@@ -45,6 +45,7 @@ pub mod player;
 pub mod report;
 pub mod reveal;
 pub mod savedirs;
+pub mod sheet;
 pub mod shortcuts;
 pub mod shot;
 pub mod shotfile;
