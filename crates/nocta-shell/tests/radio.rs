@@ -196,6 +196,7 @@ impl Setup {
             .args(args)
             .env("DBUS_SYSTEM_BUS_ADDRESS", &self.addr)
             .env("PATH", &self.dir)
+            .env("XDG_CONFIG_HOME", &self.dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -310,4 +311,29 @@ fn reading_the_state_never_scans() {
     let start = std::time::Instant::now();
     assert_eq!(s.ask(&["state"], "")["wifi"], json!({"enabled": true, "ssid": "Zuhause"}));
     assert!(start.elapsed().as_secs() < 15, "nocta-ctl state wartet auf eine WLAN-Suche");
+}
+
+#[test]
+fn wifi_can_go_before_the_cable() {
+    let Some(s) = setup("vorrang", |b| b) else { return };
+    let log = s.dir.join("log");
+    s.nmcli(&format!(
+        r#"case "$*" in *"AUTOCONNECT-PRIORITY"*) echo 802-11-wireless:yes:0:5:yes:Heim; echo 802-11-wireless:yes:0:4:no:Oma;;
+        *"STATE,CONNECTION device") echo wlan0:wifi:connected:Heim; echo eth0:ethernet:connected:Kabel;;
+        *"route-metric connection show"*) echo ipv4.route-metric:-1; echo ipv6.route-metric:-1;;
+        *"WIFI radio") echo enabled;; *modify*|*reapply*) echo "$*" >> {};; esac"#,
+        log.display()
+    ));
+    assert_eq!(s.ask(&["wifi", "now"], "")["link"], "wired", "Kabel hat zuerst Vorrang");
+    assert_eq!(s.ask(&["wifi", "link", "wifi"], ""), json!({"ok": true}));
+    let log = std::fs::read_to_string(log).unwrap();
+    assert_eq!(
+        log.lines().collect::<Vec<_>>(),
+        [
+            "connection modify id Oma ipv4.route-metric 50 ipv6.route-metric 50",
+            "connection modify id Heim ipv4.route-metric 50 ipv6.route-metric 50",
+            "device reapply wlan0",
+        ]
+    );
+    assert_eq!(s.ask(&["wifi", "now"], "")["link"], "wifi");
 }

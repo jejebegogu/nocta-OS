@@ -1060,8 +1060,9 @@ Der nächste Lauf auf main stellt den richtigen Stand wieder her.
 ## KI-COMP-023 · Super+P: nur headless nachgewiesen (2026-12-24)
 Alle vier Modi, der automatische Rückweg und das Kürzel sind headless getestet (acht Tests in
 `tests/headless.rs`, Dauertest mit offenen Einstellungen). Unter DRM mit echten Monitoren und auf der
-NVIDIA-Karte noch nicht gesehen. Grenzen: „Nur zweiter Bildschirm“ gilt bis zum Abmelden oder
-Abziehen. Bei drei und mehr Bildschirmen heißt es „ohne Hauptbildschirm“, einzelne lassen sich nicht
+NVIDIA-Karte noch nicht gesehen; „Nur zweiter Bildschirm“ kam laut Bild vom 28.12. beim Nutzer an.
+Grenzen: „Nur zweiter Bildschirm“ gilt bis zum Abmelden oder Abziehen des zweiten. Ein Klick irgendwohin
+bestätigt die Nachfrage, auch ein blinder; zurück geht es dann mit Super+P. Bei drei und mehr Bildschirmen heißt es „ohne Hauptbildschirm“, einzelne lassen sich nicht
 auswählen. Duplizieren rechnet das Bild für den zweiten Bildschirm auf dessen Größe um, bei
 verschiedenen Seitenverhältnissen mit schwarzen Balken.
 

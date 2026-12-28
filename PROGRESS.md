@@ -25,6 +25,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   der spätere Rahmenwechsel, und Maximieren verschiebt ein Vollbild nicht mehr.
 - Nachweis: `tests/x11_games.rs` spielt 19 Reihenfolgen durch, fünf davon schlugen vorher fehl. Am Haupt-PC noch ungesehen.
 
+### 2026-12-28 · „Siehst du dieses Bild?“ nimmt jeden Klick an (D-112)
+- Meldung des Nutzers: Der Klick behielt das Bild nicht. Er zählte nur auf der Karte, obwohl dort „Klick behält es“ steht.
+  Jetzt zählt er überall, und der Zeiger zieht mit auf den zweiten Bildschirm.
+- Ein Bildschirmfoto hält den Countdown an, auch den der Bildschirm-Einstellungen. Eingabe und Esc wirken auch, wenn die
+  App alle Kürzel hat. Meldet sich der abgeschaltete Hauptbildschirm kurz ab und wieder an, bleibt er aus.
+- Nachweis: `a_click_anywhere_keeps_the_picture_and_a_screenshot_stops_the_countdown`,
+  `a_sleeping_main_screen_that_reconnects_stays_off`. Am Gerät noch nicht bestätigt.
+
 ### 2026-12-27 · Fenstervorschau ohne Kachel, Titel in einer Pille (D-188)
 - Zu sehen sind nur noch die Fensterbilder, darüber je eine Glas-Pille mit Symbol, Titel und ×. „Dock bearbeiten“ hat eine
   neue Zeile „Vorschau“: Schwebend (ab Werk), Auf der Kante, Aus. Der Schalter in den Einstellungen nutzt denselben Wert.
@@ -1440,3 +1448,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   OBM_CHECKBOXES. Beides ist jetzt da (Tests `code_pages_of_mlang`, `frames_and_dibits`, KI-PE-094); ob das reicht, zeigt der PC.
 - Fokusrahmen erscheinen in Programmen, die danach fragen, erst nach Tastaturbedienung (WM_CHANGEUISTATE, Test `link_control`).
 - Offen: Das Wellenbild im Fenster des Office-Installers verdeckt einen Teil des Fortschrittsbalkens. Ursache ungeklärt.
+
+### Kabel oder WLAN bevorzugen (2026-12-28)
+- Schalter „WLAN bevorzugen“ unter Netzwerk, darunter steht, worüber das Internet gerade läuft (D-212). Nachweis: Test
+  `wifi_can_go_before_the_cable`; mit echtem NetworkManager 1.46 und zwei virtuellen Kabeln wechselt die Metrik ohne Trennen;
+  headless durchgeklickt. Mit echtem Kabel und WLAN zugleich noch unbestätigt.
