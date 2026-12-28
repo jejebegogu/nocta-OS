@@ -7,6 +7,7 @@
 //! nocta-ctl wifi info SSID | secret SSID → Adressen, Lease, Sicherheit | Passwort und QR-Code
 //! nocta-ctl wifi auto SSID on|off        → mit diesem Netz von selbst verbinden?
 //! nocta-ctl wifi prefer last|best        → welches Netz dabei gewinnt
+//! nocta-ctl wifi link wired|wifi         → Vorrang, wenn Kabel und WLAN verbunden sind
 //! nocta-ctl wifi nat                     → NAT-Typ, fragt zwei öffentliche STUN-Server
 //! nocta-ctl audio                      → Ausgabe-/Eingabegeräte und App-Ströme mit Lautstärke (JSON)
 //! nocta-ctl set node_volume ID 0.0–1.5 | node_mute ID on|off|toggle | default ID (Mixer, Geräte)
@@ -973,6 +974,11 @@ fn wifi(args: &[&str]) -> bool {
         }
         ["prefer", which] => match nocta_shell::wifi::Prefer::parse(which) {
             Some(p) => report(nocta_shell::wifi::set_prefer(p)),
+            None => false,
+        },
+        // Kabel oder WLAN, wenn beides verbunden ist (D-212)
+        ["link", which] => match nocta_shell::wifi::Link::parse(which) {
+            Some(l) => report(nocta_shell::wifi::set_link(l)),
             None => false,
         },
         ["forget", ssid] => {

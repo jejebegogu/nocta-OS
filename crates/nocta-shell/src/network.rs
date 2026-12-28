@@ -177,7 +177,20 @@ pub fn state_json(scan: Scan) -> Value {
         "wired": wired,
         "portal": portal(false),
         "prefer": crate::wifi::prefer().id(),
+        "link": crate::wifi::link().id(),
+        "primary": primary(),
     })
+}
+
+/// Worüber das Internet gerade läuft: „wired“, „wifi“ oder leer (keins, VPN, anderes)
+fn primary() -> &'static str {
+    let bus = zbus::blocking::connection::Builder::system().and_then(|b| b.method_timeout(Duration::from_secs(2)).build());
+    let kind: Option<String> = bus.ok().and_then(|c| property(&c, NM_PATH, NM, "PrimaryConnectionType"));
+    match kind.as_deref() {
+        Some("802-3-ethernet") => "wired",
+        Some("802-11-wireless") => "wifi",
+        _ => "",
+    }
 }
 
 /// Anmeldung mit Benutzername (802.1X) statt mit einem gemeinsamen Passwort?

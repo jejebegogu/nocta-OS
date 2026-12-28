@@ -10,6 +10,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -20,8 +21,16 @@ LIBRARY = "_platform_specific/linux_x64/libwidevinecdm.so"
 
 
 def load(url, limit):
-    with urllib.request.urlopen(url, timeout=60) as r:
-        data = r.read(limit + 1)
+    # GitHub und Google antworten gelegentlich mit „überlastet“, einen Moment später geht es
+    for pause in (2, 6, 0):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r:
+                data = r.read(limit + 1)
+            break
+        except OSError as e:
+            if not pause or getattr(e, "code", 500) < 500:
+                raise
+            time.sleep(pause)
     if len(data) > limit:
         raise ValueError("Datei ist zu groß")
     return data

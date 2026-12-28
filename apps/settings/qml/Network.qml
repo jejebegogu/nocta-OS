@@ -13,6 +13,7 @@ ColumnLayout {
     property string details: ""       // SSID, deren Angaben offen sind (WifiInfo.qml)
     property bool manual: false       // Formular „Anderes Netz“ offen
     property string manualError: ""
+    property string linkError: ""
     property string busy: ""          // SSID, mit der gerade verbunden wird
     property bool scanning: false
     property string problem: ""       // warum es keine Daten gibt; leer = noch keine Antwort
@@ -71,6 +72,11 @@ ColumnLayout {
                 page.refresh(false);
                 // Anmeldeseite nötig? Die Prüfung läuft erst, wenn die Verbindung steht
                 if (r.ok) ctl.runAsync("wifi-portal", ["wifi", "portal"]);
+            } else if (tag === "wifi-link") {
+                page.linkError = r.ok ? "" : (r.error || qsTr("Umschalten fehlgeschlagen"));
+                // Schalter zeigt wieder, was wirklich gilt
+                if (!r.ok && page.wifi) page.wifi = Object.assign({}, page.wifi);
+                page.refresh(false);
             } else if (tag.startsWith("wifi-")) {
                 page.refresh(false);
             }
@@ -124,6 +130,25 @@ ColumnLayout {
                 title: modelData.connected ? (modelData.connection || qsTr("Kabelverbindung")) : qsTr("Kabel nicht verbunden")
                 subtitle: modelData.device + (modelData.connected ? qsTr(" · verbunden") : "")
                 divider: false
+            }
+        }
+    }
+
+    // Kabel oder WLAN, wenn beides verbunden ist (D-212)
+    NGroup {
+        visible: !!page.wifi && page.wifi.device !== "missing"
+        Layout.fillWidth: true
+        NRow {
+            title: qsTr("WLAN bevorzugen")
+            subtitle: page.linkError !== "" ? page.linkError
+                : (page.wifi && page.wifi.link === "wifi" ? qsTr("WLAN hat Vorrang vor Ethernet.") : qsTr("Ethernet hat Vorrang vor WLAN."))
+                  + " " + qsTr("Fällt eins aus, übernimmt das andere.")
+                  + (page.wifi && page.wifi.primary === "wired" ? "\n" + qsTr("Internet läuft gerade über Ethernet.")
+                     : page.wifi && page.wifi.primary === "wifi" ? "\n" + qsTr("Internet läuft gerade über WLAN.") : "")
+            divider: false
+            NSwitch {
+                checked: !!page.wifi && page.wifi.link === "wifi"
+                onToggled: ctl.runAsync("wifi-link", ["wifi", "link", checked ? "wifi" : "wired"])
             }
         }
     }
