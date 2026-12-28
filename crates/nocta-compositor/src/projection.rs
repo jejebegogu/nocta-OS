@@ -151,7 +151,11 @@ impl Projection {
         if self.lid_replaces_builtin(connected) {
             return Mode::External;
         }
-        let usable = connected.len() > 1 && connected.contains(&self.main) && connected.iter().all(|c| self.known.contains(c));
+        // Viele Monitore melden sich ab, sobald sie kein Bild mehr bekommen, und kurz darauf wieder an.
+        // Bei „nur zweiter Bildschirm“ darf der abgeschaltete Hauptbildschirm deshalb fehlen.
+        let main = connected.contains(&self.main);
+        let others = connected.iter().any(|c| *c != self.main);
+        let usable = others && (main || self.mode == Mode::External) && connected.iter().all(|c| self.known.contains(c));
         if usable {
             self.mode
         } else {
@@ -389,8 +393,20 @@ fn close_gaps(state: &mut Nocta) {
         }
     }
     let homes = homes(state);
+    let pointer = state.output_at(state.pointer_location).and_then(|o| {
+        let loc = state.space.output_geometry(&o)?.loc.to_f64();
+        Some((o, state.pointer_location - loc))
+    });
     match outputs::apply(state, &confs) {
-        Ok(()) => go_home(state, homes),
+        Ok(()) => {
+            go_home(state, homes);
+            // Der Zeiger zieht mit, sonst läge er neben dem Bild
+            if let Some((o, offset)) = pointer {
+                if let Some(g) = state.space.output_geometry(&o) {
+                    state.pointer_location = g.loc.to_f64() + offset;
+                }
+            }
+        }
         Err(e) => tracing::warn!("Bildschirme nicht zusammengeschoben: {e}"),
     }
 }
@@ -464,6 +480,14 @@ pub fn tick(state: &mut Nocta) {
         state.needs_redraw = true;
     }
     if state.idle.screen_off {
+        return;
+    }
+    // Während eines Bildschirmfotos kommt keine Antwort durch: so lange steht der Countdown
+    if state.is_frozen() {
+        if let Some(p) = state.projection.probation.as_mut() {
+            p.since += outputs::TICK;
+            p.ask_until = p.ask_until.map(|t| t + outputs::TICK);
+        }
         return;
     }
     let alive = state.projection.probation.is_some() && state.space.outputs().any(|o| presented(state, o));
@@ -674,13 +698,10 @@ impl Nocta {
             }
             return true;
         }
+        // „Klick behält es“: Wer irgendwohin klickt, sieht das Bild
         if self.projection_asking() {
-            let hit =
-                self.output_at(pos).and_then(|o| centered(self, &o, crate::chrome::MESSAGE_SIZE)).is_some_and(|r| r.to_f64().contains(pos));
-            if hit {
-                self.projection_seen();
-            }
-            return hit;
+            self.projection_seen();
+            return true;
         }
         false
     }
