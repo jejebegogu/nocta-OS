@@ -8,15 +8,20 @@ use crate::decorations::WindowData;
 use crate::render::{apply_xform, glass_under, NoctaElement, SceneCapture, WinElement};
 use crate::state::Nocta;
 use serde_json::Value;
+use smithay::backend::renderer::element::solid::SolidColorRenderElement;
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
 use smithay::backend::renderer::element::utils::{CropRenderElement, RescaleRenderElement};
-use smithay::backend::renderer::element::AsRenderElements;
+use smithay::backend::renderer::element::{AsRenderElements, Id, Kind};
+use smithay::backend::renderer::utils::CommitCounter;
 use smithay::desktop::Window;
 use smithay::output::Output;
 use smithay::utils::user_data::UserDataMap;
 use smithay::utils::{IsAlive, Logical, Physical, Point, Rectangle, Scale, Size};
 
 pub const NAMESPACE: &str = "nocta-dock-preview";
+
+/// Deckkraft des dunklen Grunds hinter einem Bild: Durchsichtige Fenster (Glas) bleiben lesbar
+const GROUND: f32 = 0.9;
 
 pub struct DockPreview {
     pub output: String,
@@ -30,6 +35,8 @@ pub struct DockPreview {
     pills: Vec<Option<Rectangle<i32, Logical>>>,
     /// Zwischenspeicher je Feld: Bild (Schatten, runde Ecken) und Pille (Glas)
     caches: Vec<(UserDataMap, UserDataMap)>,
+    /// Kennung des Grunds je Feld, für die Schadensverfolgung gleichbleibend
+    grounds: Vec<Id>,
 }
 
 fn numbers<const N: usize>(v: &Value) -> Option<[i32; N]> {
@@ -58,7 +65,8 @@ impl DockPreview {
             .ok_or("thumbs: id und rect [x, y, b, h] erwartet")?;
         let radius = req["radius"].as_i64().unwrap_or(0).clamp(0, 64) as i32;
         let caches = thumbs.iter().map(|_| Default::default()).collect();
-        Ok(Some(DockPreview { output, size: (w, h).into(), thumbs, radius, pills, caches }))
+        let grounds = thumbs.iter().map(|_| Id::new()).collect();
+        Ok(Some(DockPreview { output, size: (w, h).into(), thumbs, radius, pills, caches, grounds }))
     }
 }
 
@@ -96,7 +104,7 @@ pub fn below<R>(
     R::TextureId: Clone + Send + 'static,
 {
     let Some(p) = state.dock_preview.as_ref().filter(|p| p.output == output.name() && p.size == area.size) else { return };
-    for (((id, field), pill), (corners, glass)) in p.thumbs.iter().zip(&p.pills).zip(&p.caches) {
+    for (((id, field), pill), ((corners, glass), ground)) in p.thumbs.iter().zip(&p.pills).zip(p.caches.iter().zip(&p.grounds)) {
         let Some(w) = state.window_by_id(*id) else { continue };
         let r = p.radius.min(field.size.w / 2).min(field.size.h / 2);
         let place_at = Rectangle::new(area.loc + field.loc, field.size);
@@ -155,6 +163,17 @@ pub fn below<R>(
             let e = RescaleRenderElement::from_element(WinElement::Surface(e), buffer, zoom);
             CropRenderElement::from_element(e, Scale::from(scale), frame).map(NoctaElement::Cropped)
         }));
+        // Hinter dem Bild; undurchsichtige Fenster verdecken ihn ganz
+        let c = nocta_design::tokens().color("surface-sunken");
+        let a = GROUND * x.alpha;
+        let color = [c.r, c.g, c.b].map(|v| v as f32 / 255.0 * a);
+        out.push(NoctaElement::Solid(SolidColorRenderElement::new(
+            ground.clone(),
+            frame,
+            CommitCounter::default(),
+            [color[0], color[1], color[2], a],
+            Kind::Unspecified,
+        )));
         acc.splice(0..0, out);
         if let Some(pill) = pill {
             let at = Rectangle::new(area.loc + pill.loc, pill.size);

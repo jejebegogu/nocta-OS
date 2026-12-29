@@ -19,11 +19,18 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
-### 2026-12-29 · Zuschauerfenster für die Bau-VM (D-218)
-- Klick auf das Widget „Nocta-Bau“: Auftrag, Schritt, laufende Ausgabe und beim Probestart das Bild des Test-Nocta. Das
-  Widget zeigt jetzt auch Tests von Zweigen.
-- Nachweis: `console-test`, `a_long_console_loses_only_its_start`; CI-Job `zuschauen` mit echtem Runner-Protokoll und QEMU;
-  headless durchgeklickt. Mit der echten VM am PC noch ungesehen.
+### 2026-12-29 · Fenstervorschau: durchsichtige Apps lesbar (D-188)
+- Bei Terminal und Einstellungen schien in der Vorschau alles Dahinterliegende durch. Hinter jedem Bild liegt jetzt ein
+  dunkler Grund mit 90 % Deckkraft; deckende Fenster sehen aus wie vorher.
+- Nachweis: `window_preview_shows_activates_and_closes_windows` (durchsichtiges Fenster, Farbe geprüft), Bilder vorher und
+  nachher auch mit minimiertem Fenster (headless-gles). Auf dem echten PC noch ungesehen.
+
+### 2026-12-29 · Mixer zeigt die richtigen Symbole und Spielnamen (D-214)
+- Meldung des Nutzers: Spotify und „Voyage“ hatten im Kontrollzentrum nur Buchstabenkacheln.
+- Der Mixer findet Name und Symbol jetzt über Flatpak-Kennung, Programmdatei oder Steam-AppID, auch in Einstellungen → Ton.
+- „Cable · Wi-Fi an“ heißt auf Englisch jetzt „on“ bzw. „off“.
+- Nachweis: Tests in `stream_app.rs` und `audio.rs`; dazu im Container mit echtem PipeWire nachgestellte Ströme (Spotify über
+  den Programmnamen, Spiel über `SteamAppId`). Echtes Spotify und Proton-Spiel am Haupt-PC noch nicht gesehen.
 
 ### 2026-12-28 · Super klappt das Dock aus (D-213)
 - Ein Tipp auf Super holt mit dem Startmenü auch das versteckte Dock, auch über ein Spiel im Vollbild. Hielt das Spiel die
@@ -36,6 +43,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   verlangte Bildschirmgröße und legte erst danach den Rahmen ab. Nocta erkannte das nicht als Vollbild. Jetzt zählt auch
   der spätere Rahmenwechsel, und Maximieren verschiebt ein Vollbild nicht mehr.
 - Nachweis: `tests/x11_games.rs` spielt 19 Reihenfolgen durch, fünf davon schlugen vorher fehl. Am Haupt-PC noch ungesehen.
+
+### 2026-12-29 · Zuschauerfenster für die Bau-VM (D-218)
+- Klick auf das Widget „Nocta-Bau“: Auftrag, Schritt, laufende Ausgabe und beim Probestart das Bild des Test-Nocta. Das
+  Widget zeigt jetzt auch Tests von Zweigen.
+- Nachweis: `console-test`, `a_long_console_loses_only_its_start`; CI-Job `zuschauen` mit echtem Runner-Protokoll und QEMU;
+  headless durchgeklickt. Mit der echten VM am PC noch ungesehen.
 
 ### 2026-12-28 · „Siehst du dieses Bild?“ nimmt jeden Klick an (D-112)
 - Meldung des Nutzers: Der Klick behielt das Bild nicht. Er zählte nur auf der Karte, obwohl dort „Klick behält es“ steht.
@@ -101,6 +114,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Strg+C kopiert bei Auswahl, sonst bricht es ab; Strg+V fügt ein. `..` bis 17 Punkte, `ll` und `la` sind vorbelegt.
 - Nachweis: Tests in nocta-design, nocta-shell (mit echter fish und bash) und nocta-terminal; im Headless-Compositor
   durchgeklickt, samt geänderter Taste und neuem Alias in einem neuen Tab. Auf dem echten PC noch nicht gesehen.
+- 2026-12-28: Alias-Datei mit vollem Pfad verlinkt, Pfad kopierbar, Knopf öffnet sie mit nano im Terminal;
+  im Headless-Compositor durchgeklickt. Dabei behoben: In einem frisch geöffneten Terminal-Fenster ging Einfügen nicht,
+  bis man das Fenster einmal gewechselt hatte.
 
 ### 2026-12-26 · Schloss für die Bildschirmtastatur (D-187)
 - Schalter neben dem Tastaturknopf: Antippen sperrt, eine Sekunde halten entsperrt, ein Ring zeigt den Fortschritt.
