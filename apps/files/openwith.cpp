@@ -1,4 +1,5 @@
 #include "openwith.h"
+#include "opened.h"
 #include "i18n.h"
 #include <QDir>
 #include <QFile>
@@ -242,6 +243,7 @@ bool OpenWith::launch(const QString &id, const QStringList &paths) const {
         if (e.id != id) continue;
         bool ok = !paths.isEmpty();
         for (const QStringList &c : commands(e, paths)) ok = start(c, e.workdir) && ok;
+        if (ok) for (const QString &p : paths) Opened::note(p);
         return ok;
     }
     return false;
@@ -316,6 +318,7 @@ QString OpenWith::runKind(const QString &path) const {
 bool OpenWith::run(const QString &path) const {
     const QString kind = runKind(path), dir = QFileInfo(path).absolutePath();
     if (kind.isEmpty()) return false;
+    Opened::note(path);
     if (kind == "batch") return start({"nocta-run", "--open", path}, dir);
     const QString helper = qEnvironmentVariable("NOCTA_RUN_FILE", "/usr/lib/nocta/run-file");
     return start({"nocta-terminal", "--title", QFileInfo(path).fileName(), "-e", helper, kind, path}, dir);

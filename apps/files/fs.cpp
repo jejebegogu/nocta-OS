@@ -1,6 +1,10 @@
 #include "i18n.h"
 #include "fs.h"
+#include "archive.h"
+#include "opened.h"
 #include "openwith.h"
+#include "thumbs.h"
+#include <algorithm>
 #include <QProcess>
 #include <QSaveFile>
 #include <QDir>
@@ -267,6 +271,10 @@ QString Fs::kind(const QString &path) const {
     if (n.startsWith("audio/")) return "audio";
     if (n.startsWith("video/")) return "video";
     if (n == "application/pdf") return "pdf";
+    // Bürodokumente sind innen ZIPs, gehören aber nicht zu den Archiven
+    for (const char *o : {"application/vnd.oasis.opendocument", "application/vnd.openxmlformats-officedocument", "application/vnd.ms-word", "application/vnd.ms-excel",
+                          "application/vnd.ms-powerpoint", "application/msword", "application/rtf", "application/epub"})
+        if (n.startsWith(o)) return "text";
     for (const char *a : {"application/zip", "application/x-tar", "application/gzip", "application/x-7z-compressed",
                           "application/x-xz", "application/x-bzip2", "application/zstd", "application/vnd.debian.binary-package"})
         if (m.inherits(a)) return "archive";
@@ -347,13 +355,30 @@ bool Fs::trash(const QStringList &paths) const {
     return ok;
 }
 
+void Fs::noteOpened(const QString &path) const { Opened::note(path); }
+
+QString Fs::kindName(const QString &path) {
+    const QFileInfo fi(path);
+    return fi.isDir() ? nocta::tr("Ordner") : QMimeDatabase().mimeTypeForFile(fi).comment();
+}
+
+QString Fs::thumb(const QString &path, const QString &kind, const QDateTime &changed) const {
+    return thumbs::wanted(kind, path) ? "image://thumb/" + thumbs::key(path, changed.toMSecsSinceEpoch()) : QString();
+}
+
+bool Fs::archives(const QStringList &paths) const { return !paths.isEmpty() && std::all_of(paths.begin(), paths.end(), isArchive); }
+
 bool Fs::open(const QString &path) const {
     // Windows-Programme direkt mit nocta-run starten (gleich wie die .desktop-Zuordnung, aber
     // unabhängig davon, ob sie erkannt wird), außer der Nutzer hat etwas anderes eingestellt
     const QString lower = path.toLower();
     if (lower.endsWith(".exe") || lower.endsWith(".com")) {
         const QString app = OpenWith::defaultApp(path);
-        if (app.isEmpty() || app == "nocta-run.desktop") return QProcess::startDetached("nocta-run", {"--open", path});
+        if (app.isEmpty() || app == "nocta-run.desktop") {
+            const bool ok = QProcess::startDetached("nocta-run", {"--open", path});
+            if (ok) noteOpened(path);
+            return ok;
+        }
     }
     // Dieselbe Zuordnung wie „Öffnen mit“, nicht xdg-open: Das erkennt Dateiarten teils anders
     return OpenWith::openDefault(path);

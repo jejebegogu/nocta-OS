@@ -65,7 +65,7 @@ Window {
             const s = Object.keys(selected)
             if (s.length === 1 && pick.isDir(s[0])) { go(s[0]); return }
             const files = selFiles()
-            if (files.length) pick.accept(files, filter)
+            if (files.length) { files.forEach(p => fs.noteOpened(p)); pick.accept(files, filter) }
         }
     }
 
@@ -212,6 +212,7 @@ Window {
                             Text { visible: !parent.text; text: qsTr("Name enthält …"); color: Theme.colorTextTertiary; font: parent.font }
                         }
                     }
+                    ListButton { view: model }
                     ViewButton { id: viewButton; view: model; wide: win.width > 860; onClicked: viewPanel.open(viewButton) }
                     Rectangle {
                         visible: win.saving || win.folders
@@ -227,6 +228,7 @@ Window {
             }
 
             FilterBar { view: model }
+            ListHeader { id: listHead; view: model }
 
             // Raster
             GridView {
@@ -235,15 +237,29 @@ Window {
                 Layout.margins: Theme.spacingSm
                 clip: true; focus: !win.saving
                 model: model
-                cellWidth: 104; cellHeight: 104
+                readonly property bool rows: model.list
+                cellWidth: rows ? Math.max(1, width) : 104; cellHeight: rows ? 34 : 104
+                onRowsChanged: if (currentIndex >= 0) Qt.callLater(() => positionViewAtIndex(currentIndex, GridView.Contain)); else Qt.callLater(positionViewAtBeginning)
                 currentIndex: -1
                 Keys.onReturnPressed: win.accept()
+                function choose(i, mods) {
+                    forceActiveFocus()
+                    if (pick.multiple && mods & Qt.ShiftModifier) win.setSelection(Selection.range(model, win.anchorPath, i, mods & Qt.ControlModifier ? win.selected : {}))
+                    else win.select(model.get(i, "filePath"), mods & Qt.ControlModifier)
+                    currentIndex = i
+                }
+                function activate(i) {
+                    const p = model.get(i, "filePath")
+                    if (model.get(i, "fileIsDir")) win.go(p); else { win.select(p, false); win.accept() }
+                }
                 Accessible.role: Accessible.List; Accessible.name: qsTr("Inhalt von ") + fs.nameOf(win.dir)
                 SelectionBand { // Klick ins Leere hebt die Auswahl auf, Ziehen markiert mehrere (wenn die App das will)
                     id: band
                     view: grid; files: model; selection: win.selected; marking: pick.multiple
                     onPicked: (s) => win.setSelection(s)
-                    onClicked: (m) => { if (dragged || (pick.multiple && m.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) return; win.clearSel(); grid.currentIndex = -1 }
+                    onDoubleClicked: (m) => { const i = rowAt(m); if (i >= 0) grid.activate(i) }
+                    onClicked: (m) => { const i = dragged ? -1 : rowAt(m); if (i >= 0) { grid.choose(i, m.modifiers); return }
+                        if (dragged || (pick.multiple && m.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) return; win.clearSel(); grid.currentIndex = -1 }
                 }
                 Connections { target: win; function onDirChanged() { band.cancel(); win.clearSel() } }
                 delegate: Item {
@@ -254,47 +270,57 @@ Window {
                     required property bool fileIsDir
                     required property int index
                     readonly property bool sel: !!win.selected[filePath]
-                    width: 104; height: 104
+                    required property var fileModified
+                    required property var fileSize
+                    width: grid.cellWidth; height: grid.cellHeight
+                    // Liste: Neben dem Namen losziehen heißt Auswahlrahmen, wie im Leeren zwischen den Kacheln
+                    function beside(m) { return grid.rows && m.button === Qt.LeftButton && m.source !== Qt.MouseEventSynthesizedByQt && m.x > label.x + Math.min(label.implicitWidth, label.width) + 8 }
                     // Voller Name: allein ausgewählt oder kurz draufgehalten. Unten am Rand rückt die Kachel hoch.
                     readonly property bool open: (sel && win.selCount === 1 || lingers)
                     property bool lingers: false
                     Timer { interval: 600; running: dm.containsMouse && !dm.pressed && !cell.lingers; onTriggered: cell.lingers = true }
-                    readonly property real full: open ? Math.max(height, label.y + label.implicitHeight + 10) : height
+                    readonly property real full: open && !grid.rows ? Math.max(height, label.y + label.implicitHeight + 10) : height
                     z: open && full > height ? 2 : 0
                     transform: Translate { y: cell.full > cell.height ? Math.min(0, grid.contentY + grid.height - cell.y - cell.full) : 0 }
-                    property real lift: dm.pressed ? 0.4 : dm.containsMouse ? 1 : 0
+                    property real lift: grid.rows ? 0 : dm.pressed ? 0.4 : dm.containsMouse ? 1 : 0
                     Behavior on lift { NumberAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                     Rectangle { // deckend, solange der Name über die Nachbarn ragt
                         visible: cell.full > cell.height; anchors.fill: tile; radius: tile.radius; color: "#F21E2B35"
                     }
                     Rectangle {
                         id: tile
-                        x: 4; y: 4; width: parent.width - 8; height: cell.full - 8; radius: Theme.radiusLg
+                        x: grid.rows ? 0 : 4; y: grid.rows ? 1 : 4; width: parent.width - 2 * x; height: cell.full - 2 * y; radius: grid.rows ? Theme.radiusSm : Theme.radiusLg
                         color: cell.sel ? Theme.colorStateSelected : (dm.containsMouse ? Theme.colorStateHover : "transparent")
                         Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                         border.width: cell.sel ? 1 : 0; border.color: Qt.rgba(0.37, 0.91, 0.82, 0.35)
                     }
-                    FileIcon {
-                        id: fi; anchors.horizontalCenter: parent.horizontalCenter; y: 10 - 3 * cell.lift; width: 48; height: 48
+                    FileThumb {
+                        id: fi; width: grid.rows ? 24 : 48; height: width
+                        box: grid.rows ? Qt.size(28, 24) : Qt.size(84, 54)
+                        x: grid.rows ? 10 : (cell.width - width) / 2; y: grid.rows ? 5 : 10 - 3 * cell.lift
                         scale: 1 + 0.05 * cell.lift
+                        path: cell.filePath; changed: cell.fileModified
                         kind: fs.kind(cell.filePath); ext: cell.fileIsDir ? "" : cell.fileSuffix
                     }
                     FileName {
                         id: label
-                        y: 64 - 3 * cell.lift; anchors.horizontalCenter: parent.horizontalCenter
-                        width: parent.width - 12
+                        row: grid.rows
+                        x: row ? listHead.nameX : 6; y: row ? (cell.height - height) / 2 : 64 - 3 * cell.lift
+                        width: !row ? cell.width - 12 : cell.spread ? cell.width - x - 10 : listHead.nameW
                         text: cell.fileName; open: cell.open; strong: cell.sel
                     }
+                    FileColumns {
+                        visible: grid.rows && !cell.spread; anchors.fill: parent; view: model; head: listHead
+                        path: visible ? cell.filePath : ""; changed: cell.fileModified; isDir: cell.fileIsDir; bytes: cell.fileSize
+                    }
+                    // Ein langer Name bekommt beim Auswählen oder Draufhalten die ganze Zeile
+                    readonly property bool spread: grid.rows && open && label.implicitWidth > listHead.nameW
                     MouseArea {
                         id: dm; anchors.fill: tile; hoverEnabled: true
                         onContainsMouseChanged: if (!containsMouse) cell.lingers = false
-                        onClicked: (m) => {
-                            grid.forceActiveFocus()
-                            if (pick.multiple && m.modifiers & Qt.ShiftModifier) win.setSelection(Selection.range(model, win.anchorPath, cell.index, m.modifiers & Qt.ControlModifier ? win.selected : {}))
-                            else win.select(cell.filePath, m.modifiers & Qt.ControlModifier)
-                            grid.currentIndex = cell.index
-                        }
-                        onDoubleClicked: { if (cell.fileIsDir) win.go(cell.filePath); else { win.select(cell.filePath, false); win.accept() } }
+                        onPressed: (m) => { if (cell.beside(m)) m.accepted = false } // weiter an den Auswahlrahmen
+                        onClicked: (m) => grid.choose(cell.index, m.modifiers)
+                        onDoubleClicked: grid.activate(cell.index)
                     }
                 }
                 Text {

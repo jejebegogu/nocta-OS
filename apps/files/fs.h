@@ -1,6 +1,7 @@
 // Dateioperationen für nocta-files. Alles echt auf dem Dateisystem; Löschen geht in den
 // Papierkorb (freedesktop-Spezifikation über QFile::moveToTrash), nie endgültig.
 #pragma once
+#include <QDateTime>
 #include <QObject>
 #include <QStringList>
 #include <QVariantList>
@@ -25,6 +26,10 @@ public:
     Q_INVOKABLE bool unpin(const QStringList &paths) const;
     // Art für das Icon: folder, image, audio, video, text, code, pdf, archive, exec, other
     Q_INVOKABLE QString kind(const QString &path) const;
+    // Adresse des Vorschaubilds, "" für Arten ohne (thumbs.h)
+    Q_INVOKABLE QString thumb(const QString &path, const QString &kind, const QDateTime &changed) const;
+    Q_INVOKABLE bool archives(const QStringList &paths) const; // alles davon lässt sich entpacken
+    Q_INVOKABLE static QString kindName(const QString &path);  // „PNG-Bild“, wie in den Eigenschaften
     Q_INVOKABLE QString size(const QString &path) const;      // "1,2 MB", Ordner: "N Objekte"
     Q_INVOKABLE QString freeSpace(const QString &path) const;  // "47,1 GB frei"
     Q_INVOKABLE QString parentOf(const QString &path) const;
@@ -37,6 +42,7 @@ public:
     // Bild als Hintergrund setzen (nocta-ctl liest es im Hintergrund ein); Ergebnis über notice()
     Q_INVOKABLE void setWallpaper(const QString &path);
     Q_INVOKABLE bool open(const QString &path) const;
+    Q_INVOKABLE void noteOpened(const QString &path) const; // „Geöffnet“ merken
     Q_INVOKABLE static QString humanBytes(qint64 b);
     // Laufwerke (USB-Sticks, Windows-Partition …) aus `lsblk -J`: {name, path, glyph, device,
     // mounted, removable}; nicht eingehängte haben path "". Einhängen/Auswerfen über udisks2
