@@ -2428,6 +2428,16 @@ Kernen, die Hülle für die Animation schreibt Nocta selbst.
 für zwölf Bilder je Sekunde); immer ohne Verlust (verworfen: Videos rund siebenmal so groß).
 **Folgen:** Nicht jedes fremde Programm spielt WebP ab, GIF bleibt deshalb.
 
+## D-226 · 2026-12-29 · angenommen · Dateien: Tabs waagerecht, ein Raster für alle
+**Kontext:** Mehrere Ordner in einem Fenster, wie im Browser. Der Nutzer will keine senkrechten Tabs.
+**Entscheidung:** Leiste über der Werkzeugleiste, erst ab dem zweiten Tab. Neu mit Strg+T, Mittelklick oder „In neuem Tab
+öffnen“, weiter mit Strg+Tab, zu mit Strg+W oder ×. Ein Tab im Hintergrund ist nur ein gemerkter Stand (Ordner, Verlauf,
+Auswahl, Filter, Rollstand); Raster, Modell und Kopieraufträge gibt es einmal je Fenster. Dateien auf einen Tab ziehen legt
+in seinen Ordner ab, kurz darüber stehen bleiben wechselt hin.
+**Alternativen:** Ein Raster je Tab (Speicher und Ordnerüberwachung mal Anzahl); Leiste immer zeigen (kostet Höhe, auch
+wenn niemand Tabs nutzt).
+**Folgen:** Was sich ein Tab merken soll, gehört in `keepTab()` und `loadTab()`. Tabs überleben das Schließen nicht (KI-FILES-014).
+
 ## D-225 · 2026-12-29 · angenommen · Dateien: ZIP, Vorschaubilder, Liste, zuletzt geöffnet
 **Kontext:** Archive ließen sich nur über lxqt-archiver öffnen, Fotos sahen alle gleich aus, es gab nur Kacheln.
 **Entscheidung:** Packen und Entpacken macht libarchive im Programm selbst, in der Warteschlange von Kopieren mit demselben

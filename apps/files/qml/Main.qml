@@ -100,13 +100,65 @@ Window {
         if (p === dir) return
         navDir = how !== undefined ? how : (p.startsWith(dir === "/" ? "/" : dir + "/") ? 1 : (dir.startsWith(p === "/" ? "/" : p + "/") ? -1 : 0))
         if (navDir !== 1 || how === undefined) navFrom = Qt.point(-1, -1)
-        navAt = Date.now()
+        navAt = Date.now(); restore.stop()
         if (!keepHistory) { back = back.concat([dir]); fwd = [] }
         dir = p; if (!keepHistory) fs.noteOpened(p)
         clearSel(); model.clearFilter(); search.text = ""; renaming = ""
     }
     function goBack() { if (back.length) { fwd = fwd.concat([dir]); const p = back[back.length - 1]; back = back.slice(0, -1); go(p, true) } }
     function goFwd() { if (fwd.length) { back = back.concat([dir]); const p = fwd[fwd.length - 1]; fwd = fwd.slice(0, -1); go(p, true) } }
+    // Tabs (D-226): Ein Tab ist nur, was man sich merken muss, um ihn wieder zu zeigen. Raster, Modell und
+    // Kopieraufträge gibt es einmal je Fenster.
+    ListModel { id: tabModel; Component.onCompleted: append({ tid: 0, dir: win.dir }) }
+    property int tab: 0
+    property int nextTab: 1
+    property var tabStates: ({})         // tid → gemerkter Stand der Tabs im Hintergrund
+    property real wantY: -1              // Rollstand, sobald der Ordner gelesen ist
+    onDirChanged: if (tabModel.count) tabModel.setProperty(tab, "dir", dir)
+    function keepTab() {
+        tabStates[tabModel.get(tab).tid] = { back: back, fwd: fwd, selected: selected, anchor: anchorPath, y: grid.contentY - grid.originY, text: search.text, type: model.type, age: model.age }
+    }
+    function showTab(i) { if (i !== tab && i >= 0 && i < tabModel.count) { keepTab(); loadTab(i) } }
+    function loadTab(i) {
+        const t = tabModel.get(i), st = tabStates[t.tid] || { back: [], fwd: [], selected: {}, anchor: "", y: 0, text: "", type: "", age: "" }
+        let d = t.dir
+        while (d !== "/" && fs.kind(d) !== "folder") d = fs.parentOf(d) // inzwischen gelöscht oder ausgeworfen
+        renaming = ""; navDir = 0; navFrom = Qt.point(-1, -1); navAt = Date.now()
+        tab = i; back = st.back; fwd = st.fwd; dir = d
+        search.text = st.text; model.type = st.type; model.age = st.age
+        grid.currentIndex = -1; setSelection(st.selected); anchorPath = st.anchor
+        wantY = st.y; restore.restart()
+        grid.forceActiveFocus()
+    }
+    // Der Ordner wird nebenher gelesen: warten, bis genug Kacheln da sind
+    Timer {
+        id: restore; interval: 16; repeat: true
+        property int tries: 0
+        onRunningChanged: tries = 0
+        onTriggered: {
+            const room = Math.max(0, grid.contentHeight - grid.height)
+            if (folder.status !== FolderListModel.Ready || (room < win.wantY && ++tries < 30)) return
+            grid.contentY = grid.originY + Math.min(win.wantY, room); stop()
+        }
+    }
+    function newTab(p, front) {
+        const at = front ? tab + 1 : tabModel.count
+        tabModel.insert(at, { tid: nextTab++, dir: p })
+        if (front) { keepTab(); loadTab(at) }
+    }
+    function closeTab(i) {
+        if (tabModel.count < 2) { close(); return }
+        const tid = tabModel.get(i).tid
+        if (i === tab) { const to = i < tabModel.count - 1 ? i + 1 : i - 1; keepTab(); loadTab(to) }
+        delete tabStates[tid]
+        const now = tabModel.get(tab).tid
+        tabModel.remove(i)
+        for (let k = 0; k < tabModel.count; k++) if (tabModel.get(k).tid === now) tab = k
+    }
+    function moveTab(from, to) {
+        tabModel.move(from, to, 1)
+        tab = tab === from ? to : from < tab && to >= tab ? tab - 1 : from > tab && to <= tab ? tab + 1 : tab
+    }
     function clearSel() { selected = ({}); selCount = 0 }
     function select(p, add) {
         const s = add ? Object.assign({}, selected) : ({})
@@ -175,6 +227,7 @@ Window {
         id: fd
         property string dest: ""
         property bool springs: true
+        property var spring: null        // statt in den Ordner zu gehen, etwa den Tab wechseln
         property bool pins: false        // statt abzulegen in der Seitenleiste anheften
         readonly property bool hot: containsDrag
         property bool counted: false
@@ -196,7 +249,7 @@ Window {
             e.accept(Qt.CopyAction) // Der Ordner bleibt, wo er ist
             Qt.callLater(() => win.pinFolders(ps))
         }
-        Timer { interval: 1200; running: fd.hot && fd.springs && !fd.pins && fd.dest !== win.dir; onTriggered: win.go(fd.dest) }
+        Timer { interval: 1200; running: fd.hot && fd.springs && !fd.pins && fd.dest !== win.dir; onTriggered: fd.spring ? fd.spring() : win.go(fd.dest) }
         Rectangle {
             anchors.fill: parent; radius: parent.radius || Theme.radiusMd
             visible: fd.hot && !fd.pins; color: Qt.rgba(0.37, 0.91, 0.82, 0.16)
@@ -225,6 +278,10 @@ Window {
     Shortcut { sequence: "Alt+Left"; onActivated: win.goBack() }
     Shortcut { sequence: "Alt+Right"; onActivated: win.goFwd() }
     Shortcut { sequence: "Alt+Up"; onActivated: win.go(fs.parentOf(win.dir)) }
+    Shortcut { sequence: "Ctrl+T"; onActivated: win.newTab(win.dir, true) }
+    Shortcut { sequence: "Ctrl+W"; onActivated: win.closeTab(win.tab) }
+    Shortcut { sequences: ["Ctrl+Tab", "Ctrl+PgDown"]; onActivated: win.showTab((win.tab + 1) % tabModel.count) }
+    Shortcut { sequences: ["Ctrl+Shift+Tab", "Ctrl+Shift+Backtab", "Ctrl+PgUp"]; onActivated: win.showTab((win.tab + tabModel.count - 1) % tabModel.count) }
     Shortcut { sequence: "Ctrl+L"; onActivated: search.forceActiveFocus() }
     Shortcut { sequence: "Ctrl+F"; onActivated: search.forceActiveFocus() }
     Shortcut { sequence: "Ctrl+H"; onActivated: hiddenToggle.on = !hiddenToggle.on }
@@ -273,7 +330,8 @@ Window {
                             Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: sel ? Font.DemiBold : Font.Medium
                         }
-                        MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; onClicked: win.go(modelData.path) }
+                        MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                            onClicked: (m) => m.button === Qt.MiddleButton ? win.newTab(modelData.path, false) : win.go(modelData.path) }
                         FileDrop { dest: modelData.path }
                     }
                 }
@@ -328,7 +386,7 @@ Window {
                                 font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: sel ? Font.DemiBold : Font.Medium
                             }
                             MouseArea {
-                                id: pim; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                id: pim; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Öffnen: ") + modelData.name
                                 // Ziehen sortiert um, neben der Leiste loslassen löst. Der Finger blättert.
                                 property point grip
@@ -340,6 +398,7 @@ Window {
                                     const path = modelData.path
                                     menu.show(mapToItem(win.contentItem, m.x, m.y), [
                                         { label: qsTr("Öffnen"), on: true, act: () => win.go(path) },
+                                        { label: qsTr("In neuem Tab öffnen"), on: true, act: () => win.newTab(path, false) },
                                         { label: qsTr("Von Seitenleiste lösen"), on: true, act: () => win.unpinFolders([path]) }
                                     ])
                                 }
@@ -372,6 +431,7 @@ Window {
                                 onCanceled: { armed = false; if (pin.held) drop() }
                                 onClicked: (m) => {
                                     if (m.button === Qt.RightButton) menuAt(m)
+                                    else if (m.button === Qt.MiddleButton) win.newTab(modelData.path, false)
                                     else if (!pin.held) win.go(modelData.path)
                                 }
                                 onPressAndHold: (m) => { if (finger) menuAt(m) } // Finger: lange drücken = Rechtsklick (D-101)
@@ -446,6 +506,15 @@ Window {
             Layout.fillWidth: true; Layout.fillHeight: true
             spacing: 0
 
+            TabStrip {
+                tabs: tabModel; current: win.tab
+                drop: Component { FileDrop {} }
+                onPicked: (i) => win.showTab(i)
+                onClosed: (i) => win.closeTab(i)
+                onAdded: win.newTab(win.dir, true)
+                onMoved: (from, to) => win.moveTab(from, to)
+            }
+
             // Werkzeugleiste
             Item {
                 Layout.fillWidth: true; Layout.preferredHeight: 52
@@ -502,7 +571,8 @@ Window {
                                             color: parent.last ? Theme.colorTextPrimary : Theme.colorTextSecondary
                                             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: parent.last ? Font.DemiBold : Font.Medium
                                         }
-                                        MouseArea { id: cm; anchors.fill: parent; hoverEnabled: true; onClicked: win.go(modelData.path) }
+                                        MouseArea { id: cm; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                            onClicked: (m) => m.button === Qt.MiddleButton ? win.newTab(modelData.path, false) : win.go(modelData.path) }
                                         FileDrop { dest: modelData.path }
                                     }
                                 }
@@ -742,7 +812,7 @@ Window {
                     // Ein langer Name bekommt beim Auswählen oder Draufhalten die ganze Zeile
                     readonly property bool spread: grid.rows && open && label.implicitWidth > listHead.nameW
                     MouseArea {
-                        id: dm; anchors.fill: tile; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        id: dm; anchors.fill: tile; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                         onContainsMouseChanged: if (!containsMouse) cell.lingers = false
                         // zwischen den Kacheln beginnt der Auswahlrahmen
                         // Mit der Maus losziehen heißt Datei ziehen, mit dem Finger blättern
@@ -767,6 +837,7 @@ Window {
                         }
                         onClicked: (m) => {
                             grid.forceActiveFocus()
+                            if (m.button === Qt.MiddleButton) { if (cell.fileIsDir) win.newTab(cell.filePath, false); return }
                             if (m.button === Qt.RightButton) { if (!cell.sel) win.select(cell.filePath, false); menu.openAt(mapToItem(win.contentItem, m.x, m.y), cell.filePath); return }
                             grid.pick(cell.index, m.modifiers)
                         }
@@ -776,7 +847,7 @@ Window {
                             if (!cell.sel) win.select(cell.filePath, false)
                             menu.openAt(mapToItem(win.contentItem, m.x, m.y), cell.filePath)
                         }
-                        onDoubleClicked: win.activate(cell.filePath, cell.fileIsDir, cell.mapToItem(grid, cell.width / 2, cell.height / 2))
+                        onDoubleClicked: (m) => { if (m.button === Qt.LeftButton) win.activate(cell.filePath, cell.fileIsDir, cell.mapToItem(grid, cell.width / 2, cell.height / 2)) }
                     }
                 }
 
@@ -895,7 +966,7 @@ Window {
             const allFolders = ps.length > 0 && ps.every(p => fs.kind(p) === "folder")
             show(p, t ? [
                 { label: qsTr("Öffnen"), on: one, act: () => { const p = win.selPaths()[0]; win.activate(p, fs.kind(p) === "folder") } },
-            ].concat(allFolders ? win.pinItem(ps) : []).concat(one && openWith.runKind(t) ? [{ label: qsTr("Ausführen"), on: true, act: () => win.runFile(t) }] : []).concat([
+            ].concat(allFolders ? [{ label: qsTr("In neuem Tab öffnen"), on: true, act: () => ps.forEach(p => win.newTab(p, false)) }].concat(win.pinItem(ps)) : []).concat(one && openWith.runKind(t) ? [{ label: qsTr("Ausführen"), on: true, act: () => win.runFile(t) }] : []).concat([
                 { label: qsTr("Öffnen mit …"), on: true, act: () => openDialog.open(win.selPaths()) }
             ]).concat(fs.archives(ps) ? [{ label: qsTr("Hier entpacken"), on: true, act: () => copier.extract(win.selPaths(), win.dir) }] : []).concat([
                 { label: qsTr("Als ZIP packen"), on: true, act: () => copier.pack(win.selPaths(), win.dir) }
@@ -907,6 +978,7 @@ Window {
                 { label: qsTr("Eigenschaften"), key: qsTr("Alt+Eingabe"), on: true, act: () => win.showProperties() }
             ]) : [
                 { label: qsTr("Neuer Ordner"), key: qsTr("Strg+⇧+N"), on: true, act: () => win.newFolder() },
+                { label: qsTr("Neuer Tab"), key: qsTr("Strg+T"), on: true, act: () => win.newTab(win.dir, true) },
                 { label: qsTr("Einfügen"), key: qsTr("Strg+V"), on: transfer.clipboard().paths.length > 0, act: () => win.doPaste() },
                 { label: hiddenToggle.on ? qsTr("Versteckte ausblenden") : qsTr("Versteckte anzeigen"), key: qsTr("Strg+H"), on: true, act: () => hiddenToggle.on = !hiddenToggle.on }
             ].concat(win.pinItem([win.dir])).concat([{ label: model.list ? qsTr("Als Kacheln anzeigen") : qsTr("Als Liste anzeigen"), on: true, act: () => model.list = !model.list }, { label: qsTr("Sortieren und filtern …"), on: true, act: () => viewPanel.open(viewButton) }, { label: qsTr("Eigenschaften"), key: qsTr("Alt+Eingabe"), on: true, act: () => win.showProperties() }]))

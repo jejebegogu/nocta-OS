@@ -710,6 +710,10 @@ Auf echter Hardware nicht geprüft. Archive mit Passwort öffnet nur das Archivp
 ohne Passwort. „Geöffnet“ kennt nur, was seit diesem Stand über Dateien, die Dateiauswahl oder GTK-Programme aufging; umbenannte Dateien
 fangen neu an. Vorschaubilder laufen ohne eigene Sandbox mit den Rechten des Nutzers, und PDFs haben keine.
 
+## KI-FILES-014 · Tabs in Dateien: Grenzen (D-226)
+Auf echter Hardware nicht geprüft. Beim Schließen des Fensters sind die Tabs weg. Ein Tab lässt sich nicht in ein eigenes
+Fenster ziehen. Die Dateiauswahl anderer Apps hat keine Tabs.
+
 ## KI-FILES-007 · Angeheftete Ordner: Grenzen (D-164)
 Auf echter Hardware nicht geprüft. Außerhalb von Dateien umbenannte oder verschobene Ordner verschwinden aus der
 Seitenleiste. Mit dem Finger geht Anheften und Lösen nur übers Menü (lange drücken), Umsortieren nur mit der Maus.

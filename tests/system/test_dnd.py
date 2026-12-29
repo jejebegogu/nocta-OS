@@ -34,7 +34,7 @@ PYTHON = next((p for p in ["/usr/bin/python3", *map(str, sorted(pathlib.Path("/u
                if subprocess.run([p, "-c", "import gi"], capture_output=True).returncode == 0), None)
 if not PYTHON:
     sys.exit("python3-gi fehlt")
-KEY = {"esc": 1, "w": 17, "e": 18, "i": 23, "enter": 28, "right": 106, "down": 108, "f2": 60, "del": 111, "a": 30, "ctrl": 29, "shift": 42, "x": 45, "c": 46, "v": 47}
+KEY = {"esc": 1, "w": 17, "e": 18, "i": 23, "enter": 28, "right": 106, "down": 108, "f2": 60, "del": 111, "a": 30, "ctrl": 29, "shift": 42, "x": 45, "c": 46, "v": 47, "t": 20, "tab": 15}
 
 
 class App:
@@ -580,12 +580,12 @@ def anheften_im_menue(s):
             s.shot(shot)
         click(s, (at[0] + 60, at[1] + 6 + 32 * row + 16))
         time.sleep(0.5)
-    menu(w["tile"](0), 1, "anheften-menue")
+    menu(w["tile"](0), 2, "anheften-menue")
     assert pins(s) == ["Größe 1"], pins(s)
-    menu(w["tile"](0), 1)
+    menu(w["tile"](0), 2)
     assert pins(s) == [], pins(s)
-    menu(w["tile"](1), 1)
-    menu(side(w, 0), 1, "loesen-menue")
+    menu(w["tile"](1), 2)
+    menu(side(w, 0), 2, "loesen-menue")
     assert pins(s) == [], pins(s)
 
 
@@ -767,11 +767,55 @@ def liste_vorschau_und_zip(s):
     menu(3, 2)  # z.zip: Hier entpacken
     s.until(lambda: sorted(str(p.relative_to(d / "z")) for p in (d / "z").rglob("*")), lambda n: n == ["eins.txt", "ordner", "ordner/zwei.txt"], "in den Ordner z entpackt")
     time.sleep(0.6)
-    menu(0, 3)  # Ordner z, steht nach Namen vorn: Als ZIP packen
+    menu(0, 4)  # Ordner z, steht nach Namen vorn: Als ZIP packen
     s.until(lambda: names(d), lambda n: "z 2.zip" in n, "gepackt")
     with zipfile.ZipFile(d / "z 2.zip") as z:
         assert "z/ordner/zwei.txt" in z.namelist() and z.testzip() is None, z.namelist()
     s.shot("gepackt")
+
+
+@test
+def tabs_im_fenster(s):
+    """D-226: Mittelklick öffnet im Hintergrund, jeder Tab behält Ordner und Auswahl, Ablegen auf einem Tab, Schließen"""
+    for d, n in (("Eins", "a.txt"), ("Eins", "b.txt"), ("Zwei", "c.txt")):
+        (s.home / d).mkdir(exist_ok=True)
+        (s.home / d / n).write_text(n)
+    s.by_name(s.home / "Eins")
+    w = s.files()
+    now = lambda t: s.until(lambda: [v["title"] for v in s.ipc(cmd="windows")["windows"]], lambda v: any(t in x for x in v), f"Fenster zeigt {t}")
+    order = sorted((p.name for p in s.home.iterdir() if not p.name.startswith(".") and p.is_dir()), key=str.lower)
+    for d in ("Eins", "Zwei"):
+        s.move(*w["tile"](order.index(d)))
+        s.move(*w["tile"](order.index(d)), button="press", which="middle")
+        s.move(*w["tile"](order.index(d)), button="release", which="middle")
+        time.sleep(0.6)
+        w["tile"] = lambda i: (w["x"] + 212 + 8 + 112 * i + 56, w["y"] + 92 + 8 + 40)  # die Leiste ist jetzt da
+    now("Persönlicher Ordner")
+    tab = lambda i: (w["x"] + 212 + 12 + 204 * i + 60, w["y"] + 20)
+    click(s, tab(1))
+    now("Eins –")
+    time.sleep(0.5)
+    click(s, w["tile"](1))  # b.txt auswählen …
+    s.combo("ctrl", "tab")
+    now("Zwei –")
+    s.shot("tabs")
+    s.combo("ctrl", "shift", "tab")
+    now("Eins –")
+    time.sleep(0.5)
+    s.key("del")  # … und nach dem Hin und Her ist sie es noch
+    s.until(lambda: names(s.home / "Eins"), lambda n: n == ["a.txt"], "b.txt im Papierkorb")
+    time.sleep(0.5)
+    s.drag(w["tile"](0), tab(2), "tabs-ablegen")
+    s.until(lambda: names(s.home / "Zwei"), lambda n: n == ["a.txt", "c.txt"], "auf dem Tab abgelegt")
+    s.combo("ctrl", "t")
+    time.sleep(0.5)
+    for _ in range(3):
+        s.combo("ctrl", "w")
+        time.sleep(0.5)
+    assert len(s.ipc(cmd="windows")["windows"]) == 1
+    s.shot("tabs-einer")
+    s.combo("ctrl", "w")
+    s.until(lambda: s.ipc(cmd="windows")["windows"], lambda v: not v, "der letzte Tab schließt das Fenster")
 
 
 @test
