@@ -74,6 +74,11 @@ Canvas {
             c.arc(9, 9, 2.6, 0, Math.PI * 2); c.stroke(); c.beginPath();
             for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; c.moveTo(9 + Math.cos(a) * 4.8, 9 + Math.sin(a) * 4.8); c.lineTo(9 + Math.cos(a) * 7.2, 9 + Math.sin(a) * 7.2); }
             c.stroke(); c.beginPath(); c.arc(9, 9, 5, 0, Math.PI * 2); c.stroke(); break;
+        case "palette": // Farbpalette mit Daumenloch und drei Klecksen
+            c.moveTo(9, 2.5); c.bezierCurveTo(4.8, 2.5, 2, 5.4, 2, 9); c.bezierCurveTo(2, 12.8, 5, 15.5, 8.6, 15.5);
+            c.bezierCurveTo(10.6, 15.5, 10.6, 14, 10, 13); c.bezierCurveTo(9.4, 11.8, 10.2, 10.8, 11.6, 10.8); c.lineTo(13.4, 10.8);
+            c.bezierCurveTo(15.2, 10.8, 16, 9.8, 16, 8.4); c.bezierCurveTo(16, 5, 13, 2.5, 9, 2.5); c.closePath(); c.stroke();
+            for (const d of [[5.4, 8.8], [7.4, 5.8], [11, 5.8]]) { c.beginPath(); c.arc(d[0], d[1], 1.05, 0, Math.PI * 2); c.fill(); } break;
         case "terminal":
             c.roundedRect(2, 3, 14, 12, 2, 2); c.stroke(); c.beginPath();
             c.moveTo(5, 7); c.lineTo(7.5, 9); c.lineTo(5, 11); c.moveTo(9.5, 11.5); c.lineTo(12.5, 11.5); c.stroke(); break;

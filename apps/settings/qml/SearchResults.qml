@@ -89,7 +89,7 @@ Flickable {
                     }
                     Text {
                         width: parent.width; elide: Text.ElideRight
-                        text: hit.modelData.isPage ? qsTr("Seite") : qsTr(hit.modelData.page) + (hit.modelData.sub && hit.modelData.sub !== qsTr(hit.modelData.page) ? " · " + hit.modelData.sub : "")
+                        text: hit.modelData.isPage ? (hit.modelData.where || qsTr("Seite")) : hit.modelData.where + (hit.modelData.sub && hit.modelData.sub !== qsTr(hit.modelData.page) ? " · " + hit.modelData.sub : "")
                         color: Theme.colorTextTertiary
                         font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption
                     }

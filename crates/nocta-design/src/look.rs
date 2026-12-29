@@ -1,4 +1,4 @@
-//! Optik-Einstellungen des Benutzers aus `~/.config/nocta/look` (Einstellungen → Anzeige):
+//! Optik-Einstellungen des Benutzers aus `~/.config/nocta/look` (Einstellungen → Aussehen):
 //! `grain=0…100` – Körnung des Mattglases in Prozent von [`MAX_GRAIN`] (ohne Datei gilt die
 //! Vorgabe `window.grain` aus den Tokens, „fast keine“). Der Hintergrund
 //! behält eine kaum sichtbare Restkörnung (Dithering), sonst entstehen Farbringe in den
@@ -92,7 +92,7 @@ impl Look {
     }
     pub fn to_file(&self) -> String {
         format!(
-            "# Optik in Nocta (Einstellungen → Anzeige und Browser)\ngrain={}\nbrowser_glass={}\nbrowser_grain={}\nbrowser_tint={}\nbrowser_tabs={}\n",
+            "# Optik in Nocta (Einstellungen → Aussehen und Browser)\ngrain={}\nbrowser_glass={}\nbrowser_grain={}\nbrowser_tint={}\nbrowser_tabs={}\n",
             (self.grain * 100.0).round() as i32,
             (self.browser_glass * 100.0).round() as i32,
             if self.browser_grain { "on" } else { "off" },

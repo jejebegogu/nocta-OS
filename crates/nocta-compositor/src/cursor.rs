@@ -15,7 +15,7 @@ use tiny_skia::{FillRule, GradientStop, LinearGradient, Paint, Path, PathBuilder
 /// Kantenlänge der Zeichenfläche in logischen Pixeln
 pub const CANVAS: f32 = 32.0;
 
-/// Farbe der Nocta-Zeiger (Einstellungen → Eingabe & Geräte → Zeigerfarbe, `color=` in
+/// Farbe der Nocta-Zeiger (Einstellungen → Aussehen → Mauszeiger → Zeigerfarbe, `color=` in
 /// ~/.config/nocta/pointer). Gilt für den selbst gezeichneten Zeiger, den Wackel-Zeiger und das
 /// XCursor-Theme „nocta-zeiger“ für Apps mit eigenen Zeigerbildern.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]

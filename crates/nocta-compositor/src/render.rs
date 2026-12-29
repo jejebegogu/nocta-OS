@@ -871,7 +871,7 @@ where
     });
     let scale = output.current_scale().fractional_scale();
     let phys = out_geo.size.to_f64().to_physical(scale).to_i32_round::<i32>();
-    // Körnung geändert (Einstellungen → Anzeige): Fensterrahmen neu rastern (Hintergrund: background.rs)
+    // Körnung geändert (Einstellungen → Aussehen): Fensterrahmen neu rastern (Hintergrund: background.rs)
     {
         thread_local! { static LOOK: std::cell::Cell<Option<nocta_design::look::Look>> = const { std::cell::Cell::new(None) }; }
         let now_look = nocta_design::look::look();
