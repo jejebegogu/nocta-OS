@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-29 · Fenstervorschau: durchsichtige Apps lesbar (D-188)
+- Bei Terminal und Einstellungen schien in der Vorschau alles Dahinterliegende durch. Hinter jedem Bild liegt jetzt ein
+  dunkler Grund mit 90 % Deckkraft; deckende Fenster sehen aus wie vorher.
+- Nachweis: `window_preview_shows_activates_and_closes_windows` (durchsichtiges Fenster, Farbe geprüft), Bilder vorher und
+  nachher auch mit minimiertem Fenster (headless-gles). Auf dem echten PC noch ungesehen.
+
 ### 2026-12-29 · Mixer zeigt die richtigen Symbole und Spielnamen (D-214)
 - Meldung des Nutzers: Spotify und „Voyage“ hatten im Kontrollzentrum nur Buchstabenkacheln.
 - Der Mixer findet Name und Symbol jetzt über Flatpak-Kennung, Programmdatei oder Steam-AppID, auch in Einstellungen → Ton.
