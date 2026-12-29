@@ -831,6 +831,8 @@ fn shell_elements<R>(
                 })
                 .unwrap_or(Xform::identity());
             decorations::ELEMENT_ALPHA.with(|a| a.set(lx.alpha));
+            let zoom = if decorations::follows_ui(l.namespace()) { crate::display::ui_of(state, &output.name()) } else { 1.0 };
+            decorations::GLASS_ZOOM.with(|z| z.set(zoom as f32));
             let mut group: Vec<NoctaElement<R>> = l
                 .render_elements::<WaylandSurfaceRenderElement<R>>(renderer, loc, Scale::from(scale), lx.alpha)
                 .into_iter()
@@ -842,6 +844,7 @@ fn shell_elements<R>(
                 group.extend(glass_under(renderer, l.user_data(), geo, scale, acc, (phys.w, phys.h), wallpaper));
             }
             decorations::ELEMENT_ALPHA.with(|a| a.set(1.0));
+            decorations::GLASS_ZOOM.with(|z| z.set(1.0));
             acc.splice(0..0, apply_xform(group, &lx, scale));
         }
     }

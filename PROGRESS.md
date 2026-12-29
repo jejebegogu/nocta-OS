@@ -1,6 +1,6 @@
 # PROGRESS – Tatsächlicher Entwicklungsstand
 
-Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
+Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 
 ## Überblick
 | Bereich | Stand | Nachweis |
@@ -19,6 +19,16 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-29 · Gleich hohe Bildschirme und scharfer Zoom (D-215)
+- Meldung des Nutzers: Ein Bildschirm wirkt höher, obwohl beide gleich hoch sind, und der Zoom macht alles unscharf.
+- Die Maus wechselt auf derselben echten Höhe den Bildschirm und läuft nicht mehr ins Leere. Die Einstellungen zeichnen
+  die Bildschirme in echter Größe. Umstellbar unter Anzeige → „Maus zwischen Bildschirmen“.
+- Leiste und Dock lassen sich je Bildschirm kleiner stellen und bleiben scharf. Zoom unter 100 % entfällt; ein
+  gespeicherter Wert wird zur Größe von Leiste und Dock.
+- Nachweis: Unit-Tests in `crossing.rs`, `display.rs` und `sheet.rs`, `dock_can_be_smaller_on_one_screen`,
+  `window_gets_the_zoom_of_its_screen_and_stays_there`; headless mit 3440×1440 und 1920×1080 bei 75 und 125 %
+  angesehen und bedient. Auf echter Hardware nicht geprüft.
+
 ### 2026-12-29 · Einheitlichkeit: Zeichen in allen Shell-Menüs (Design-Thread)
 - Dock-, Desktop-, Datei-, Widget- und Leistenmenü zeigen Zeichen vor den Einträgen (neue Glyphen
   in pages.rs: Pin, Stift, Zahnrad, Öffnen, Bild, Schere, Papierkorb, Info, Ordner+, Einfügen,
@@ -559,7 +569,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 ### 2026-12-24 · Zoom je Bildschirm (D-132)
 - Einstellungen → Anzeige → Bildschirm wählen → „Zoom“, 50 bis 300 %, gilt sofort und nur für diesen
   Bildschirm (Leiste, Dock, Fenster, Text). Ersetzt die gemeinsame „Skalierung“. Auf der Kommandozeile:
-  `nocta-ctl outputs zoom DP-1 0.8`.
+  `nocta-ctl outputs zoom DP-1 1.25`. Werte unter 100 % gibt es seit D-215 nicht mehr.
 - Nachweis: `zoom_applies_to_one_screen_only` (mit echtem Dock, Speichern, Wiederanstecken),
   `window_gets_the_zoom_of_its_screen_and_stays_there`, `neighbours_stay_neighbours_when_one_changes_size`,
   `crowded_or_torn_layouts_are_put_together`; in den Einstellungen headless mit 2560×1080 und 1920×1080

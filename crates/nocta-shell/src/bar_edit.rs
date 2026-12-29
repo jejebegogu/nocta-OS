@@ -43,7 +43,9 @@ pub struct Panel {
     /// Baustein, der gerade unter dem Zeiger hängt, und wo
     pub carried: Option<(Widget, f32, f32)>,
     pops: HashMap<Widget, Anim>,
+    /// Beispiele in Gerätepixeln und für welchen Faktor sie gezeichnet sind
     pictures: HashMap<Widget, Pixmap>,
+    drawn: f32,
 }
 
 impl Panel {
@@ -61,6 +63,10 @@ impl Panel {
         let w = WIDTH as f32;
         let mut cv = Canvas::new(w, height() as f32, k);
         self.fx.begin();
+        if self.drawn != k {
+            self.drawn = k;
+            self.pictures.clear();
+        }
         self.pops.retain(|_, a| !a.done());
         self.fx.moving |= !self.pops.is_empty();
         let mut ui = Ui { c: &mut cv, fx: &mut self.fx, hits: Vec::new() };
@@ -82,7 +88,7 @@ impl Panel {
             let gone = self.carried.is_some_and(|c| c.0 == *o);
             let pop = self.pops.get(o).map_or(1.0, |a| a.value());
             if !gone && pop > 0.01 {
-                let img = self.pictures.entry(*o).or_insert_with(|| bar::preview(*o));
+                let img = self.pictures.entry(*o).or_insert_with(|| bar::preview(*o, k));
                 chip(ui.c, img, (cell.cx(), cell.y + 26.0), pop * (1.0 + 0.04 * hv - 0.06 * pr), hv, false);
             }
             let label = ui.c.ellipsize(o.name(), small, Weight::Medium, CELL.0 - 8.0);
@@ -99,7 +105,7 @@ impl Panel {
         ui.pill(pill(w - PAD - 112.0), tr("Mehr …"), Hit::More, false);
 
         if let Some((o, x, y)) = self.carried {
-            let img = self.pictures.entry(o).or_insert_with(|| bar::preview(o));
+            let img = self.pictures.entry(o).or_insert_with(|| bar::preview(o, k));
             chip(ui.c, img, (x, y), 1.1, 1.0, true);
         }
         self.hits = ui.hits;
@@ -110,7 +116,7 @@ impl Panel {
 /// Ein Baustein, wie er auf der Leiste aussieht, in einer Kapsel um `at`
 fn chip(c: &mut Canvas, img: &Pixmap, at: (f32, f32), s: f32, hover: f32, lifted: bool) {
     let t = tokens();
-    let (w, h) = (img.width() as f32, img.height() as f32);
+    let (w, h) = (img.width() as f32 / c.k, img.height() as f32 / c.k);
     // Breite Bausteine kleiner, damit sie ins Feld passen
     let s = s * ((CELL.0 - 28.0) / w).min(1.0);
     let r = Rect::new(at.0 - w / 2.0 - 10.0, at.1 - h / 2.0, w + 20.0, h).scaled(s);

@@ -9,7 +9,7 @@ use crate::devices::{Device, Kind};
 use crate::text::{self, Weight};
 use nocta_design::{tokens, Color};
 use nocta_i18n::{tf, tr};
-use tiny_skia::{Pixmap, Transform};
+use tiny_skia::Transform;
 
 /// Abstand der schwebenden Leiste zum Bildschirmrand (oben, links, rechts).
 pub fn margin() -> i32 {
@@ -675,17 +675,6 @@ pub fn section_at(w: i32, x: f64) -> Section {
 
 // ---- Zeichnen -----------------------------------------------------------------------------------
 
-fn paint(c: Color, a: f32) -> tiny_skia::Paint<'static> {
-    let mut p = tiny_skia::Paint::default();
-    p.anti_alias = true;
-    p.set_color(tiny_skia::Color::from_rgba8(c.r, c.g, c.b, (c.a as f32 * a).round() as u8));
-    p
-}
-
-fn stroke(w: f32) -> tiny_skia::Stroke {
-    tiny_skia::Stroke { width: w, line_cap: tiny_skia::LineCap::Round, line_join: tiny_skia::LineJoin::Round, ..Default::default() }
-}
-
 /// Batterie mit echtem Füllstand: Farbe nach Stand, beim Laden mit Blitz
 fn glyph_battery(cv: &mut Canvas, x: f32, cy: f32, percent: u32, charging: bool, c: Color) {
     let t = tokens();
@@ -779,27 +768,28 @@ fn glyph_separator(cv: &mut Canvas, x: f32, cy: f32, h: f32) {
 fn draw_ticker(cv: &mut Canvas, a: &Ticker, r: Rect, seconds: f32, c: Color) {
     let size = body();
     let w = text::measure(&a.text, size, Weight::Medium);
-    let mut strip = Canvas::new(r.w, r.h, 1.0);
+    let k = cv.k;
+    let mut strip = Canvas::new(r.w, r.h, k);
     if a.scroll {
         let period = w + TICKER_GAP;
         let mut x = 14.0 - (seconds * TICKER_SPEED) % period;
         while x < r.w {
             if x + w > 0.0 {
-                strip.text(&a.text, size, Weight::Medium, x.round(), r.h / 2.0, c);
+                strip.text(&a.text, size, Weight::Medium, (x * k).round() / k, r.h / 2.0, c);
             }
             strip.circle((x + w + TICKER_GAP / 2.0).round(), r.h / 2.0, 1.6, tokens().color("accent"));
             x += period;
         }
         strip.fade_sides(Rect::new(0.0, 0.0, r.w, r.h), 14.0);
     } else {
-        let s = text::ellipsize(&a.text, size, Weight::Medium, r.w + 1.0);
+        let s = cv.ellipsize(&a.text, size, Weight::Medium, r.w + 1.0);
         strip.text(&s, size, Weight::Medium, 0.0, r.h / 2.0, c);
     }
     let paint = tiny_skia::PixmapPaint::default();
-    cv.pm.draw_pixmap(r.x.round() as i32, r.y.round() as i32, strip.pm.as_ref(), &paint, Transform::identity(), None);
+    cv.pm.draw_pixmap((r.x * k).round() as i32, (r.y * k).round() as i32, strip.pm.as_ref(), &paint, Transform::identity(), None);
 }
 
-fn glyph_power(pm: &mut Pixmap, cx: f32, cy: f32, c: Color) {
+fn glyph_power(cv: &mut Canvas, cx: f32, cy: f32, c: Color) {
     let r = 6.5;
     let mut pb = tiny_skia::PathBuilder::new();
     // Bogen offen nach oben (Kreis ohne die oberen 70°)
@@ -817,11 +807,11 @@ fn glyph_power(pm: &mut Pixmap, cx: f32, cy: f32, c: Color) {
     pb.move_to(cx, cy - 7.5);
     pb.line_to(cx, cy - 0.5);
     if let Some(p) = pb.finish() {
-        pm.stroke_path(&p, &paint(c, 1.0), &stroke(1.7), Transform::identity(), None);
+        cv.stroke(&p, 1.7, c);
     }
 }
 
-fn glyph_play(pm: &mut Pixmap, x: f32, cy: f32, playing: bool, c: Color) {
+fn glyph_play(cv: &mut Canvas, x: f32, cy: f32, playing: bool, c: Color) {
     let mut pb = tiny_skia::PathBuilder::new();
     if playing {
         // Pause: zwei Balken (Klick pausiert)
@@ -834,16 +824,16 @@ fn glyph_play(pm: &mut Pixmap, x: f32, cy: f32, playing: bool, c: Color) {
         pb.close();
     }
     if let Some(p) = pb.finish() {
-        pm.fill_path(&p, &paint(c, 1.0), tiny_skia::FillRule::Winding, Transform::identity(), None);
+        cv.fill(&p, c);
     }
 }
 
 /// Inhalt der Leiste (ARGB8888, vormultipliziert) in der Größe w×h; der Grund bleibt
 /// transparent, damit das Compositor-Glas sichtbar ist. `hover`: (Baustein, 0..1) für die
 /// Hover-Pille (wächst aus der Mitte, DESIGN.md „kleine Bedienelemente zoomen“). `seconds`: Zeit
-/// für den Lauftext.
-pub fn render(w: i32, h: i32, cfg: &Config, m: &Model, hover: &[(Place, f32)], seconds: f32) -> Vec<u8> {
-    draw(w, h, &layout(w, cfg, m), m, hover, seconds, None).into_argb()
+/// für den Lauftext. `zoom`: Gerätepixel je Punkt.
+pub fn render((w, h): (i32, i32), zoom: f32, cfg: &Config, m: &Model, hover: &[(Place, f32)], seconds: f32) -> Canvas {
+    draw((w, h), zoom, &layout(w, cfg, m), m, hover, seconds, None)
 }
 
 /// Zustand beim Bearbeiten
@@ -858,9 +848,17 @@ pub struct Marks {
 }
 
 /// Wie [`render`], mit fertiger Anordnung (`slots`, beim Bearbeiten gleiten sie)
-pub fn draw(w: i32, h: i32, slots: &[Slot], m: &Model, hover: &[(Place, f32)], seconds: f32, marks: Option<Marks>) -> Canvas {
+pub fn draw(
+    (w, h): (i32, i32),
+    zoom: f32,
+    slots: &[Slot],
+    m: &Model,
+    hover: &[(Place, f32)],
+    seconds: f32,
+    marks: Option<Marks>,
+) -> Canvas {
     let t = tokens();
-    let mut cv = Canvas::new(w.max(1) as f32, h.max(1) as f32, 1.0);
+    let mut cv = Canvas::new(w.max(1) as f32, h.max(1) as f32, zoom);
     let cy = h as f32 / 2.0;
     let size = body();
     // Der gezogene Baustein liegt über den anderen
@@ -881,26 +879,26 @@ pub fn draw(w: i32, h: i32, slots: &[Slot], m: &Model, hover: &[(Place, f32)], s
             let (pw, ph) = ((s.x1 - s.x0 + 2.0 * px) * (0.8 + 0.2 * k), (h as f32 - 6.0) * (0.8 + 0.2 * k));
             let mx = (s.x0 + s.x1) / 2.0;
             if let Some(p) = crate::icons::rounded(mx - pw / 2.0, cy - ph / 2.0, pw, ph, ph / 2.0) {
-                cv.pm.fill_path(&p, &paint(t.color("state-hover"), k), tiny_skia::FillRule::Winding, Transform::identity(), None);
+                cv.fill(&p, crate::canvas::fade(t.color("state-hover"), k));
             }
         }
         let x = s.x0;
         let primary = t.color("text-primary");
         let secondary = t.color("text-secondary");
         if s.ghost {
-            text::draw(&mut cv.pm, s.widget.name(), size, Weight::Medium, x, cy, t.color("text-tertiary"));
+            cv.text(s.widget.name(), size, Weight::Medium, x, cy, t.color("text-tertiary"));
             continue;
         }
         match s.widget {
             Widget::Title => {
                 let lx = x + 14.0;
-                paint_dot(&mut cv.pm, x + 3.0, cy, 3.0);
+                paint_dot(&mut cv, x + 3.0, cy, 3.0);
                 let (label, color) = if m.title.is_empty() { ("Nocta".to_string(), secondary) } else { (m.title.clone(), primary) };
-                let label = text::ellipsize(&label, size, Weight::SemiBold, (s.x1 - lx).max(0.0));
-                text::draw(&mut cv.pm, &label, size, Weight::SemiBold, lx, cy, color);
+                let label = cv.ellipsize(&label, size, Weight::SemiBold, (s.x1 - lx).max(0.0) + 0.5);
+                cv.text(&label, size, Weight::SemiBold, lx, cy, color);
             }
-            Widget::Clock => text::draw(&mut cv.pm, &m.time, size, Weight::SemiBold, x, cy, primary),
-            Widget::Date => text::draw(&mut cv.pm, &m.date, size, Weight::Medium, x, cy, secondary),
+            Widget::Clock => cv.text(&m.time, size, Weight::SemiBold, x, cy, primary),
+            Widget::Date => cv.text(&m.date, size, Weight::Medium, x, cy, secondary),
             Widget::Wifi => {
                 let wf = m.wifi.as_ref().unwrap();
                 // Kabel verbunden und kein WLAN: Kabelsymbol statt durchgestrichenem WLAN
@@ -908,42 +906,42 @@ pub fn draw(w: i32, h: i32, slots: &[Slot], m: &Model, hover: &[(Place, f32)], s
                 let on = wf.enabled && wf.ssid.is_some();
                 let c = if on { primary } else { t.color("text-tertiary") };
                 if wired {
-                    crate::control::glyph_ethernet(&mut cv.pm, x + 10.0, cy, primary);
+                    crate::control::glyph_ethernet(&mut cv.pm, zoom, x + 10.0, cy, primary);
                 } else {
-                    crate::control::glyph_wifi(&mut cv.pm, x + 10.0, cy - 1.0, c);
+                    crate::control::glyph_wifi(&mut cv.pm, zoom, x + 10.0, cy - 1.0, c);
                 }
                 if !wf.enabled && !wired {
                     let mut pb = tiny_skia::PathBuilder::new();
                     pb.move_to(x + 3.0, cy - 7.0);
                     pb.line_to(x + 17.0, cy + 7.0);
                     if let Some(p) = pb.finish() {
-                        cv.pm.stroke_path(&p, &paint(c, 1.0), &stroke(1.75), Transform::identity(), None);
+                        cv.stroke(&p, 1.75, c);
                     }
                 }
             }
             Widget::Volume => {
                 let v = m.volume.as_ref().unwrap();
-                crate::control::glyph_speaker(&mut cv.pm, x, cy, if v.muted { t.color("text-tertiary") } else { primary }, v.muted);
+                crate::control::glyph_speaker(&mut cv.pm, zoom, x, cy, if v.muted { t.color("text-tertiary") } else { primary }, v.muted);
             }
             Widget::Battery => {
                 let b = m.battery.as_ref().unwrap();
                 glyph_battery(&mut cv, x, cy, b.percent, b.charging, primary);
                 let gap = t.spacing("sm") as f32;
-                text::draw(&mut cv.pm, &tf!("{} %", "{}%", b.percent), size, Weight::Medium, x + 24.0 + gap / 2.0, cy, secondary);
+                cv.text(&tf!("{} %", "{}%", b.percent), size, Weight::Medium, x + 24.0 + gap / 2.0, cy, secondary);
             }
             Widget::Cpu => {
                 let l = m.load.as_ref().unwrap();
-                text::draw(&mut cv.pm, &load_text(l), size, Weight::Medium, x, cy, secondary);
+                cv.text(&load_text(l), size, Weight::Medium, x, cy, secondary);
             }
             Widget::Gpu => {
-                text::draw(&mut cv.pm, &gpu_text(m.gpu.unwrap()), size, Weight::Medium, x, cy, secondary);
+                cv.text(&gpu_text(m.gpu.unwrap()), size, Weight::Medium, x, cy, secondary);
             }
             Widget::Media => {
                 let md = m.media.as_ref().unwrap();
-                glyph_play(&mut cv.pm, x, cy, md.playing, primary);
+                glyph_play(&mut cv, x, cy, md.playing, primary);
                 let lx = x + 16.0 + t.spacing("sm") as f32;
-                let label = text::ellipsize(&media_label(md), size, Weight::Medium, (s.x1 - lx).max(0.0));
-                text::draw(&mut cv.pm, &label, size, Weight::Medium, lx, cy, if md.playing { primary } else { secondary });
+                let label = cv.ellipsize(&media_label(md), size, Weight::Medium, (s.x1 - lx).max(0.0) + 0.5);
+                cv.text(&label, size, Weight::Medium, lx, cy, if md.playing { primary } else { secondary });
             }
             // Die Insel zeichnet sich auf ihrer eigenen Fläche, die Leiste hält nur den Platz frei
             Widget::Island => {}
@@ -953,7 +951,7 @@ pub fn draw(w: i32, h: i32, slots: &[Slot], m: &Model, hover: &[(Place, f32)], s
                     glyph_device(&mut cv, d.kind, dx + 7.0, cy, secondary);
                     glyph_battery(&mut cv, dx + 18.0, cy, d.percent, d.charging, primary);
                     let c = battery_color(d.percent, false, secondary);
-                    text::draw(&mut cv.pm, &tf!("{} %", "{}%", d.percent), size, Weight::Medium, dx + 46.0, cy, c);
+                    cv.text(&tf!("{} %", "{}%", d.percent), size, Weight::Medium, dx + 46.0, cy, c);
                     dx += device_width(d) + DEVICE_GAP;
                 }
             }
@@ -965,20 +963,15 @@ pub fn draw(w: i32, h: i32, slots: &[Slot], m: &Model, hover: &[(Place, f32)], s
             }
             Widget::Shot => glyph_shot(&mut cv, x + 10.0, cy, primary),
             Widget::Separator => glyph_separator(&mut cv, x + 1.0, cy, 18.0),
-            Widget::Power => glyph_power(&mut cv.pm, x + 8.0, cy, primary),
+            Widget::Power => glyph_power(&mut cv, x + 8.0, cy, primary),
             Widget::Tray => {
                 let mut ix = x;
                 for icon in &m.tray {
                     if let Some(src) = tiny_skia::Pixmap::from_vec(icon.clone(), tiny_skia::IntSize::from_wh(TRAY_PX, TRAY_PX).unwrap()) {
-                        let y = (cy - TRAY_PX as f32 / 2.0).round() as i32;
-                        cv.pm.draw_pixmap(
-                            ix.round() as i32,
-                            y,
-                            src.as_ref(),
-                            &tiny_skia::PixmapPaint::default(),
-                            Transform::identity(),
-                            None,
-                        );
+                        let r = Rect::new(ix, cy - TRAY_PX as f32 / 2.0, TRAY_PX as f32, TRAY_PX as f32);
+                        // Bei 100 % Punkt für Punkt, sonst weich verkleinert
+                        let r = Rect::new((r.x * zoom).round() / zoom, (r.y * zoom).round() / zoom, r.w, r.h);
+                        cv.image(&src, r, 0.0, 1.0);
                     }
                     ix += TRAY_PX as f32 + TRAY_GAP;
                 }
@@ -1000,8 +993,8 @@ pub fn draw(w: i32, h: i32, slots: &[Slot], m: &Model, hover: &[(Place, f32)], s
     cv
 }
 
-/// Beispiel eines Bausteins für den Vorrat beim Bearbeiten
-pub fn preview(w: Widget) -> tiny_skia::Pixmap {
+/// Beispiel eines Bausteins für den Vorrat beim Bearbeiten, in Gerätepixeln
+pub fn preview(w: Widget, zoom: f32) -> tiny_skia::Pixmap {
     let (time, date) = clock(&chrono::Local::now());
     let icon = |s: &str| crate::icons::fallback(s, TRAY_PX).data().to_vec();
     let m = Model {
@@ -1023,7 +1016,7 @@ pub fn preview(w: Widget) -> tiny_skia::Pixmap {
     let n = natural(w, &m).ceil();
     let slot = Slot { widget: w, section: Section::Left, index: 0, x0: 1.0, x1: 1.0 + n, ghost: false };
     let h = height();
-    let mut cv = draw(n as i32 + 2, h, &[slot], &m, &[], 0.0, None);
+    let mut cv = draw((n as i32 + 2, h), zoom, &[slot], &m, &[], 0.0, None);
     if w == Widget::Island {
         // Die echte Insel hat eine eigene Fläche, hier steht ihr Umriss
         let r = Rect::new(1.0, 4.0, n, h as f32 - 8.0);
@@ -1040,7 +1033,7 @@ pub fn missing(w: i32, cfg: &Config, m: &Model) -> usize {
     Section::ALL.iter().map(|s| cfg.section(*s).len()).sum::<usize>() - edit_layout(w, cfg, m).len()
 }
 
-fn paint_dot(pm: &mut Pixmap, x: f32, y: f32, r: f32) {
+fn paint_dot(cv: &mut Canvas, x: f32, y: f32, r: f32) {
     let t = tokens();
     let a = t.color("accent");
     let sk = |c: nocta_design::Color, alpha: f32| tiny_skia::Color::from_rgba8(c.r, c.g, c.b, (c.a as f32 * alpha) as u8);
@@ -1058,16 +1051,9 @@ fn paint_dot(pm: &mut Pixmap, x: f32, y: f32, r: f32) {
     let mut pb = tiny_skia::PathBuilder::new();
     pb.push_circle(x, y, r + 4.0);
     if let Some(p) = pb.finish() {
-        pm.fill_path(&p, &glow, tiny_skia::FillRule::Winding, tiny_skia::Transform::identity(), None);
+        cv.pm.fill_path(&p, &glow, tiny_skia::FillRule::Winding, Transform::from_scale(cv.k, cv.k), None);
     }
-    let mut dot = tiny_skia::Paint::default();
-    dot.anti_alias = true;
-    dot.set_color(sk(a, 1.0));
-    let mut pb = tiny_skia::PathBuilder::new();
-    pb.push_circle(x, y, r);
-    if let Some(p) = pb.finish() {
-        pm.fill_path(&p, &dot, tiny_skia::FillRule::Winding, tiny_skia::Transform::identity(), None);
-    }
+    cv.circle(x, y, r, a);
 }
 
 #[cfg(test)]
@@ -1087,7 +1073,7 @@ mod tests {
     fn background_stays_transparent_and_text_is_drawn() {
         let (w, h) = (800, 30);
         let m = Model { title: "nocta@nocta: ~".into(), time: "15:04".into(), date: "Do. 17. Dez.".into(), ..Model::default() };
-        let img = render(w, h, &Config::default(), &m, &[], 0.0);
+        let img = render((w, h), 1.0, &Config::default(), &m, &[], 0.0).into_argb();
         assert_eq!(img[3], 0, "Ecke transparent – das Glas kommt vom Compositor");
         if text::font(Weight::Medium).is_none() {
             eprintln!("ÜBERSPRUNGEN: keine Schrift installiert");
@@ -1110,7 +1096,7 @@ mod tests {
         let base = Model { title: String::new(), time: "15:04".into(), date: "Do. 17. Dez.".into(), ..Model::default() };
         let long = Model { title: "Ein unglaublich langer Fenstertitel ".repeat(10), ..base.clone() };
         let cfg = Config::default();
-        let (a, b) = (render(w, h, &cfg, &base, &[], 0.0), render(w, h, &cfg, &long, &[], 0.0));
+        let (a, b) = (render((w, h), 1.0, &cfg, &base, &[], 0.0).into_argb(), render((w, h), 1.0, &cfg, &long, &[], 0.0).into_argb());
         let tx = ((w as f32 - text::measure("15:04", 13.0, Weight::SemiBold)) / 2.0) as i32;
         for y in 0..h {
             for x in (tx - 8)..(w - 10) {
@@ -1332,7 +1318,7 @@ mod tests {
             ],
         };
         let (w, h) = (1900, 30);
-        let img = render(w, h, &cfg, &m, &[((Section::Right, 6), 1.0)], 3.0);
+        let img = render((w, h), 1.0, &cfg, &m, &[((Section::Right, 6), 1.0)], 3.0).into_argb();
         if let Some(p) = std::env::var_os("NOCTA_DUMP_BAR") {
             let f = std::fs::File::create(p).unwrap();
             let mut e = png::Encoder::new(f, w as u32, h as u32);

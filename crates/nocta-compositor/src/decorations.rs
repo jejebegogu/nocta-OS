@@ -563,6 +563,21 @@ where
     (rim, above)
 }
 
+thread_local! {
+    /// Größe der Shell-Fläche, die gerade gezeichnet wird (Leiste und Dock, D-215)
+    pub static GLASS_ZOOM: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
+}
+
+/// Eckenradius von Shell-Glas
+fn glass_radius() -> f32 {
+    tokens().radius("xl") as f32 * GLASS_ZOOM.with(|z| z.get())
+}
+
+/// Folgt diese Shell-Fläche der Größe von Leiste und Dock?
+pub fn follows_ui(namespace: &str) -> bool {
+    namespace.starts_with("nocta-panel") || namespace.starts_with("nocta-dock")
+}
+
 /// Bekommt diese Layer-Surface Nocta-Glas? Alle Shell-Flächen mit Namensraum `nocta-…`
 /// (Systemleiste, Dock, Launcher); fremde Layer-Clients bleiben unverändert.
 ///
@@ -630,7 +645,7 @@ where
         return Vec::new();
     }
     let t = tokens();
-    let radius = (t.radius("xl") as f32).min(size.h as f32 / 2.0).min(size.w as f32 / 2.0);
+    let radius = glass_radius().min(size.h as f32 / 2.0).min(size.w as f32 / 2.0);
     owner.insert_if_missing(|| RefCell::new(LayerGlass::default()));
     let cell = owner.get::<RefCell<LayerGlass>>().unwrap();
     let mut c = cell.borrow_mut();
@@ -1108,7 +1123,7 @@ where
         return Some(Vec::new());
     }
     let t = tokens();
-    let radius = (t.radius("xl") as f32).min(size.h as f32 / 2.0).min(size.w as f32 / 2.0);
+    let radius = glass_radius().min(size.h as f32 / 2.0).min(size.w as f32 / 2.0);
     let k = raster_scale(scale);
     let ph = |v: i32| (v as f64 * scale).round() as i32;
     let s = scale as f32;

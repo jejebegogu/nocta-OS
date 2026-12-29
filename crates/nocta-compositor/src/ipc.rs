@@ -6,7 +6,7 @@
 //! Bildschirme (outputs.rs): `{"cmd":"outputs"}` mit Modi, Drehung, Hauptbildschirm, Nummer;
 //! `{"cmd":"apply_outputs","outputs":[{"name","mode":{"width","height","refresh"},"x","y",
 //! "transform","primary"}],"trial":true}` (Probe, setzt sich nach 15 s ohne Bestätigung zurück),
-//! `{"cmd":"set_scale","scale":0.8,"output":"DP-1"}` (Zoom, ohne `output` für alle Bildschirme),
+//! `{"cmd":"set_scale","scale":1.25,"output":"DP-1"}` (Zoom, ohne `output` für alle Bildschirme),
 //! `{"cmd":"confirm_outputs"}`, `{"cmd":"revert_outputs"}`,
 //! `{"cmd":"identify_outputs","on":true,"app_id":"nocta-settings"}`.
 //! `{"cmd":"projection"}` (Super+P, projection.rs: lesen; mit `"mode"`: internal, mirror, extend,
@@ -316,6 +316,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                         .map(|m| json!({"width": m.size.w, "height": m.size.h, "refresh": m.refresh, "preferred": o.preferred_mode() == Some(*m)}))
                         .collect();
                     Some(json!({"name": o.name(), "x": g.loc.x, "y": g.loc.y, "width": g.size.w, "height": g.size.h, "scale": o.current_scale().fractional_scale(), "scales": crate::display::STEPS,
+                        "ui": crate::display::ui_of(state, &o.name()), "ui_steps": crate::display::UI_STEPS,
                         "usable": {"x": usable.loc.x, "y": usable.loc.y, "width": usable.size.w, "height": usable.size.h},
                         "mode": mode.map(|m| json!({"width": m.size.w, "height": m.size.h, "refresh": m.refresh})),
                         "modes": modes, "transform": crate::outputs::transform_name(o.current_transform()), "primary": i == 0,
@@ -325,7 +326,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                         "make": phys.make, "model": phys.model, "size_mm": [phys.size.w, phys.size.h]}))
                 })
                 .collect();
-            json!({"ok": true, "outputs": list, "trial": crate::outputs::trial_left(state), "trial_secs": crate::outputs::trial_secs(),
+            json!({"ok": true, "outputs": list, "trial": crate::outputs::trial_left(state), "trial_secs": crate::outputs::trial_secs(), "span": state.outputs_ui.span.id(),
                 "identify": crate::outputs::identifying(state)})
         }
         Some("apply_outputs") => match parse_output_confs(&req) {
@@ -419,6 +420,19 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 Ok(()) => json!({"ok": true, "scale": s}),
                 Err(e) => json!({"ok": false, "error": e}),
             },
+        },
+        // Größe von Leiste und Dock auf einem Bildschirm
+        Some("set_ui") => match (req.get("output").and_then(Value::as_str), req.get("size").and_then(Value::as_f64)) {
+            (Some(o), Some(v)) => match crate::display::set_ui(state, o, v) {
+                Ok(()) => json!({"ok": true, "size": v}),
+                Err(e) => json!({"ok": false, "error": e}),
+            },
+            _ => json!({"ok": false, "error": "output oder size fehlt"}),
+        },
+        // Wie der Zeiger zwischen den Bildschirmen wechselt: size, equal, pixels
+        Some("set_span") => match crate::display::set_span(state, req.get("span").and_then(Value::as_str).unwrap_or("")) {
+            Ok(()) => json!({"ok": true}),
+            Err(e) => json!({"ok": false, "error": e}),
         },
         Some("backend") => {
             use crate::state::Backend;

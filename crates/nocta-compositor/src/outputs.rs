@@ -71,6 +71,10 @@ type BadgeCache = HashMap<String, (String, i32, MemoryRenderBuffer, (i32, i32))>
 #[derive(Default)]
 pub struct OutputsUi {
     pub trial: Option<Trial>,
+    /// Wie der Zeiger zwischen den Bildschirmen wechselt
+    pub span: crate::crossing::Span,
+    /// Größe von Leiste und Dock je Bildschirm (`*`: alle übrigen)
+    pub ui: Vec<(String, f64)>,
     identify: Option<Identify>,
     badges: RefCell<BadgeCache>,
 }
@@ -541,6 +545,7 @@ pub fn trial_left(state: &Nocta) -> Option<f64> {
 /// Gespeicherte Konfiguration anwenden und den Taktgeber für Probezeit und Kennzeichnung
 /// starten. Nach dem Backend aufrufen.
 pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), Box<dyn std::error::Error>> {
+    crate::display::load(state);
     apply_saved(state);
     crate::projection::init(state);
     event_loop.handle().insert_source(Timer::from_duration(TICK), |_, _, state: &mut Nocta| {
@@ -747,7 +752,7 @@ mod tests {
                 mode: Some((2560, 1440, 143912)),
                 pos: (0, 0),
                 transform: Transform::Normal,
-                scale: Some(0.8),
+                scale: Some(1.25),
                 primary: true,
                 vrr: true,
             },

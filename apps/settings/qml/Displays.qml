@@ -20,6 +20,7 @@ ColumnLayout {
     property string error: ""
     property int trialLeft: 0      // Sekunden bis zum Zurücksetzen (0 = keine Probe)
     property bool identify: false
+    property string span: "size"   // Maus zwischen Bildschirmen: size, equal, pixels
     readonly property bool dirty: {
         for (const o of outs) {
             const p = pend[o.name]
@@ -37,6 +38,7 @@ ColumnLayout {
         error = ""
         outs = r.outputs
         identify = !!r.identify
+        span = r.span || "size"
         trialLeft = r.trial ? Math.ceil(r.trial) : 0
         const p = {}
         for (const o of outs)
@@ -100,6 +102,97 @@ ColumnLayout {
         return rotated(p.transform) ? { w: h, h: w } : { w: w, h: h }
     }
     function rectOf(n) { const p = pend[n], s = sizeOf(n); if (!p) return { x: 0, y: 0, w: 0, h: 0 }; return { x: p.x, y: p.y, w: s.w, h: s.h } }
+
+    // Gezeichnet werden die Bildschirme so groß, wie sie wirklich sind (crossing.rs im Compositor
+    // rechnet genauso): Längen in Millimetern, der Hauptbildschirm gibt den Maßstab vor. Lage und
+    // Nachbarn kommen aus der Pixel-Anordnung. `null`: Größe unbekannt, dann zählen Pixel.
+    function mmOf(n) {
+        const o = outByName(n), p = pend[n]
+        if (!o || !p || !o.size_mm || !(o.size_mm[0] > 0) || !(o.size_mm[1] > 0)) return null
+        return rotated(p.transform) ? { w: o.size_mm[1], h: o.size_mm[0] } : { w: o.size_mm[0], h: o.size_mm[1] }
+    }
+    readonly property var drawn: {
+        const flat = {}
+        for (const o of outs) flat[o.name] = rectOf(o.name)
+        const mm = {}
+        for (const o of outs) mm[o.name] = mmOf(o.name)
+        if (span === "pixels" || outs.length < 2) return flat
+        const first = outs.find(o => pend[o.name] && pend[o.name].primary) || outs[0]
+        if (span === "size" && outs.some(o => !mm[o.name])) return flat
+        const done = {}
+        done[first.name] = flat[first.name]
+        const unit = mm[first.name] ? flat[first.name].h / mm[first.name].h : 0
+        // Länge an der gemeinsamen Kante; bis 10 % Unterschied gelten sie als gleich lang
+        const len = (own, near) => span === "equal" || Math.abs(own - near) <= 0.1 * Math.max(own, near) ? near : own
+        const along = (a0, al, b0, bl, p0, pl, l) => {
+            if (Math.abs(a0 - b0) <= 2) return p0
+            if (Math.abs(a0 + al - b0 - bl) <= 2) return p0 + pl - l
+            if (Math.abs(2 * a0 + al - 2 * b0 - bl) <= 2) return p0 + (pl - l) / 2
+            return Math.abs(pl - l) < 1 ? p0 : p0 + (b0 - a0) / al * pl
+        }
+        const queue = [first.name]
+        while (queue.length) {
+            const k = queue.shift(), a = flat[k], p = done[k]
+            for (const o of outs) {
+                const n = o.name, b = flat[n]
+                if (done[n]) continue
+                const beside = a.y < b.y + b.h && b.y < a.y + a.h && (b.x === a.x + a.w || b.x + b.w === a.x)
+                const stacked = a.x < b.x + b.w && b.x < a.x + a.w && (b.y === a.y + a.h || b.y + b.h === a.y)
+                if (!beside && !stacked) continue
+                let w = mm[n] && unit ? mm[n].w * unit : b.w, h = mm[n] && unit ? mm[n].h * unit : b.h
+                const f = beside ? len(h, p.h) / h : len(w, p.w) / w
+                w *= f; h *= f
+                done[n] = beside
+                    ? { x: b.x >= a.x + a.w ? p.x + p.w : p.x - w, y: along(a.y, a.h, b.y, b.h, p.y, p.h, h), w: w, h: h }
+                    : { x: along(a.x, a.w, b.x, b.w, p.x, p.w, w), y: b.y >= a.y + a.h ? p.y + p.h : p.y - h, w: w, h: h }
+                queue.push(n)
+            }
+        }
+        // Mehrere über Eck können sich dabei überlappen: dann lieber die Pixel zeigen
+        const names = Object.keys(done)
+        const clash = names.some((m, i) => names.slice(i + 1).some(n => {
+            const a = done[m], b = done[n]
+            return a.x + 1 < b.x + b.w && b.x + 1 < a.x + a.w && a.y + 1 < b.y + b.h && b.y + 1 < a.y + a.h
+        }))
+        return clash || names.length < outs.length ? flat : done
+    }
+    // Losgelassene Kachel (Lage in der Zeichnung) → Stelle in der Pixel-Anordnung
+    function dropped(n, x, y) {
+        const me = drawn[n], flat = sizeOf(n)
+        let best = null, bestD = Infinity
+        for (const o of outs) {
+            if (o.name === n) continue
+            const r = drawn[o.name], q = rectOf(o.name)
+            // Wie weit entlang der Kante: 0 bündig am Anfang, 1 bündig am Ende
+            const to = (v, r0, rl, ml, q0, ql, fl) => {
+                const tol = Math.max(rl, ml) * 0.06
+                if (Math.abs(rl - ml) < 1 || Math.abs(v - r0) < tol) return q0
+                if (Math.abs(v - (r0 + rl - ml)) < tol) return q0 + ql - fl
+                if (Math.abs(v - (r0 + (rl - ml) / 2)) < tol) return Math.round(q0 + (ql - fl) / 2)
+                return Math.round(Math.min(Math.max(q0 + (v - r0) / rl * ql, q0 - fl + 1), q0 + ql - 1))
+            }
+            const cy = Math.min(Math.max(y, r.y - me.h + 1), r.y + r.h - 1), cx = Math.min(Math.max(x, r.x - me.w + 1), r.x + r.w - 1)
+            const fy = to(y, r.y, r.h, me.h, q.y, q.h, flat.h), fx = to(x, r.x, r.w, me.w, q.x, q.w, flat.w)
+            for (const c of [
+                { d: [r.x + r.w, cy], x: q.x + q.w, y: fy }, { d: [r.x - me.w, cy], x: q.x - flat.w, y: fy },
+                { d: [cx, r.y + r.h], x: fx, y: q.y + q.h }, { d: [cx, r.y - me.h], x: fx, y: q.y - flat.h }
+            ]) {
+                const mine = { x: c.x, y: c.y, w: flat.w, h: flat.h }
+                if (outs.some(z => z.name !== n && overlaps(mine, rectOf(z.name)))) continue
+                const dd = Math.hypot(c.d[0] - x, c.d[1] - y)
+                if (dd < bestD) { bestD = dd; best = { x: c.x, y: c.y } }
+            }
+        }
+        return best || rectOf(n)
+    }
+    // Gleich groß wie auf dem Hauptbildschirm: Leiste und Dock nach Pixeln je Millimeter
+    function matchUi(n) {
+        const m = outs.find(o => o.primary), o = outByName(n)
+        if (!m || !o || m.name === n || !mmOf(n) || !mmOf(m.name)) return 0
+        const dens = (x) => sizeOf(x).h / mmOf(x).h
+        const want = (m.ui || 1) * dens(n) / dens(m.name)
+        return (o.ui_steps || []).reduce((a, b) => Math.abs(b - want) < Math.abs(a - want) ? b : a, 1)
+    }
     function overlaps(a, b) { return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h }
 
     // Bildschirm `n` an die nächstgelegene Kante eines anderen setzen (gewünschte Lage x, y).
@@ -161,6 +254,17 @@ ColumnLayout {
         const r = ctl.run(["outputs", "zoom", n, v])
         reload()
         if (!r.ok) error = r.error || qsTr("Zoom ließ sich nicht ändern")
+    }
+    // Größe von Leiste und Dock auf einem Bildschirm; sie zeichnen sich dafür neu
+    function setUi(n, v) {
+        const r = ctl.run(["outputs", "ui", n, v])
+        reload()
+        if (!r.ok) error = r.error || qsTr("Größe ließ sich nicht ändern")
+    }
+    function setSpan(v) {
+        const r = ctl.run(["outputs", "span", v])
+        reload()
+        if (!r.ok) error = r.error || qsTr("Übergang ließ sich nicht ändern")
     }
     function confirm() { ctl.run(["outputs", "confirm"]); reload() }
     function revertNow() { ctl.run(["outputs", "revert"]); reload() }
@@ -266,7 +370,7 @@ ColumnLayout {
             readonly property var box: {
                 let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
                 for (const o of d.outs) {
-                    const r = d.rectOf(o.name)
+                    const r = d.drawn[o.name] || d.rectOf(o.name)
                     x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y); x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h)
                 }
                 return isFinite(x0) ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : { x: 0, y: 0, w: 1, h: 1 }
@@ -286,7 +390,7 @@ ColumnLayout {
                     id: tile
                     required property var modelData
                     readonly property string n: modelData.name
-                    readonly property var r: d.rectOf(n)
+                    readonly property var r: d.drawn[n] || d.rectOf(n)
                     readonly property bool isSel: d.sel === n
                     readonly property bool hov: tm.containsMouse
                     x: tm.drag.active ? x : arena.ox + r.x * arena.f
@@ -354,7 +458,7 @@ ColumnLayout {
                         onReleased: {
                             arena.dragging = false
                             if (!drag.active && tile.x === arena.ox + tile.r.x * arena.f) return
-                            const s = d.snapped(tile.n, (tile.x - arena.ox) / arena.f, (tile.y - arena.oy) / arena.f)
+                            const s = d.dropped(tile.n, (tile.x - arena.ox) / arena.f, (tile.y - arena.oy) / arena.f)
                             const p = Object.assign({}, d.pend); p[tile.n] = Object.assign({}, p[tile.n], { x: s.x, y: s.y }); d.pend = p
                             arena.fit()
                         }
@@ -368,6 +472,20 @@ ColumnLayout {
                 font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption
             }
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.colorDivider }
+        }
+        NRow {
+            visible: d.outs.length > 1
+            title: qsTr("Maus zwischen Bildschirmen")
+            subtitle: d.span === "pixels" ? qsTr("Es zählen nur die Pixel. Ein Bildschirm mit weniger Zeilen gilt als niedriger.")
+                : d.span === "equal" ? qsTr("Benachbarte Bildschirme gelten als gleich hoch, egal wie viele Pixel sie haben.")
+                : d.outs.some(o => !d.mmOf(o.name)) ? qsTr("Ein Bildschirm verrät seine Größe nicht. Stehen sie gleich hoch, wähle „Immer gleich hoch“.")
+                : qsTr("Die Maus kommt auf der Höhe an, auf der sie hinausgefahren ist.")
+            NSelect {
+                model: [{ value: "size", label: qsTr("Nach echter Größe") }, { value: "equal", label: qsTr("Immer gleich hoch") },
+                        { value: "pixels", label: qsTr("Nach Pixeln") }]
+                current: d.span
+                onPicked: (v) => d.setSpan(v)
+            }
         }
         NRow {
             title: qsTr("Bildschirme identifizieren")
@@ -410,15 +528,27 @@ ColumnLayout {
         NRow {
             title: qsTr("Zoom")
             subtitle: d.dirty || d.trialLeft > 0 ? qsTr("Erst die Änderungen übernehmen oder verwerfen.")
-                : qsTr("Größe von Leiste, Dock, Text und Fenstern") + (d.outs.length > 1 ? qsTr(" auf diesem Bildschirm.") : ".")
+                : qsTr("Größe von Text, Fenstern, Leiste und Dock") + (d.outs.length > 1 ? qsTr(" auf diesem Bildschirm.") : ".")
             NSelect {
                 enabled: !d.dirty && d.trialLeft === 0
                 // Kein Wert, bei dem kaum noch etwas auf den Bildschirm passt (und man nicht zurückfindet)
-                model: (one.o.scales || []).filter(s => s <= 1 || s === one.o.scale
+                model: (one.o.scales || []).filter(s => s === 1 || s === one.o.scale
                         || Math.min(one.p.mode.width, one.p.mode.height) / s >= 600)
                     .map(s => ({ value: String(s), label: Math.round(s * 100) + " %" + (s === 1 ? qsTr("  (normal)") : "") }))
                 current: String(one.o.scale || 1)
                 onPicked: (v) => d.setZoom(d.sel, v)
+            }
+        }
+        NRow {
+            title: qsTr("Leiste und Dock")
+            subtitle: qsTr("Nur die Größe von Leiste, Insel und Dock. Programme bleiben, wie sie sind.")
+            NSelect {
+                readonly property real same: d.matchUi(d.sel)
+                enabled: d.trialLeft === 0
+                model: (one.o.ui_steps || []).map(s => ({ value: String(s), label: Math.round(s * 100) + " %"
+                    + (s === same ? qsTr("  (wie Hauptbildschirm)") : s === 1 ? qsTr("  (normal)") : "") }))
+                current: String(one.o.ui || 1)
+                onPicked: (v) => d.setUi(d.sel, v)
             }
         }
         NRow {

@@ -1109,7 +1109,7 @@ fn window_gets_the_zoom_of_its_screen_and_stays_there() {
         let r = ipc(&c, serde_json::json!({"cmd": "set_scale", "scale": scale, "output": name}));
         assert_eq!(r["ok"], true, "{r}");
     };
-    set("HEADLESS-2", 0.8);
+    set("HEADLESS-2", 1.25);
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": 100, "y": 400}));
     let (conn, mut q, mut st, win) = open_resizable(&c.runtime, &c.socket, "Zoom", 0xFF333333);
     let manager = st.fractional.clone().expect("wp_fractional_scale_manager_v1");
@@ -1122,8 +1122,8 @@ fn window_gets_the_zoom_of_its_screen_and_stays_there() {
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": x + 300, "y": y}));
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": 1100, "y": 200}));
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": 1100, "y": 200, "button": "release"}));
-    roundtrip_until(&conn, &mut q, &mut st, |s| s.preferred == 96);
-    // Dort maximieren (1000×563 logisch), dann auf 125 % (640×360): Der erste Bildschirm ist
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.preferred == 150);
+    // Dort maximieren (640×360 logisch), dann auf 100 % (800×450): Der erste Bildschirm ist
     // unverändert, das Fenster bleibt auf dem zweiten und füllt ihn
     let (bx, by) = button_pos(&window_by_title(&c, "Zoom"), 1);
     ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": "press"}));
@@ -1131,16 +1131,16 @@ fn window_gets_the_zoom_of_its_screen_and_stays_there() {
     let tb = nocta_design::tokens().window.titlebar_height as i32;
     let g = nocta_design::tokens().spacing("sm") as i32;
     let full = |w: i32, h: i32| (w - 2 * g, h - tb - 2 * g);
-    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == full(1000, 563));
-    win.draw(&conn, &mut q, &mut st, full(1000, 563).0, full(1000, 563).1);
-    set("HEADLESS-2", 1.25);
-    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == full(640, 360) && s.preferred == 150);
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == full(640, 360));
     win.draw(&conn, &mut q, &mut st, full(640, 360).0, full(640, 360).1);
-    // Der erste wird breiter: Der Nachbar rückt weg und nimmt das Fenster mit
-    set("HEADLESS-1", 0.5);
+    set("HEADLESS-2", 1.0);
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == full(800, 450) && s.preferred == 120);
+    win.draw(&conn, &mut q, &mut st, full(800, 450).0, full(800, 450).1);
+    // Der erste wird schmaler: Der Nachbar rückt nach und nimmt das Fenster mit
+    set("HEADLESS-1", 1.25);
     let w = window_by_title(&c, "Zoom");
-    assert_eq!((w["maximized"].as_bool(), xy(&w)), (Some(true), ((1280 + g) as i64, (tb + g) as i64)));
-    assert_eq!(st.preferred, 150);
+    assert_eq!((w["maximized"].as_bool(), xy(&w)), (Some(true), ((512 + g) as i64, (tb + g) as i64)));
+    assert_eq!(st.preferred, 120);
 }
 
 #[test]

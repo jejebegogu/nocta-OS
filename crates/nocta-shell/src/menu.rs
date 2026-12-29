@@ -1,11 +1,11 @@
 //! Kontextmenü der Shell (Dock, Leiste): eigene Layer-Fläche mit Namensraum `nocta-…-menu`.
 //! Der Compositor gibt ihr Glas und schließt sie bei einem Klick daneben.
 
+use crate::canvas::{fade, Canvas, Rect};
 use crate::icons;
-use crate::pages::{glyph_on, Glyph};
-use crate::text::{self, Weight};
-use nocta_design::{tokens, Color};
-use tiny_skia::{Pixmap, Transform};
+use crate::pages::Glyph;
+use crate::text::Weight;
+use nocta_design::tokens;
 
 /// Ein Menüpunkt
 #[derive(Clone, Debug, PartialEq)]
@@ -71,43 +71,37 @@ pub fn hit(title: Option<&str>, rows: &[Row], x: f64, y: f64) -> Option<usize> {
     None
 }
 
-fn paint(c: Color, a: f32) -> tiny_skia::Paint<'static> {
-    let mut p = tiny_skia::Paint::default();
-    p.anti_alias = true;
-    p.set_color(tiny_skia::Color::from_rgba8(c.r, c.g, c.b, (c.a as f32 * a).round() as u8));
-    p
-}
-
-fn separator(pm: &mut Pixmap, y: f32, w: f32, px: f32) {
-    if let Some(r) = tiny_skia::Rect::from_xywh(px, y + SEP / 2.0 - 0.5, w - 2.0 * px, 1.0) {
-        pm.fill_rect(r, &paint(tokens().color("divider"), 1.0), Transform::identity(), None);
-    }
+fn separator(cv: &mut Canvas, y: f32, w: f32, px: f32) {
+    // Eine Linie mit ganzen Gerätepixeln, sonst wird sie blass und breit
+    let k = cv.k;
+    let (top, thick) = (((y + SEP / 2.0 - 0.5) * k).round() / k, k.round().max(1.0) / k);
+    cv.rrect(Rect::new(px, top, w - 2.0 * px, thick), 0.0, tokens().color("divider"));
 }
 
 /// Menü zeichnen (ARGB8888, transparent; Glas vom Compositor). `hover[i]` 0..1 je Zeile:
-/// Die Füllung wächst von links (DESIGN.md: gerichtete Füllung), die Schrift rückt leicht nach.
-pub fn render(title: Option<&str>, rows: &[Row], hover: &[f32]) -> (i32, i32, Vec<u8>) {
+/// `k`: Gerätepixel je Punkt. Die Füllung wächst von links (DESIGN.md: gerichtete Füllung), die Schrift rückt leicht nach.
+pub fn render(title: Option<&str>, rows: &[Row], hover: &[f32], k: f32) -> Canvas {
     let t = tokens();
     let (w, h) = size(title, rows);
-    let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
+    let mut cv = Canvas::new(w as f32, h as f32, k);
     let body = t.typography.size_body as f32;
     let px = t.spacing("md") as f32;
     let mut y = PAD;
     let glyphs = rows.iter().any(|r| matches!(r, Row::Item { glyph: Some(_), .. }));
     let indent = if glyphs { GLYPH_SPACE } else { 0.0 };
     if let Some(title) = title {
-        let head = text::ellipsize(title, body - 1.0, Weight::SemiBold, w as f32 - 2.0 * px);
-        text::draw(&mut pm, &head, body - 1.0, Weight::SemiBold, px, y + HEAD / 2.0, t.color("text-tertiary"));
+        let head = cv.ellipsize(title, body - 1.0, Weight::SemiBold, w as f32 - 2.0 * px);
+        cv.text(&head, body - 1.0, Weight::SemiBold, px, y + HEAD / 2.0, t.color("text-tertiary"));
         y += HEAD;
-        separator(&mut pm, y, w as f32, px);
+        separator(&mut cv, y, w as f32, px);
         y += SEP;
     }
     for (i, r) in rows.iter().enumerate() {
         match r {
-            Row::Separator => separator(&mut pm, y, w as f32, px),
+            Row::Separator => separator(&mut cv, y, w as f32, px),
             Row::Heading(s) => {
-                let s = text::ellipsize(s, body - 2.0, Weight::SemiBold, w as f32 - 2.0 * px);
-                text::draw(&mut pm, &s, body - 2.0, Weight::SemiBold, px, y + HEAD / 2.0 + 2.0, t.color("text-tertiary"));
+                let s = cv.ellipsize(s, body - 2.0, Weight::SemiBold, w as f32 - 2.0 * px);
+                cv.text(&s, body - 2.0, Weight::SemiBold, px, y + HEAD / 2.0 + 2.0, t.color("text-tertiary"));
             }
             Row::Item { label, danger, glyph } => {
                 let hv = hover.get(i).copied().unwrap_or(0.0).clamp(0.0, 1.0);
@@ -115,7 +109,7 @@ pub fn render(title: Option<&str>, rows: &[Row], hover: &[f32]) -> (i32, i32, Ve
                     let full = w as f32 - 2.0 * PAD;
                     if let Some(p) = icons::rounded(PAD, y + 2.0, full * (0.35 + 0.65 * hv), ROW - 4.0, t.radius("md") as f32) {
                         let (c, a) = if *danger { (t.color("danger"), 0.85 * hv) } else { (t.color("state-hover"), hv) };
-                        pm.fill_path(&p, &paint(c, a), tiny_skia::FillRule::Winding, Transform::identity(), None);
+                        cv.fill(&p, fade(c, a));
                     }
                 }
                 let color = match (*danger, hv > 0.5) {
@@ -125,19 +119,15 @@ pub fn render(title: Option<&str>, rows: &[Row], hover: &[f32]) -> (i32, i32, Ve
                 };
                 if let Some(g) = glyph {
                     let gc = if *danger { color } else { crate::canvas::mix(t.color("text-secondary"), t.color("text-primary"), hv) };
-                    glyph_on(&mut pm, *g, px + 8.0 + 2.0 * hv, y + ROW / 2.0, 0.95, gc);
+                    crate::pages::glyph(&mut cv, *g, px + 8.0 + 2.0 * hv, y + ROW / 2.0, 0.95, gc);
                 }
-                let s = text::ellipsize(label, body, Weight::Medium, w as f32 - 2.0 * px - 4.0 - indent);
-                text::draw(&mut pm, &s, body, Weight::Medium, px + indent + 2.0 * hv, y + ROW / 2.0, color);
+                let s = cv.ellipsize(label, body, Weight::Medium, w as f32 - 2.0 * px - 4.0 - indent);
+                cv.text(&s, body, Weight::Medium, px + indent + 2.0 * hv, y + ROW / 2.0, color);
             }
         }
         y += r.height();
     }
-    let mut out = pm.data().to_vec();
-    for p in out.chunks_exact_mut(4) {
-        p.swap(0, 2);
-    }
-    (w, h, out)
+    cv
 }
 
 #[cfg(test)]

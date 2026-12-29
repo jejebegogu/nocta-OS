@@ -2578,3 +2578,17 @@ mit einem nachgebauten 5.1-Gerät beim laufenden Umschalten.
 Software-Lautstärke, der Ton wird doppelt leiser, und Mono-Geräte lassen PipeWire abstürzen); Programme pauschal leiser mischen
 (verworfen: alles würde leiser).
 **Folgen:** Surround-Geräte bleiben ohne Begrenzer. Ob das Knacken am Haupt-PC daher kam, ist offen. KI-AUDIO-003.
+
+## D-215 · 2026-12-29 · angenommen · Bildschirme nach echter Größe, Zoom nur noch ab 100 %
+**Kontext:** Zwei Bildschirme sind gleich hoch, haben aber 1440 und 1080 Zeilen. In der Anordnung wirkte der eine höher, und
+die Maus blieb an der Kante hängen oder kam auf falscher Höhe an. Zoom unter 100 % half nicht: Apps zeichnen dort in 100 %
+(Qt begrenzt den Wert nach unten auf 1, Chromium verrutscht) und wurden verkleinert, also unscharf.
+**Windows:** Es ordnet ebenfalls nach Pixeln an, bietet Zoom erst ab 100 % und lässt die Maus mit „Cursorbewegung erleichtern“
+an nicht angrenzenden Kantenstücken vorbei. Leiste und Text zeichnet es in der Zielgröße.
+**Entscheidung:** Die Anordnung bleibt in Pixeln, damit Fenster ihre Größe behalten. Der Übergang der Maus rechnet nach der Größe
+aus der EDID (`crossing.rs`): Dieselbe Höhe auf dem Tisch ist dieselbe Höhe im Bild, bis 10 % Unterschied gelten als gleich.
+Umstellbar auf „immer gleich hoch“ und „nach Pixeln“. Zoom gibt es von 100 bis 300 %. Leiste und Dock haben je Bildschirm eine
+eigene Größe und zeichnen über wp_viewporter in echten Pixeln. Ein gespeicherter Zoom unter 100 % wird beim Start dazu.
+**Alternativen:** Fenster je Bildschirm umrechnen, sodass sie überall gleich groß sind (verworfen: wieder verkleinert und
+unscharf); Zoom unter 100 % behalten und Apps zwingen (verworfen: liegt in Qt und Chromium).
+**Folgen:** Apps lassen sich nicht mehr unter 100 % stellen. Übrige Grenzen: KI-COMP-006.

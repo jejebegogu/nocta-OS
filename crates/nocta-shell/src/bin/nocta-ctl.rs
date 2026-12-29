@@ -28,7 +28,9 @@
 //! nocta-ctl outputs                    → Bildschirme mit Modi, Drehung, Anordnung (JSON)
 //! nocta-ctl outputs apply JSON          → Probe anwenden (Liste wie IPC apply_outputs; nach 15 s
 //!                                         ohne confirm zurück), Antwort als JSON
-//! nocta-ctl outputs zoom DP-1 0.8       → Zoom eines Bildschirms, gilt sofort
+//! nocta-ctl outputs zoom DP-1 1.25      → Zoom eines Bildschirms, gilt sofort
+//! nocta-ctl outputs ui DP-1 0.75        → Größe von Leiste und Dock dort, gilt sofort
+//! nocta-ctl outputs span size           → Maus zwischen Bildschirmen: size (echte Größe), equal, pixels
 //! nocta-ctl outputs confirm | revert | identify on|off
 //! nocta-ctl project [internal|mirror|extend|external] → Bildschirme umschalten wie Super+P (JSON)
 //! nocta-ctl panel [JSON]               → Belegung der oberen Leiste ({"left":[…],"center":[…],"right":[…],
@@ -440,6 +442,8 @@ fn main() {
                 ["zoom", name, v] => {
                     v.replace(',', ".").parse::<f64>().ok().map(|s| json!({"cmd": "set_scale", "scale": s, "output": name}))
                 }
+                ["ui", name, v] => v.replace(',', ".").parse::<f64>().ok().map(|s| json!({"cmd": "set_ui", "size": s, "output": name})),
+                ["span", v] => Some(json!({"cmd": "set_span", "span": v})),
                 ["confirm"] => Some(json!({"cmd": "confirm_outputs"})),
                 ["revert"] => Some(json!({"cmd": "revert_outputs"})),
                 ["identify", on @ ("on" | "off")] => {
@@ -448,7 +452,7 @@ fn main() {
                 _ => None,
             };
             let Some(req) = req else {
-                eprintln!("Aufruf: nocta-ctl outputs [apply JSON | zoom BILDSCHIRM 0.5-3 | confirm | revert | identify on|off]");
+                eprintln!("Aufruf: nocta-ctl outputs [apply JSON | zoom BILDSCHIRM 1-3 | ui BILDSCHIRM 0.5-1.5 | span size|equal|pixels | confirm | revert | identify on|off]");
                 std::process::exit(2);
             };
             match nocta_shell::ipc_timeout(&req, 8000) {

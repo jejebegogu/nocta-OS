@@ -26,15 +26,16 @@ use nocta_shell::menu::{self, Row};
 use nocta_shell::pages::{Glyph, Hit, Page};
 use nocta_shell::player::{self, Cmd};
 use nocta_shell::reveal::{self, Reveal};
+use nocta_shell::sheet::{ui_of, Sheet, Sheets, Zoomed};
 use smithay_client_toolkit::reexports::calloop::channel;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::calloop::{EventLoop, LoopHandle};
 use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
 use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
-use smithay_client_toolkit::reexports::client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
+use smithay_client_toolkit::reexports::client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface};
 use smithay_client_toolkit::reexports::client::{Connection, QueueHandle};
 use smithay_client_toolkit::{
-    compositor::{CompositorHandler, CompositorState, Region},
+    compositor::{CompositorHandler, CompositorState},
     delegate_compositor, delegate_keyboard, delegate_layer, delegate_output, delegate_pointer, delegate_registry, delegate_seat,
     delegate_shm,
     output::{OutputHandler, OutputState},
@@ -60,7 +61,8 @@ const BTN_RIGHT: u32 = 0x111;
 /// Leiste auf einem Bildschirm
 struct Bar {
     output: wl_output::WlOutput,
-    layer: LayerSurface,
+    layer: Sheet,
+    /// Größe in eigenen Punkten (sheet.rs)
     size: (u32, u32),
     configured: bool,
     shown: Option<(Model, Config)>,
@@ -71,7 +73,7 @@ struct Bar {
     frame_pending: bool,
     isle: Option<Isle>,
     /// Automatisch verstecken: Streifen am oberen Rand (`nocta-panel-edge`)
-    strip: Option<LayerSurface>,
+    strip: Option<Sheet>,
     /// Zuletzt gesetzter Eingabebereich des Streifens
     strip_set: i32,
     reveal: Reveal,
@@ -81,13 +83,12 @@ struct Bar {
 
 /// Die Insel über einer Leiste
 struct Isle {
-    layer: LayerSurface,
+    layer: Sheet,
     island: Island,
     configured: bool,
     frame_pending: bool,
     /// Linker Rand der Fläche auf dem Bildschirm
     left: i32,
-    scale: i32,
     pointer: Option<(f32, f32)>,
     /// Gedrückte Klickfläche mit der Taste
     grab: Option<(Rect, Hit)>,
@@ -121,7 +122,7 @@ enum Act {
 }
 
 struct Menu {
-    layer: LayerSurface,
+    layer: Sheet,
     output: wl_output::WlOutput,
     title: String,
     rows: Vec<Row>,
@@ -142,10 +143,9 @@ const REACH: f64 = 26.0;
 struct Edit {
     output: wl_output::WlOutput,
     /// Tafel mit dem Vorrat; ist sie weg, gleiten die Bausteine nur noch an ihren Platz zurück
-    layer: Option<LayerSurface>,
+    layer: Option<Sheet>,
     configured: bool,
     frame_pending: bool,
-    scale: i32,
     /// Linker Rand der Tafel auf der Leiste
     left: i32,
     panel: bar_edit::Panel,
@@ -268,6 +268,7 @@ struct Panel {
     layer_shell: LayerShell,
     shm: Shm,
     pool: SlotPool,
+    sheets: Sheets,
     qh: QueueHandle<Panel>,
     handle: LoopHandle<'static, Panel>,
     bars: Vec<Bar>,
@@ -390,11 +391,19 @@ impl Panel {
         }
     }
 
-    fn add_bar(&mut self, qh: &QueueHandle<Self>, output: wl_output::WlOutput) {
+    /// Neue Fläche auf einem Bildschirm, in dessen Größe von Leiste und Dock
+    fn sheet(&self, layer: Layer, namespace: &str, output: &wl_output::WlOutput) -> Sheet {
+        let surface = self.compositor.create_surface(&self.qh);
+        let l = self.layer_shell.create_layer_surface(&self.qh, surface, layer, Some(namespace), Some(output));
+        let info = self.output_state.info(output);
+        let ui = info.as_ref().and_then(|o| o.name.as_deref()).map_or(1.0, ui_of);
+        self.sheets.sheet(&self.qh, l, ui, info.map_or(1, |o| o.scale_factor).max(1) as f64)
+    }
+
+    fn add_bar(&mut self, output: wl_output::WlOutput) {
         let m = bar::margin();
         let h = bar::height();
-        let surface = self.compositor.create_surface(qh);
-        let layer = self.layer_shell.create_layer_surface(qh, surface, Layer::Top, Some("nocta-panel"), Some(&output));
+        let layer = self.sheet(Layer::Top, "nocta-panel", &output);
         layer.set_anchor(Anchor::TOP | Anchor::LEFT | Anchor::RIGHT);
         layer.set_size(0, h as u32);
         layer.set_margin(m, m, 0, m);
@@ -455,10 +464,7 @@ impl Panel {
         let input = if b.reveal.hidden() { reveal::STRIP } else { m };
         if let Some(s) = b.strip.as_ref().filter(|_| b.strip_set != input) {
             b.strip_set = input;
-            if let Ok(r) = Region::new(&self.compositor) {
-                r.add(0, 0, 1 << 16, input);
-                s.wl_surface().set_input_region(Some(r.wl_region()));
-            }
+            s.set_input(&self.compositor, [(0.0, 0.0, 65536.0, input as f32)]);
             s.commit();
         }
         if let Some(t) = b.reveal.next().filter(|_| hide) {
@@ -473,9 +479,7 @@ impl Panel {
     }
 
     fn add_strip(&mut self, i: usize) {
-        let surface = self.compositor.create_surface(&self.qh);
-        let output = self.bars[i].output.clone();
-        let strip = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Top, Some("nocta-panel-edge"), Some(&output));
+        let strip = self.sheet(Layer::Top, "nocta-panel-edge", &self.bars[i].output);
         strip.set_anchor(Anchor::TOP | Anchor::LEFT | Anchor::RIGHT);
         strip.set_exclusive_zone(-1);
         strip.set_size(0, bar::margin() as u32);
@@ -489,13 +493,9 @@ impl Panel {
     }
 
     /// Unsichtbarer Inhalt für den Streifen (ohne Puffer gilt er nicht als vorhanden)
-    fn draw_strip(&mut self, i: usize, (w, h): (u32, u32)) {
-        let (w, h) = (w as i32, h as i32);
-        let Some(strip) = self.bars[i].strip.as_ref().filter(|_| w > 0 && h > 0) else { return };
-        let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
-        canvas.fill(0);
-        if buffer.attach_to(strip.wl_surface()).is_ok() {
-            strip.commit();
+    fn draw_strip(&mut self, i: usize) {
+        if let Some(strip) = &self.bars[i].strip {
+            strip.show(&mut self.pool, (0, 0), &[], None);
         }
     }
 
@@ -505,6 +505,25 @@ impl Panel {
         if let Some(i) = self.bars.iter().position(|b| b.output == m.output) {
             self.bars[i].reveal.hold();
             self.settle(i);
+        }
+    }
+
+    /// Größe von Leiste und Dock wurde geändert: diese Leiste neu aufbauen
+    fn resize_bars(&mut self) {
+        let old = |b: &Bar| {
+            let name = self.output_state.info(&b.output).and_then(|o| o.name);
+            name.is_some_and(|n| (ui_of(&n) - b.layer.ui).abs() > 1e-6) && self.sheets.fine()
+        };
+        let stale: Vec<_> = self.bars.iter().filter(|b| old(b)).map(|b| b.output.clone()).collect();
+        for output in stale {
+            if self.menu.as_ref().is_some_and(|m| m.output == output) {
+                self.menu = None;
+            }
+            if self.edit.as_ref().is_some_and(|e| e.output == output) {
+                self.edit = None;
+            }
+            self.bars.retain(|b| b.output != output);
+            self.add_bar(output);
         }
     }
 
@@ -523,6 +542,7 @@ impl Panel {
             self.isle_cfg = island::Config::load();
             self.live.apply(&self.isle_cfg);
         }
+        self.resize_bars();
         let m = self.model();
         for i in 0..self.bars.len() {
             if !self.bars[i].configured {
@@ -585,28 +605,21 @@ impl Panel {
         b.hover.retain(|(_, a)| !(a.done() && a.value() <= 0.001));
         let hov: Vec<(Place, f32)> = b.hover.iter().map(|(w, a)| (*w, a.value())).collect();
         let mut animating = b.hover.iter().any(|(_, a)| !a.done());
-        let px = if let Some(e) = self.edit.as_mut().filter(|e| e.output == b.output) {
+        let k = b.layer.k();
+        let c = if let Some(e) = self.edit.as_mut().filter(|e| e.output == b.output) {
             e.glide(w, &m);
             animating |= e.moving();
-            bar::draw(w, h, &e.slots, &m, &hov, self.ticker, Some(e.marks())).into_argb()
+            bar::draw((w, h), k, &e.slots, &m, &hov, self.ticker, Some(e.marks()))
         } else {
-            bar::render(w, h, &self.cfg, &m, &hov, self.ticker)
+            bar::render((w, h), k, &self.cfg, &m, &hov, self.ticker)
         };
-        let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else {
-            eprintln!("nocta-panel: Puffer konnte nicht angelegt werden");
-            return;
-        };
-        canvas[..px.len()].copy_from_slice(&px); // Slot ist auf 64 Byte aufgerundet
-        let b = &mut self.bars[i];
+        let size = (c.pm.width() as i32, c.pm.height() as i32);
         let s = b.layer.wl_surface();
-        s.damage_buffer(0, 0, w, h);
         if animating && !b.frame_pending {
             s.frame(&self.qh, s.clone());
             b.frame_pending = true;
         }
-        if buffer.attach_to(s).is_ok() {
-            b.layer.commit();
-        }
+        b.layer.show(&mut self.pool, size, &c.into_argb(), None);
     }
 
     // ---- Lauftext --------------------------------------------------------------------------
@@ -643,9 +656,8 @@ impl Panel {
     // ---- Insel -----------------------------------------------------------------------------
 
     fn add_isle(&mut self, i: usize) {
-        let surface = self.compositor.create_surface(&self.qh);
-        let output = self.bars[i].output.clone();
-        let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Top, Some("nocta-island"), Some(&output));
+        let layer = self.sheet(Layer::Top, "nocta-island", &self.bars[i].output);
+        layer.set_zoom(self.bars[i].layer.zoom());
         let left = (self.bars[i].size.0 as i32 - island::SURFACE_W) / 2 + bar::margin();
         layer.set_anchor(Anchor::TOP | Anchor::LEFT);
         layer.set_exclusive_zone(-1);
@@ -653,18 +665,14 @@ impl Panel {
         layer.set_size(island::SURFACE_W as u32, island::SURFACE_H as u32);
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         // Bis zum ersten Bild nichts abfangen
-        if let Ok(r) = Region::new(&self.compositor) {
-            layer.wl_surface().set_input_region(Some(r.wl_region()));
-        }
+        layer.set_input(&self.compositor, []);
         layer.commit();
-        let scale = self.output_state.info(&output).map_or(1, |o| o.scale_factor).clamp(1, 2);
         self.bars[i].isle = Some(Isle {
             layer,
             island: Island::default(),
             configured: false,
             frame_pending: false,
             left,
-            scale,
             pointer: None,
             grab: None,
             auto_until: None,
@@ -799,33 +807,22 @@ impl Panel {
         s.key = key;
         let left = (x0 + slot / 2.0).round() as i32 - island::SURFACE_W / 2;
         let room = (-left as f32 + margin as f32, screen - left as f32 - margin as f32);
-        let d = motion::in_area(island::AREA, || s.island.draw(&self.live, &self.isle_cfg, s.scale as f32, x0 - left as f32, room));
-        let (w, h) = d.size;
-        let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
-        canvas[..d.argb.len()].copy_from_slice(&d.argb);
+        let d = motion::in_area(island::AREA, || s.island.draw(&self.live, &self.isle_cfg, s.layer.k(), x0 - left as f32, room));
         let sf = s.layer.wl_surface();
         if left != s.left {
             s.left = left;
             s.layer.set_margin(margin - off, 0, 0, left);
         }
-        if let Ok(r) = Region::new(&self.compositor) {
-            for q in d.input.iter().filter(|_| !editing) {
-                r.add(q.x.floor() as i32, q.y.floor() as i32, q.w.ceil() as i32 + 1, q.h.ceil() as i32 + 1);
-            }
-            sf.set_input_region(Some(r.wl_region()));
-        }
-        sf.set_buffer_scale(s.scale);
-        sf.damage_buffer(d.damage.0, d.damage.1, d.damage.2, d.damage.3);
+        s.layer.set_input(&self.compositor, d.input.iter().filter(|_| !editing).map(|q| (q.x, q.y, q.w, q.h)));
         if d.moving {
             sf.frame(&self.qh, sf.clone());
             s.frame_pending = true;
         }
-        if buffer.attach_to(sf).is_ok() {
-            s.layer.commit();
-        }
+        s.layer.show(&mut self.pool, d.size, &d.argb, Some(d.damage));
     }
 
     fn isle_pointer(&mut self, i: usize, ev: &PointerEvent) {
+        let ev = &self.bars[i].layer.pointer(ev);
         match ev.kind {
             PointerEventKind::Enter { .. } => self.over(i, true),
             PointerEventKind::Leave { .. } => self.over(i, false),
@@ -1039,8 +1036,9 @@ impl Panel {
     }
 
     /// Ungefähre Bildschirmposition (für Apps, die ihr eigenes Menü dort öffnen)
-    fn screen_pos(&self, _i: usize, x: f64) -> (i32, i32) {
-        (bar::margin() + x as i32, bar::margin() + bar::height())
+    fn screen_pos(&self, i: usize, x: f64) -> (i32, i32) {
+        let l = &self.bars[i].layer;
+        (l.out(bar::margin() + x as i32), l.out(bar::margin() + bar::height()))
     }
 
     /// Menü eines Statussymbols: DBusMenu der App in Noctas Menü, sonst ihr eigenes
@@ -1138,9 +1136,9 @@ impl Panel {
         let bw = self.bars[i].size.0 as f64;
         let m = bar::margin();
         let left = m + ((cx - mw as f64 / 2.0).round() as i32).clamp(0, (bw as i32 - mw).max(0));
-        let surface = self.compositor.create_surface(&self.qh);
         let output = self.bars[i].output.clone();
-        let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Overlay, Some("nocta-panel-menu"), Some(&output));
+        let layer = self.sheet(Layer::Overlay, "nocta-panel-menu", &output);
+        layer.set_zoom(self.bars[i].layer.zoom());
         layer.set_anchor(Anchor::TOP | Anchor::LEFT);
         layer.set_exclusive_zone(-1);
         layer.set_margin(m + bar::height() + t.spacing("sm") as i32, 0, 0, left);
@@ -1167,18 +1165,14 @@ impl Panel {
         }
         let hov: Vec<f32> = m.anims.iter().map(|a| a.value()).collect();
         let animating = m.anims.iter().any(|a| !a.done());
-        let (w, h, px) = menu::render(Some(&m.title), &m.rows, &hov);
-        let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
-        canvas[..px.len()].copy_from_slice(&px);
+        let c = menu::render(Some(&m.title), &m.rows, &hov, m.layer.k());
+        let size = (c.pm.width() as i32, c.pm.height() as i32);
         let s = m.layer.wl_surface();
-        s.damage_buffer(0, 0, w, h);
         if animating && !m.frame_pending {
             s.frame(&self.qh, s.clone());
             m.frame_pending = true;
         }
-        if buffer.attach_to(s).is_ok() {
-            m.layer.commit();
-        }
+        m.layer.show(&mut self.pool, size, &c.into_argb(), None);
     }
 
     fn run_act(&mut self, a: Act) {
@@ -1270,8 +1264,8 @@ impl Panel {
         let output = self.bars[i].output.clone();
         let (m, sm) = (bar::margin(), nocta_design::tokens().spacing("sm") as i32);
         let left = ((self.bars[i].size.0 as i32 - bar_edit::WIDTH) / 2).max(0);
-        let surface = self.compositor.create_surface(&self.qh);
-        let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Overlay, Some("nocta-panel-edit"), Some(&output));
+        let layer = self.sheet(Layer::Overlay, "nocta-panel-edit", &output);
+        layer.set_zoom(self.bars[i].layer.zoom());
         layer.set_anchor(Anchor::TOP | Anchor::LEFT);
         layer.set_exclusive_zone(-1);
         layer.set_margin(m + bar::height() + sm, 0, 0, m + left);
@@ -1280,7 +1274,6 @@ impl Panel {
         layer.commit();
         let mt = &nocta_design::tokens().motion;
         let mut e = Edit {
-            scale: self.output_state.info(&output).map_or(1, |o| o.scale_factor).clamp(1, 2),
             output,
             layer: Some(layer),
             configured: false,
@@ -1332,21 +1325,14 @@ impl Panel {
     fn draw_edit(&mut self) {
         let Some(e) = self.edit.as_mut() else { return };
         let Some(layer) = e.layer.as_ref().filter(|_| e.configured && !e.frame_pending) else { return };
-        let c = e.panel.render(e.scale as f32);
-        let (w, h) = (c.pm.width() as i32, c.pm.height() as i32);
-        let px = c.into_argb();
-        let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
-        canvas[..px.len()].copy_from_slice(&px);
+        let c = e.panel.render(layer.k());
+        let size = (c.pm.width() as i32, c.pm.height() as i32);
         let s = layer.wl_surface();
-        s.set_buffer_scale(e.scale);
-        s.damage_buffer(0, 0, w, h);
         if e.panel.fx.moving {
             s.frame(&self.qh, s.clone());
             e.frame_pending = true;
         }
-        if buffer.attach_to(s).is_ok() {
-            layer.commit();
-        }
+        layer.show(&mut self.pool, size, &c.into_argb(), None);
     }
 
     /// Zeiger über dem Vorrat
@@ -1574,6 +1560,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let layer_shell = LayerShell::bind(&globals, &qh).map_err(|_| "wlr-layer-shell fehlt")?;
     let shm = Shm::bind(&globals, &qh).map_err(|_| "wl_shm fehlt")?;
 
+    let sheets = Sheets::bind(&globals, &qh);
     let pool = SlotPool::new((1920 * bar::height() * 4) as usize, &shm)?;
     let sys = Arc::new(Mutex::new(Sys::default()));
     // Statussymbole: Nocta ist Watcher auf dem Sitzungsbus (ohne Bus: kein Tray)
@@ -1613,6 +1600,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         layer_shell,
         shm,
         pool,
+        sheets,
         qh: qh.clone(),
         handle: event_loop.handle(),
         bars: Vec::new(),
@@ -1665,52 +1653,61 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 impl LayerShellHandler for Panel {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
-        if self.menu.as_ref().is_some_and(|m| &m.layer == layer) {
+        if self.menu.as_ref().is_some_and(|m| m.layer == *layer) {
             self.close_menu();
             return;
         }
-        if self.edit.as_ref().is_some_and(|e| e.layer.as_ref() == Some(layer)) {
+        if self.edit.as_ref().is_some_and(|e| e.layer.as_ref().is_some_and(|l| *l == *layer)) {
             match self.edit.as_ref().and_then(|e| self.bars.iter().position(|b| b.output == e.output)) {
                 Some(i) => self.end_edit(i),
                 None => self.edit = None,
             }
             return;
         }
-        if let Some(b) = self.bars.iter_mut().find(|b| b.strip.as_ref() == Some(layer)) {
+        if let Some(b) = self.bars.iter_mut().find(|b| b.strip.as_ref().is_some_and(|s| *s == *layer)) {
             b.strip = None;
             return;
         }
-        if let Some(b) = self.bars.iter_mut().find(|b| b.isle.as_ref().is_some_and(|s| &s.layer == layer)) {
+        if let Some(b) = self.bars.iter_mut().find(|b| b.isle.as_ref().is_some_and(|s| s.layer == *layer)) {
             b.isle = None;
             return;
         }
-        self.bars.retain(|b| &b.layer != layer);
+        self.bars.retain(|b| b.layer != *layer);
     }
 
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface, c: LayerSurfaceConfigure, _: u32) {
-        if let Some(m) = self.menu.as_mut().filter(|m| &m.layer == layer) {
+        if let Some(m) = self.menu.as_mut().filter(|m| m.layer == *layer) {
+            m.layer.configured(c.new_size);
             m.configured = true;
             self.draw_menu();
             return;
         }
-        if let Some(e) = self.edit.as_mut().filter(|e| e.layer.as_ref() == Some(layer)) {
+        if let Some(e) = self.edit.as_mut().filter(|e| e.layer.as_ref().is_some_and(|l| *l == *layer)) {
+            if let Some(l) = &e.layer {
+                l.configured(c.new_size);
+            }
             e.configured = true;
             self.draw_edit();
             return;
         }
-        if let Some(i) = self.bars.iter().position(|b| b.isle.as_ref().is_some_and(|s| &s.layer == layer)) {
+        if let Some(i) = self.bars.iter().position(|b| b.isle.as_ref().is_some_and(|s| s.layer == *layer)) {
             if let Some(s) = self.bars[i].isle.as_mut() {
+                s.layer.configured(c.new_size);
                 s.configured = true;
             }
             self.draw_isle(i);
             return;
         }
-        if let Some(i) = self.bars.iter().position(|b| b.strip.as_ref() == Some(layer)) {
-            self.draw_strip(i, c.new_size);
+        if let Some(i) = self.bars.iter().position(|b| b.strip.as_ref().is_some_and(|s| *s == *layer)) {
+            if let Some(s) = &self.bars[i].strip {
+                s.configured(c.new_size);
+            }
+            self.draw_strip(i);
             return;
         }
-        let Some(b) = self.bars.iter_mut().find(|b| &b.layer == layer) else { return };
-        let size = (c.new_size.0.max(1), if c.new_size.1 == 0 { bar::height() as u32 } else { c.new_size.1 });
+        let Some(b) = self.bars.iter_mut().find(|b| b.layer == *layer) else { return };
+        let (w, h) = b.layer.configured(c.new_size);
+        let size = (w.max(1), h);
         let changed = size != b.size || !b.configured;
         b.size = size;
         b.configured = true;
@@ -1721,15 +1718,43 @@ impl LayerShellHandler for Panel {
     }
 }
 
-impl CompositorHandler for Panel {
-    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &wl_surface::WlSurface, factor: i32) {
-        if let Some(i) = self.bars.iter().position(|b| b.isle.as_ref().is_some_and(|s| s.layer.wl_surface() == surface)) {
-            if let Some(s) = self.bars[i].isle.as_mut().filter(|s| s.scale != factor.clamp(1, 2)) {
-                s.scale = factor.clamp(1, 2);
+impl Zoomed for Panel {
+    fn zoomed(&mut self, surface: &wl_surface::WlSurface, zoom: f64) {
+        if let Some(m) = self.menu.as_ref().filter(|m| m.layer.wl_surface() == surface) {
+            if m.layer.set_zoom(zoom) {
+                self.draw_menu();
+            }
+            return;
+        }
+        if let Some(l) = self.edit.as_ref().and_then(|e| e.layer.as_ref()).filter(|l| l.wl_surface() == surface) {
+            if l.set_zoom(zoom) {
+                self.draw_edit();
+            }
+            return;
+        }
+        for i in 0..self.bars.len() {
+            let b = &mut self.bars[i];
+            if b.layer.wl_surface() == surface && b.layer.set_zoom(zoom) && b.configured {
+                return self.draw(i);
+            }
+            if let Some(s) = b.isle.as_mut().filter(|s| s.layer.wl_surface() == surface && s.layer.set_zoom(zoom)) {
                 s.island.forget_damage();
-                self.draw_isle(i);
+                return self.draw_isle(i);
+            }
+            if b.strip.as_ref().is_some_and(|s| s.wl_surface() == surface && s.set_zoom(zoom)) {
+                return self.draw_strip(i);
             }
         }
+    }
+}
+nocta_shell::delegate_sheets!(Panel);
+
+impl CompositorHandler for Panel {
+    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &wl_surface::WlSurface, factor: i32) {
+        if self.sheets.fine() {
+            return; // genauer über wp_fractional_scale_v1
+        }
+        self.zoomed(surface, factor.max(1) as f64);
     }
     fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &wl_surface::WlSurface, _: u32) {
@@ -1774,8 +1799,8 @@ impl OutputHandler for Panel {
     fn output_state(&mut self) -> &mut OutputState {
         &mut self.output_state
     }
-    fn new_output(&mut self, _: &Connection, qh: &QueueHandle<Self>, output: wl_output::WlOutput) {
-        self.add_bar(qh, output);
+    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, output: wl_output::WlOutput) {
+        self.add_bar(output);
     }
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, output: wl_output::WlOutput) {
@@ -1836,6 +1861,7 @@ impl PointerHandler for Panel {
         for ev in events {
             // Menü
             if let Some(m) = self.menu.as_mut().filter(|m| m.layer.wl_surface() == &ev.surface) {
+                let ev = &m.layer.pointer(ev);
                 let at = menu::hit(Some(&m.title), &m.rows, ev.position.0, ev.position.1);
                 match ev.kind {
                     PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => m.hover = at,
@@ -1858,9 +1884,12 @@ impl PointerHandler for Panel {
                 continue;
             }
             // Vorrat beim Bearbeiten
-            if let Some(e) = self.edit.as_ref().filter(|e| e.layer.as_ref().is_some_and(|l| l.wl_surface() == &ev.surface)) {
+            if let Some((e, l)) =
+                self.edit.as_ref().and_then(|e| Some((e, e.layer.as_ref()?))).filter(|(_, l)| l.wl_surface() == &ev.surface)
+            {
+                let ev = l.pointer(ev);
                 if let Some(i) = self.bars.iter().position(|b| b.output == e.output) {
-                    self.edit_pointer(i, ev);
+                    self.edit_pointer(i, &ev);
                 }
                 continue;
             }
@@ -1881,6 +1910,7 @@ impl PointerHandler for Panel {
             }
             // Leiste
             let Some(i) = self.bars.iter().position(|b| b.layer.wl_surface() == &ev.surface) else { continue };
+            let ev = &self.bars[i].layer.pointer(ev);
             let x = ev.position.0;
             match ev.kind {
                 PointerEventKind::Enter { .. } => self.over(i, true),

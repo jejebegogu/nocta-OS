@@ -585,7 +585,6 @@
 "Größe": "Size",
 "Größe des Docks": "Dock size",
 "Größe des Radierers": "Eraser size",
-"Größe von Leiste, Dock, Text und Fenstern": "Size of bar, dock, text and windows",
 "Größte zuerst": "Largest first",
 "HH:mm 'Uhr'": "HH:mm",
 "Haftnotiz": "Sticky note",
@@ -1459,5 +1458,19 @@
 "„%1“ angeheftet": "“%1” pinned",
 "„%1“ beenden?": "End “%1”?",
 "„%1“ gelöst": "“%1” unpinned",
-"„%1“ öffnen mit": "Open “%1” with"
+"„%1“ öffnen mit": "Open “%1” with",
+"Größe ließ sich nicht ändern": "Couldn't change the size",
+"Übergang ließ sich nicht ändern": "Couldn't change the crossing",
+"Maus zwischen Bildschirmen": "Mouse between displays",
+"Es zählen nur die Pixel. Ein Bildschirm mit weniger Zeilen gilt als niedriger.": "Only pixels count. A display with fewer rows is treated as shorter.",
+"Benachbarte Bildschirme gelten als gleich hoch, egal wie viele Pixel sie haben.": "Neighboring displays are treated as equally tall, no matter how many pixels they have.",
+"Ein Bildschirm verrät seine Größe nicht. Stehen sie gleich hoch, wähle „Immer gleich hoch“.": "One display doesn't report its size. If they are equally tall, choose “Always equally tall”.",
+"Die Maus kommt auf der Höhe an, auf der sie hinausgefahren ist.": "The mouse arrives at the same height it left from.",
+"Nach echter Größe": "By real size",
+"Immer gleich hoch": "Always equally tall",
+"Nach Pixeln": "By pixels",
+"Größe von Text, Fenstern, Leiste und Dock": "Size of text, windows, bar and dock",
+"Leiste und Dock": "Bar and dock",
+"Nur die Größe von Leiste, Insel und Dock. Programme bleiben, wie sie sind.": "Only the size of the bar, island and dock. Apps stay as they are.",
+"  (wie Hauptbildschirm)": "  (like the main display)"
 }
