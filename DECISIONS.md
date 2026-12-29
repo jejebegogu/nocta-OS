@@ -2497,4 +2497,6 @@ Mixer und Geräteliste taucht er nicht auf.
 **Alternativen:** Derselbe Begrenzer als `audioconvert.filter-graph` im Gerät (verworfen: PipeWire 1.4 verliert dabei die
 Software-Lautstärke, der Ton wird doppelt leiser, und Mono-Geräte lassen PipeWire abstürzen); Programme pauschal leiser mischen
 (verworfen: alles würde leiser).
-**Folgen:** Surround wird vor dem Standardgerät auf Stereo gemischt. Ob das Knacken am Haupt-PC daher kam, ist offen. KI-AUDIO-003.
+Er hat zwei Kanäle. Hat das Standardgerät mehr, schaltet `nocta-begrenzer.lua` (WirePlumber) ihn ab, sonst wieder an; geprüft
+mit einem nachgebauten 5.1-Gerät beim laufenden Umschalten.
+**Folgen:** Surround-Geräte bleiben ohne Begrenzer. Ob das Knacken am Haupt-PC daher kam, ist offen. KI-AUDIO-003.
