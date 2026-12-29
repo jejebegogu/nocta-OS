@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-28 · Super klappt das Dock aus (D-213)
+- Ein Tipp auf Super holt mit dem Startmenü auch das versteckte Dock, auch über ein Spiel im Vollbild. Hielt das Spiel die
+  Maus fest, ist sie so lange frei; vorher waren Menü und Dock dann nicht anklickbar.
+- Nachweis: `super_unfolds_the_dock_even_over_a_fullscreen_window`, `start_menu_frees_the_pointer_from_a_game`. Mit einem
+  echten Spiel am PC noch ungesehen.
+
 ### 2026-12-29 · Spielfenster rutschen nicht mehr unter die Titelleiste
 - The Last Caretaker saß am Haupt-PC 70 Pixel zu tief und war unten abgeschnitten. Ursache: Das Spiel war maximiert,
   verlangte Bildschirmgröße und legte erst danach den Rahmen ab. Nocta erkannte das nicht als Vollbild. Jetzt zählt auch
@@ -104,7 +110,6 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   × oder Mausrad-Klick schließt es. Nebenbei behoben: Minimierte Fenster ließen sich vom Dock aus nicht schließen.
 - Nachweis: `window_preview_shows_activates_and_closes_windows` mit zwei echten Fenstern (Bildinhalt geprüft), dazu Bilder
   mit Dock unten und links. Auf dem echten PC noch ungesehen.
-
 
 ### 2026-12-27 · Dateien: Neuestes oben, Sortieren und Filtern (D-201)
 - Neues steht sofort ganz oben, auch Kopien mit altem Datum. Sortieren nach Datum, Name, Größe, Typ in beide Richtungen, je
