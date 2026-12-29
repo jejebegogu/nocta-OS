@@ -66,6 +66,8 @@ Canvas {
         case "pin": // Reißzwecke
             c.moveTo(6.5, 2.5); c.lineTo(11.5, 2.5); c.moveTo(7.5, 2.5); c.lineTo(7, 8); c.lineTo(4.5, 10.5); c.lineTo(13.5, 10.5);
             c.lineTo(11, 8); c.lineTo(10.5, 2.5); c.moveTo(9, 10.5); c.lineTo(9, 15.5); c.stroke(); break;
+        case "grid": for (const x of [3, 10]) for (const y of [3, 10]) c.rect(x, y, 5, 5); c.stroke(); break;
+        case "list": for (const y of [4.5, 9, 13.5]) { c.moveTo(3, y); c.lineTo(3.5, y); c.moveTo(6.5, y); c.lineTo(15, y); } c.stroke(); break;
         case "filter": c.moveTo(3, 5.5); c.lineTo(15, 5.5); c.moveTo(5.5, 9.5); c.lineTo(12.5, 9.5); c.moveTo(8, 13.5); c.lineTo(10, 13.5); c.stroke(); break;
         case "plus": c.moveTo(9, 4); c.lineTo(9, 14); c.moveTo(4, 9); c.lineTo(14, 9); c.stroke(); break;
         case "gear":

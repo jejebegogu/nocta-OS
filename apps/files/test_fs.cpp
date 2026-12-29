@@ -1,12 +1,17 @@
 // Tests der Dateioperationen auf echtem Dateisystem (Temp-Ordner, XDG_DATA_HOME umgebogen).
+#include "archive.h"
 #include "copy.h"
 #include "fileview.h"
 #include <QStandardItemModel>
 #include "fs.h"
+#include "opened.h"
 #include "openwith.h"
 #include "properties.h"
+#include "thumbs.h"
 #include "transfer.h"
 #include <QDir>
+#include <QDirIterator>
+#include <QProcess>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -35,6 +40,7 @@ private slots:
     void initTestCase() {
         qputenv("XDG_DATA_HOME", (tmp.path() + "/data").toUtf8());
         qputenv("XDG_CONFIG_HOME", (tmp.path() + "/config").toUtf8());
+        qputenv("XDG_CACHE_HOME", (tmp.path() + "/cache").toUtf8());
     }
     void newFolderGetsFreeNames() {
         const QString d = tmp.path();
@@ -105,6 +111,130 @@ private slots:
         const QDate t(2026, 12, 27);
         QVERIFY(FileView::ageFits("week", QDate(2026, 12, 21), t) && !FileView::ageFits("week", QDate(2026, 12, 20), t));
         QVERIFY(FileView::ageFits("older", QDate(2025, 12, 27), t) && !FileView::ageFits("older", QDate(2025, 12, 28), t));
+    }
+    static QStringList tree(const QString &d) {
+        QStringList o;
+        QDirIterator it(d, QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+        while (it.hasNext()) o << it.next().mid(d.size() + 1);
+        o.sort();
+        return o;
+    }
+    static void python(const QString &code, const QString &dir) {
+        QProcess p; p.setWorkingDirectory(dir);
+        p.start("python3", {"-c", code}); QVERIFY(p.waitForFinished());
+        QVERIFY2(p.exitCode() == 0, p.readAllStandardError().constData());
+    }
+    void packAndUnpack() {
+        const QString d = tmp.path() + "/zip"; QDir().mkpath(d + "/Fotos/leer");
+        touch(d + "/Fotos/grün 日本.txt", QByteArray(300000, 'g')); touch(d + "/Fotos/.versteckt", "v"); touch(d + "/a.txt", "a");
+        QVERIFY(QFile::link("grün 日本.txt", d + "/Fotos/zeiger"));
+        QFile::setPermissions(d + "/a.txt", QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        PackJob p; p.paths = {d + "/Fotos"}; p.dir = d; p.run();
+        QVERIFY2(p.error.isEmpty(), qPrintable(p.error));
+        QCOMPARE(p.made, QStringList{d + "/Fotos.zip"}); QCOMPARE(p.summary(), QString("„Fotos.zip“ gepackt"));
+        QCOMPARE(qint64(p.done), qint64(p.total));
+        QVERIFY(QFileInfo(d + "/Fotos.zip").size() < 20000);
+        // Andere Programme lesen sie auch
+        python("import zipfile; z = zipfile.ZipFile('Fotos.zip'); assert z.testzip() is None; assert 'Fotos/grün 日本.txt' in z.namelist(), z.namelist()", d);
+        ExtractJob e; e.paths = {d + "/Fotos.zip"}; e.dir = d; e.run();
+        QVERIFY2(e.error.isEmpty(), qPrintable(e.error));
+        QCOMPARE(e.made, QStringList{d + "/Fotos 2"}); // Vorhandenes bleibt
+        QCOMPARE(tree(d + "/Fotos 2"), tree(d + "/Fotos"));
+        QFile f(d + "/Fotos 2/zeiger"); QVERIFY(f.open(QIODevice::ReadOnly)); QCOMPARE(f.size(), 300000);
+
+        // Mehrere: „Archiv.zip“, entpackt in einen Ordner dieses Namens
+        PackJob q; q.paths = {d + "/Fotos", d + "/a.txt"}; q.dir = d; q.run(); q.run();
+        QCOMPARE(q.made, (QStringList{d + "/Archiv.zip", d + "/Archiv 2.zip"}));
+        ExtractJob g; g.paths = {d + "/Archiv.zip"}; g.dir = d; g.run();
+        QCOMPARE(g.made, QStringList{d + "/Archiv"});
+        QVERIFY(QFile::exists(d + "/Archiv/a.txt") && QFile::exists(d + "/Archiv/Fotos/leer"));
+        QVERIFY(QFileInfo(d + "/Archiv").permission(QFile::ReadOther));
+
+        // Abgebrochen oder ohne Rechte bleibt nichts liegen
+        const QStringList before = tree(d);
+        PackJob c; c.paths = {d + "/Fotos"}; c.dir = d; c.cancel = true; c.run();
+        ExtractJob x; x.paths = {d + "/Fotos.zip"}; x.dir = d; x.cancel = true; x.run();
+        QCOMPARE(tree(d), before); QCOMPARE(x.summary(), QString("Entpacken abgebrochen"));
+    }
+    void unpackForeignAndHostile() {
+        const QString d = tmp.path() + "/fremd"; QDir().mkpath(d);
+        python(R"(
+import zipfile, tarfile, gzip, io
+def tar(name, *members):
+    with tarfile.open(name, 'w:gz') as t:
+        for n, kind, data in members:
+            i = tarfile.TarInfo(n); i.type = kind
+            if kind in (tarfile.SYMTYPE, tarfile.LNKTYPE): i.linkname = data; t.addfile(i)
+            else: i.size = len(data); i.mode = 0o4755; t.addfile(i, io.BytesIO(data))
+R, S, L = tarfile.REGTYPE, tarfile.SYMTYPE, tarfile.LNKTYPE
+tar('gut.tar.gz', ('./x/eins', R, b'1'), ('./x/zwei', R, b'2'), ('./x/hart', L, './x/eins'))
+tar('raus.tar.gz', ('../../raus', R, b'x'), ('/abs', R, b'x'), ('ok', R, b'x'), ('h', L, '../../bericht.txt.gz'))
+tar('link.tar.gz', ('weg', S, '/tmp'), ('weg/nocta-boese', R, b'x'))
+gzip.open('bericht.txt.gz', 'wb').write(b'hallo')
+z = zipfile.ZipFile('dos.zip', 'w'); z.writestr('Gr??e.txt', b'x'); z.close()
+b = open('dos.zip', 'rb').read().replace(b'Gr??e', b'Gr\x94\xe1e'); open('dos.zip', 'wb').write(b)
+open('kaputt.zip', 'wb').write(b[:20]); open('keins.zip', 'wb').write(b'nur Text')
+)", d);
+        const auto unpack = [&](const QString &n, ExtractJob &j) { j.paths = {d + "/" + n}; j.dir = d; j.run(); };
+        ExtractJob a, b, c, e, f, g, h;
+        unpack("gut.tar.gz", a); QCOMPARE(a.made, QStringList{d + "/x"}); QCOMPARE(tree(d + "/x"), (QStringList{"eins", "hart", "zwei"}));
+        struct stat st {}; QCOMPARE(::stat(QFile::encodeName(d + "/x/eins"), &st), 0); QCOMPARE(int(st.st_mode & 07022), 0); // weder setuid noch für alle schreibbar
+        unpack("raus.tar.gz", b); QVERIFY2(b.error.isEmpty(), qPrintable(b.error));
+        QCOMPARE(tree(d + "/raus"), (QStringList{"abs", "ok"}));
+        QVERIFY(!QFile::exists(tmp.path() + "/raus"));
+        unpack("link.tar.gz", c); QVERIFY(c.made.isEmpty()); QVERIFY(!QFile::exists("/tmp/nocta-boese"));
+        unpack("bericht.txt.gz", e); QCOMPARE(e.made, QStringList{d + "/bericht.txt"});
+        unpack("dos.zip", f); QCOMPARE(f.made, QStringList{d + "/Größe.txt"});
+        const QStringList before = tree(d);
+        unpack("kaputt.zip", g); unpack("keins.zip", h);
+        QCOMPARE(tree(d), before); QCOMPARE(h.summary(), QString("Nicht entpackt: Das Archiv ist beschädigt oder unbekannt"));
+        QVERIFY(fs.archives({d + "/dos.zip", d + "/gut.tar.gz"})); QVERIFY(!fs.archives({d + "/dos.zip", d + "/x"})); QVERIFY(!fs.archives({}));
+    }
+    void thumbnailsAreCachedAndFollowChanges() {
+        const QString d = tmp.path() + "/bilder"; QDir().mkpath(d);
+        const std::atomic<bool> go{false};
+        QImage img(1200, 600, QImage::Format_RGB32); img.fill(Qt::red);
+        const QString p = d + "/a#b %20ü.png"; QVERIFY(img.save(p));
+        QCOMPARE(thumbs::pathOf(thumbs::key(p, 5)), p);
+        QCOMPARE(thumbs::make(p, false, go).size(), QSize(256, 128));
+        const QStringList cache = tree(tmp.path() + "/cache/thumbnails"); QCOMPARE(cache.size(), 2); // large, large/….png
+        // Neuer Inhalt mit neuer Zeit: neues Bild, dieselbe Datei im Zwischenspeicher
+        img.fill(Qt::blue); QVERIFY(img.save(p));
+        { QFile f(p); QVERIFY(f.open(QIODevice::ReadWrite)); f.setFileTime(QDateTime::currentDateTime().addDays(-3), QFileDevice::FileModificationTime); }
+        QCOMPARE(thumbs::make(p, false, go).pixelColor(5, 5), QColor(Qt::blue));
+        QCOMPARE(tree(tmp.path() + "/cache/thumbnails"), cache);
+        touch(d + "/kein.png", "kein Bild"); QVERIFY(thumbs::make(d + "/kein.png", false, go).isNull());
+        QCOMPARE(fs.thumb(d + "/x.txt", "text", QDateTime()), QString());
+        const QImage f = thumbs::framed(img, QSize(90, 60), true); QCOMPARE(f.size(), QSize(90, 60)); QCOMPARE(f.pixelColor(45, 2).alpha(), 0);
+        if (QStandardPaths::findExecutable("ffmpeg").isEmpty()) QSKIP("ohne ffmpeg");
+        for (const char *len : {"1", "5"}) {
+            const QString v = d + "/film" + len + ".mp4";
+            QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", QString("color=c=green:s=640x360:d=") + len, "-c:v", "mpeg4", v}), 0);
+            QCOMPARE(thumbs::make(v, true, go).size(), QSize(256, 144));
+        }
+    }
+    void openedIsRememberedAndSorts() {
+        const QString d = tmp.path() + "/offen"; QDir().mkpath(d);
+        QStandardItemModel m;
+        m.setItemRoleNames({{Qt::UserRole, "filePath"}, {Qt::UserRole + 1, "fileName"}});
+        for (const char *n : {"nie", "alt b", "neu", "gtk"}) {
+            touch(d + "/" + n);
+            auto *i = new QStandardItem; i->setData(d + "/" + n, Qt::UserRole); i->setData(QString(n), Qt::UserRole + 1); m.appendRow(i);
+        }
+        fs.noteOpened(d + "/alt b"); QTest::qWait(5); fs.noteOpened(d + "/neu");
+        const QByteArray old = QDateTime::currentDateTimeUtc().addDays(-9).toString(Qt::ISODateWithMs).toUtf8();
+        touch(tmp.path() + "/data/recently-used.xbel", "<?xml version=\"1.0\"?><xbel version=\"1.0\"><bookmark href=\"" + QUrl::fromLocalFile(d + "/gtk").toEncoded()
+            + "\" added=\"" + old + "\" modified=\"" + old + "\" visited=\"" + old + "\"/></xbel>");
+        FileView v; v.setFiles(&m); v.setDir(d); v.sortBy("opened");
+        const auto names = [&] { QStringList o; for (int i = 0; i < v.count(); ++i) o << v.get(i, "fileName").toString(); return o.join("|"); };
+        QCOMPARE(names(), QString("neu|alt b|gtk|nie"));
+        QTest::qWait(5); fs.noteOpened(d + "/alt b"); QCOMPARE(names(), QString("alt b|neu|gtk|nie"));
+        v.sortBy("opened"); QCOMPARE(names(), QString("gtk|neu|alt b|nie")); // nie Geöffnetes bleibt hinten
+        QCOMPARE(v.dateText(d + "/nie", {}), QString("–")); QVERIFY(v.dateText(d + "/neu", {}).startsWith("Heute, "));
+        v.setList(true); QVERIFY(FileView().list()); v.setList(false); QVERIFY(!FileView().list());
+        const QDate t(2026, 12, 29);
+        QCOMPARE(FileView::shortDate(QDateTime(t.addDays(-1), QTime(9, 5)).toMSecsSinceEpoch(), t), QString("Gestern, 09:05"));
+        QCOMPARE(FileView::shortDate(QDateTime(t.addDays(-9), QTime(9, 5)).toMSecsSinceEpoch(), t), QString("20.12.2026, 09:05"));
     }
     void propertiesShowNameSizeAndDate() {
         const QString d = tmp.path() + "/eig"; QDir().mkpath(d + "/sub/leer");

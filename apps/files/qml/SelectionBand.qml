@@ -7,7 +7,7 @@ import Nocta.Design
 MouseArea {
     id: band
     required property GridView view
-    required property var files        // FolderListModel
+    required property var files        // FileView
     property bool marking: true   // aus: nur Klicks (Dateiauswahl für eine einzelne Datei)
     property var selection: ({})      // Pfad → true, aktuelle Auswahl des Fensters
     signal picked(var paths)          // neue Auswahl, laufend beim Ziehen
@@ -37,6 +37,9 @@ MouseArea {
     // Nahe am Rand läuft die Ansicht mit, je weiter hinaus, desto schneller
     readonly property real edge: !active ? 0 : at.y < 24 ? Math.max(-24, (at.y - 24) / 3) : at.y > view.height - 24 ? Math.min(24, (at.y - view.height + 24) / 3) : 0
 
+    // Liste: Zeile unter der Maus, die der Klick meint; zwischen Kacheln -1
+    function rowAt(m) { return view.cellHeight < 60 ? view.indexAt(1, m.y + y) : -1 }
+
     function cancel() {
         if (!armed && !active) return
         const was = active
@@ -46,7 +49,7 @@ MouseArea {
     function update() {
         if (!active) return
         const cols = Math.max(1, Math.floor(view.width / view.cellWidth))
-        const inset = 8 // sichtbare Kachel statt ganzer Zelle
+        const inset = view.cellHeight < 60 ? 1 : 8 // sichtbare Kachel statt ganzer Zelle, Zeilen der Liste sind fast voll
         const x0 = Math.min(start.x, endX), x1 = Math.max(start.x, endX)
         const y0 = Math.min(start.y, endY), y1 = Math.max(start.y, endY)
         const c0 = Math.max(0, Math.floor((x0 + inset) / view.cellWidth)), c1 = Math.min(cols - 1, Math.floor((x1 - inset) / view.cellWidth))

@@ -1,4 +1,5 @@
 #include "copy.h"
+#include "archive.h"
 #include "fs.h"
 #include "i18n.h"
 #include <QDir>
@@ -24,7 +25,7 @@ static dev_t deviceOf(const QString &p, bool follow) {
     return (follow ? ::stat(n, &st) : ::lstat(n, &st)) == 0 ? st.st_dev : 0;
 }
 
-static qint64 bytesOf(const QString &path, const std::atomic<bool> &cancel) {
+qint64 CopyJob::bytesOf(const QString &path, const std::atomic<bool> &cancel) {
     const QFileInfo fi(path);
     if (fi.isSymLink()) return 0;
     if (!fi.isDir()) return fi.size();
@@ -128,6 +129,18 @@ bool CopyJob::copyItem(const QString &from, const QString &to) {
     return ok;
 }
 
+bool CopyJob::settle() {
+    const QString target = QDir(dir).absolutePath();
+    if (!target.startsWith("/media/") && !target.startsWith("/run/media/")) return true;
+    flushing = true;
+    const int fd = ::open(QFile::encodeName(target), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    const int err = fd >= 0 && ::syncfs(fd) != 0 ? errno : 0;
+    if (fd >= 0) ::close(fd);
+    flushing = false;
+    if (err) fail(err);
+    return !err;
+}
+
 void CopyJob::run() {
     const QString target = QDir(dir).absolutePath();
     const dev_t targetDev = deviceOf(target, true);
@@ -145,7 +158,6 @@ void CopyJob::run() {
         error = QString(nocta::tr("Zu wenig Platz: %1 nötig, %2 frei")).arg(Fs::humanBytes(foreign), Fs::humanBytes(space.bytesAvailable()));
         return;
     }
-    const bool external = target.startsWith("/media/") || target.startsWith("/run/media/");
     for (const QString &p : paths) {
         if (cancel) return;
         const QFileInfo fi(p);
@@ -170,14 +182,7 @@ void CopyJob::run() {
             if (errno != EXDEV) { fail(errno); continue; }
         }
         if (!copyItem(p, to)) continue;
-        if (external) { // Stick: erst fertig, wenn alles wirklich drauf ist
-            flushing = true;
-            const int fd = ::open(QFile::encodeName(target), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-            const int err = fd >= 0 && ::syncfs(fd) != 0 ? errno : 0;
-            if (fd >= 0) ::close(fd);
-            flushing = false;
-            if (err) { fail(err); continue; }
-        }
+        if (!settle()) continue;
         // Einen Link auf einen Ordner nie wie den Ordner leeren
         if (move && !(dirItem ? QDir(p).removeRecursively() : QFile::remove(p))) {
             if (error.isEmpty()) error = nocta::tr("Kopiert, aber das Original ließ sich nicht löschen");
@@ -208,6 +213,26 @@ void Copier::start(const QStringList &paths, const QString &dir, bool move) {
     j->paths = paths;
     j->dir = dir;
     j->move = move;
+    enqueue(j);
+}
+
+void Copier::extract(const QStringList &archives, const QString &dir) {
+    if (archives.isEmpty()) return;
+    auto j = std::make_shared<ExtractJob>();
+    j->paths = archives;
+    j->dir = dir;
+    enqueue(j);
+}
+
+void Copier::pack(const QStringList &paths, const QString &dir) {
+    if (paths.isEmpty()) return;
+    auto j = std::make_shared<PackJob>();
+    j->paths = paths;
+    j->dir = dir;
+    enqueue(j);
+}
+
+void Copier::enqueue(const std::shared_ptr<CopyJob> &j) {
     m_queue.push_back(j);
     if (!m_job) next();
     else emit changed();
@@ -230,7 +255,7 @@ void Copier::next() {
             QMetaObject::invokeMethod(this, [this, j] {
                 for (const auto &m : j->moved) Fs::pinsFollow(m.first, m.second);
                 next();
-                emit finished(summary(*j), !j->cancel && j->ok == j->paths.size());
+                emit finished(j->summary(), !j->cancel && j->ok == j->paths.size(), j->made);
             }, Qt::QueuedConnection);
         });
     } else {
@@ -239,14 +264,16 @@ void Copier::next() {
     emit changed();
 }
 
-QString Copier::summary(const CopyJob &j) {
-    const int n = int(j.paths.size());
-    if (j.cancel && j.ok < n) return j.move ? nocta::tr("Verschieben abgebrochen") : nocta::tr("Kopieren abgebrochen");
-    if (j.ok < n) {
-        const QString what = n == 1 ? (j.move ? nocta::tr("Nicht verschoben") : nocta::tr("Nicht kopiert"))
-                                    : (j.move ? nocta::tr("%1 Objekte konnten nicht verschoben werden") : nocta::tr("%1 Objekte konnten nicht kopiert werden")).arg(n - j.ok);
-        return j.error.isEmpty() ? what : what + ": " + j.error;
+QString CopyJob::verb() const { return move ? nocta::tr("Verschieben: ") : nocta::tr("Kopieren: "); }
+
+QString CopyJob::summary() const {
+    const int n = int(paths.size());
+    if (cancel && ok < n) return move ? nocta::tr("Verschieben abgebrochen") : nocta::tr("Kopieren abgebrochen");
+    if (ok < n) {
+        const QString what = n == 1 ? (move ? nocta::tr("Nicht verschoben") : nocta::tr("Nicht kopiert"))
+                                    : (move ? nocta::tr("%1 Objekte konnten nicht verschoben werden") : nocta::tr("%1 Objekte konnten nicht kopiert werden")).arg(n - ok);
+        return error.isEmpty() ? what : what + ": " + error;
     }
-    const QString what = n == 1 ? nocta::tr("„") + QFileInfo(j.paths.first()).fileName() + nocta::tr("“") : QString::number(n) + nocta::tr(" Objekte");
-    return what + nocta::tr(" nach „") + Fs::nameOf(j.dir) + nocta::tr("“ ") + (j.move ? nocta::tr("verschoben") : nocta::tr("kopiert"));
+    const QString what = n == 1 ? nocta::tr("„") + QFileInfo(paths.first()).fileName() + nocta::tr("“") : QString::number(n) + nocta::tr(" Objekte");
+    return what + nocta::tr(" nach „") + Fs::nameOf(dir) + nocta::tr("“ ") + (move ? nocta::tr("verschoben") : nocta::tr("kopiert"));
 }
