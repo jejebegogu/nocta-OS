@@ -156,9 +156,15 @@ def start():
 adb("root")
 time.sleep(3)
 adb("wait-for-device")
-sh("settings put system accelerometer_rotation 0; settings put secure immersive_mode_confirmations confirmed; settings put secure stylus_handwriting_enabled 0; settings put secure show_ime_with_hard_keyboard 1; setprop log.tag.Penumbra DEBUG", check=False)
+sh("settings put global hide_error_dialogs 1; settings put system accelerometer_rotation 0; settings put secure immersive_mode_confirmations confirmed; settings put secure stylus_handwriting_enabled 0; settings put secure show_ime_with_hard_keyboard 1; setprop log.tag.Penumbra DEBUG", check=False)
 adb("install", "-r", APK)
 adb("logcat", "-c")
+# Ein frisch gestarteter Emulator ist überlastet, dann hängt gern der Startbildschirm: kurz Ruhe geben
+for _ in range(20):
+    if float(sh("cat /proc/loadavg").split()[0]) < 4:
+        break
+    time.sleep(3)
+sh("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS", check=False)
 
 try:
     # ---- Tablet quer
