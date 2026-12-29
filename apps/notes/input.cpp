@@ -83,6 +83,8 @@ bool NoteCanvas::eventFilter(QObject *o, QEvent *e) {
         // Taste und Spitze zugleich: erst den Strich beenden
         if (side && m_down && m_pen) pointerUp(ms);
         m_buttons = side;
+        // Eine Taste für beides: war es doch nur angetippt, gilt das Halten nicht
+        if (Device::android() && side) { m_eraserHold.stop(); m_eraserKept = m_eraserTip = false; }
         emit penButton(side != 0, p);
     }
     if (m_penToOverlay) {

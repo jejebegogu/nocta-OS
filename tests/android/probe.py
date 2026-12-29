@@ -34,6 +34,31 @@ def expect(ok, what):
         failed.append(what)
 
 
+def pixels(x1, y1, x2, y2):
+    """Bildpunkte eines Rechtecks (px), zum Vergleichen"""
+    raw = adb("exec-out", "screencap", binary=True)
+    w, h = int.from_bytes(raw[0:4], "little"), int.from_bytes(raw[4:8], "little")
+    head = len(raw) - w * h * 4
+    return b"".join(raw[head + (y * w + x1) * 4:head + (y * w + x2) * 4] for y in range(y1, y2, 3))
+
+
+def pdf(path):
+    """Zwei Seiten A5 mit Schrift und einer Fläche"""
+    parts = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>"]
+    for i in (1, 2):
+        body = b"BT /F1 40 Tf 40 500 Td (Seite %d) Tj ET 0.16 0.62 0.56 rg 40 60 200 90 re f" % i
+        parts += [b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 420 595] /Contents %d 0 R /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>" % (2 + 2 * i),
+                  b"<< /Length %d >>\nstream\n%s\nendstream" % (len(body), body)]
+    out, at = b"%PDF-1.4\n", []
+    for i, p in enumerate(parts, 1):
+        at.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (i, p)
+    x = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(parts) + 1) + b"".join(b"%010d 00000 n \n" % a for a in at)
+    out += b"trailer << /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF" % (len(parts) + 1, x)
+    open(path, "wb").write(out)
+
+
 class Screen:
     """Rechnet dp in Pixel um. W, H in px, d in dpi."""
 
@@ -131,7 +156,7 @@ def start():
 adb("root")
 time.sleep(3)
 adb("wait-for-device")
-sh("settings put system accelerometer_rotation 0; settings put secure immersive_mode_confirmations confirmed; settings put secure stylus_handwriting_enabled 0", check=False)
+sh("settings put system accelerometer_rotation 0; settings put secure immersive_mode_confirmations confirmed; settings put secure stylus_handwriting_enabled 0; settings put secure show_ime_with_hard_keyboard 1; setprop log.tag.Penumbra DEBUG", check=False)
 adb("install", "-r", APK)
 adb("logcat", "-c")
 
@@ -152,10 +177,12 @@ try:
     a = page_bytes()
     shot("tablet-4-geschrieben")
     expect(a > base, f"Strich gespeichert ({base} → {a} Bytes)")
-    # Hand landet gleich nach dem Schreiben
-    before = shot("tablet-5a")
-    s.pen(line(560, 520, 700, 520), "; input swipe 800 700 800 560 250")
-    shot("tablet-5-handballen")
+    # Hand schiebt, während der Stift schreibt: das Blatt bleibt liegen
+    edge = (180, 500, 420, 860)  # Linien des Blatts, wo keine Tinte hinkommt
+    still = pixels(*edge)
+    s.pen(line(560, 520, 700, 520, 200), " & sleep 2.3; input swipe 900 780 900 560 400; screencap -p /data/local/tmp/hand.png; wait")
+    adb("pull", "/data/local/tmp/hand.png", f"{OUT}/tablet-5-handballen.png")
+    expect(pixels(*edge) == still, "Handballen verschiebt das Blatt nicht")
     b = page_bytes()
     expect(b > a, "zweiter Strich gespeichert")
     # Taste gehalten: Radierer bis zum Abheben
@@ -172,6 +199,7 @@ try:
     s.swipe(740, 700, 740, 400)
     time.sleep(1.5)
     shot("tablet-8-geschoben")
+    expect(pixels(*edge) != still, "Finger allein verschiebt das Blatt")
     sh("input keyevent BACK")
     time.sleep(2)
     shot("tablet-9-ablage")
@@ -188,9 +216,40 @@ try:
     shot("handy-3-geschrieben")
     s.press("More", 387, 47)
     shot("handy-4-mehr")
+    # PDF hinaus über den Speichern-Dialog von Android
+    s.press("Export", 200, 570)
+    shot("handy-5-export")
+    s.press("Save as", 330, 540, 12)
+    shot("handy-6-speichern")
+    s.press("SAVE", 360, 850, 5)
+    shot("handy-7-gespeichert")
+    size = sh("find /sdcard -name '*.pdf' -exec stat -c '%s %n' {} +", check=False)
+    print(size)
+    expect("Notebook" in size and int(size.split()[0]) > 800, "PDF gespeichert")
+    # PDF herein über „Öffnen mit“
+    pdf("/tmp/Probe.pdf")
+    adb("push", "/tmp/Probe.pdf", "/sdcard/Download/Probe.pdf")
+    sh("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/Probe.pdf", check=False)
+    time.sleep(3)
+    ids = re.findall(r"_id=(\d+), _display_name=Probe.pdf", sh("content query --uri content://media/external/file --projection _id:_display_name", check=False))
+    print(ids)
+    if ids:
+        print(sh(f"am start -W --grant-read-uri-permission -a android.intent.action.VIEW -t application/pdf -d content://media/external/file/{ids[0]} -n {PKG}/.PenumbraActivity", check=False))
+        time.sleep(6)
+        shot("handy-8-pdf")
+        # Noch mal aus dem Stand
+        sh(f"am force-stop {PKG}")
+        print(sh(f"am start -W --grant-read-uri-permission -a android.intent.action.VIEW -t application/pdf -d content://media/external/file/{ids[0]} -n {PKG}/.PenumbraActivity", check=False))
+        time.sleep(8)
+        shot("handy-9-pdf-kalt")
+    n = sh(f"find {ROOT} -name 'Probe*.nocta-notiz'", check=False)
+    expect(n.count("nocta-notiz") == 2, "PDF als Notizbuch geöffnet, laufend und frisch gestartet")
+    start()
+    s.tap(200, 112, 3)
+    shot("handy-10-tastatur")
 finally:
     log = adb("logcat", "-d", check=False)
     open(f"{OUT}/logcat.txt", "w").write(log)
-    for l in [l for l in log.splitlines() if PKG in l or "penumbra" in l.lower() or "FATAL" in l or "AndroidRuntime" in l or " Qt" in l][-60:]:
+    for l in [l for l in log.splitlines() if " Penumbra" in l or "FATAL" in l or "E AndroidRuntime" in l or " W default" in l and "Parent" not in l][-60:]:
         print(l)
 sys.exit(1 if failed else 0)

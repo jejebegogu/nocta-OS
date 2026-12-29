@@ -15,6 +15,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
+import android.util.Log;
 import android.view.Display;
 import android.view.MotionEvent;
 import android.view.PointerIcon;
@@ -145,7 +146,20 @@ public class PenumbraActivity extends QtActivity {
         return t == MotionEvent.TOOL_TYPE_STYLUS || t == MotionEvent.TOOL_TYPE_ERASER;
     }
 
+    // Zum Nachmessen: adb shell setprop log.tag.Penumbra DEBUG
+    private int points = 0;
+    private long last = 0, gap = 0;
+    private void measure(MotionEvent e, int phase) {
+        if (phase == DOWN) { points = 0; gap = 0; last = e.getEventTime(); }
+        for (int h = 0; h <= e.getHistorySize(); h++) {
+            final long t = h < e.getHistorySize() ? e.getHistoricalEventTime(h) : e.getEventTime();
+            points++; gap = Math.max(gap, t - last); last = t;
+        }
+        if (phase == UP) Log.d("Penumbra", "Strich: " + points + " Punkte, größte Lücke " + gap + " ms");
+    }
+
     private void forward(MotionEvent e, int phase) {
+        if (phase != HOVER && Log.isLoggable("Penumbra", Log.DEBUG)) measure(e, phase);
         final boolean rubber = e.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER;
         final int a = e.getActionMasked();
         final int side = MotionEvent.BUTTON_STYLUS_PRIMARY | MotionEvent.BUTTON_STYLUS_SECONDARY | MotionEvent.BUTTON_SECONDARY;

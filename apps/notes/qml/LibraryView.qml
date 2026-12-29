@@ -66,7 +66,7 @@ Item {
                 Rectangle { // Heft mit Rücken und erster Seite
                     visible: !d.modelData.folder; anchors.fill: parent; radius: 10; color: d.modelData.cover || "#2a9d8f"; clip: true
                     Rectangle { x: 14; y: 8; width: parent.width - 22; height: parent.height - 16; radius: 5; color: "#f7f8f7"; clip: true
-                        Image { anchors.fill: parent; source: d.modelData.preview || ""; fillMode: Image.PreserveAspectCrop; verticalAlignment: Image.AlignTop; mipmap: true; asynchronous: true }
+                        Image { anchors.fill: parent; source: d.modelData.preview || ""; fillMode: Image.PreserveAspectCrop; verticalAlignment: Image.AlignTop; sourceSize.width: 2 * width; asynchronous: true }
                         Icon { visible: !d.modelData.preview; anchors.centerIn: parent; name: d.modelData.infinite ? "infinite" : "book"; width: 40; height: 40; color: "#9aa7ab" } }
                     Rectangle { x: 5; width: 1.5; height: parent.height; color: Qt.rgba(0, 0, 0, 0.22) }
                     Rectangle { anchors.fill: parent; radius: 10; color: "transparent"; border.width: 1; border.color: Theme.colorEdgeLight }
