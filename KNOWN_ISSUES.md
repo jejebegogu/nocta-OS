@@ -1218,3 +1218,14 @@ auf NVIDIA weiter die Meldung; das gilt auch für Azahar als AppImage (dort Vulk
 - Solange kopiert wird, lässt sich das Fenster nicht schließen (erst abbrechen). Abmelden mitten im Kopieren kann eine
   halbe Datei am Ziel zurücklassen.
 - Der Papierkorb arbeitet weiter direkt im Fenster.
+
+## KI-INST-002 · Festplatten-Verschlüsselung: Grenzen (D-222, 2026-12-29)
+- Einschalten geht nur beim Installieren. Installierte Systeme ließen sich vom Live-Stick aus umwandeln: Btrfs um 32 MiB
+  verkleinern, `cryptsetup reencrypt --encrypt --reduce-device-size 32M`, dann crypttab und initramfs. Mit einem Test-Btrfs in der
+  VM geprüft, auch mit hartem Abbruch mittendrin (Daten danach gleich, vor dem Fortsetzen ist eine Reparatur nötig). Einen
+  fertigen Ablauf dafür gibt es nicht, und ohne Sicherung sollte es niemand tun.
+- Beim Start gibt es keine Bildschirmtastatur. Laptops zum Umklappen müssen zum Eintippen aufgeklappt sein.
+- Wer die Tastaturbelegung in den Einstellungen ändert, bekommt sie bei der Passwortfrage erst nach dem nächsten Kernel-Update
+  oder `sudo update-initramfs -u`. Die Frage zeigt an, welche gilt.
+- Passwort ändern geht nur im Terminal: `sudo cryptsetup luksChangeKey <Partition>`. Einen Wiederherstellungsschlüssel gibt es nicht.
+- Auf echter Hardware noch nicht geprüft.

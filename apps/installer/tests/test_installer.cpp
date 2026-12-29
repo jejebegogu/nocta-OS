@@ -13,6 +13,7 @@ private slots:
         i.refreshDisks();
         QCOMPARE(i.diskError(), QString());
         QCOMPARE(i.disks().size(), 3);
+        QVERIFY(i.canEncrypt());
         const QVariantMap d = i.disks().at(0).toMap();
         QCOMPARE(d.value("path").toString(), QString("/dev/vda"));
         QVERIFY(d.value("system").toBool());

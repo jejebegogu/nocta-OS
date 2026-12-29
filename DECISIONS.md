@@ -2616,6 +2616,26 @@ eigene Größe und zeichnen über wp_viewporter in echten Pixeln. Ein gespeicher
 unscharf); Zoom unter 100 % behalten und Apps zwingen (verworfen: liegt in Qt und Chromium).
 **Folgen:** Apps lassen sich nicht mehr unter 100 % stellen. Übrige Grenzen: KI-COMP-006.
 
+## D-222 · 2026-12-29 · angenommen · Festplatte bei der Installation verschlüsseln
+**Kontext:** Der Installer (D-026) konnte nicht verschlüsseln. Wer die SSD ausbaut, liest alles, trotz Anmeldepasswort. Wichtig
+vor allem für den Laptop.
+**Entscheidung:** Schalter auf der Kontoseite des Installers, ab Werk aus. Das Btrfs liegt dann in einem LUKS2-Behälter
+(Vorgaben von cryptsetup: AES-XTS, Argon2id). Debians `cryptsetup-initramfs` öffnet ihn beim Start.
+- *Unverschlüsselt bleiben* ESP und Boot-Partition mit Kernel und initrd. Boot-Manager, systemd-boot, `esp-sync`, Startmenü und
+  Windows merken deshalb nichts davon, Starteinträge und fstab sind dieselben.
+- *Passwortfrage:* `/usr/lib/nocta/unlock-prompt` als keyscript auf der Textkonsole, in den Farben von Nocta. Es zeigt die
+  Tastaturbelegung an und fragt beliebig oft. Der Hook `nocta-unlock` bringt Sprache und Belegung ins initramfs.
+- *Nur Zeichen, die jede Konsole kann* (ASCII), mindestens 8. Belegungen ohne lateinische Buchstaben lehnt der Installer ab.
+- *Tastatur im Installer:* Im Live-System gilt die gewählte Belegung jetzt sofort. Vorher blieb es bei der deutschen, und ein
+  dort getipptes Passwort hätte mit einer anderen Belegung nie gepasst.
+- *Prüfung:* Der Installer sieht im fertigen initramfs nach, ob alles zum Öffnen drin ist, und bricht sonst ab.
+- *Alte Daten:* Die Partition wird vorher per `blkdiscard` geleert, damit Unverschlüsseltes von früher nicht liegen bleibt.
+**Alternativen:** Entsperren über das TPM wie bei BitLocker (verworfen: Debians initramfs-tools kann es nicht, und ohne Secure
+Boot schützt es kaum); Plymouth für eine grafische Frage (verworfen: greift in den Start aller Systeme ein); nur /home
+verschlüsseln (verworfen: WLAN-Passwörter, Protokolle und Zwischenstände lägen weiter offen).
+**Folgen:** Kernel und initrd sind nicht gegen Austausch geschützt, dafür bräuchte es Secure Boot. Installierte Systeme bekommen
+nichts Neues, der Weg für sie steht in KI-INST-002.
+
 ## D-221 · 2026-12-29 · angenommen · Nala neben apt
 **Kontext:** Der Nutzer wünscht sich Nala als Paketmanager.
 **Entscheidung:** Debians Paket `nala` kommt ins Abbild und als Empfehlung (`Recommends`) in nocta-desktop, damit es auch

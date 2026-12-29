@@ -14,6 +14,10 @@
 //! systemd-boot findet Windows (EFI/Microsoft/Boot/bootmgfw.efi) dort selbst. So reicht auch die
 //! übliche 100-MiB-ESP von Windows.
 //!
+//! Verschlüsselung (D-222): Mit `"encryption"` im Plan liegt das Btrfs in einem LUKS2-Behälter. Kernel
+//! und initrd bleiben lesbar auf der ESP bzw. Boot-Partition, das initramfs fragt beim Start nach dem
+//! Passwort (`/usr/lib/nocta/unlock-prompt`). ESP, Boot-Manager und Windows bleiben, wie sie sind.
+//!
 //! Sicherheit: Die Platte, auf der das laufende System liegt, wird verweigert; ebenso Platten
 //! unter 16 GiB. Im Partitionsmodus werden ESP, Windows-Partitionen (NTFS, BitLocker, MSR,
 //! Wiederherstellung), eingehängte und zu kleine Partitionen verweigert.
@@ -196,6 +200,12 @@ pub fn replace_refusal(disk: &Disk, p: &Part) -> Option<String> {
     None
 }
 
+/// Eingehängt, auch über einen geöffneten Behälter darin (LUKS, LVM)
+fn mounted(v: &Value) -> bool {
+    v["mountpoints"].as_array().is_some_and(|m| m.iter().any(Value::is_string))
+        || v["children"].as_array().is_some_and(|c| c.iter().any(mounted))
+}
+
 fn mounts_system(v: &Value) -> bool {
     let own = v["mountpoints"]
         .as_array()
@@ -228,7 +238,7 @@ pub fn parse_lsblk(text: &str) -> Result<Vec<Disk>, String> {
                         parttype: p["parttype"].as_str().map(str::to_ascii_lowercase),
                         partn: num(&p["partn"]) as u32,
                         start: num(&p["start"]),
-                        mounted: p["mountpoints"].as_array().is_some_and(|m| m.iter().any(|x| x.is_string())),
+                        mounted: mounted(p),
                         windows_boot: false,
                     })
                     .collect()
@@ -321,6 +331,8 @@ pub struct Plan {
     pub timezone: String,
     pub language: String,
     pub keyboard: String,
+    /// Passwort für die Festplatte (None = unverschlüsselt)
+    pub encryption: Option<String>,
     /// Kernel-Ausgabe zusätzlich auf die serielle Schnittstelle (VM-Tests)
     pub serial_console: bool,
 }
@@ -382,6 +394,10 @@ pub fn parse_plan(text: &str, disks: &[Disk], root: &Path) -> Result<(Plan, Vec<
         timezone: field(&v, "timezone")?,
         language: field(&v, "language")?,
         keyboard: field(&v, "keyboard")?,
+        encryption: match &v["encryption"] {
+            Value::Null => None,
+            e => Some(field(e, "password")?),
+        },
         serial_console: v["serial_console"].as_bool().unwrap_or(false),
     };
     let mut plan = plan;
@@ -425,6 +441,16 @@ pub fn parse_plan(text: &str, disks: &[Disk], root: &Path) -> Result<(Plan, Vec<
     }
     if plan.keyboard.is_empty() || !plan.keyboard.chars().all(|c| c.is_ascii_lowercase() || c == ',') {
         return Err(tf!("Tastaturbelegung „{}“ ungültig (z. B. de)", "Keyboard layout “{}” invalid (e.g. us)", plan.keyboard));
+    }
+    if let Some(pw) = &plan.encryption {
+        check_disk_password(pw)?;
+        let layout = plan.keyboard.split(',').next().unwrap_or("");
+        if NON_LATIN.contains(&layout) {
+            return Err(tf!(
+                "Mit der Tastaturbelegung „{layout}“ lässt sich das Festplatten-Passwort beim Start nicht eintippen. Wähle eine mit lateinischen Buchstaben oder installiere ohne Verschlüsselung.",
+                "The disk password can't be typed at startup with the keyboard layout “{layout}”. Choose one with Latin letters or install without encryption."
+            ));
+        }
     }
     let mut warnings = Vec::new();
     if let Some(pp) = plan.partition.clone() {
@@ -513,6 +539,76 @@ pub fn parse_plan(text: &str, disks: &[Disk], root: &Path) -> Result<(Plan, Vec<
     Ok((plan, warnings))
 }
 
+// ---- Verschlüsselung -----------------------------------------------------------------------------
+
+pub const MIN_DISK_PASSWORD: usize = 8;
+/// XKB-Belegungen ohne lateinische Buchstaben auf der ersten Ebene
+const NON_LATIN: &[&str] = &[
+    "af", "am", "ara", "bd", "bg", "bt", "by", "et", "ge", "gr", "il", "in", "iq", "ir", "kg", "kh", "kz", "la", "lk", "ma", "mk", "mm",
+    "mn", "mv", "np", "pk", "rs", "ru", "sy", "th", "tj", "ua",
+];
+
+/// Beim Start gibt es nur die einfache Textkonsole. Umlaute und andere Sonderzeichen kämen dort je nach
+/// Belegung anders an als im Installer, und dann ließe sich die Platte nie wieder öffnen.
+pub fn check_disk_password(pw: &str) -> Result<(), String> {
+    if !pw.chars().all(|c| c.is_ascii_graphic() || c == ' ') {
+        return Err(tr("Festplatten-Passwort: nur Buchstaben ohne Umlaute, Ziffern, Leerzeichen und einfache Satzzeichen").into());
+    }
+    if pw.len() < MIN_DISK_PASSWORD {
+        return Err(tr("Festplatten-Passwort: mindestens 8 Zeichen").into());
+    }
+    Ok(())
+}
+
+/// Hat das System, das kopiert wird, alles zum Entsperren beim Start? Ältere Abbilder nicht.
+pub fn can_encrypt() -> bool {
+    if let Ok(v) = std::env::var("NOCTA_INSTALL_CAN_ENCRYPT") {
+        return v == "1"; // Testhilfe
+    }
+    let src = source_root();
+    let src = Path::new(&src);
+    ["usr/sbin/cryptsetup", "usr/share/initramfs-tools/hooks/cryptroot", "usr/bin/setupcon", "usr/lib/nocta/unlock-prompt"]
+        .iter()
+        .all(|f| src.join(f).exists())
+}
+
+/// Name des geöffneten Behälters unter /dev/mapper: je Installation eigen, damit eine zweite
+/// verschlüsselte Platte im selben Rechner nicht im Weg ist
+fn mapper_name(luks_uuid: &str) -> String {
+    format!("nocta-{}", luks_uuid.split('-').next().unwrap_or("root"))
+}
+
+/// /etc/crypttab des installierten Systems. `initramfs`: schon vor dem Einhängen von / öffnen;
+/// `tries=0`: beliebig oft fragen; `discard`: gelöschte Blöcke an die SSD melden (wie Ubuntu und Fedora).
+pub fn crypttab(name: &str, luks_uuid: &str) -> String {
+    format!(
+        "# Nocta (nocta-install, D-222): Name, Gerät, Schlüsseldatei, Optionen\n\
+         {name} UUID={luks_uuid} none luks,discard,initramfs,tries=0,keyscript=/usr/lib/nocta/unlock-prompt\n"
+    )
+}
+
+/// Behälter anlegen und öffnen. Liefert (Name, UUID).
+fn encrypt(part: &str, password: &str, r: &mut Runner) -> Result<(String, String), String> {
+    progress("format", 7, tr("Verschlüssele die Festplatte"));
+    // Was vorher unverschlüsselt dort lag, soll nicht lesbar liegen bleiben (SSDs; sonst wirkungslos)
+    let _ = r.run("blkdiscard", &["-f", part], None);
+    r.run(
+        "cryptsetup",
+        &["luksFormat", "--type", "luks2", "--batch-mode", "--label", "nocta-luks", "--key-file", "-", part],
+        Some(password),
+    )?;
+    let uuid = r.run("cryptsetup", &["luksUUID", part], None)?.trim().to_string();
+    let uuid = if r.dry { "LUKS-UUID".to_string() } else { uuid };
+    if uuid.is_empty() {
+        return Err(tr("UUIDs der neuen Partitionen nicht lesbar").into());
+    }
+    let name = mapper_name(&uuid);
+    r.run("cryptsetup", &["open", "--type", "luks2", "--allow-discards", "--key-file", "-", part, &name], Some(password))?;
+    r.mapper = Some(name.clone());
+    r.run("udevadm", &["settle"], None)?;
+    Ok((name, uuid))
+}
+
 // ---- Ausführung ----------------------------------------------------------------------------------
 
 /// Führt Befehle aus oder protokolliert sie (Trockenlauf)
@@ -521,11 +617,13 @@ pub struct Runner {
     pub log: Vec<String>,
     /// Eingaben an sfdisk (für Tests; Passwörter landen hier nie)
     pub tables: Vec<String>,
+    /// Geöffneter LUKS-Behälter (Name unter /dev/mapper), am Ende wieder zu schließen
+    pub mapper: Option<String>,
 }
 
 impl Runner {
     pub fn new(dry: bool) -> Self {
-        Runner { dry, log: Vec::new(), tables: Vec::new() }
+        Runner { dry, log: Vec::new(), tables: Vec::new(), mapper: None }
     }
 
     /// Befehl ausführen; stdin optional. Liefert stdout.
@@ -625,9 +723,18 @@ pub fn fstab(root_uuid: &str, esp_uuid: &str) -> String {
     )
 }
 
+/// Zusätzliche Kernelparameter für die serielle Schnittstelle (VM-Tests). Die letzte Konsole ist die
+/// Hauptkonsole; bei Verschlüsselung bleibt es der Bildschirm, damit die Passwortfrage dort steht.
+fn console_opts(plan: &Plan) -> &'static str {
+    match (plan.serial_console, plan.encryption.is_some()) {
+        (false, _) => "",
+        (true, false) => " console=tty0 console=ttyS0,115200",
+        (true, true) => " console=ttyS0,115200 console=tty0",
+    }
+}
+
 /// Loader-Eintrag für systemd-boot
-pub fn loader_entry(root_uuid: &str, serial: bool) -> String {
-    let extra = if serial { " console=tty0 console=ttyS0,115200" } else { "" };
+pub fn loader_entry(root_uuid: &str, extra: &str) -> String {
     format!(
         "title   Nocta\nsort-key a\nlinux   /nocta/vmlinuz\ninitrd  /nocta/initrd.img\noptions root=UUID={root_uuid} rootfstype=btrfs rw quiet{extra}\n"
     )
@@ -637,8 +744,7 @@ pub fn loader_entry(root_uuid: &str, serial: bool) -> String {
 /// Für den Fall, dass der Grafiktreiber nach einem Update oder auf neuer Hardware nicht lädt.
 pub const SAFE_OPTS: &str = "nomodeset module_blacklist=nvidia,nvidia_drm,nvidia_modeset,nvidia_uvm nocta.softgl";
 
-pub fn loader_entry_safe(root_uuid: &str, serial: bool) -> String {
-    let extra = if serial { " console=tty0 console=ttyS0,115200" } else { "" };
+pub fn loader_entry_safe(root_uuid: &str, extra: &str) -> String {
     format!(
         "title   Nocta (sicherer Grafikmodus)\nsort-key b\nlinux   /nocta/vmlinuz\ninitrd  /nocta/initrd.img\noptions root=UUID={root_uuid} rootfstype=btrfs rw {SAFE_OPTS}{extra}\n"
     )
@@ -664,6 +770,11 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
         }
         Some(d) => split_partition(plan, d, r)?,
     };
+    let luks = match &plan.encryption {
+        Some(pw) => Some(encrypt(&root, pw, r)?),
+        None => None,
+    };
+    let root = luks.as_ref().map(|(name, _)| format!("/dev/mapper/{name}")).unwrap_or(root);
     r.run("mkfs.btrfs", &["-f", "-q", "-L", "nocta-root", &root], None)?;
     r.run("mkdir", &["-p", TOP, TARGET], None)?;
     r.run("mount", &["-t", "btrfs", &root, TOP], None)?;
@@ -730,6 +841,12 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
         &format!("{TARGET}/etc/default/keyboard"),
         &format!("XKBMODEL=\"pc105\"\nXKBLAYOUT=\"{}\"\nXKBVARIANT=\"\"\nXKBOPTIONS=\"\"\n", plan.keyboard),
     )?;
+    if let Some((name, uuid)) = &luks {
+        r.write(&format!("{TARGET}/etc/crypttab"), &crypttab(name, uuid))?;
+        progress("configure", 82, tr("Richte die Passwortabfrage beim Start ein"));
+        r.chroot(&["update-initramfs", "-u", "-k", "all"], None)?;
+        check_initramfs(uuid, r)?;
+    }
     progress("configure", 85, tr("Lege den Benutzer an"));
     // Entwicklungsbenutzer des Images (KI-IMG-001) gehört nicht ins installierte System
     // (heißt der neue Benutzer ebenfalls nocta, wird er unten frisch angelegt)
@@ -765,8 +882,8 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
     r.run("cp", &[&format!("{TARGET}/boot/vmlinuz-{kver}"), &format!("{efi}/nocta/vmlinuz")], None)?;
     r.run("cp", &[&format!("{TARGET}/boot/initrd.img-{kver}"), &format!("{efi}/nocta/initrd.img")], None)?;
     r.write(&format!("{efi}/loader/loader.conf"), "default nocta.conf\ntimeout 2\nconsole-mode keep\n")?;
-    r.write(&format!("{efi}/loader/entries/nocta.conf"), &loader_entry(&root_uuid, plan.serial_console))?;
-    r.write(&format!("{efi}/loader/entries/nocta-safe.conf"), &loader_entry_safe(&root_uuid, plan.serial_console))?;
+    r.write(&format!("{efi}/loader/entries/nocta.conf"), &loader_entry(&root_uuid, console_opts(plan)))?;
+    r.write(&format!("{efi}/loader/entries/nocta-safe.conf"), &loader_entry_safe(&root_uuid, console_opts(plan)))?;
     if let Some(d) = &plan.dual {
         install_on_shared_esp(d, plan, r)?;
     } else if copy_boot_menu(&efi, r) {
@@ -780,7 +897,48 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
         // sind nach sync geschrieben; das Btrfs selbst wird ausgehängt, sobald nichts mehr offen ist.
         r.run("umount", &["-R", "-l", TARGET], None)?;
     }
+    close_mapper(r);
     progress("done", 100, tr("Installation abgeschlossen"));
+    Ok(())
+}
+
+/// Das neue initramfs muss die Platte öffnen können, sonst startet das installierte System nie
+fn check_initramfs(luks_uuid: &str, r: &mut Runner) -> Result<(), String> {
+    if r.dry {
+        return Ok(());
+    }
+    let kver = latest_kernel(&format!("{TARGET}/boot")).ok_or(tr("Kein Kernel in /boot gefunden"))?;
+    let img = format!("/boot/initrd.img-{kver}");
+    let list = r.chroot(&["lsinitramfs", &img], None)?;
+    let missing: Vec<&str> = [
+        "cryptroot/crypttab",
+        "sbin/cryptsetup",
+        "unlock-prompt",
+        "etc/nocta-unlock.conf",
+        "dm-crypt.ko",
+        "etc/nocta-unlock.kmap",
+        "bin/loadkeys",
+    ]
+    .into_iter()
+    .filter(|f| !list.contains(f))
+    .collect();
+    let tab = r.chroot(
+        &[
+            "sh",
+            "-c",
+            "d=$(mktemp -d) && unmkinitramfs \"$1\" \"$d\" && find \"$d\" -path '*cryptroot/crypttab' -exec cat {} +; rm -rf \"$d\"",
+            "sh",
+            &img,
+        ],
+        None,
+    )?;
+    if !missing.is_empty() || !tab.contains(luks_uuid) {
+        return Err(tf!(
+            "Die Passwortabfrage beim Start ist unvollständig ({}). Installiere ohne Verschlüsselung oder versuche es erneut.",
+            "The password prompt at startup is incomplete ({}). Install without encryption or try again.",
+            missing.join(", ")
+        ));
+    }
     Ok(())
 }
 
@@ -954,6 +1112,14 @@ pub fn cleanup(r: &mut Runner) {
     let _ = r.run("umount", &[ESP_MNT], None);
     let _ = r.run("umount", &["-R", TARGET], None);
     let _ = r.run("umount", &[TOP], None);
+    close_mapper(r);
+}
+
+/// `--deferred`: Hält noch etwas das Dateisystem offen, schließt der Kernel danach
+fn close_mapper(r: &mut Runner) {
+    if let Some(name) = r.mapper.take() {
+        let _ = r.run("cryptsetup", &["close", "--deferred", &name], None);
+    }
 }
 
 #[cfg(test)]
@@ -1034,10 +1200,50 @@ mod tests {
         assert!(!log.contains("geheim"), "Passwort darf nicht im Protokoll stehen");
         assert!(log.find("wipefs").unwrap() < log.find("rsync").unwrap());
         assert!(fstab("R", "E").contains("UUID=R /home btrfs subvol=@home"));
-        assert!(loader_entry("R", false).contains("root=UUID=R rootfstype=btrfs rw quiet\n"));
-        assert!(loader_entry("R", true).contains("console=ttyS0"));
+        assert!(loader_entry("R", "").contains("root=UUID=R rootfstype=btrfs rw quiet\n"));
+        assert!(loader_entry("R", " console=ttyS0,115200").contains("console=ttyS0"));
         assert_eq!(strip_initial_session("[terminal]\nvt = 1\n[initial_session]\nuser = \"x\"\n"), "[terminal]\nvt = 1\n");
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn encrypted_install() {
+        let d = parse_lsblk(LSBLK).unwrap();
+        let root = tzroot();
+        let with = |pw: &str| plan("/dev/vdb").replace("\"keyboard\"", &format!("\"encryption\":{{\"password\":\"{pw}\"}},\"keyboard\""));
+        let (p, _) = parse_plan(&with("Zypern 8 yz-Weg!"), &d, &root).unwrap();
+        let mut r = Runner::new(true);
+        run(&p, &mut r).unwrap();
+        let log = r.log.join("\n");
+        assert!(!log.contains("Zypern"), "Passwort darf nicht im Protokoll stehen");
+        let at = |s: &str| log.find(s).unwrap_or_else(|| panic!("{s} fehlt:\n{log}"));
+        assert!(at("luksFormat") < at("cryptsetup open"));
+        assert!(at("cryptsetup open") < at("mkfs.btrfs -f -q -L nocta-root /dev/mapper/nocta-LUKS"));
+        assert!(at("etc/crypttab") < at("update-initramfs"));
+        // Tastatur und Sprache stehen fest, bevor sie ins initramfs wandern, und das neue kommt auf die ESP
+        assert!(at("etc/default/keyboard") < at("update-initramfs"));
+        assert!(at("update-initramfs") < at("nocta/initrd.img"));
+        assert!(at("umount -R /run/nocta-install/target") < at("cryptsetup close"));
+        assert!(!log.contains("/dev/vdb2 /run/nocta-install"), "nie am Behälter vorbei einhängen");
+        assert!(crypttab("nocta-1a2b", "1a2b-3c").contains("nocta-1a2b UUID=1a2b-3c none luks,discard,initramfs,"));
+
+        for bad in ["kurz", "Passwört123", ""] {
+            assert!(parse_plan(&with(bad), &d, &root).is_err(), "{bad:?}");
+        }
+        assert!(parse_plan(&with("langgenug").replace("\"keyboard\":\"de\"", "\"keyboard\":\"ru\""), &d, &root).is_err());
+        // Ohne Angabe bleibt alles wie bisher
+        let (p, _) = parse_plan(&plan("/dev/vdb"), &d, &root).unwrap();
+        let mut r = Runner::new(true);
+        run(&p, &mut r).unwrap();
+        assert!(!r.log.join("\n").contains("crypt"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn opened_container_counts_as_mounted() {
+        let text = DUAL.replace(r#""fstype":"ext4","label":"Roota","mountpoints":[null]"#, r#""fstype":"crypto_LUKS","label":null,"mountpoints":[null],"children":[{"name":"x","path":"/dev/mapper/x","type":"crypt","mountpoints":["/mnt"]}]"#);
+        let d = parse_lsblk(&text).unwrap();
+        assert!(replace_refusal(&d[1], &d[1].partitions[4]).is_some());
     }
 
     /// Platte wie bei Windows + deepin: kleine ESP, MSR, Windows, Wiederherstellung, deepin

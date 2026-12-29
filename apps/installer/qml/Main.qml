@@ -25,6 +25,18 @@ Window {
     property string disk: ""
     // Dual Boot: nur diese Partition ersetzen ("" = ganze Platte)
     property string partition: ""
+    // Festplatte verschlüsseln (LUKS, D-222); kann nur ein Abbild, das alles dafür mitbringt
+    property bool encrypt: false
+    readonly property string cryptErr: {
+        const p = cryptF.text
+        if (p === "") return ""
+        if (!/^[\x20-\x7e]*$/.test(p)) return qsTr("Keine Umlaute oder Sonderzeichen wie €: Beim Start ließen sie sich vielleicht nicht eintippen.")
+        if (p.length < 8) return qsTr("Mindestens 8 Zeichen.")
+        return ""
+    }
+    readonly property string crypt2Err: crypt2F.text !== "" && crypt2F.text !== cryptF.text ? qsTr("Die Passwörter stimmen nicht überein.") : ""
+    readonly property bool cryptOk: !encrypt || (cryptF.text !== "" && cryptErr === "" && crypt2F.text === cryptF.text)
+    readonly property string keyboardName: (keyboards.find(k => k.value === keyboard) || { label: keyboard }).label
     property bool userEdited: false
     property bool hostEdited: false
     property bool confirmed: false
@@ -52,10 +64,12 @@ Window {
         "proxy", "www-data", "backup", "list", "irc", "nobody", "messagebus", "polkitd", "_greetd", "admin", "sudo"]
 
     function plan() {
-        return {
+        const p = {
             disk: win.disk, partition: win.partition, hostname: hostF.text, timezone: win.timezone, language: win.language, keyboard: win.keyboard,
             user: { name: userF.text, fullname: nameF.text.trim(), password: pwF.text, autologin: autoSw.checked }
         }
+        if (win.encrypt) p.encryption = { password: cryptF.text }
+        return p
     }
     // Wie DiskCard: unter 10 GB eine Nachkommastelle, damit 0,2-GB- und 0,5-GB-Partitionen nicht als 0 bzw. 1 GB erscheinen
     function size(b) {
@@ -81,7 +95,7 @@ Window {
     readonly property bool accountOk: userF.text !== "" && userErr === "" && hostF.text !== "" && hostErr === ""
         && pwF.text !== "" && pw2F.text === pwF.text
 
-    readonly property bool canNext: page === 0 || page === 1 || (page === 2 && !!selectedDisk && !selectedDisk.system && (partition !== "" ? (!!selectedPart && selectedPart.replaceable) || !!selectedFree : (wholeDisk || !hasWindows))) || (page === 3 && accountOk)
+    readonly property bool canNext: page === 0 || page === 1 || (page === 2 && !!selectedDisk && !selectedDisk.system && (partition !== "" ? (!!selectedPart && selectedPart.replaceable) || !!selectedFree : (wholeDisk || !hasWindows))) || (page === 3 && accountOk && cryptOk)
 
     function go(p) {
         page = p
@@ -204,7 +218,7 @@ Window {
                             width: parent.width
                             NRow {
                                 title: qsTr("Tastaturbelegung")
-                                NSelect { implicitWidth: 300; model: win.keyboards; current: win.keyboard; onPicked: (v) => win.keyboard = v }
+                                NSelect { implicitWidth: 300; model: win.keyboards; current: win.keyboard; onPicked: (v) => { win.keyboard = v; installer.setKeyboard(v) } }
                             }
                             NRow {
                                 title: qsTr("Zeitzone"); divider: false
@@ -307,11 +321,46 @@ Window {
                             text: "nocta"; error: win.hostErr
                         }
                         Item { Layout.fillWidth: true }
+                        // Verschlüsselung (LUKS): gilt für das, was Nocta bekommt, nie für Windows
+                        NGroup {
+                            visible: installer.canEncrypt
+                            Layout.columnSpan: 2; Layout.fillWidth: true
+                            NRow {
+                                title: qsTr("Festplatte verschlüsseln"); divider: win.encrypt
+                                subtitle: qsTr("Ohne Passwort liest niemand deine Daten, auch nicht mit ausgebauter Festplatte. Empfohlen für Laptops. Windows daneben bleibt, wie es ist.")
+                                NSwitch { checked: win.encrypt; onToggled: win.encrypt = checked }
+                            }
+                            Item {
+                                visible: win.encrypt
+                                width: parent.width; implicitHeight: cryptCol.implicitHeight + 2 * Theme.spacingLg
+                                Column {
+                                    id: cryptCol
+                                    x: Theme.spacingLg; y: Theme.spacingLg; width: parent.width - 2 * Theme.spacingLg; spacing: Theme.spacingMd
+                                    RowLayout {
+                                        width: parent.width; spacing: Theme.spacingXl
+                                        Field {
+                                            id: cryptF; Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
+                                            label: qsTr("Festplatten-Passwort"); password: true; error: win.cryptErr
+                                        }
+                                        Field {
+                                            id: crypt2F; Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
+                                            label: qsTr("Passwort wiederholen"); password: true; error: win.crypt2Err
+                                        }
+                                    }
+                                    Text {
+                                        width: parent.width; wrapMode: Text.Wrap
+                                        text: qsTr("Du gibst es bei jedem Einschalten ein, auf einer Tastatur mit der Belegung „%1“. Vergisst du es, sind die Daten weg. Niemand kann es zurücksetzen.").arg(win.keyboardName)
+                                        color: Theme.colorWarning; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1
+                                    }
+                                }
+                            }
+                        }
                         NGroup {
                             Layout.columnSpan: 2; Layout.fillWidth: true
                             NRow {
                                 title: qsTr("Automatisch anmelden"); divider: false
-                                subtitle: qsTr("Startet ohne Passwortabfrage. Nur sinnvoll, wenn niemand sonst an den Rechner kommt.")
+                                subtitle: win.encrypt ? qsTr("Beim Einschalten fragt Nocta dann nur nach dem Festplatten-Passwort.")
+                                    : qsTr("Startet ohne Passwortabfrage. Nur sinnvoll, wenn niemand sonst an den Rechner kommt.")
                                 NSwitch { id: autoSw }
                             }
                         }
@@ -332,17 +381,18 @@ Window {
                                     [qsTr("Festplatte"), win.selectedDisk ? (win.selectedDisk.model || win.disk) + " · " + win.size(win.selectedDisk.size) + " (" + win.disk + ")" : "–"],
                                     [qsTr("Ziel"), win.selectedFree ? qsTr("Freier Platz (") + win.size(win.selectedFree.size) + qsTr("), nichts wird gelöscht")
                                         : win.selectedPart ? win.partName(win.selectedPart) + " (" + win.partition + qsTr("), Rest bleibt") : qsTr("Die ganze Festplatte")],
+                                    [qsTr("Verschlüsselung"), win.encrypt ? qsTr("An, mit Festplatten-Passwort") : qsTr("Aus")],
                                     [qsTr("Konto"), nameF.text.trim() !== "" ? nameF.text.trim() + " (" + userF.text + ")" : userF.text],
                                     [qsTr("Anmeldung"), autoSw.checked ? qsTr("Automatisch") : qsTr("Mit Passwort")],
                                     [qsTr("Gerätename"), hostF.text],
                                     [qsTr("Sprache"), win.language === "de_DE.UTF-8" ? "Deutsch" : "English"],
-                                    [qsTr("Tastatur"), (win.keyboards.find(k => k.value === win.keyboard) || { label: win.keyboard }).label],
+                                    [qsTr("Tastatur"), win.keyboardName],
                                     [qsTr("Zeitzone"), win.timezone.replace(/_/g, " ")]
                                 ]
                                 delegate: NRow {
                                     required property var modelData
                                     required property int index
-                                    title: modelData[0]; divider: index < 7
+                                    title: modelData[0]; divider: index < 8
                                     Text { text: modelData[1]; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; elide: Text.ElideMiddle; width: Math.min(implicitWidth, 420) }
                                 }
                             }

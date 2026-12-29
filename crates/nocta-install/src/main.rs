@@ -1,6 +1,6 @@
 //! nocta-install – Backend des Installers (D-026).
 //!
-//!   nocta-install disks   → JSON {"disks":[…]} (Platte mit dem laufenden System: "system":true)
+//!   nocta-install disks   → JSON {"can_encrypt":…,"disks":[…]} (Platte mit dem laufenden System: "system":true)
 //!   nocta-install check   → Plan (JSON auf stdin) prüfen: {"ok":true,"warnings":[…]}
 //!   nocta-install run     → Plan (JSON auf stdin) ausführen; je Schritt eine JSON-Zeile
 //!                           {"step","percent","message"}, Fehler als {"error":…}
@@ -10,7 +10,7 @@
 //! Exitcodes: 0 ok, 1 Fehler bei der Installation, 2 ungültiger Aufruf/Plan, 126 keine Berechtigung.
 
 use nocta_i18n::{tf, tr};
-use nocta_install::{cleanup, disks, parse_plan, run, Runner};
+use nocta_install::{can_encrypt, cleanup, disks, parse_plan, run, Runner};
 use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -19,7 +19,10 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("disks") => match disks() {
-            Ok(d) => println!("{}", serde_json::json!({ "disks": d.iter().map(|d| d.to_json()).collect::<Vec<_>>() })),
+            Ok(d) => println!(
+                "{}",
+                serde_json::json!({ "can_encrypt": can_encrypt(), "disks": d.iter().map(|d| d.to_json()).collect::<Vec<_>>() })
+            ),
             Err(e) => fail(1, &e),
         },
         Some(cmd @ ("check" | "run")) => {
@@ -41,6 +44,9 @@ fn main() {
                 Ok(p) => p,
                 Err(e) => fail(2, &e),
             };
+            if plan.encryption.is_some() && !dry && !can_encrypt() {
+                fail(2, tr("Dieses Nocta kann die Festplatte noch nicht verschlüsseln, dafür braucht es ein neueres Installationsabbild"));
+            }
             if cmd == "check" {
                 println!("{}", serde_json::json!({ "ok": true, "warnings": warnings }));
                 return;
