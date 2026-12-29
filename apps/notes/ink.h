@@ -41,7 +41,9 @@ public:
     double speed() const { return m_speed; } // mm/s
     double pressure() const { return m_pressure; }
     // Gerader Strich mit der Dicke dieses Stifts
-    Points line(QPointF a, QPointF b) const;
+    // Eine angesetzte Seite läuft nicht aus, sonst klafft die Ecke
+    Points line(QPointF a, QPointF b, bool joinA = false, bool joinB = false) const;
+    double evenRadius() const; // gleichmäßige halbe Dicke für Linien und Formen
     // Länge des Wegs und Abstand Anfang–Ende: gerade genug zum Geradeziehen?
     bool looksStraight() const;
 

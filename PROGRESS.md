@@ -272,6 +272,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
   KI-PE-078.
 - Nachweis: Tests `software_graphics`, `text_layout` und `office_start` in 64 und 32 Bit. Auf dem echten PC noch ungesehen.
 
+### 2026-12-30 · Penumbra: saubere Formen, einrastende Linien
+- Form malen und den Stift halten: Rechteck, Quadrat, Dreieck, Raute, Parallelogramm, Kreis, Ellipse, Vielecke und Sterne werden
+  sauber und fast gerade Lagen ausgerichtet; weiterziehen ändert die Größe (`shape.cpp`). Buchstaben unter 9 mm bleiben, wie sie sind.
+- Eine gehaltene Linie rastet mit Anfang und Ende an Enden gerader Linien und Ecken von Formen ein.
+- `<100-6=>`: das Ergebnis steht genau dort, wo die alte Zahl stand. Vorher rückte es jedes Mal um das `<` nach links.
+- Fenster „Neues Notizbuch“: PDF oder Bild direkt öffnen, der Dateiname wird als Name vorgeschlagen.
+- Nachweis: `notes-test` (42 Fälle), Formen und Fenster in der App unter dem Compositor angesehen. Am Gerät noch ungesehen.
+
 ### 2026-12-29 · Penumbra: lange Kommas richtig lesen
 - „20261,34 − 1013,6 =“ ergab 2025965.1667, weil lange, schräge Kommas als 1 oder Bruchstrich gelesen wurden. Jetzt entscheidet
   ihre Lage unter der Zeile.
@@ -1603,3 +1611,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
   (Tests `unhandled_exception`, `report_takes_the_latest_windows_crashes`).
 - Neu: WM_MOUSEHOVER und WM_NCMOUSEHOVER (Test `own_title_bar`).
 - timeKillEvent mit TIME_KILL_SYNCHRONOUS wartet einen laufenden Aufruf ab; `sound_playback_and_loopback` scheiterte daran zufällig.
+
+### WhatsApp und Google Kalender in Umbra (2026-12-29)
+- Beide liefen noch in Firefox, dort flackerte in WhatsApp die Frage nach dauerhaftem Speicher (Ursache: D-223). Jetzt öffnet sie
+  Umbra. Nachweis: Flackern mit Firefox 140 nachgestellt; mit Chromium 159 headless und einer Testseite unter der Adresse von
+  WhatsApp 40 gleiche Bilder in Folge, Kennung passt zum Eintrag. Mit echter WhatsApp-Anmeldung noch unbestätigt.
+- PDFs aus den Web-Apps öffnen als Tab in Umbra, fremde Seiten bekommen „Zurück zu WhatsApp“, andere Downloads eine Mitteilung.
+  Nachweis: headless mit Chromium 159 und Testseite durchgeklickt (Download, neuer Tab, selbes Fenster, Rückweg). PDFs aus dem
+  Dateimanager öffnet ab Werk Umbra.
