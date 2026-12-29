@@ -14,6 +14,11 @@ const MARK: &str = "NOCTA-LAUF: ";
 const TAIL: u64 = 256 * 1024;
 /// `pc-bau.yml` bricht nach 90 Minuten ab. Ältere Läufe ohne Ende gibt es nicht mehr.
 const LONGEST: i64 = 100 * 60;
+/// Ab so viel belegter Platte gibt das Widget den Anfang der Konsole frei; Bilder fürs Zuschauerfenster
+/// (D-218) lassen sie schnell wachsen
+const CONSOLE_MAX: u64 = 64 << 20;
+/// So viel vom Ende bleibt immer
+const CONSOLE_KEEP: u64 = 8 << 20;
 /// Schritte, wie `.github/actions/abbild-bauen` sie meldet
 pub const STEPS: usize = 5;
 
@@ -44,6 +49,8 @@ pub enum End {
 pub struct Job {
     pub title: String,
     pub sha: String,
+    /// Test eines Zweigs statt eines Updates, hat keine Schritte
+    pub test: bool,
     /// Laufender Schritt, 1 bis [`STEPS`]
     pub step: usize,
     pub start: i64,
@@ -116,7 +123,11 @@ impl State {
             .map_or(Vm::Unknown, |o| parse_unit(&String::from_utf8_lossy(&o.stdout)));
         let job = std::env::var_os("HOME")
             .filter(|_| vm == Vm::On)
-            .and_then(|h| tail(&Path::new(&h).join(".local/share/nocta-bau/konsole.log")))
+            .and_then(|h| {
+                let p = Path::new(&h).join(".local/share/nocta-bau/konsole.log");
+                trim(&p);
+                tail(&p)
+            })
             .and_then(|s| last_job(&s));
         let game = matches!(vm, Vm::Off | Vm::Stopping) && game_mark().is_some_and(|m| m.exists());
         State { vm, job, game }
@@ -154,6 +165,19 @@ fn tail(p: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&v).into_owned())
 }
 
+/// Anfang der Datei freigeben. Kürzen geht nicht, QEMU schreibt an seiner Stelle weiter; ein Loch stört es nicht.
+fn trim(p: &Path) {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(m) = std::fs::metadata(p) else { return };
+    if m.blocks() * 512 > CONSOLE_MAX && m.len() > CONSOLE_KEEP {
+        let len = (m.len() - CONSOLE_KEEP).to_string();
+        let done = Command::new("fallocate").args(["--punch-hole", "--offset", "0", "--length", &len]).arg(p).status();
+        if !done.as_ref().is_ok_and(|s| s.success()) {
+            eprintln!("nocta: Konsole der Bau-VM nicht verkleinert: {done:?}");
+        }
+    }
+}
+
 /// Letzte vollständige Meldung. Der Kernel der VM schreibt auf dieselbe Konsole und kann eine zerreißen.
 fn last_job(s: &str) -> Option<Job> {
     s.lines().rev().filter_map(|l| l.split_once(MARK)).find_map(|(_, j)| parse_job(j.trim()))
@@ -165,6 +189,7 @@ fn parse_job(s: &str) -> Option<Job> {
     Some(Job {
         title: text("titel", 200)?,
         sha: text("sha", 40)?,
+        test: v["art"] == "test",
         step: (v["schritt"].as_u64()? as usize).clamp(1, STEPS),
         start: v["start"].as_i64()?,
         at: v["zeit"].as_i64()?,
@@ -208,12 +233,6 @@ pub fn switch(on: bool) -> bool {
     crate::live::spawn("systemctl", &["--user", "--no-block", if on { "start" } else { "stop" }, SERVICE])
 }
 
-/// Seite des Laufs im privaten Bau-Repo, ohne Lauf die Liste (braucht die Anmeldung im Browser)
-pub fn url(job: Option<&Job>) -> String {
-    let base = "https://github.com/jejebegogu/nocta-bau/actions";
-    job.map_or(base.into(), |j| format!("{base}/runs/{}", j.run))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,6 +248,22 @@ mod tests {
         let done = format!("{LOG}{}", LOG.lines().nth(3).unwrap().replace("null", "\"failure\""));
         assert_eq!(last_job(&done).unwrap().end, Some(End::Bad));
         assert!(last_job("NOCTA-BAU: FERTIG\n").is_none());
+    }
+
+    #[test]
+    fn a_long_console_loses_only_its_start() {
+        use std::os::unix::fs::MetadataExt;
+        let p = std::env::temp_dir().join(format!("nocta-konsole-{}", std::process::id()));
+        let mut v = vec![b'x'; CONSOLE_MAX as usize + (1 << 20)];
+        v.extend_from_slice(LOG.as_bytes());
+        std::fs::write(&p, &v).unwrap();
+        trim(&p);
+        let m = std::fs::metadata(&p).unwrap();
+        let job = tail(&p).and_then(|s| last_job(&s));
+        std::fs::remove_file(&p).unwrap();
+        assert_eq!(m.len(), v.len() as u64, "QEMU schreibt an derselben Stelle weiter");
+        assert!(m.blocks() * 512 < 2 * CONSOLE_KEEP, "{}", m.blocks());
+        assert_eq!(job.unwrap().run, 77);
     }
 
     #[test]

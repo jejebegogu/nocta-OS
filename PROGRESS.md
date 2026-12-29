@@ -130,6 +130,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Nachweis: jedes Programm von Hand installiert, benutzt, neu gestartet, entfernt; 7-Zip auch über die Oberfläche. Tests
   `app_center_parts`, `app_center_window` (64/32 Bit), `crates/nocta-winget/tests/verified.rs`, `test_winget`. Auf dem echten PC
   noch ungesehen.
+### 2026-12-29 · Zuschauerfenster für die Bau-VM (D-218)
+- Klick auf das Widget „Nocta-Bau“: Auftrag, Schritt, laufende Ausgabe und beim Probestart das Bild des Test-Nocta. Das
+  Widget zeigt jetzt auch Tests von Zweigen.
+- Nachweis: `console-test`, `a_long_console_loses_only_its_start`; CI-Job `zuschauen` mit echtem Runner-Protokoll und QEMU;
+  headless durchgeklickt. Mit der echten VM am PC noch ungesehen.
+
 ### 2026-12-27 · Aufnahmen auch als WebP (D-202)
 - Viertes Format in der Aufnahmeleiste und in den Einstellungen, mit vollen Farben, sonst wie GIF.
 - Nachweis: `webp_keeps_colours_timing_and_form`, `noisy_webp_frames_are_lossy_but_close`, `tests/system/test_save_folders.sh`,

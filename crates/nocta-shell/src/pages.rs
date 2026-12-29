@@ -55,10 +55,10 @@ pub enum Hit {
     Calendar,
     System,
     Text,
-    /// Bau-VM: weitermachen, anhalten, Lauf bei GitHub ansehen
+    /// Bau-VM: weitermachen, anhalten, zuschauen (D-218)
     BuildStart,
     BuildPause,
-    BuildLog,
+    BuildView,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1198,11 +1198,17 @@ pub fn build(ui: &mut Ui<Hit>, r: Rect, live: &Live, f: &Frame) {
     let now = now_ms() / 1000;
     let show = state.show(now);
     let (title, sub, col) = match show {
-        Show::Building(j) => (tr("Baut gerade"), j.title.clone(), accent()),
+        Show::Building(j) => (if j.test { tr("Testet gerade") } else { tr("Baut gerade") }, j.title.clone(), accent()),
         Show::Idle(Some(j)) => match j.end {
-            Some(End::Good) => (tr("Fertig, wartet auf Arbeit"), j.title.clone(), t.color("success")),
-            Some(End::Cancelled) => (tr("Bau abgebrochen"), j.title.clone(), dim()),
-            _ => (tr("Bau gescheitert, GitHub übernimmt"), j.title.clone(), t.color("warning")),
+            Some(End::Good) => {
+                (if j.test { tr("Test bestanden") } else { tr("Fertig, wartet auf Arbeit") }, j.title.clone(), t.color("success"))
+            }
+            Some(End::Cancelled) => (if j.test { tr("Test abgebrochen") } else { tr("Bau abgebrochen") }, j.title.clone(), dim()),
+            _ => (
+                if j.test { tr("Test gescheitert, GitHub prüft nach") } else { tr("Bau gescheitert, GitHub übernimmt") },
+                j.title.clone(),
+                t.color("warning"),
+            ),
         },
         Show::Idle(None) => (tr("Wartet auf Arbeit"), tr("Seit dem Start kam noch kein Bau an.").into(), dim()),
         Show::Vm(Vm::Off | Vm::Stopping) if state.game => {
@@ -1221,6 +1227,7 @@ pub fn build(ui: &mut Ui<Hit>, r: Rect, live: &Live, f: &Frame) {
         }
     };
     let building = matches!(show, Show::Building(_));
+    ui.zone(r, Hit::BuildView);
 
     // Kopf: Zeichen in einer Scheibe, Zustand, Änderung
     let (ix, iy) = (r.x + 19.0, r.y + 19.0);
@@ -1242,6 +1249,9 @@ pub fn build(ui: &mut Ui<Hit>, r: Rect, live: &Live, f: &Frame) {
     // Mitte: Schritte beim Bauen, sonst wann der letzte Bau war
     let y = r.y + 56.0;
     match show {
+        Show::Building(j) if j.test => {
+            ui.c.text(tr("Prüft eine Änderung vor dem Einbauen"), SMALL, Medium, r.x, y + 8.0, faint());
+        }
         Show::Building(j) => {
             let n = build_vm::STEPS as f32;
             let w = (r.w - 5.0 * (n - 1.0)) / n;
@@ -1271,12 +1281,12 @@ pub fn build(ui: &mut Ui<Hit>, r: Rect, live: &Live, f: &Frame) {
     }
 
     let row = Rect::new(r.x, r.y + r.h - 32.0, r.w, 32.0);
-    let log = (tr("Bei GitHub ansehen"), Hit::BuildLog, false);
+    let view = (tr("Zuschauen"), Hit::BuildView, false);
     match state.vm {
-        Vm::On => buttons(ui, row, &[log, (tr("Pausieren"), Hit::BuildPause, true)]),
-        Vm::Off | Vm::Failed => buttons(ui, row, &[log, (tr("Weitermachen"), Hit::BuildStart, true)]),
+        Vm::On => buttons(ui, row, &[view, (tr("Pausieren"), Hit::BuildPause, true)]),
+        Vm::Off | Vm::Failed => buttons(ui, row, &[view, (tr("Weitermachen"), Hit::BuildStart, true)]),
         // Während sie umschaltet, gibt es nichts zu drücken
-        _ => buttons(ui, row, &[log]),
+        _ => buttons(ui, row, &[view]),
     }
 }
 

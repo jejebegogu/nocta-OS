@@ -1802,6 +1802,18 @@ kommt ohnehin gemeinsam ins nächste. Tests von `main` laufen bei GitHub, sonst 
 kopieren (verworfen: ein schlechtes Paket verdirbt alle folgenden Tests).
 **Grenzen:** Neue Debian-Pakete im Abbild prüft der kurze Weg erst mit der nächsten vollen Grundlage.
 
+## D-218 · 2026-12-29 · angenommen · Zuschauerfenster für die Bau-VM
+**Kontext:** Der Nutzer möchte der Bau-VM „wie im Zoo durchs Fenster“ zusehen. Sie hat keinen Bildschirm; ein Bild gibt es
+nur beim Boot-Test, wenn darin das Test-Nocta läuft.
+**Entscheidung:** Klick auf das Widget öffnet `nocta-build-view`. In der VM liest `zuschauen.py` während des Laufs das
+Protokoll des Runners (`_diag/pages`, Geheimnisse dort schon ersetzt) und holt alle zwei Sekunden über den QEMU-Monitor ein
+Bild des Test-Nocta. Beides geht wie die Meldungen aus D-162 über die serielle Konsole nach `konsole.log`. Der Weg führt
+nur hinaus, Eingaben sind nicht möglich. Vorhandene VMs brauchen keine neue Einrichtung. Auch Tests von Zweigen melden
+sich jetzt. Ausgabe höchstens 40 Zeilen je Sekunde, Bilder nur bei Änderung und höchstens ein Zehntel der Zeit. Über 64 MB
+gibt das Widget den Anfang der Datei frei.
+**Alternativen:** VNC mit Portweiterleitung (verworfen: Zugang in die VM, für jeden lokalen Prozess offen); Schritte
+durch `tee` leiten (verworfen: greift in den Bau ein).
+
 ## D-203 · 2026-12-27 · angenommen · Beim Spielen fährt die Bau-VM herunter
 **Kontext:** Der Bau läuft nur mit Leerlauf-Rechenzeit, nimmt einem Spiel aber trotzdem Cache, Arbeitsspeicher und
 Platte weg. Dem Nutzer hat ein Spiel geruckelt, während der PC gebaut hat.
