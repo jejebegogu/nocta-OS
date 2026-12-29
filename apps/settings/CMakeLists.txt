@@ -28,8 +28,8 @@ qt_add_resources(nocta-settings "qml_terminal" PREFIX "/" FILES qml/TerminalPage
 qt_add_resources(nocta-settings "qml_funk" PREFIX "/" FILES qml/JoinForm.qml qml/WifiInfo.qml qml/Bluetooth.qml)
 # Touchpad: Scrollrichtung mit Abbildung und Testfeld
 qt_add_resources(nocta-settings "qml_touchpad" PREFIX "/" FILES qml/Touchpad.qml qml/ScrollSpeed.qml)
-# Hand-Zeiger aus Zeigerpaketen (D-190)
-qt_add_resources(nocta-settings "qml_zeiger" PREFIX "/" FILES qml/HandPointer.qml)
+# Zeiger einzeln auswählen, auch aus Zeigerpaketen (D-190, D-230)
+qt_add_resources(nocta-settings "qml_zeiger" PREFIX "/" FILES qml/PointerRoles.qml qml/PointerTile.qml qml/CursorPicker.qml)
 # Speicherorte (D-195)
 qt_add_resources(nocta-settings "qml_ordner" PREFIX "/" FILES qml/SaveFolders.qml)
 # Bildschirmfotos: Format und Dauer (D-210)

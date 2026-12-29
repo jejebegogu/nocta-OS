@@ -9,6 +9,7 @@
 //! in allen Backends die Wellen. Headless zeichnet den Zeiger nur mit `NOCTA_HEADLESS_CURSOR=1`
 //! (Aufnahmen), damit Pixeltests nicht davon abhängen, wo der Zeiger gerade steht.
 
+use crate::cursor_source::Look;
 use crate::render::NoctaElement;
 use crate::state::Nocta;
 use nocta_design::motion::{ease, slowdown, Anim};
@@ -21,8 +22,9 @@ use smithay::backend::renderer::{ImportAll, ImportMem};
 use smithay::output::Output;
 use smithay::utils::{Logical, Point, Transform};
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Stroke};
 
@@ -50,22 +52,22 @@ pub struct Config {
     pub ripple: bool,
     /// Zeiger-Theme (XCursor-Ordnername); None = Nocta-Formen
     pub theme: Option<String>,
-    /// Zeiger-Theme nur für die Hände (Link, offen, greifend); None = wie die übrigen Formen
-    pub hands: Option<String>,
+    /// Einzeln gewählte Zeiger: Rolle → Quelle (cursor_source); fehlt eine, gilt `theme`
+    pub roles: std::collections::BTreeMap<String, String>,
     /// Farbe der Nocta-Formen
     pub color: crate::cursor::Style,
 }
 
-impl Config {
-    /// Fremdes Theme, aus dem diese Form kommt; None = Nocta zeichnet sie
-    pub fn theme_for(&self, shape: crate::cursor::Shape) -> Option<&str> {
-        self.hands.as_deref().filter(|_| shape.is_hand()).or(self.theme.as_deref())
-    }
-}
-
 impl Default for Config {
     fn default() -> Self {
-        Config { shake: true, shake_wiggles: DEFAULT_WIGGLES, ripple: true, theme: None, hands: None, color: crate::cursor::Style::Nocta }
+        Config {
+            shake: true,
+            shake_wiggles: DEFAULT_WIGGLES,
+            ripple: true,
+            theme: None,
+            roles: Default::default(),
+            color: crate::cursor::Style::Nocta,
+        }
     }
 }
 
@@ -89,14 +91,22 @@ pub fn parse(text: &str) -> Config {
             }
             Some(("color", v)) => c.color = crate::cursor::Style::parse(v),
             Some(("theme", v)) => c.theme = Some(v.trim().to_string()).filter(|t| !t.is_empty() && t != "nocta-zeiger"),
-            Some(("hands", v)) => c.hands = Some(v.trim().to_string()).filter(|t| !t.is_empty()),
+            // Bis D-230: ein Theme für alle drei Hände
+            Some(("hands", v)) if !v.trim().is_empty() => {
+                for r in ["pointer", "grab", "grabbing"] {
+                    c.roles.entry(r.into()).or_insert_with(|| format!("{}/{r}", v.trim()));
+                }
+            }
+            Some((k, v)) if k.strip_prefix("role.").is_some_and(|r| crate::cursor::Shape::from_name(r).is_some()) => {
+                c.roles.insert(k["role.".len()..].into(), v.trim().into());
+            }
             _ => {}
         }
     }
     c
 }
 
-fn load() -> Config {
+pub fn load() -> Config {
     config_path().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| parse(&t)).unwrap_or_default()
 }
 
@@ -106,42 +116,36 @@ fn save(c: &Config) -> std::io::Result<()> {
         std::fs::create_dir_all(d)?;
     }
     let on = |b: bool| if b { "on" } else { "off" };
-    std::fs::write(
-        p,
-        format!(
-            "shake={}\nshake_wiggles={}\nripple={}\ntheme={}\nhands={}\ncolor={}\n",
-            on(c.shake),
-            c.shake_wiggles,
-            on(c.ripple),
-            c.theme.as_deref().unwrap_or("nocta-zeiger"),
-            c.hands.as_deref().unwrap_or(""),
-            c.color.name()
-        ),
-    )
+    let mut text = format!(
+        "shake={}\nshake_wiggles={}\nripple={}\ntheme={}\ncolor={}\n",
+        on(c.shake),
+        c.shake_wiggles,
+        on(c.ripple),
+        c.theme.as_deref().unwrap_or("nocta-zeiger"),
+        c.color.name()
+    );
+    for (role, source) in &c.roles {
+        text += &format!("role.{role}={source}\n");
+    }
+    std::fs::write(p, text)
 }
 
-/// XCursor-Theme „nocta-zeiger“ in der neuen Farbe und mit den gewählten Händen für diesen Benutzer schreiben
-/// (~/.local/share/icons hat Vorrang vor /usr/share/icons). Apps mit eigenen Zeigerbildern
+/// XCursor-Theme „nocta-zeiger“ mit Farbe und einzeln gewählten Zeigern für diesen Benutzer
+/// schreiben (~/.local/share/icons hat Vorrang vor /usr/share/icons). Apps mit eigenen Zeigerbildern
 /// übernehmen es beim nächsten Start; im Hintergrund, weil alle Formen und Größen gerastert werden.
-fn write_user_theme(hands: Option<String>) {
-    let Some(dir) = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-    else {
-        return;
-    };
+fn write_user_theme(c: Config) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEWEST: AtomicU64 = AtomicU64::new(0);
+    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let Some(dir) = crate::cursor_import::icons_dir() else { return };
+    let n = NEWEST.fetch_add(1, Ordering::SeqCst) + 1;
     std::thread::spawn(move || {
-        let dir = dir.join("icons").join("nocta-zeiger");
-        let write = || -> std::io::Result<()> {
-            crate::cursor::write_xcursor_theme(&dir)?;
-            for shape in crate::cursor::ALL.into_iter().filter(|s| s.is_hand()) {
-                if let Some(data) = hands.as_deref().and_then(|t| crate::cursor::theme_file(t, shape)) {
-                    crate::cursor::write_shape(&dir.join("cursors"), shape, &data)?;
-                }
-            }
-            Ok(())
-        };
-        if let Err(e) = write() {
+        // Nacheinander, und von mehreren schnellen Änderungen zählt die letzte
+        let _w = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+        if NEWEST.load(Ordering::SeqCst) != n {
+            return;
+        }
+        if let Err(e) = crate::cursor_source::write_theme(&c, &dir.join(crate::cursor_source::NOCTA)) {
             tracing::warn!("Zeiger-Theme nicht geschrieben: {e}");
         }
     });
@@ -221,6 +225,8 @@ pub struct PointerFx {
     /// Ausgelöste Tropfen seit dem Start (für Tests; laufende können schon abgelaufen sein)
     drops: u64,
     cursor_buf: RefCell<Option<((crate::cursor::Shape, i32, i32), MemoryRenderBuffer, (f64, f64))>>,
+    /// Gelesene Zeigerbilder je Form
+    looks: RefCell<HashMap<crate::cursor::Shape, Rc<Look>>>,
     /// Zeigt der Zeiger gerade eine drehende Form (Warten)? Dann weiterzeichnen.
     cursor_animating: std::cell::Cell<bool>,
     born: Instant,
@@ -242,6 +248,7 @@ impl Default for PointerFx {
             ripples: Vec::new(),
             drops: 0,
             cursor_buf: RefCell::new(None),
+            looks: RefCell::new(HashMap::new()),
             cursor_animating: std::cell::Cell::new(false),
             born: Instant::now(),
             ripple_bufs: RefCell::new(Vec::new()),
@@ -251,12 +258,12 @@ impl Default for PointerFx {
 
 impl PointerFx {
     pub fn set_config(&mut self, c: Config) -> Result<(), String> {
-        if c.color != self.config.color || c.hands != self.config.hands {
+        if c.color != self.config.color || c.roles != self.config.roles || c.theme != self.config.theme {
             crate::cursor::set_style(c.color);
-            write_user_theme(c.hands.clone());
+            write_user_theme(c.clone());
         }
         self.config = c.clone();
-        self.cursor_buf.borrow_mut().take();
+        self.reload();
         if c.shake_wiggles != self.shake.wiggles {
             self.shake = ShakeDetector::with_wiggles(c.shake_wiggles);
         }
@@ -268,6 +275,30 @@ impl PointerFx {
             self.ripples.clear();
         }
         save(&c).map_err(|e| tf!("Zeiger-Einstellungen nicht gespeichert: {e}", "Pointer settings not saved: {e}"))
+    }
+
+    /// Zeigerbilder neu lesen (Paket eingefügt oder gelöscht)
+    pub fn reload(&self) {
+        self.cursor_buf.borrow_mut().take();
+        self.looks.borrow_mut().clear();
+    }
+
+    /// Dateien in einem Paket haben sich geändert: neu lesen, auch für die Apps
+    pub fn files_changed(&self) {
+        self.reload();
+        if !self.config.roles.is_empty() {
+            write_user_theme(self.config.clone());
+        }
+    }
+
+    /// Bild einer Form; gelesen wird nur beim ersten Mal
+    fn look(&self, shape: crate::cursor::Shape) -> Rc<Look> {
+        if let Some(l) = self.looks.borrow().get(&shape) {
+            return l.clone();
+        }
+        let l = Rc::new(crate::cursor_source::look(&self.config, shape));
+        self.looks.borrow_mut().insert(shape, l.clone());
+        l
     }
 
     pub fn motion(&mut self, pos: Point<f64, Logical>) {
@@ -430,26 +461,35 @@ where
             let k = scale as f32 * fx.cursor_scale() * press;
             // Auf Sechzehntel gerundet: während des Wachsens neu rastern, sonst Puffer behalten
             let key = (k * 16.0).round() as i32;
-            let phase = if shape.animated() {
-                fx.cursor_animating.set(true);
-                let t = fx.born.elapsed().as_secs_f32() / slowdown();
-                ((t % 1.0) * 30.0).floor() / 30.0
-            } else {
-                0.0
+            let look = fx.look(shape);
+            // Bewegte Zeiger: welches Einzelbild jetzt dran ist
+            let frame = match &*look {
+                Look::Drawn(s) if s.animated() => ((fx.born.elapsed().as_secs_f32() / slowdown() % 1.0) * 30.0) as usize,
+                Look::Frames(f) if f.0.len() > 1 => f.at(fx.born.elapsed().as_millis() as u64),
+                _ => 0,
             };
-            let ck = (shape, key, (phase * 30.0) as i32);
+            let moving = match &*look {
+                Look::Drawn(s) => s.animated(),
+                Look::Frames(f) => f.0.len() > 1,
+            };
+            if moving {
+                fx.cursor_animating.set(true);
+            }
+            let ck = (shape, key, frame as i32);
             let mut cache = fx.cursor_buf.borrow_mut();
             if cache.as_ref().is_none_or(|(c, _, _)| *c != ck) {
                 let kk = key as f32 / 16.0;
-                // Gewähltes fremdes Theme, sonst (oder wenn ihm die Form fehlt) Nocta-Vektoren
-                let themed = fx.config.theme_for(shape).and_then(|t| crate::cursor::themed(t, shape, 24.0 * kk));
-                let (pixels, size, hot) = match themed {
-                    Some(i) => (i.pixels, i.size, (i.hot.0 as f64, i.hot.1 as f64)),
-                    None => {
-                        let img = crate::cursor::draw(shape, kk, phase);
-                        let h = shape.hotspot();
-                        (img.pixels, img.size, (h.0 as f64 * kk as f64, h.1 as f64 * kk as f64))
-                    }
+                let drawn = |s: crate::cursor::Shape| {
+                    let (img, h) = (crate::cursor::draw(s, kk, frame as f32 / 30.0), s.hotspot());
+                    (img.pixels, img.size, (h.0 as f64 * kk as f64, h.1 as f64 * kk as f64))
+                };
+                let (pixels, size, hot) = match &*look {
+                    Look::Drawn(s) => drawn(*s),
+                    // Genau in der Größe, die Zoom und Vergrößerung verlangen, aus dem größten Bild
+                    Look::Frames(f) => match f.render(frame, 24.0 * kk) {
+                        Some(i) => (i.pixels, i.size, (i.hot.0 as f64, i.hot.1 as f64)),
+                        None => drawn(shape),
+                    },
                 };
                 *cache = Some((ck, MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, size, 1, Transform::Normal, None), hot));
             }
@@ -833,7 +873,7 @@ mod tests {
                 shake_wiggles: DEFAULT_WIGGLES,
                 ripple: true,
                 theme: None,
-                hands: None,
+                roles: Default::default(),
                 color: crate::cursor::Style::Nocta
             }
         );
@@ -844,7 +884,7 @@ mod tests {
                 shake_wiggles: DEFAULT_WIGGLES,
                 ripple: true,
                 theme: None,
-                hands: None,
+                roles: Default::default(),
                 color: crate::cursor::Style::Nocta
             }
         );
@@ -855,20 +895,24 @@ mod tests {
                 shake_wiggles: DEFAULT_WIGGLES,
                 ripple: false,
                 theme: None,
-                hands: None,
+                roles: Default::default(),
                 color: crate::cursor::Style::Nocta
             }
         );
         assert_eq!(parse("theme=Bibata\n").theme.as_deref(), Some("Bibata"));
         assert_eq!(parse("theme=nocta-zeiger\n").theme, None);
-        // Nur die Hände aus einem Paket: der Pfeil bleibt von Nocta
-        use crate::cursor::Shape;
-        let c = parse("hands=Handschuh\ncolor=#39ff14\n");
+        // Einzelne Rollen, auch mit Dateien für andere Rollen; die alte Einstellung für Hände gilt weiter
+        let c = parse("hands=Handschuh\ncolor=#39ff14\nrole.text=Paket/nocta/1. Groß/Link.cur\nrole.quatsch=x/y\n");
         assert_eq!(
-            (c.theme_for(Shape::Hand), c.theme_for(Shape::Grabbing), c.theme_for(Shape::Arrow)),
-            (Some("Handschuh"), Some("Handschuh"), None)
+            c.roles.iter().map(|(r, s)| (r.as_str(), s.as_str())).collect::<Vec<_>>(),
+            [
+                ("grab", "Handschuh/grab"),
+                ("grabbing", "Handschuh/grabbing"),
+                ("pointer", "Handschuh/pointer"),
+                ("text", "Paket/nocta/1. Groß/Link.cur")
+            ]
         );
-        assert_eq!(parse("theme=Bibata\nhands=\n").theme_for(Shape::Grab), Some("Bibata"));
+        assert_eq!(parse("hands=\n").roles.len(), 0);
     }
 
     #[test]

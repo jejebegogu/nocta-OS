@@ -17,6 +17,7 @@ mod constraints;
 mod crossing;
 mod cursor;
 mod cursor_import;
+mod cursor_source;
 mod decorations;
 mod display;
 mod dnd;
@@ -167,15 +168,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    // Windows-Zeigerpaket (.zip oder eine .cur-Datei daraus) als Zeiger-Theme dieses Benutzers
-    // ablegen:  nocta-compositor cursor-import DATEI   → JSON mit dem Namen des Themes
-    if args.get(1).map(String::as_str) == Some("cursor-import") {
-        let r = match args.get(2) {
-            Some(p) => cursor_import::import(std::path::Path::new(p)),
-            None => Err("Benutzung: nocta-compositor cursor-import DATEI".into()),
+    // Zeigerpakete, für die Einstellungen und immer mit JSON als Antwort:
+    //   nocta-compositor cursor-import DATEI   Windows-Paket (.zip oder eine Datei daraus) einlesen
+    //   nocta-compositor cursor-remove NAME    eingelesenes Paket löschen
+    //   nocta-compositor cursor-list           Rollen und alle Zeiger mit Vorschaubildern
+    if let Some(cmd @ ("cursor-import" | "cursor-remove" | "cursor-list")) = args.get(1).map(String::as_str) {
+        let r = match (cmd, args.get(2)) {
+            ("cursor-list", _) => {
+                let c = pointer_fx::load();
+                cursor::set_style(c.color);
+                Ok(cursor_source::list(&c))
+            }
+            ("cursor-import", Some(p)) => {
+                cursor_import::import(std::path::Path::new(p)).map(|t| serde_json::json!({"ok": true, "theme": t}))
+            }
+            (_, Some(name)) => cursor_import::remove(name).map(|_| serde_json::json!({"ok": true})),
+            _ => Err(format!("Benutzung: nocta-compositor {cmd} DATEI|NAME")),
         };
         let ok = r.is_ok();
-        println!("{}", r.map_or_else(|e| serde_json::json!({"ok": false, "error": e}), |t| serde_json::json!({"ok": true, "theme": t})));
+        println!("{}", r.unwrap_or_else(|e| serde_json::json!({"ok": false, "error": e})));
         std::process::exit(if ok { 0 } else { 1 });
     }
 

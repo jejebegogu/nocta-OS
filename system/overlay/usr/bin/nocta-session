@@ -41,6 +41,8 @@ SLOG="${XDG_STATE_HOME:-$HOME/.local/state}/nocta/session.log"
 [ -d /usr/share/icons/nocta-zeiger/cursors ] || \
     nocta-compositor cursor-theme "${XDG_DATA_HOME:-$HOME/.local/share}/icons/nocta-zeiger" 2>/dev/null
 CURSOR_THEME=$(sed -n 's/^theme=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/nocta/pointer" 2>/dev/null)
+# Einzeln gewählte Zeiger stecken nur in „nocta-zeiger“ (der Compositor schreibt es zusammen, D-230)
+grep -q '^role\.' "${XDG_CONFIG_HOME:-$HOME/.config}/nocta/pointer" 2>/dev/null && CURSOR_THEME=nocta-zeiger
 export XCURSOR_THEME="${CURSOR_THEME:-nocta-zeiger}" XCURSOR_SIZE=24
 # Systemleiste (nocta-panel) und Dock (nocta-dock) finden den Compositor über NOCTA_IPC (setzt der Compositor selbst).
 # Portale (Bildschirmfreigabe, Dateiauswahl, D-043) laufen als D-Bus-/systemd-Benutzerdienste und
