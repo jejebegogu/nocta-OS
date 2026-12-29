@@ -373,7 +373,7 @@ ColumnLayout {
             }
             Rectangle {
                 id: body
-                width: face.width + 2 * Theme.spacingMd + 22; height: 32; radius: 16
+                width: face.width + 2 * Theme.spacingMd + 22; height: 34; radius: 17
                 color: ma.drag.active ? Theme.colorAccentSubtle : Qt.rgba(1, 1, 1, ma.containsMouse ? 0.12 : 0.08)
                 border.width: 1; border.color: ma.drag.active ? Theme.colorAccent : Theme.colorEdgeLightSoft
                 Behavior on color { ColorAnimation { duration: Theme.durationHover } }
@@ -422,7 +422,7 @@ ColumnLayout {
         Rectangle {
             id: a
             required property string modelData
-            width: aface.width + 2 * Theme.spacingMd; height: 32; radius: 16
+            width: aface.width + 2 * Theme.spacingMd; height: 34; radius: 17
             color: Qt.rgba(1, 1, 1, am.containsMouse ? 0.12 : 0.06)
             border.width: 1; border.color: Theme.colorEdgeLightSoft
             Behavior on color { ColorAnimation { duration: Theme.durationHover } }

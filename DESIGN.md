@@ -119,7 +119,8 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
 9. **Alles unterbrechbar**, Werte nur aus `[motion]`; Zeitlupe zum Prüfen mit `NOCTA_ANIM_SLOW`.
 
 ## Komponenten (Zustände: normal, hover, pressed, focus, disabled, selected)
-- **Button primär:** `accent` Grund, `text-on-accent`, Radius `md`, Höhe 32, Padding x `lg`.
+- **Button primär:** `accent` Grund, `text-on-accent`, Pille (Radius `full`), Höhe 34, Padding x `lg`.
+  Gilt für alle Knöpfe mit Text in allen Apps (Einstellungen, Dateien, App-Center, Installer, Aufgaben).
 - **Button sekundär:** `state-hover`-Grund auf `surface`, Text `text-primary`.
 - **Eingabefeld:** `surface-sunken`, 1 px `border`, Fokus: 2-px-`focus-ring` außen.
 - **Schalter:** Spur 36×20, Knopf 16; an = `accent`.

@@ -19,6 +19,19 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-29 · Einheitlichkeit: Zeichen in allen Shell-Menüs (Design-Thread)
+- Dock-, Desktop-, Datei-, Widget- und Leistenmenü zeigen Zeichen vor den Einträgen (neue Glyphen
+  in pages.rs: Pin, Stift, Zahnrad, Öffnen, Bild, Schere, Papierkorb, Info, Ordner+, Einfügen,
+  Auge). Dock-Menü heißt „Dock einstellen …“ wie „Leiste/Widgets einstellen …“. Dialoge in
+  Aufgaben und Dateiauswahl mit Radius lg wie die anderen Dialoge. Headless angesehen.
+### 2026-12-29 · Einheitlichkeit, erster Schritt (Design-Thread)
+- Energie überall gleich: Sperren, Standby, Neu starten, Ausschalten mit denselben Zeichen in
+  Leistenmenü, Kontrollzentrum (Zeichen über dem Wort), Startmenü und Sperrbildschirm; dieselben
+  Wörter in Energie-Einstellungen und Systemklängen (vorher Neustart/Aus/Bereitschaft/Ruhemodus).
+  Shell-Menüs können Zeichen vor Einträgen zeigen (menu::Row::with_glyph).
+- Knöpfe mit Text sind überall Pillen mit 34 px Höhe (Einstellungen, Installer, Aufgaben waren
+  eckig oder 30–36 px), DESIGN.md angepasst. Headless geprüft (Leiste, Kontrollzentrum,
+  Startmenü, Einstellungen, Aufgaben); Sperrbildschirm nicht angesehen.
 ### 2026-12-29 · Fenstervorschau: durchsichtige Apps lesbar (D-188)
 - Bei Terminal und Einstellungen schien in der Vorschau alles Dahinterliegende durch. Hinter jedem Bild liegt jetzt ein
   dunkler Grund mit 90 % Deckkraft; deckende Fenster sehen aus wie vorher.
@@ -43,6 +56,16 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   verlangte Bildschirmgröße und legte erst danach den Rahmen ab. Nocta erkannte das nicht als Vollbild. Jetzt zählt auch
   der spätere Rahmenwechsel, und Maximieren verschiebt ein Vollbild nicht mehr.
 - Nachweis: `tests/x11_games.rs` spielt 19 Reihenfolgen durch, fünf davon schlugen vorher fehl. Am Haupt-PC noch ungesehen.
+
+### 2026-12-28 · Alt+Tab gibt die Maus aus Spielen frei (KI-COMP-011)
+- Meldung des Nutzers (The Last Caretaker, mehrere Bildschirme): Nach Alt+Tab blieb die Maus im Spiel gefangen. Die Sperre
+  wurde zwar gelöst, die nächste Bewegung über dem Spiel schaltete sie aber gleich wieder ein. Jetzt hält nur noch das
+  Fenster mit dem Tastaturfokus die Maus, und auch der offene Umschalter macht sie frei.
+- Blendet das verlassene Spiel den Zeiger aus, zeigt Nocta seinen Pfeil. Rohe Bewegung bekommt es dann nicht mehr. Beim
+  Zurückwechseln mit Alt+Tab springt die Maus dorthin, wo sie im Spiel war, und wird wieder gefangen.
+- Nachweis: `alt_tab_frees_the_pointer_and_coming_back_catches_it_again` und der erweiterte Test
+  `proton_style_fullscreen_is_recognized` (Xwayland, eingesperrt wie von Wine und Mausblick), beide ohne die Änderung rot.
+  Mit einem echten Spiel am PC noch ungesehen.
 
 ### 2026-12-28 · „Siehst du dieses Bild?“ nimmt jeden Klick an (D-112)
 - Meldung des Nutzers: Der Klick behielt das Bild nicht. Er zählte nur auf der Karte, obwohl dort „Klick behält es“ steht.

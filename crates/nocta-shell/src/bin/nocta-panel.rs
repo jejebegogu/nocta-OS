@@ -23,7 +23,7 @@ use nocta_shell::island::{self, Island};
 use nocta_shell::levels::Levels;
 use nocta_shell::live::{Live, Phase};
 use nocta_shell::menu::{self, Row};
-use nocta_shell::pages::{Hit, Page};
+use nocta_shell::pages::{Glyph, Hit, Page};
 use nocta_shell::player::{self, Cmd};
 use nocta_shell::reveal::{self, Reveal};
 use smithay_client_toolkit::reexports::calloop::channel;
@@ -993,8 +993,9 @@ impl Panel {
                 let rows: Vec<(Row, Option<Act>)> = control::POWER
                     .iter()
                     .map(|(label, a)| {
-                        let label = if *a == PowerAction::PowerOff { tr("Ausschalten") } else { tr(label) };
+                        let label = tr(label);
                         let row = if *a == PowerAction::PowerOff { Row::danger(label) } else { Row::item(label) };
+                        let row = row.with_glyph(a.glyph());
                         (row, Some(Act::Power(*a)))
                     })
                     .collect();
@@ -1066,7 +1067,7 @@ impl Panel {
             })
             .collect();
         rows.push((Row::Separator, None));
-        rows.push((Row::item(tr("Symbol ausblenden")), Some(Act::HideTray(it.clone(), true))));
+        rows.push((Row::item(tr("Symbol ausblenden")).with_glyph(Glyph::Eye), Some(Act::HideTray(it.clone(), true))));
         self.open_menu(i, x, it.title.clone(), rows);
     }
 
@@ -1087,10 +1088,10 @@ impl Panel {
                 let at = s.place();
                 let (sec, idx) = at;
                 if idx > 0 {
-                    rows.push((Row::item(tr("Weiter nach links")), Some(Act::Move(at, sec, idx - 1))));
+                    rows.push((Row::item(tr("Weiter nach links")).with_glyph(Glyph::Left), Some(Act::Move(at, sec, idx - 1))));
                 }
                 if idx + 1 < self.cfg.section(sec).len() {
-                    rows.push((Row::item(tr("Weiter nach rechts")), Some(Act::Move(at, sec, idx + 1))));
+                    rows.push((Row::item(tr("Weiter nach rechts")).with_glyph(Glyph::Right), Some(Act::Move(at, sec, idx + 1))));
                 }
                 for other in Section::ALL.into_iter().filter(|o| *o != sec) {
                     let label = match other {
@@ -1100,22 +1101,30 @@ impl Panel {
                     };
                     // Nach rechts: an den Anfang, sonst ans Ende
                     let end = if other == Section::Right { 0 } else { usize::MAX };
-                    rows.push((Row::item(label), Some(Act::Move(at, other, end))));
+                    let g = match other {
+                        Section::Left => Glyph::Left,
+                        Section::Center => Glyph::Minus,
+                        Section::Right => Glyph::Right,
+                    };
+                    rows.push((Row::item(label).with_glyph(g), Some(Act::Move(at, other, end))));
                 }
-                rows.push((Row::danger(tr("Entfernen")), Some(Act::Remove(at))));
+                rows.push((Row::danger(tr("Entfernen")).with_glyph(Glyph::Trash), Some(Act::Remove(at))));
                 rows.push((Row::Separator, None));
                 s.widget.name()
             }
             None => tr("Leiste"),
         }
         .to_string();
-        rows.push((Row::item(tr("Leiste anpassen")), Some(Act::Edit)));
-        rows.push((Row::item(tr("Leiste einstellen …")), Some(Act::Settings)));
+        rows.push((Row::item(tr("Leiste anpassen")).with_glyph(Glyph::Pencil), Some(Act::Edit)));
+        rows.push((Row::item(tr("Leiste einstellen …")).with_glyph(Glyph::Gear), Some(Act::Settings)));
         let gone = self.sys.lock().unwrap().tray_hidden.clone();
         if !gone.is_empty() {
             rows.push((Row::Separator, None));
             rows.push((Row::Heading(tr("Ausgeblendete Symbole").into()), None));
-            rows.extend(gone.into_iter().map(|t| (Row::item(tf!("{} einblenden", "Show {}", t.title)), Some(Act::HideTray(t, false)))));
+            rows.extend(
+                gone.into_iter()
+                    .map(|t| (Row::item(tf!("{} einblenden", "Show {}", t.title)).with_glyph(Glyph::Eye), Some(Act::HideTray(t, false)))),
+            );
         }
         let cx = slot.map_or(x, |s| (s.x0 + s.x1) as f64 / 2.0);
         self.open_menu(i, cx, title, rows);

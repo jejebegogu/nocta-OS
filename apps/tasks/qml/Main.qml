@@ -112,7 +112,7 @@ Window {
             Text { text: qsTr("Alle Benutzer"); color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
             NSwitch { id: allUsers; Accessible.name: qsTr("Prozesse aller Benutzer anzeigen") }
             Rectangle { // Beenden
-                Layout.preferredWidth: stopText.implicitWidth + 28; Layout.preferredHeight: 30; radius: 15
+                Layout.preferredWidth: stopText.implicitWidth + 32; Layout.preferredHeight: 34; radius: 17
                 enabled: !!win.selected
                 opacity: enabled ? 1 : 0.4
                 color: sm.containsMouse && enabled ? Qt.rgba(1, 0.6, 0.5, 0.28) : Qt.rgba(1, 0.6, 0.5, 0.16)
@@ -215,7 +215,7 @@ Window {
         Rectangle {
             scale: win.confirm ? 1 : 0.94
             Behavior on scale { NumberAnimation { duration: win.confirm ? Theme.durationOpen : Theme.durationClose; easing.type: Easing.BezierSpline; easing.bezierCurve: win.confirm ? Theme.easeSpring : Theme.easeAccelerate } }
-            anchors.centerIn: parent; width: 380; height: dc.implicitHeight + 40; radius: Theme.radiusXl
+            anchors.centerIn: parent; width: 380; height: dc.implicitHeight + 40; radius: Theme.radiusLg
             color: "#F21E2B35"; border.width: 1; border.color: Theme.colorEdgeLight
             Rectangle { z: -1; anchors.fill: parent; anchors.margins: -6; anchors.topMargin: 4; radius: parent.radius + 6; color: Qt.rgba(0, 0, 0, 0.3) }
             ColumnLayout {
@@ -240,7 +240,7 @@ Window {
                         property string label
                         property bool danger: false
                         signal activated()
-                        width: bt.implicitWidth + 32; height: 32; radius: 16
+                        width: bt.implicitWidth + 32; height: 34; radius: 17
                         color: danger ? (bm.containsMouse ? "#FFB3A0" : Theme.colorDanger) : (bm.containsMouse ? Theme.colorStateHover : Qt.rgba(1, 1, 1, 0.06))
                         Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                         border.width: danger ? 0 : 1; border.color: Theme.colorBorder
