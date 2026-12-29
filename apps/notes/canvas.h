@@ -99,6 +99,7 @@ public:
     Q_INVOKABLE QString openNotebook(const QString &dir, bool startHorizontal = false); // Fehlertext oder leer
     Q_INVOKABLE void closeNotebook();
     Q_INVOKABLE void saveNow();
+    Q_INVOKABLE void rest(); // die andere Fläche ist dran: Auswahl und Text abschließen
     Q_INVOKABLE void undo();
     Q_INVOKABLE void redo();
 
@@ -165,8 +166,8 @@ public:
     QImage backdrop(const QRectF &area, double scale) const;
     // Sichtbare Farbe an dieser Stelle (Tinte, Papier, Bild, Zettel), leer neben dem Blatt
     Q_INVOKABLE QString colorAt(QPointF p) const;
-    bool canUndo() const { return !m_undo.isEmpty(); }
-    bool canRedo() const { return !m_redo.isEmpty(); }
+    bool canUndo() const { return m_open && !m_open->undo.isEmpty(); }
+    bool canRedo() const { return m_open && !m_open->redo.isEmpty(); }
     bool canPaste() const;
     bool erasing() const;
     bool pointerShown() const { return m_pointerShown; }
@@ -198,7 +199,7 @@ public:
     void setSoundVolume(double v);
     void setPalmMode(int m) { m_palm.mode = m; emit toolChanged(); }
 
-    Notebook *book() const { return m_book.get(); }
+    Notebook *book() const { return m_book; }
     QThreadPool *pool() { return &m_pool; }
 
 signals:
@@ -292,8 +293,10 @@ private:
     using Tiles = QHash<Key, Tile>;
     QRect tilePixels(const Page &p, const Key &k, double scale) const;
     void requestTiles();
-    void invalidate(int page, const QRectF &rect);
+    void invalidate(int page, const QRectF &rect); // auf allen Flächen, die das Notizbuch zeigen
     void appended(int page, const ElementPtr &e);
+    void repaint(int page, const QRectF &rect);    // nur auf dieser
+    void stamp(int page, const ElementPtr &e);
     void tileDone(const Key &k, int gen, int epoch, const QImage &img);
 
     // --- laufender Strich, Lasso, Laser
@@ -301,7 +304,10 @@ private:
     void liveDirty(const QRectF &screen);
     void liveClear();
     void paintLive();
-    QRectF inkDirtyRect(const ink::Points &pts, int from) const;
+    QRectF inkDirtyRect(int page, const ink::Points &pts, int from) const;
+    void inkDirty(int from);      // m_shown neu malen, auch auf der anderen Fläche
+    const NoteCanvas *inking() const; // wer hier gerade schreibt: diese Fläche oder die andere
+    void quietOthers();
 
     // --- Werkzeuge
     void pointerDown(QPointF p, double pressure, qint64 ms, bool eraser, bool direct);
@@ -380,7 +386,16 @@ private:
     QImage pageImage(int i) const;
     void setCurrent(int i);
 
-    std::unique_ptr<Notebook> m_book;
+    // Ein Notizbuch gibt es nur einmal, auch wenn zwei Flächen es zeigen: gleicher Inhalt, gleicher Verlauf
+    struct Open {
+        std::unique_ptr<Notebook> book;
+        QVector<Command> undo, redo;
+        QVector<NoteCanvas *> views;
+    };
+    static QHash<QString, std::weak_ptr<Open>> s_open;
+    static QVector<NoteCanvas *> s_all;
+    std::shared_ptr<Open> m_open;
+    Notebook *m_book = nullptr; // = m_open->book
     QThreadPool m_pool;
     std::atomic<int> m_gen{0};
     QVector<double> m_tops; // Oberkante jeder Seite, mm
@@ -415,6 +430,7 @@ private:
     QElapsedTimer m_clock;
     Action m_action = Action::None;
     bool m_down = false, m_direct = false, m_pen = false, m_eraserTip = false, m_eraserStroke = false, m_straight = false;
+    bool m_elsewhere = false; // der Stift drückt gerade etwas neben dem Blatt
     bool m_waiting = false; // gedrückt in der Auswahl: erst halten, dann greifen
     double m_waitPressure = 0;
     int m_strokePage = 0;
@@ -492,7 +508,6 @@ private:
     qint64 m_lastTick = 0;
     struct Turning { bool active = false, settling = false; int dir = 0, to = 0; double t = 0, target = 0, grip = 0.5; QImage front, back, under; int rev = 0; } m_turning;
 
-    QVector<Command> m_undo, m_redo;
     QTimer m_autosave, m_settle;
     std::unique_ptr<ScratchOutput> m_out;
     Scratch m_scratch;

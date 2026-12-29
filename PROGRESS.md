@@ -260,6 +260,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
   KI-PE-078.
 - Nachweis: Tests `software_graphics`, `text_layout` und `office_start` in 64 und 32 Bit. Auf dem echten PC noch ungesehen.
 
+### 2026-12-30 · Penumbra: zwei Notizbücher nebeneinander
+- Knopf „Daneben öffnen“ in der Kopfzeile: anderes Notizbuch oder dasselbe noch einmal. Bei demselben erscheint jeder Strich schon
+  beim Schreiben auf beiden Seiten, jede steht an ihrer eigenen Stelle.
+- Teiler ziehen (Mitte rastet ein), Seiten tauschen, neben- oder untereinander; quer und hochkant merken sich ihre eigene Anordnung.
+- Über Fenstern wie „Wie soll die Datei ins Notizbuch?“ schreibt der Stift nicht mehr aufs Blatt darunter.
+- Nachweis: `notes-test` (43 Fälle), quer und hochkant in der App unter dem Compositor. Am Gerät noch ungesehen.
+
 ### 2026-12-30 · Penumbra: saubere Formen, einrastende Linien
 - Form malen und den Stift halten: Rechteck, Quadrat, Dreieck, Raute, Parallelogramm, Kreis, Ellipse, Vielecke und Sterne werden
   sauber und fast gerade Lagen ausgerichtet; weiterziehen ändert die Größe (`shape.cpp`). Buchstaben unter 9 mm bleiben, wie sie sind.

@@ -15,7 +15,7 @@ Item {
     property bool loading: false
     function begin() { loading = true; edit.text = st.text || ""; canvas.formatDocument(edit.textDocument); loading = false; edit.cursorPosition = edit.length; focusText() }
     function focusText() { edit.forceActiveFocus() }
-    onVisibleChanged: if (!visible) canvas.forceActiveFocus()
+    onVisibleChanged: if (!visible && canvas.current) canvas.forceActiveFocus()
 
     Rectangle { anchors.fill: parent; anchors.margins: -(t.st.pad || 0) * t.canvas.pxPerMm - 5; radius: 6; color: "transparent"; border.width: 1.5; border.color: Theme.colorGlowLagoon; antialiasing: true }
     TextEdit {

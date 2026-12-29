@@ -32,6 +32,8 @@ int floorDiv(double a, int b) { return int(std::floor(a / b)); }
 
 Elements NoteCanvas::s_clip;
 double NoteCanvas::s_clipWidth = 0;
+QHash<QString, std::weak_ptr<NoteCanvas::Open>> NoteCanvas::s_open;
+QVector<NoteCanvas *> NoteCanvas::s_all;
 
 NoteCanvas::NoteCanvas(QQuickItem *parent) : QQuickItem(parent) {
     setFlag(ItemHasContents);
@@ -63,6 +65,7 @@ NoteCanvas::NoteCanvas(QQuickItem *parent) : QQuickItem(parent) {
     m_quiet.setSingleShot(true);
     m_quiet.setInterval(1500);
     connect(&m_quiet, &QTimer::timeout, this, [this] { if (m_out) m_out->setActive(false); });
+    s_all << this;
     qApp->installEventFilter(this); // Stift-Nähe kommt nur bei der Anwendung an
 }
 
@@ -70,7 +73,10 @@ NoteCanvas::~NoteCanvas() {
     m_gen++;
     m_pool.clear();
     m_pool.waitForDone();
+    s_all.removeOne(this);
+    if (m_open) m_open->views.removeOne(this);
     if (m_book) m_book->save();
+    m_open.reset();
     Notebook::flush();
 }
 
@@ -79,8 +85,17 @@ NoteCanvas::~NoteCanvas() {
 QString NoteCanvas::openNotebook(const QString &dir, bool) {
     closeNotebook();
     QString error;
-    m_book = Notebook::open(dir, &error);
-    if (!m_book) return error;
+    const QString key = QFileInfo(dir).canonicalFilePath();
+    m_open = s_open.value(key).lock();
+    if (!m_open) {
+        auto book = Notebook::open(dir, &error);
+        if (!book) return error;
+        m_open = std::make_shared<Open>();
+        m_open->book = std::move(book);
+        s_open.insert(key, m_open);
+    }
+    m_open->views << this;
+    m_book = m_open->book.get();
     m_horizontal = m_book->horizontal && !m_book->pages[0]->style.infinite;
     m_current = m_book->last;
     m_fresh = true;
@@ -105,17 +120,35 @@ void NoteCanvas::closeNotebook() {
     m_tiles.clear();
     m_oldTiles.clear();
     m_running = 0;
-    m_undo.clear();
-    m_redo.clear();
     m_laser.clear();
     m_turning = {};
     m_beyond = false;
     liveClear();
-    m_book.reset();
+    m_roll = {};
+    m_rollTimer.stop();
+    m_mathWait.stop();
+    m_solveWait.stop();
+    m_open->views.removeOne(this);
+    m_book = nullptr;
+    m_open.reset(); // zeigt es sonst niemand, ist es damit zu
     m_current = 0;
     emit notebookChanged();
     emit historyChanged();
     update();
+}
+
+void NoteCanvas::rest() {
+    if (!m_book) return;
+    if (m_down) pointerUp(m_clock.elapsed());
+    finishEdit();
+    clearSelection();
+    while (m_roll.now) rollTick();
+}
+
+void NoteCanvas::quietOthers() {
+    if (!m_open) return;
+    const auto views = m_open->views;
+    for (NoteCanvas *v : views) if (v != this) v->rest();
 }
 
 void NoteCanvas::saveNow() {
@@ -257,7 +290,9 @@ void NoteCanvas::viewMoved() {
 void NoteCanvas::setCurrent(int i) {
     if (!m_book || i == m_current || i < 0 || i >= m_book->pages.size()) return;
     m_current = i;
-    m_book->trim(i);
+    QVector<int> shown;
+    for (const NoteCanvas *v : std::as_const(m_open->views)) shown << v->m_current;
+    m_book->trim(shown);
     emit currentPageChanged();
 }
 
@@ -533,6 +568,14 @@ void NoteCanvas::tileDone(const Key &k, int gen, int epoch, const QImage &img) {
 }
 
 void NoteCanvas::invalidate(int page, const QRectF &rect) {
+    for (NoteCanvas *v : std::as_const(m_open->views)) v->repaint(page, rect);
+}
+
+void NoteCanvas::appended(int page, const ElementPtr &e) {
+    for (NoteCanvas *v : std::as_const(m_open->views)) v->stamp(page, e);
+}
+
+void NoteCanvas::repaint(int page, const QRectF &rect) {
     const Page *p = m_book->pages[page].get();
     const QRectF px((rect.x() - 0.6) * m_scale, (rect.y() - 0.6) * m_scale, (rect.width() + 1.2) * m_scale, (rect.height() + 1.2) * m_scale);
     for (auto it = m_tiles.begin(); it != m_tiles.end(); ++it)
@@ -542,7 +585,7 @@ void NoteCanvas::invalidate(int page, const QRectF &rect) {
 }
 
 // Neues Element obenauf: gleich in die fertigen Kacheln malen, damit der Strich beim Absetzen nicht blinkt
-void NoteCanvas::appended(int page, const ElementPtr &e) {
+void NoteCanvas::stamp(int page, const ElementPtr &e) {
     const PagePtr &p = m_book->pages[page];
     const QRectF b = e->bounds().adjusted(-0.6, -0.6, 0.6, 0.6);
     const QRectF px(b.topLeft() * m_scale, b.size() * m_scale);
@@ -577,6 +620,15 @@ void NoteCanvas::liveDirty(const QRectF &s) {
     polish();
 }
 
+const NoteCanvas *NoteCanvas::inking() const {
+    for (const NoteCanvas *v : std::as_const(m_open->views)) {
+        if (!v->m_down || v->m_action != Action::Ink || v->m_shown.isEmpty()) continue;
+        const auto [a, b] = visiblePages();
+        if (v == this || (v->m_strokePage >= a && v->m_strokePage <= b)) return v;
+    }
+    return nullptr;
+}
+
 void NoteCanvas::liveClear() {
     m_live.clear();
     update();
@@ -587,16 +639,18 @@ void NoteCanvas::updatePolish() { paintLive(); }
 void NoteCanvas::paintLive() {
     if (!m_book) return;
     const double d = dpr();
-    const bool ink = m_down && m_action == Action::Ink && !m_shown.isEmpty();
+    const NoteCanvas *pen = inking();
+    const bool ink = pen;
+    const int at = qBound(0, pen ? pen->m_strokePage : m_strokePage, pageCount() - 1);
     const bool lasso = m_down && m_action == Action::Lasso && m_lasso.size() > 1;
     QPainterPath inkPath;
     QRectF inkBox;
-    const Page &page = *m_book->pages[qBound(0, m_strokePage, pageCount() - 1)];
-    const QPointF origin = pageOrigin(qBound(0, m_strokePage, pageCount() - 1));
-    const bool marker = ink::penFromName(m_penKind) == ink::Highlighter, multiply = marker && !page.style.dark();
+    const Page &page = *m_book->pages[at];
+    const QPointF origin = pageOrigin(at);
+    const bool marker = pen && ink::penFromName(pen->m_penKind) == ink::Highlighter, multiply = marker && !page.style.dark();
     if (ink) {
-        inkPath = ink::outline(m_shown);
-        const QRectF b = ink::bounds(m_shown);
+        inkPath = ink::outline(pen->m_shown);
+        const QRectF b = ink::bounds(pen->m_shown);
         inkBox = QRectF(toScreen(b.topLeft() + origin), b.size() * m_zoom).adjusted(-2, -2, 2, 2);
     }
     const qint64 now = m_clock.elapsed();
@@ -614,9 +668,9 @@ void NoteCanvas::paintLive() {
         if (ink && inkBox.intersects(where)) {
             used = true;
             p.save();
-            const QRectF pr = pageRect(m_strokePage);
+            const QRectF pr = pageRect(at);
             const QRectF clip = QRectF(toScreen(pr.topLeft()), pr.size() * m_zoom).intersected(where);
-            QColor c = m_penColor;
+            QColor c = pen->m_penColor;
             if (multiply) { // Textmarker mischt sich mit dem, was darunter liegt
                 p.setClipRect(clip);
                 p.setClipPath(QTransform(m_zoom, 0, 0, m_zoom, (origin.x() - m_off.x()) * m_zoom, (origin.y() - m_off.y()) * m_zoom).map(inkPath), Qt::IntersectClip);

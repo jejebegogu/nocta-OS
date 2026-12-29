@@ -2149,6 +2149,11 @@ Dateien. Am wichtigsten ist der Handballen-Schutz.
   können ihn ausblenden; Penumbra zeichnet auf dem Blatt einen eigenen mit Farbe und Dicke des Stifts.
 - **Vokabelkarten:** Getrennt wird zwischen den Zeilen dort, wo am wenigsten Tinte liegt, nicht stur an der Linie. Die Karte
   zeigt den Ausschnitt um das Wort.
+- **Formen:** Gehaltene geschlossene Striche werden in bestpassende gerade Stücke zerlegt oder als Ellipse gelesen; die Zahl der
+  Ecken entscheidet der Restfehler. Das fertige Ergebnis ist wieder ein gewöhnlicher Strich, Radierer und Lasso wirken wie sonst.
+- **Zwei nebeneinander:** Jedes offene Notizbuch gibt es im Speicher genau einmal. Zeigen es zwei Flächen, teilen sie Inhalt und
+  Verlauf; Ansicht, Seite und Kacheln hat jede für sich. Auch der laufende Strich erscheint sofort auf beiden. Die Werkzeugleiste
+  schwebt nur über der Seite, in der gerade gearbeitet wird.
 - **Pipette:** liest den gezeichneten Bildpunkt, also Tinte, Papier, Bilder und PDF gleichermaßen.
 **Alternativen:** Xournal++ oder Rnote anpassen (verworfen: andere Oberfläche, Waffenrad, Vokabelkarten und Text auf Linien
 hätten den Kern umgebaut); PDF als Speicherformat (verworfen: Striche ließen sich danach schlecht ändern).

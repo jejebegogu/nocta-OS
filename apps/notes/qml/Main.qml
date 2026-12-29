@@ -10,7 +10,7 @@ Window {
     minimumWidth: 620; minimumHeight: 460
     visible: true
     color: "transparent"
-    title: editor.path ? library.title(editor.path) + " – " + appName : appName
+    title: [first, first === one ? two : one].filter(x => x && x.path).map(x => library.title(x.path)).filter((x, i, l) => l.indexOf(x) === i).concat([appName]).join(" – ")
 
     readonly property var globs: ["*.pdf", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif", "*.bmp", "*.svg", "*.tif", "*.tiff"]
     readonly property var penKinds: ["gel", "fountain", "ballpoint", "fineliner", "highlighter"]
@@ -26,6 +26,7 @@ Window {
         eraser: { size: 4, sizes: [2, 4, 9], mode: "exact", markerOnly: false },
         text: { family: "", size: 14, color: "#1c2733", colors: ["#1c2733", "#1f3a93", "#c0392b", "#2e8b57"], bold: false, italic: false, aligned: true, frame: true },
         note: { fill: "#ffe98a" },
+        split: { wide: "row", tall: "column", ratio: 0.5 },
         lasso: { rect: false }, laser: { trail: true, seconds: 1.5, color: "#ff463c" },
         bar: { position: "top", at: 0.5, order: ["gel", "fountain", "ballpoint", "fineliner", "highlighter", "eraser", "lasso", "text", "note", "image", "ruler", "geo", "laser", "hand"], hidden: [] },
         wheel: [{ tool: "gel", color: "#1f3a93", width: 0.6 }, { tool: "gel", color: "#c0392b", width: 0.6 }, { tool: "highlighter", color: "#ffe14d", width: 5 }, { tool: "eraser", width: 4 },
@@ -33,7 +34,41 @@ Window {
     })
     property var cfg: merge(defaults, earlier(library.loadSettings() || {}))
     property string previous: ""
-    readonly property var sheet: editor.canvas // das Blatt, für das Glas darüber
+
+    // Zwei Notizbücher nebeneinander, oder eins zweimal
+    property var pane: one        // hier wird gearbeitet
+    property var first: one       // steht links oder oben
+    readonly property var two: spare.item
+    readonly property bool split: one.path !== "" && !!two && two.path !== ""
+    readonly property string shape: stage.width >= stage.height ? "wide" : "tall" // quer und hochkant merken sich ihre eigene Anordnung
+    readonly property bool row: cfg.split[shape] !== "column"
+    readonly property real gap: 12
+    property real cut: cfg.split.ratio
+    readonly property real cutAt: { const all = (row ? stage.width : stage.height) - gap, least = Math.min(300, all / 2); return Math.round(Math.max(least, Math.min(all - least, all * cut))) }
+    readonly property var covers: [offerSheet, bookSheet, divider, pill]
+    function place(e) {
+        if (!split) return Qt.rect(stage.x, stage.y, stage.width, stage.height)
+        const a = e === first
+        return row ? Qt.rect(stage.x + (a ? 0 : cutAt + gap), stage.y, a ? cutAt : stage.width - cutAt - gap, stage.height)
+                   : Qt.rect(stage.x, stage.y + (a ? 0 : cutAt + gap), stage.width, a ? cutAt : stage.height - cutAt - gap)
+    }
+    function focusPane(e) { if (pane === e || !e.path) return; const was = pane; pane = e; was.canvas.rest() }
+    function chooseBook(e) { focusPane(e); bookSheet.start(split) }
+    function openBeside(p) {
+        const at = pane.path === p ? pane.canvas.currentPage : -1
+        if (one.path) spare.active = true
+        const e = one.path ? two : one
+        first = pane
+        if (!e.open(p)) return
+        if (at >= 0) e.canvas.goToPage(at)
+        focusPane(e)
+    }
+    function paneClosed(e) {
+        const o = e === one ? two : one
+        if (o && o.path) { pane = first = o; o.canvas.forceActiveFocus(); return }
+        pane = first = one
+        view.visible = true; view.reload(); enter.restart()
+    }
     readonly property var eraserModes: [{ value: "exact", label: qsTr("Nur in der Lupe") }, { value: "part", label: qsTr("Teilstrich") }, { value: "whole", label: qsTr("Ganzer Strich") }]
     readonly property var noteColors: ["#ffe98a", "#ffc7d6", "#bfe6ff", "#cbf0b4", "#ffd2a1", "#dccbff", "#ffffff"]
     function earlier(c) { if (c.eraser && c.eraser.whole && !c.eraser.mode) c.eraser = Object.assign({}, c.eraser, { mode: "whole" }); return c } // bis 26.12.2026
@@ -58,7 +93,7 @@ Window {
         return ({ gel: qsTr("Gelstift"), fountain: qsTr("Füller"), ballpoint: qsTr("Kuli"), fineliner: qsTr("Fineliner"), highlighter: qsTr("Textmarker"), eraser: qsTr("Radierer"), lasso: qsTr("Lasso"),
             text: qsTr("Tippen"), note: qsTr("Haftnotiz"), image: qsTr("Bilder und Felder bewegen"), laser: qsTr("Laserpointer"), hand: qsTr("Hand"), ruler: qsTr("Lineal"), geo: qsTr("Geodreieck") })[t] || t
     }
-    function setText(o) { if ("fill" in o) setPart("note", { fill: o.fill }); else setPart("text", o); editor.canvas.styleText(o) }
+    function setText(o) { if ("fill" in o) setPart("note", { fill: o.fill }); else setPart("text", o); pane.canvas.styleText(o) }
     function noteColor(c) { set({ recent: [c].concat(cfg.recent.filter(x => x !== c)).slice(0, 12) }) }
     function addColor(tool, c) { const p = cfg.pens[tool]; setPen(tool, { color: c, colors: p.colors.includes(c) ? p.colors : p.colors.concat([c]) }); noteColor(c) }
     function replaceColor(tool, i, c) { const l = cfg.pens[tool].colors.slice(); l[i] = c; setPen(tool, { color: c, colors: l }); noteColor(c) }
@@ -92,9 +127,9 @@ Window {
         const r = library.createNotebook(view.dir, name || library.fileInfo(file).name, { kind: "blank" }, cover || "#3f6fb0")
         if (r.error) return say(r.error)
         openBook(r.path)
-        editor.insert(file, true)
+        one.insert(file, true)
     }
-    function openBook(p) { if (editor.open(p)) { editor.visible = true; view.visible = false; enter.restart() } }
+    function openBook(p) { if (one.open(p)) { view.visible = false; enter.restart() } }
 
     Connections {
         target: library
@@ -102,7 +137,7 @@ Window {
             if (tag === "insert") win.offer(paths[0])
             else if (tag === "import") win.importBook(paths[0])
             else if (tag === "create") view.useFile(paths[0])
-            else if (tag === "export") editor.runExport(paths[0])
+            else if (tag === "export") pane.runExport(paths[0])
         }
         function onFailed(error) { win.say(error) }
         function onExportDone(error, target) { win.say(error ? qsTr("Export fehlgeschlagen: ") + error : qsTr("Gespeichert: ") + target.split("/").pop()) }
@@ -113,7 +148,7 @@ Window {
     }
     onClosing: (c) => {
         if (device.android) { c.accepted = false; return goBack() }
-        if (keep.running) library.saveSettings(cfg); if (editor.path) editor.leave()
+        if (keep.running) library.saveSettings(cfg); for (const e of [two, one]) if (e && e.path) e.leave()
     }
 
     Backdrop { visible: device.android; anchors.fill: parent } // am Laptop scheint hier das Glas des Compositors durch
@@ -121,18 +156,64 @@ Window {
     Item { id: stage; anchors { fill: parent; leftMargin: device.left; topMargin: device.top; rightMargin: device.right; bottomMargin: Math.max(device.bottom, device.keyboard) } }
     readonly property bool narrow: stage.width < 600 // Handy hochkant
     // Zurück-Geste: erst Offenes schließen, dann eine Ebene hoch, am Ende geht die App nur in den Hintergrund
-    function goBack() { if (editor.visible) editor.goBack(); else if (!view.goBack()) device.toBack() }
+    function goBack() { if (bookSheet.visible) bookSheet.close(); else if (offerSheet.visible) offerSheet.close(); else if (pane.path) pane.goBack(); else if (!view.goBack()) device.toBack() }
     Connections {
         target: Qt.application
         enabled: device.android // danach darf Android die App jederzeit beenden
-        function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive) return; if (editor.path) editor.canvas.saveNow(); library.saveSettings(win.cfg) }
+        function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive) return; for (const e of [one, two]) if (e && e.path) e.canvas.saveNow(); library.saveSettings(win.cfg) }
     }
     LibraryView { id: view; anchors.fill: stage; app: win; onOpenBook: (p) => win.openBook(p) }
-    Editor { id: editor; anchors.fill: stage; app: win; visible: false; onClosed: { visible = false; view.visible = true; view.reload(); enter.restart() } }
+    component Pane: Editor {
+        id: e
+        readonly property rect spot: win.place(e)
+        app: win; visible: path !== ""
+        x: spot.x; y: spot.y; width: spot.width; height: spot.height
+        onClosed: win.paneClosed(e)
+    }
+    Pane { id: one }
+    Loader { id: spare; active: false; sourceComponent: Component { Pane {} } } // erst, wenn jemand etwas daneben öffnet
+    Item { // Teiler: ziehen verschiebt, die Knöpfe tauschen die Seiten und legen sie neben- oder untereinander
+        id: divider
+        visible: win.split
+        x: stage.x + (win.row ? win.cutAt - 4 : 0); y: stage.y + (win.row ? 0 : win.cutAt - 4)
+        width: win.row ? win.gap + 8 : stage.width; height: win.row ? stage.height : win.gap + 8
+        Rectangle {
+            anchors.centerIn: parent; width: win.row ? (dm.pressed ? 5 : 3) : parent.width - 24; height: win.row ? parent.height - 24 : (dm.pressed ? 5 : 3); radius: 2
+            color: dm.pressed || dm.containsMouse ? Theme.colorAccent : Theme.colorEdgeLight
+            Behavior on color { ColorAnimation { duration: Theme.durationHover } }
+        }
+        MouseArea {
+            id: dm; anchors.fill: parent; hoverEnabled: true; preventStealing: true
+            cursorShape: win.row ? Qt.SplitHCursor : Qt.SplitVCursor
+            property real from
+            onPressed: (m) => { const q = mapToItem(stage, m.x, m.y); from = (win.row ? q.x : q.y) - win.cutAt }
+            onPositionChanged: (m) => {
+                if (!pressed) return
+                const q = mapToItem(stage, m.x, m.y), all = (win.row ? stage.width : stage.height) - win.gap
+                const f = ((win.row ? q.x : q.y) - from) / all
+                win.cut = Math.max(0.1, Math.min(0.9, Math.abs(f - 0.5) < 0.015 ? 0.5 : f)) // Mitte zieht an
+            }
+            onReleased: win.setPart("split", { ratio: win.cutAt / ((win.row ? stage.width : stage.height) - win.gap) })
+            onDoubleClicked: win.cut = 0.5
+        }
+        Rectangle {
+            id: pill
+            x: (parent.width - width) / 2; y: win.row ? (parent.height - height) / 2 : 14 - height // untereinander: über der Linie, darunter steht der Titel
+            width: win.row ? 36 : 104; height: win.row ? 104 : 36; radius: 18
+            color: "#F41E2B35"; border.width: 1; border.color: Theme.colorEdgeLight
+            Grid {
+                anchors.centerIn: parent; columns: win.row ? 1 : 3; spacing: 2; horizontalItemAlignment: Grid.AlignHCenter; verticalItemAlignment: Grid.AlignVCenter
+                IconButton { width: 34; height: 38; iconSize: 18; icon: "swap"; tip: qsTr("Seiten tauschen"); onClicked: { win.first = win.first === one ? win.two : one; win.cut = 1 - win.cut; win.setPart("split", { ratio: win.cut }) } }
+                Item { width: win.row ? 18 : 6; height: win.row ? 6 : 18 // Griff
+                    Rectangle { anchors.centerIn: parent; width: win.row ? 14 : 3; height: win.row ? 3 : 14; radius: 1.5; color: Theme.colorTextTertiary } }
+                IconButton { width: 34; height: 38; iconSize: 18; icon: win.row ? "stack" : "beside"; tip: win.row ? qsTr("Untereinander legen") : qsTr("Nebeneinander legen"); onClicked: win.setPart("split", { [win.shape]: win.row ? "column" : "row" }) }
+            }
+        }
+    }
     ParallelAnimation {
         id: enter
-        NumberAnimation { target: editor.visible ? editor : view; property: "opacity"; from: 0; to: 1; duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut }
-        NumberAnimation { target: editor.visible ? editor : view; property: "scale"; from: 0.97; to: 1; duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut }
+        NumberAnimation { target: one.visible ? one : view; property: "opacity"; from: 0; to: 1; duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut }
+        NumberAnimation { target: one.visible ? one : view; property: "scale"; from: 0.97; to: 1; duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut }
     }
     Sheet {
         id: offerSheet
@@ -146,10 +227,47 @@ Window {
             NStepper { from: 1; to: offerSheet.info.pages || 1; value: offerSheet.page; onShownChanged: offerSheet.page = shown }
         }
         buttons: [
-            TextButton { label: offerSheet.info.pages > 1 ? qsTr("%1 eigene Seiten").arg(offerSheet.info.pages) : qsTr("Als eigene Seite"); visible: !editor.canvas.infinite; onClicked: { offerSheet.close(); editor.insert(win.offered, true) } },
-            TextButton { label: qsTr("Aufs Blatt"); main: true; onClicked: { offerSheet.close(); editor.insert(win.offered, false, offerSheet.page - 1) } }
+            TextButton { label: offerSheet.info.pages > 1 ? qsTr("%1 eigene Seiten").arg(offerSheet.info.pages) : qsTr("Als eigene Seite"); visible: !win.pane.canvas.infinite; onClicked: { offerSheet.close(); win.pane.insert(win.offered, true) } },
+            TextButton { label: qsTr("Aufs Blatt"); main: true; onClicked: { offerSheet.close(); win.pane.insert(win.offered, false, offerSheet.page - 1) } }
         ]
     }
+    Sheet { // Was kommt daneben?
+        id: bookSheet
+        property string dir
+        property var list: []
+        property bool here: false // ersetzt das Notizbuch dieser Seite
+        title: here ? qsTr("Hier öffnen") : qsTr("Daneben öffnen"); cardWidth: 460
+        onDirChanged: list = library.list(dir).filter(b => b.path !== pane.path)
+        function start(h) { here = h; dir = library.parentDir(pane.path); list = library.list(dir).filter(b => b.path !== pane.path); open() }
+        function use(p) { close(); if (here) win.pane.open(p); else win.openBeside(p) }
+        component Line: Rectangle {
+            property string icon
+            property string label
+            property string sub
+            property var book: null
+            signal hit()
+            width: parent ? parent.width : 0; height: 58; radius: Theme.radiusMd; color: lm.containsMouse ? Theme.colorStateHover : "transparent"
+            Icon { visible: !parent.book; x: 14; anchors.verticalCenter: parent.verticalCenter; name: parent.icon; width: 24; height: 24; color: Theme.colorAccent }
+            Rectangle { visible: !!parent.book; x: 10; anchors.verticalCenter: parent.verticalCenter; width: 34; height: 46; radius: 4; color: parent.book ? parent.book.cover || "#2a9d8f" : "transparent"
+                Rectangle { x: 4; y: 2; width: 28; height: 42; radius: 2; color: "#f7f8f7"; clip: true; Image { anchors.fill: parent; source: bookPreview(parent.parent.parent.book); fillMode: Image.PreserveAspectCrop; verticalAlignment: Image.AlignTop; sourceSize.width: 56; asynchronous: true } } }
+            Column { x: 56; width: parent.width - 66; anchors.verticalCenter: parent.verticalCenter; spacing: 2; Label { width: parent.width; text: parent.parent.label } Label { width: parent.width; dim: true; visible: text !== ""; text: parent.parent.sub } }
+            MouseArea { id: lm; anchors.fill: parent; hoverEnabled: true; onClicked: parent.hit() }
+        }
+        Line { visible: !bookSheet.here; icon: "duplicate"; label: qsTr("Dieses Notizbuch noch einmal"); sub: qsTr("Andere Stelle, Änderungen sofort auf beiden Seiten"); onHit: bookSheet.use(win.pane.path) }
+        ListView {
+            width: parent.width; height: Math.min(contentHeight, 380); clip: true; boundsBehavior: Flickable.StopAtBounds
+            model: bookSheet.list
+            header: Line { visible: bookSheet.dir !== library.root; height: visible ? 58 : 0; icon: "back"; label: bookSheet.dir ? library.title(bookSheet.dir) : ""; sub: qsTr("Eine Ebene hoch"); onHit: bookSheet.dir = library.parentDir(bookSheet.dir) }
+            delegate: Line {
+                required property var modelData
+                icon: "folder"; book: modelData.folder ? null : modelData; label: modelData.name
+                sub: modelData.folder ? (modelData.count === 1 ? qsTr("1 Eintrag") : qsTr("%1 Einträge").arg(modelData.count)) : modelData.infinite ? "" : modelData.pages === 1 ? qsTr("1 Seite") : qsTr("%1 Seiten").arg(modelData.pages)
+                onHit: if (modelData.folder) bookSheet.dir = modelData.path; else bookSheet.use(modelData.path)
+            }
+        }
+        buttons: [ TextButton { label: qsTr("Abbrechen"); onClicked: bookSheet.close() } ]
+    }
+    function bookPreview(b) { return b && b.preview ? b.preview : "" }
     Rectangle { // Meldung und Exportfortschritt
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 24 + device.bottom }
         z: 300; readonly property bool exporting: library.exportProgress >= 0

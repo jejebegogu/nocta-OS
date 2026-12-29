@@ -9,10 +9,17 @@ Item {
     property string path: ""
     property alias canvas: canvas
     signal closed()
+    readonly property bool current: visible && app.pane === e // von zweien nebeneinander die, in der man arbeitet
+    readonly property bool narrow: width < 600                // Handy hochkant oder schmale Hälfte
+    property bool barHere: true                               // Werkzeuge schweben nur über einer
+    function bar() { if (!canvas.busy) barHere = current }     // nie unter dem schreibenden Stift auftauchen
+    onCurrentChanged: bar()
 
     function open(p) {
+        const was = path
         const err = canvas.openNotebook(p)
-        if (err) { app.say(err); return false }
+        if (was) library.savePreview(was)
+        if (err) { app.say(err); if (was) { path = ""; closed() } return false }
         path = p
         canvas.forceActiveFocus()
         return true
@@ -41,20 +48,20 @@ Item {
     }
     readonly property bool covered: more.visible || colors.visible || paper.visible || settings.visible || adding.visible || exporting.visible || fonts.visible || vocab.visible
 
-    Shortcut { sequence: "Ctrl+Z"; enabled: e.visible && !e.covered; onActivated: canvas.undo() }
-    Shortcut { sequences: ["Ctrl+Shift+Z", "Ctrl+Y"]; enabled: e.visible && !e.covered; onActivated: canvas.redo() }
-    Shortcut { sequence: "Ctrl+V"; enabled: e.visible && !e.covered && canvas.activeFocus; onActivated: { canvas.paste(); if (canvas.selected && app.cfg.tool !== "lasso") app.choose("image") } }
-    Shortcut { sequence: "Ctrl+C"; enabled: canvas.selected && canvas.activeFocus; onActivated: canvas.copySelection() }
-    Shortcut { sequence: "Ctrl+X"; enabled: canvas.selected && canvas.activeFocus; onActivated: canvas.cutSelection() }
-    Shortcut { sequence: "Ctrl+D"; enabled: canvas.selected; onActivated: canvas.duplicateSelection() }
-    Shortcut { sequences: ["Delete", "Backspace"]; enabled: canvas.selected && canvas.activeFocus; onActivated: canvas.deleteSelection() }
-    Shortcut { sequence: "Escape"; enabled: e.visible && !e.covered; onActivated: { if (pipette.visible) pipette.close(); else if (wheel.visible) wheel.close(); else if (canvas.editing) canvas.finishEdit(); else if (canvas.selected) canvas.clearSelection(); else if (strip.shown) strip.shown = false } }
-    Shortcut { sequences: ["PgDown"]; enabled: e.visible && !e.covered; onActivated: canvas.horizontal ? canvas.turn(1) : canvas.goToPage(canvas.currentPage + 1) }
-    Shortcut { sequences: ["PgUp"]; enabled: e.visible && !e.covered; onActivated: canvas.horizontal ? canvas.turn(-1) : canvas.goToPage(canvas.currentPage - 1) }
-    Shortcut { sequence: "Ctrl+0"; enabled: e.visible; onActivated: canvas.fitPage() }
-    Shortcut { sequences: ["Ctrl++", "Ctrl+="]; enabled: e.visible; onActivated: canvas.zoomTo(canvas.zoomPercent * 1.25) }
-    Shortcut { sequence: "Ctrl+-"; enabled: e.visible; onActivated: canvas.zoomTo(canvas.zoomPercent / 1.25) }
-    Shortcut { sequence: "Ctrl+S"; enabled: e.visible; onActivated: { canvas.saveNow(); app.say(qsTr("Gespeichert")) } }
+    Shortcut { sequence: "Ctrl+Z"; enabled: e.current && !e.covered; onActivated: canvas.undo() }
+    Shortcut { sequences: ["Ctrl+Shift+Z", "Ctrl+Y"]; enabled: e.current && !e.covered; onActivated: canvas.redo() }
+    Shortcut { sequence: "Ctrl+V"; enabled: e.current && !e.covered && canvas.activeFocus; onActivated: { canvas.paste(); if (canvas.selected && app.cfg.tool !== "lasso") app.choose("image") } }
+    Shortcut { sequence: "Ctrl+C"; enabled: e.current && canvas.selected && canvas.activeFocus; onActivated: canvas.copySelection() }
+    Shortcut { sequence: "Ctrl+X"; enabled: e.current && canvas.selected && canvas.activeFocus; onActivated: canvas.cutSelection() }
+    Shortcut { sequence: "Ctrl+D"; enabled: e.current && canvas.selected; onActivated: canvas.duplicateSelection() }
+    Shortcut { sequences: ["Delete", "Backspace"]; enabled: e.current && canvas.selected && canvas.activeFocus; onActivated: canvas.deleteSelection() }
+    Shortcut { sequence: "Escape"; enabled: e.current && !e.covered; onActivated: { if (pipette.visible) pipette.close(); else if (wheel.visible) wheel.close(); else if (canvas.editing) canvas.finishEdit(); else if (canvas.selected) canvas.clearSelection(); else if (strip.shown) strip.shown = false } }
+    Shortcut { sequences: ["PgDown"]; enabled: e.current && !e.covered; onActivated: canvas.horizontal ? canvas.turn(1) : canvas.goToPage(canvas.currentPage + 1) }
+    Shortcut { sequences: ["PgUp"]; enabled: e.current && !e.covered; onActivated: canvas.horizontal ? canvas.turn(-1) : canvas.goToPage(canvas.currentPage - 1) }
+    Shortcut { sequence: "Ctrl+0"; enabled: e.current; onActivated: canvas.fitPage() }
+    Shortcut { sequences: ["Ctrl++", "Ctrl+="]; enabled: e.current; onActivated: canvas.zoomTo(canvas.zoomPercent * 1.25) }
+    Shortcut { sequence: "Ctrl+-"; enabled: e.current; onActivated: canvas.zoomTo(canvas.zoomPercent / 1.25) }
+    Shortcut { sequence: "Ctrl+S"; enabled: e.current; onActivated: { canvas.saveNow(); app.say(qsTr("Gespeichert")) } }
 
     // Kopfzeile
     Item {
@@ -62,25 +69,27 @@ Item {
         width: parent.width; height: 46
         Row {
             x: 6; anchors.verticalCenter: parent.verticalCenter
-            IconButton { icon: "back"; tip: qsTr("Zu den Notizbüchern"); onClicked: e.leave() }
-            IconButton { icon: "pages"; tip: qsTr("Seitenübersicht"); checked: strip.shown; visible: !canvas.infinite && !e.app.narrow; onClicked: strip.shown = !strip.shown }
+            IconButton { icon: e.app.split ? "close" : "back"; tip: e.app.split ? qsTr("Diese Seite schließen") : qsTr("Zu den Notizbüchern"); onClicked: e.leave() }
+            IconButton { icon: "pages"; tip: qsTr("Seitenübersicht"); checked: strip.shown; visible: !canvas.infinite && !e.narrow; onClicked: strip.shown = !strip.shown }
             IconButton { icon: "undo"; tip: qsTr("Rückgängig"); enabled: canvas.canUndo; onClicked: canvas.undo() }
             IconButton { icon: "redo"; tip: qsTr("Wiederholen"); enabled: canvas.canRedo; onClicked: canvas.redo() }
         }
         Text {
-            anchors.centerIn: parent; width: Math.max(0, parent.width - 560); horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; visible: width > 60
-            text: e.path ? library.title(e.path) : ""; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg; font.weight: Font.DemiBold
+            anchors.centerIn: parent; width: Math.max(0, parent.width - 640); horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; visible: width > 60
+            text: e.path ? library.title(e.path) : ""; color: e.current ? Theme.colorTextPrimary : Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg; font.weight: Font.DemiBold
         }
+        Rectangle { visible: e.app.split && e.current; anchors.horizontalCenter: parent.horizontalCenter; y: 1; width: Math.min(120, parent.width / 3); height: 3; radius: 1.5; color: Theme.colorAccent }
         Row {
             anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
             TextButton { visible: canvas.pageKind === "vocab"; icon: "cards"; label: qsTr("Üben"); main: true; anchors.verticalCenter: parent.verticalCenter; onClicked: vocab.open() }
-            IconButton { icon: "wheel"; tip: qsTr("Waffenrad"); visible: !e.app.narrow; onClicked: wheel.open(canvas.width / 2, canvas.height / 2) }
-            IconButton { icon: canvas.horizontal ? "scroll" : "flip"; visible: !canvas.infinite && !e.app.narrow; tip: canvas.horizontal ? qsTr("Nach unten scrollen") : qsTr("Seiten umblättern"); onClicked: canvas.horizontal = !canvas.horizontal }
+            IconButton { icon: "wheel"; tip: qsTr("Waffenrad"); visible: !e.narrow; onClicked: wheel.open(canvas.width / 2, canvas.height / 2) }
+            IconButton { icon: canvas.horizontal ? "scroll" : "flip"; visible: !canvas.infinite && !e.narrow; tip: canvas.horizontal ? qsTr("Nach unten scrollen") : qsTr("Seiten umblättern"); onClicked: canvas.horizontal = !canvas.horizontal }
+            IconButton { icon: "beside"; tip: e.app.split ? qsTr("Anderes Notizbuch hier öffnen") : qsTr("Daneben öffnen"); visible: !e.narrow; onClicked: e.app.chooseBook(e) }
             IconButton { icon: "plus"; tip: qsTr("Einfügen"); onClicked: adding.open() }
-            IconButton { icon: "paper"; tip: qsTr("Papier"); visible: !e.app.narrow; onClicked: paper.start(canvas.currentPage) }
-            IconButton { icon: "export"; tip: qsTr("Exportieren"); visible: !e.app.narrow; onClicked: exporting.open() }
-            IconButton { icon: "gear"; tip: qsTr("Einstellungen"); visible: !e.app.narrow; onClicked: settings.open() }
-            IconButton { icon: "more"; tip: qsTr("Mehr"); visible: e.app.narrow; onClicked: more.open() } // schmal: der Rest als Liste
+            IconButton { icon: "paper"; tip: qsTr("Papier"); visible: !e.narrow; onClicked: paper.start(canvas.currentPage) }
+            IconButton { icon: "export"; tip: qsTr("Exportieren"); visible: !e.narrow; onClicked: exporting.open() }
+            IconButton { icon: "gear"; tip: qsTr("Einstellungen"); visible: !e.narrow; onClicked: settings.open() }
+            IconButton { icon: "more"; tip: qsTr("Mehr"); visible: e.narrow; onClicked: more.open() } // schmal: der Rest als Liste
         }
     }
     NoteCanvas {
@@ -88,6 +97,9 @@ Item {
         id: canvas
         y: top.height; width: parent.width; height: parent.height - y
         insets: panel.room
+        readonly property bool current: e.current
+        onActiveFocusChanged: if (activeFocus) e.app.focusPane(e)
+        onPointerChanged: if (e.barHere !== e.current) e.bar()
         readonly property var c: e.app.cfg
         tool: e.app.isPen(c.tool) ? "pen" : c.tool
         penKind: e.app.isPen(c.tool) ? c.tool : "gel"
@@ -104,7 +116,7 @@ Item {
             if (!open || editing || selected || e.covered || !k.text || k.text < " " || k.text === "\u007f" || (k.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) return
             e.app.choose("text"); typeText(k.text); k.accepted = true
         }
-        covers: [colors, paper, settings, adding, more, exporting, fonts, vocab, pipette, sums.card, sums.pill, typing, strip, frame.tools, addPill, scroll, panel, panel.penbar.menu]
+        covers: [colors, paper, settings, adding, more, exporting, fonts, vocab, pipette, sums.card, sums.pill, typing, strip, frame.tools, addPill, scroll, panel, panel.penbar.menu].concat(e.app.covers)
         onMessage: (t) => e.app.say(t)
         onMathCard: (line, box) => sums.show(line, box)
         onDecimalSignChanged: if (decimalSign !== e.app.cfg.decimalSign) e.app.set({ decimalSign: decimalSign })
@@ -162,6 +174,8 @@ Item {
         }
         Panel {
             id: panel
+            opacity: e.barHere ? 1 : 0; visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: Theme.durationNormal } }
             app: e.app; canvas: canvas; leftEdge: strip.shown ? strip.width + strip.x0 : 0
             penbar { canvas: canvas; colorSheet: colors; editStyle: canvas.editing || canvas.selectedText ? canvas.editStyle : ({}); onPickFont: fonts.start(); onSuck: (f) => pipette.start(f); onToWheel: wheel.open(canvas.width / 2, canvas.height / 2, true) }
         }
@@ -187,11 +201,11 @@ Item {
         }
         MathCard { id: sums; canvas: canvas }
         Pipette { id: pipette; canvas: canvas }
-        Wheel { id: wheel; app: e.app; onPicked: (s) => e.app.useSlot(s) }
+        Wheel { id: wheel; app: e.app; canvas: canvas; onPicked: (s) => e.app.useSlot(s) }
     }
     DropArea { // Dateien aus dem Dateimanager
         anchors.fill: canvas
-        onDropped: (d) => { if (d.hasUrls) { for (const u of d.urls) e.app.offer(decodeURIComponent(u.toString().replace(/^file:\/\//, ""))); d.accept() } }
+        onDropped: (d) => { e.app.focusPane(e); if (d.hasUrls) { for (const u of d.urls) e.app.offer(decodeURIComponent(u.toString().replace(/^file:\/\//, ""))); d.accept() } }
     }
 
     Vocab { id: vocab; canvas: canvas }
@@ -234,6 +248,7 @@ Item {
         Entry { visible: !canvas.infinite; icon: "pages"; label: qsTr("Seitenübersicht"); onHit: strip.shown = !strip.shown }
         Entry { icon: "wheel"; label: qsTr("Waffenrad"); onHit: wheel.open(canvas.width / 2, canvas.height / 2) }
         Entry { visible: !canvas.infinite; icon: canvas.horizontal ? "scroll" : "flip"; label: canvas.horizontal ? qsTr("Nach unten scrollen") : qsTr("Seiten umblättern"); onHit: canvas.horizontal = !canvas.horizontal }
+        Entry { icon: "beside"; label: e.app.split ? qsTr("Anderes Notizbuch hier öffnen") : qsTr("Daneben öffnen"); onHit: e.app.chooseBook(e) }
         Entry { icon: "paper"; label: qsTr("Papier"); onHit: paper.start(canvas.currentPage) }
         Entry { icon: "export"; label: qsTr("Exportieren"); onHit: exporting.open() }
         Entry { icon: "gear"; label: qsTr("Einstellungen"); onHit: settings.open() }
@@ -279,4 +294,5 @@ Item {
     }
     SettingsSheet { id: settings; app: e.app }
     ColorSheet { id: colors; recent: e.app.cfg.recent; z: 110 }
+    Item { anchors.fill: parent; z: 500; PointHandler { acceptedButtons: Qt.AllButtons; onActiveChanged: if (active) e.app.focusPane(e) } } // schaut nur zu
 }

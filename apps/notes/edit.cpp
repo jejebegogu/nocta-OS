@@ -503,79 +503,96 @@ void NoteCanvas::setItems(const PagePtr &p, const Elements &items) {
     old = items;
     m_book->changed(i);
     if (!dirty.isNull()) invalidate(i, dirty);
-    emit pageEdited(i);
+    for (NoteCanvas *v : std::as_const(m_open->views)) emit v->pageEdited(i);
 }
 
 void NoteCanvas::push(Command c, bool now) {
     if (now) apply(c, true);
-    else for (const Change &x : std::as_const(c.changes)) emit pageEdited(indexOf(x.page));
-    m_undo << c;
-    if (m_undo.size() > 200) m_undo.removeFirst();
-    m_redo.clear();
+    else for (const Change &x : std::as_const(c.changes)) for (NoteCanvas *v : std::as_const(m_open->views)) emit v->pageEdited(indexOf(x.page));
+    m_open->undo << c;
+    if (m_open->undo.size() > 200) m_open->undo.removeFirst();
+    m_open->redo.clear();
     m_autosave.start();
-    emit historyChanged();
+    for (NoteCanvas *v : std::as_const(m_open->views)) emit v->historyChanged();
 }
 
 void NoteCanvas::apply(const Command &c, bool forward) {
     if (!c.pagesBefore.isEmpty() || !c.pagesAfter.isEmpty()) {
-        m_gen++; // laufende Kacheln könnten zu entfernten Seiten gehören
-        m_running = 0;
+        QVector<std::pair<PagePtr, double>> at; // wo die anderen Flächen stehen: Seite und Abstand zu ihrer Oberkante
+        for (const NoteCanvas *v : std::as_const(m_open->views)) at << std::pair{m_book->pages[v->m_current], v->m_off.y() - v->m_tops[v->m_current]};
         m_book->pages = forward ? c.pagesAfter : c.pagesBefore;
         for (const PagePtr &p : std::as_const(m_book->pages)) if (p->loaded && p->rev == 0) m_book->changed(indexOf(p));
         m_book->metaChanged();
-        for (auto it = m_tiles.begin(); it != m_tiles.end(); ++it) it->pending = false;
-        m_tiles.removeIf([this](auto it) {
-            return std::none_of(m_book->pages.cbegin(), m_book->pages.cend(), [&](const PagePtr &p) { return p.get() == it.key().page; });
-        });
-        m_oldTiles.clear();
-        layoutPages();
-        m_current = qBound(0, m_current, pageCount() - 1);
-        emit pagesChanged();
-        goToPage(forward ? c.currentAfter : c.currentBefore);
-        emit currentPageChanged();
+        for (int i = 0; i < m_open->views.size(); i++) {
+            NoteCanvas *v = m_open->views[i];
+            v->m_gen++; // laufende Kacheln könnten zu entfernten Seiten gehören
+            v->m_running = 0;
+            for (auto it = v->m_tiles.begin(); it != v->m_tiles.end(); ++it) it->pending = false;
+            v->m_tiles.removeIf([this](auto it) {
+                return std::none_of(m_book->pages.cbegin(), m_book->pages.cend(), [&](const PagePtr &p) { return p.get() == it.key().page; });
+            });
+            v->m_oldTiles.clear();
+            v->m_turning = {};
+            v->layoutPages();
+            const int same = indexOf(at[i].first);
+            v->m_current = same >= 0 ? same : qBound(0, v->m_current, pageCount() - 1);
+            emit v->pagesChanged();
+            if (v == this) {
+                goToPage(forward ? c.currentAfter : c.currentBefore);
+            } else if (same < 0 || v->m_horizontal || infinite()) {
+                v->goToPage(v->m_current);
+            } else { // bleibt bei seiner Seite, auch wenn davor eine dazukommt
+                v->m_off.setY(v->m_tops[same] + at[i].second);
+                v->viewMoved();
+            }
+            emit v->currentPageChanged();
+        }
     }
     for (const auto &[p, s] : c.styles) {
         p->style = forward ? s.second : s.first;
         if (const int i = indexOf(p); i >= 0) {
             m_book->changed(i);
-            emit pageEdited(i);
+            for (NoteCanvas *v : std::as_const(m_open->views)) emit v->pageEdited(i);
         }
     }
-    if (!c.styles.isEmpty()) {
-        m_gen++;
-        m_running = 0;
-        m_tiles.clear();
-        m_oldTiles.clear();
-        layoutPages();
-        viewMoved();
-        emit pagesChanged();
-        emit currentPageChanged();
-    }
+    if (!c.styles.isEmpty())
+        for (NoteCanvas *v : std::as_const(m_open->views)) {
+            v->m_gen++;
+            v->m_running = 0;
+            v->m_tiles.clear();
+            v->m_oldTiles.clear();
+            v->layoutPages();
+            v->viewMoved();
+            emit v->pagesChanged();
+            emit v->currentPageChanged();
+        }
     for (const Change &x : c.changes) setItems(x.page, forward ? x.after : x.before);
 }
 
 void NoteCanvas::undo() {
+    if (!m_open || m_down) return;
     finishEdit();
-    if (m_undo.isEmpty() || m_down) return;
+    quietOthers();
     clearSelection();
-    if (m_undo.isEmpty()) return;
-    const Command c = m_undo.takeLast();
+    if (m_open->undo.isEmpty()) return;
+    const Command c = m_open->undo.takeLast();
     apply(c, false);
-    m_redo << c;
+    m_open->redo << c;
     m_autosave.start();
-    emit historyChanged();
+    for (NoteCanvas *v : std::as_const(m_open->views)) emit v->historyChanged();
 }
 
 void NoteCanvas::redo() {
+    if (!m_open || m_down) return;
     finishEdit();
-    if (m_redo.isEmpty() || m_down) return;
+    quietOthers();
     clearSelection();
-    if (m_redo.isEmpty()) return;
-    const Command c = m_redo.takeLast();
+    if (m_open->redo.isEmpty()) return;
+    const Command c = m_open->redo.takeLast();
     apply(c, true);
-    m_undo << c;
+    m_open->undo << c;
     m_autosave.start();
-    emit historyChanged();
+    for (NoteCanvas *v : std::as_const(m_open->views)) emit v->historyChanged();
 }
 
 // ---- Seiten ----

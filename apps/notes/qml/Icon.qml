@@ -76,6 +76,9 @@ Canvas {
         case "redo": c.beginPath(); c.moveTo(16, 5); c.lineTo(20, 9); c.lineTo(16, 13); c.moveTo(20, 9); c.lineTo(9.5, 9); c.bezierCurveTo(2.5, 9, 2.5, 19, 9.5, 19); c.lineTo(15, 19); c.stroke(); break
         case "pages": c.beginPath(); c.roundedRect(3, 4, 7, 7, 1.5, 1.5); c.roundedRect(3, 14, 7, 7, 1.5, 1.5); c.stroke(); line(14, 5.5, 21, 5.5); line(14, 9, 19, 9); line(14, 15.5, 21, 15.5); line(14, 19, 19, 19); break
         case "scroll": c.beginPath(); c.roundedRect(6, 1, 12, 8.4, 1.5, 1.5); c.roundedRect(6, 14.6, 12, 8.4, 1.5, 1.5); c.stroke(); line(3.5, 12, 20.5, 12); break
+        case "beside": c.beginPath(); c.roundedRect(2.5, 4.5, 19, 15, 2.5, 2.5); c.stroke(); line(12, 4.5, 12, 19.5); break
+        case "stack": c.beginPath(); c.roundedRect(4.5, 2.5, 15, 19, 2.5, 2.5); c.stroke(); line(4.5, 12, 19.5, 12); break
+        case "swap": line(4, 8.5, 20, 8.5); line(16, 4.5, 20, 8.5, 16, 12.5); line(20, 16, 4, 16); line(8, 12.5, 4, 16, 8, 20); break
         case "flip": c.beginPath(); c.moveTo(12, 5.5); c.bezierCurveTo(9, 3, 5, 3.4, 2.5, 4.5); c.lineTo(2.5, 19); c.bezierCurveTo(5, 18, 9, 17.6, 12, 20); c.bezierCurveTo(15, 17.6, 19, 18, 21.5, 19); c.lineTo(21.5, 4.5); c.bezierCurveTo(19, 3.4, 15, 3, 12, 5.5); c.lineTo(12, 20); c.stroke(); break
         case "paper": shape(5, 2.5, 19, 2.5, 19, 21.5, 5, 21.5); c.stroke(); line(8, 8, 16, 8); line(8, 12, 16, 12); line(8, 16, 16, 16); break
         case "paperplus": c.beginPath(); c.moveTo(19, 11); c.lineTo(19, 2.5); c.lineTo(5, 2.5); c.lineTo(5, 21.5); c.lineTo(11, 21.5); c.stroke(); line(17, 15, 17, 22); line(13.5, 18.5, 20.5, 18.5); break

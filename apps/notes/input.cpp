@@ -70,14 +70,26 @@ bool NoteCanvas::eventFilter(QObject *o, QEvent *e) {
     }
     if (o != window() || !m_book || !isVisible()) return false;
     auto *t = static_cast<QTabletEvent *>(e);
+    const bool tip = t->buttons() & Qt::LeftButton;
+    bool elsewhere = m_elsewhere;
+    if (!tip) m_elsewhere = false;
+    // Zwei Flächen nebeneinander: wer den Stift hat, behält ihn bis zum Abheben
+    for (const NoteCanvas *c : std::as_const(s_all))
+        if (c != this && c->window() == window() && c->isVisible() && ((c->m_down && c->m_pen) || c->m_penToOverlay)) return false;
     const QPointF p = mapFromScene(t->position());
     const qint64 ms = t->timestamp() ? qint64(t->timestamp()) : m_clock.elapsed();
-    const bool tip = t->buttons() & Qt::LeftButton;
     const int side = int(t->buttons() & ~Qt::LeftButton);
     const bool eraser = t->pointerType() == QPointingDevice::PointerType::Eraser;
     m_palm.near = true;
     m_palm.left = m_clock.elapsed();
     m_palm.last = p;
+    for (NoteCanvas *c : std::as_const(s_all)) { // die Hand kann auch auf der anderen Fläche liegen
+        if (c == this || c->window() != window()) continue;
+        c->m_palm.near = true;
+        c->m_palm.left = c->m_clock.elapsed();
+        c->m_palm.last = c->mapFromScene(t->position());
+        if (c->m_pointerShown) c->showPointer(c->m_palm.last, false);
+    }
     const bool inside = contains(p) && !coveredAt(p);
 
     if ((side != 0) != (m_buttons != 0) && (inside || m_buttons || m_penToOverlay)) {
@@ -104,7 +116,9 @@ bool NoteCanvas::eventFilter(QObject *o, QEvent *e) {
         t->accept();
         return true;
     }
-    if (!inside) { // Knöpfe bekommen den Stift als Maus
+    // Auf einem Knopf oder dem Teiler aufgesetzt: gehört bis zum Abheben dorthin
+    if (tip && !inside && !m_palm.down) elsewhere = m_elsewhere = true;
+    if (!inside || elsewhere) { // Knöpfe bekommen den Stift als Maus
         showPointer(p, false);
         return false;
     }
@@ -188,6 +202,7 @@ void NoteCanvas::setSoundVolume(double v) {
 
 void NoteCanvas::pointerDown(QPointF p, double pressure, qint64 ms, bool eraser, bool direct) {
     if (!m_book || m_turning.active) return;
+    quietOthers();
     m_mathWait.stop();
     m_solveWait.stop();
     while (m_roll.now) rollTick();
@@ -246,7 +261,7 @@ void NoteCanvas::startAction(Action a, QPointF p, double pressure, qint64 ms) {
         m_ink.begin(pen, m_penWidth, m_stabilize, m_pressureGain);
         m_ink.add(toPage(m_strokePage, p), ms / 1000.0, pressure);
         m_shown = m_ink.display();
-        liveDirty(inkDirtyRect(m_shown, 0));
+        inkDirty(0);
         if (m_straighten || m_math) m_hold.start(kHoldMs);
         if (m_out && m_sound > 0) {
             m_quiet.stop();
@@ -274,10 +289,17 @@ void NoteCanvas::startAction(Action a, QPointF p, double pressure, qint64 ms) {
     emit pointerChanged();
 }
 
-QRectF NoteCanvas::inkDirtyRect(const ink::Points &pts, int from) const {
+void NoteCanvas::inkDirty(int from) {
+    for (NoteCanvas *v : std::as_const(m_open->views)) {
+        const auto [a, b] = v->visiblePages();
+        if (v == this || (m_strokePage >= a && m_strokePage <= b)) v->liveDirty(v->inkDirtyRect(m_strokePage, m_shown, from));
+    }
+}
+
+QRectF NoteCanvas::inkDirtyRect(int page, const ink::Points &pts, int from) const {
     if (pts.isEmpty()) return {};
     const QRectF b = ink::bounds(pts.mid(qBound(0, from, int(pts.size()) - 1)));
-    return QRectF(toScreen(b.topLeft() + pageOrigin(m_strokePage)), b.size() * m_zoom).adjusted(-3, -3, 3, 3);
+    return QRectF(toScreen(b.topLeft() + pageOrigin(page)), b.size() * m_zoom).adjusted(-3, -3, 3, 3);
 }
 
 void NoteCanvas::pointerMove(QPointF p, double pressure, qint64 ms) {
@@ -300,13 +322,13 @@ void NoteCanvas::pointerMove(QPointF p, double pressure, qint64 ms) {
         if (m_shape) { // ziehen macht größer oder kleiner
             const double was = len(m_shapeGrab - m_shape.center), now = len(q - m_shape.center);
             const double k = len(q - m_shapeGrab) * m_zoom < 8 || was * m_zoom < 12 ? 1 : qMax(now / was, 0.1);
-            liveDirty(inkDirtyRect(m_shown, 0));
+            inkDirty(0);
             m_shown = shape::trace(m_shape.scaled(k), m_ink.evenRadius());
-            liveDirty(inkDirtyRect(m_shown, 0));
+            inkDirty(0);
             break;
         }
         if (m_straight) {
-            liveDirty(inkDirtyRect(m_shown, 0));
+            inkDirty(0);
             QPointF start = m_ink.start(), end = q;
             const bool joinStart = anchorNear(start, kSnapStart, &start);
             const QPointF v = q - start;
@@ -317,14 +339,14 @@ void NoteCanvas::pointerMove(QPointF p, double pressure, qint64 ms) {
             if (joinEnd) end = other;
             else if (std::abs(a - near) < 2.2) end = start + rot({len(v), 0}, near);
             m_shown = m_ink.line(start, end, joinStart, joinEnd);
-            liveDirty(inkDirtyRect(m_shown, 0));
+            inkDirty(0);
             break;
         }
         const int stable = m_ink.stableCount();
-        const QRectF was = inkDirtyRect(m_shown, stable);
+        inkDirty(stable);
         m_ink.add(q, ms / 1000.0, pressure);
         m_shown = m_ink.display();
-        liveDirty(was.united(inkDirtyRect(m_shown, stable)));
+        inkDirty(stable);
         if (len(p - m_holdPos) > 4.5) {
             m_holdPos = p;
             if (m_straighten) m_hold.start(kHoldMs);
@@ -407,7 +429,7 @@ void NoteCanvas::holdReached() {
         if (!m_shape) return;
         m_shapeGrab = toPage(m_strokePage, m_lastPos);
     }
-    liveDirty(inkDirtyRect(m_shown, 0));
+    inkDirty(0);
     pointerMove(m_lastPos, m_ink.pressure(), 0);
 }
 
@@ -433,11 +455,10 @@ void NoteCanvas::pointerUp(qint64, bool cancel) {
     }
     switch (a) {
     case Action::Ink: {
-        const QRectF box = inkDirtyRect(m_shown, 0);
+        inkDirty(0);
         const ink::Points pts = m_straight || m_shape ? m_shown : m_ink.finish();
         m_down = false; // paintLive malt ihn dann nicht mehr
         m_shown.clear();
-        liveDirty(box);
         const QPointF tip = toPage(m_strokePage, m_downPos);
         if (!cancel && len(m_lastPos - m_downPos) < 4) { // Würfel antippen wirft neu, statt einen Punkt zu setzen
             const Elements &items = m_book->page(m_strokePage).items;
