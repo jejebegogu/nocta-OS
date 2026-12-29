@@ -63,6 +63,16 @@ struct StartMenu {
     handle: LoopHandle<'static, StartMenu>,
 }
 
+/// Verstecktes Dock dorthin rechnen, wo es ausgeklappt steht
+fn unfolded((x, y, w, h): (i32, i32, i32, i32), screen: (i32, i32), edge: Edge) -> (i32, i32, i32, i32) {
+    let m = nocta_design::tokens().dock.margin as i32;
+    match edge {
+        Edge::Bottom => (x, screen.1 - m - h, w, h),
+        Edge::Left => (m, y, w, h),
+        Edge::Right => (screen.0 - m - w, y, w, h),
+    }
+}
+
 /// Bildschirm mit dem Zeiger (Name) und was dort schon Platz braucht
 pub fn room() -> Option<(String, Room)> {
     // Geduldiger als üblich: Zeichnet der Compositor gerade lange, soll das Menü lieber etwas
@@ -79,15 +89,17 @@ pub fn room() -> Option<(String, Room)> {
         let l = layers["layers"].as_array()?.iter().find(|l| l["output"] == name.as_str() && l["namespace"] == ns)?;
         Some((n(l, "x"), n(l, "y"), n(l, "width"), n(l, "height")))
     };
-    // Eine versteckte Leiste oder ein verstecktes Dock liegt (größtenteils) außerhalb des Bilds
+    // Eine versteckte Leiste liegt (größtenteils) außerhalb des Bilds
     let seen = |(x, y, w, h): (i32, i32, i32, i32)| {
         let (cx, cy) = (x + w / 2, y + h / 2);
         (0..screen.0).contains(&cx) && (0..screen.1).contains(&cy)
     };
     let top = rect("nocta-panel").filter(|r| seen(*r)).map_or(0, |r| r.1 + r.3);
     let look = dock::Settings::load().on(&name, o["primary"] == true, &[]).map(|d| d.0);
-    let dock = rect("nocta-dock").filter(|r| seen(*r)).filter(|_| look.is_some());
+    let shown = look.is_some();
     let (edge, align) = look.map_or((Edge::Bottom, dock::Align::Center), |l| (l.edge, l.align));
+    // Das Dock klappt mit dem Menü aus, auch wenn es gerade versteckt ist
+    let dock = rect("nocta-dock").filter(|r| shown && r.2 > 0).map(|r| unfolded(r, screen, edge));
     Some((name, Room { screen, top, edge, align, dock }))
 }
 
@@ -135,6 +147,8 @@ pub fn run(query: String) -> Result<(), Box<dyn std::error::Error>> {
     event_queue.roundtrip(&mut a)?;
 
     let place = room();
+    // Verbindung bleibt bis zum Programmende offen, siehe `unfold_dock`
+    let _dock = place.as_ref().and_then(|(name, _)| nocta_shell::unfold_dock(name));
     let output = place.as_ref().and_then(|(name, _)| {
         a.output_state.outputs().find(|o| a.output_state.info(o).is_some_and(|i| i.name.as_deref() == Some(name.as_str())))
     });

@@ -294,4 +294,107 @@ fn proton_style_fullscreen_is_recognized() {
     let r = rect(&window(&c, "maximiert", |_| true));
     assert!(r[1] > 0 && r[1] + r[3] <= 540, "{r:?}");
     assert!(bad.is_empty(), "{bad:#?}");
+    x.0.destroy_window(id).unwrap();
+    x.0.flush().unwrap();
+
+    // Ein X11-Spiel sperrt die Maus wie Wine mit ClipCursor ein (XGrabPointer mit confine_to). Alt+Tab
+    // zum Fenster auf dem anderen Bildschirm gibt sie frei, Alt+Tab zurück fängt sie wieder.
+    let mouse = |v: serde_json::Value| {
+        let mut req = v;
+        req["cmd"] = "pointer".into();
+        let r = ipc(&c, req);
+        (r["x"].as_f64().unwrap(), r["y"].as_f64().unwrap())
+    };
+    let alt_tab = || {
+        for (code, state) in [(56, "press"), (15, "press"), (15, "release"), (56, "release")] {
+            ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": state}));
+        }
+    };
+    mouse(serde_json::json!({"x": 1600.0, "y": 300.0}));
+    x.open("nebenan", (0, 0, 300, 200), false, false, false);
+    window(&c, "nebenan", |w| w["focused"] == true && w["x"].as_i64().unwrap() >= 1280);
+    mouse(serde_json::json!({"x": 600.0, "y": 300.0}));
+    let g = x.open("fangspiel", (0, 0, 1280, 540), true, true, false);
+    window(&c, "fangspiel", |w| w["focused"] == true && w["fullscreen"] == true);
+    // Wine sperrt sie bei jedem Fokusgewinn neu ein
+    let clip = || {
+        (0..50).any(|_| {
+            let (none, ev) = (x11rb::NONE, EventMask::POINTER_MOTION);
+            let _ = x.0.grab_pointer(true, g, ev, GrabMode::ASYNC, GrabMode::ASYNC, g, none, x11rb::CURRENT_TIME).unwrap().reply();
+            std::thread::sleep(Duration::from_millis(100));
+            let caught = mouse(serde_json::json!({"dx": 900.0, "dy": 0.0})).0 < 1280.0;
+            mouse(serde_json::json!({"x": 600.0, "y": 300.0}));
+            caught
+        })
+    };
+    assert!(clip(), "das Spiel sperrt die Maus ein");
+    alt_tab();
+    window(&c, "nebenan", |w| w["focused"] == true);
+    std::thread::sleep(Duration::from_millis(300));
+    mouse(serde_json::json!({"dx": 5.0, "dy": 0.0}));
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(mouse(serde_json::json!({"dx": 900.0, "dy": 0.0})), (1505.0, 300.0), "Maus frei auf dem anderen Bildschirm");
+    window(&c, "nebenan", |w| w["focused"] == true);
+    alt_tab();
+    window(&c, "fangspiel", |w| w["focused"] == true);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(mouse(serde_json::json!({"dx": 0.0, "dy": 0.0})), (600.0, 300.0), "Maus wieder im Spiel");
+    assert!(clip(), "und wieder eingesperrt");
+    x.0.ungrab_pointer(x11rb::CURRENT_TIME).unwrap();
+
+    // Mausblick: Zeiger ausgeblendet und laufend in die Mitte zurückgesetzt, Xwayland hält die Maus
+    // dafür fest. Das Spiel merkt den Wechsel zu einem Wayland-Fenster nicht und macht einfach weiter.
+    if !Command::new("foot").arg("--version").output().is_ok_and(|o| o.status.success()) {
+        assert!(std::env::var_os("CI").is_none(), "foot fehlt");
+        eprintln!("übersprungen: foot fehlt");
+        return;
+    }
+    let n = window(&c, "nebenan", |_| true);
+    ipc(&c, serde_json::json!({"cmd": "close_window", "id": n["id"]}));
+    mouse(serde_json::json!({"x": 1600.0, "y": 300.0}));
+    let mut foot = Command::new("foot")
+        .args(["-T", "waylandfenster", "-W", "20x5", "sleep", "60"])
+        .env("XDG_RUNTIME_DIR", &c.dir)
+        .env("XDG_CONFIG_HOME", &c.dir)
+        .env("WAYLAND_DISPLAY", line.trim().trim_start_matches("WAYLAND_DISPLAY="))
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    window(&c, "waylandfenster", |w| w["focused"] == true && w["x"].as_i64().unwrap() >= 1280);
+    alt_tab();
+    window(&c, "fangspiel", |w| w["focused"] == true);
+    mouse(serde_json::json!({"x": 640.0, "y": 270.0}));
+    let (pix, cur) = (x.0.generate_id().unwrap(), x.0.generate_id().unwrap());
+    x.0.create_pixmap(1, pix, g, 1, 1).unwrap();
+    let gc = x.0.generate_id().unwrap();
+    x.0.create_gc(gc, pix, &CreateGCAux::new().foreground(0)).unwrap();
+    x.0.poly_fill_rectangle(pix, gc, &[Rectangle { x: 0, y: 0, width: 1, height: 1 }]).unwrap();
+    x.0.create_cursor(cur, pix, pix, 0, 0, 0, 0, 0, 0, 0, 0).unwrap();
+    x.0.change_window_attributes(g, &ChangeWindowAttributesAux::new().cursor(cur)).unwrap();
+    let recenter = || {
+        x.0.warp_pointer(x11rb::NONE, g, 0, 0, 0, 0, 640, 270).unwrap();
+        x.0.flush().unwrap();
+        std::thread::sleep(Duration::from_millis(30));
+    };
+    let held = || {
+        (0..60).any(|_| {
+            recenter();
+            mouse(serde_json::json!({"dx": 40.0, "dy": 0.0})) == mouse(serde_json::json!({"dx": 40.0, "dy": 0.0}))
+        })
+    };
+    assert!(held(), "Mausblick hält die Maus fest");
+    alt_tab();
+    window(&c, "waylandfenster", |w| w["focused"] == true);
+    let from = mouse(serde_json::json!({"dx": 0.0, "dy": 0.0}));
+    for i in 1..=9 {
+        recenter();
+        assert_eq!(mouse(serde_json::json!({"dx": 100.0, "dy": 0.0})).0, from.0 + 100.0 * i as f64, "frei, Schritt {i}");
+    }
+    window(&c, "waylandfenster", |w| w["focused"] == true);
+    alt_tab();
+    window(&c, "fangspiel", |w| w["focused"] == true);
+    assert!(mouse(serde_json::json!({"dx": 0.0, "dy": 0.0})).0 < 1280.0, "Maus wieder im Spiel");
+    assert!(held(), "und wieder festgehalten");
+    let _ = foot.kill();
+    let _ = foot.wait();
 }

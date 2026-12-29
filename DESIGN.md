@@ -119,7 +119,8 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
 9. **Alles unterbrechbar**, Werte nur aus `[motion]`; Zeitlupe zum Prüfen mit `NOCTA_ANIM_SLOW`.
 
 ## Komponenten (Zustände: normal, hover, pressed, focus, disabled, selected)
-- **Button primär:** `accent` Grund, `text-on-accent`, Radius `md`, Höhe 32, Padding x `lg`.
+- **Button primär:** `accent` Grund, `text-on-accent`, Pille (Radius `full`), Höhe 34, Padding x `lg`.
+  Gilt für alle Knöpfe mit Text in allen Apps (Einstellungen, Dateien, App-Center, Installer, Aufgaben).
 - **Button sekundär:** `state-hover`-Grund auf `surface`, Text `text-primary`.
 - **Eingabefeld:** `surface-sunken`, 1 px `border`, Fokus: 2-px-`focus-ring` außen.
 - **Schalter:** Spur 36×20, Knopf 16; an = `accent`.
@@ -182,11 +183,12 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   `size-body`); zum Nachbarn wandert es sofort mit. Beim Ziehen und im Menü ist es weg.
   Laufende Apps zeigen stattdessen nach 400 ms ihre Fenster (`nocta-dock-preview`, D-188): ein Live-Bild im
   Seitenverhältnis des Fensters (Radius `lg`, Kante `border`, Schatten), darüber eine Glas-Pille (30 px) mit Symbol,
-  Titel und ×. Unten nebeneinander, höchstens 380×160, am seitlichen Dock untereinander, höchstens 280×180 (viele
+  Titel und ×. Hinter dem Bild liegt `surface-sunken` mit 90 %, damit durchsichtige Fenster lesbar bleiben. Unten nebeneinander, höchstens 380×160, am seitlichen Dock untereinander, höchstens 280×180 (viele
   Fenster: kleiner). Pille mit Abstand `spacing.sm` oder halb auf der Oberkante („Dock bearbeiten“ → Vorschau), dort und
   unter Einstellungen → Dock abschaltbar, dann erscheint nur der Name. Hover: Kante `accent`, Pille `state-hover`, ×
   auf `danger`. Minimierte in `text-secondary`.
   Die Vorschau bleibt 300 ms stehen, damit der Zeiger hinüberkommt.
+  Mit dem Startmenü (Super) klappt es aus, auch über einem Vollbild, und geht mit ihm wieder (D-213).
   Verschieben (D-119): Ab 8 px Zug hängt die Kachel angehoben am Zeiger, die anderen gleiten mit
   `motion.normal` beiseite. Platzhalter sind unsichtbar; beim Ziehen und Bearbeiten zeigen sie einen
   Umriss in `accent` auf `accent-subtle`, der dehnbare mit Doppelpfeil. „Dock bearbeiten“ öffnet

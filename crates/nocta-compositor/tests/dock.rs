@@ -376,9 +376,20 @@ fn window_preview_shows_activates_and_closes_windows() {
     let Some(mut s) = Setup::new("preview") else { return };
     s.wait("Dock da", |s| s.on(&[A]) && s.docks()[0].2 < 600);
     let mut apps = Apps(Vec::new());
-    for (title, color) in [("rot", "cc0000"), ("blau", "0000cc")] {
+    let mut open = |s: &mut Setup, title: &str, color: &str, alpha: &str| {
         let app = Command::new("foot")
-            .args(["-a", "probe", "-T", title, "-o", &format!("colors.background={color}"), "-o", "colors.alpha=1.0", "-W", "40x12"])
+            .args([
+                "-a",
+                "probe",
+                "-T",
+                title,
+                "-o",
+                &format!("colors.background={color}"),
+                "-o",
+                &format!("colors.alpha={alpha}"),
+                "-W",
+                "40x12",
+            ])
             .args(["sleep", "120"])
             .env("XDG_RUNTIME_DIR", &s.runtime)
             .env("XDG_CONFIG_HOME", &s.runtime)
@@ -388,7 +399,9 @@ fn window_preview_shows_activates_and_closes_windows() {
             .expect("foot startet");
         apps.0.push(app);
         s.wait(title, |s| s.windows().iter().any(|w| w["title"] == title));
-    }
+    };
+    open(&mut s, "rot", "cc0000", "1.0");
+    open(&mut s, "blau", "0000cc", "1.0");
     let id = |s: &Setup, title: &str| s.windows().iter().find(|w| w["title"] == title).map(|w| w["id"].as_u64().unwrap());
     let state = |s: &Setup, title: &str, key: &str| s.windows().iter().find(|w| w["title"] == title).is_some_and(|w| w[key] == true);
     let (red, blue) = (id(&s, "rot").unwrap(), id(&s, "blau").unwrap());
@@ -451,6 +464,19 @@ fn window_preview_shows_activates_and_closes_windows() {
     go(&s, 20, 200);
     s.wait("Vorschau zu", |s| preview(s).is_none());
 
+    // Durchsichtiges Fenster: dunkler Grund (surface-sunken) statt dem, was dahinter liegt
+    open(&mut s, "glas", "000000", "0.0");
+    let glass = id(&s, "glas").unwrap();
+    go(&s, tile.0, tile.1);
+    s.wait("beide in der Vorschau", |s| preview(s).is_some_and(|p| p.2 > pw * 2 / 3));
+    let (px, py, pw, ph) = preview(&s).unwrap();
+    s.wait("dunkler Grund", |s| matches!(color(s, px + pw * 3 / 4, py + ph / 2 + 10), (20..=48, 28..=58, 36..=66)));
+    s.wait("deckendes Fenster unverändert", |s| matches!(color(s, px + pw / 4, py + ph / 2 + 10), (190..=215, 0..=15, 0..=15)));
+    go(&s, 20, 200);
+    s.wait("Vorschau wieder zu", |s| preview(s).is_none());
+    s.ipc(json!({"cmd": "close_window", "id": glass}));
+    s.wait("glas zu", |s| id(s, "glas").is_none());
+
     // Ausgeschaltet: nur noch der Name
     s.config(json!({"look": {"preview": false}}));
     std::thread::sleep(Duration::from_millis(600));
@@ -468,4 +494,63 @@ fn window_preview_shows_activates_and_closes_windows() {
     s.wait("minimiert", |s| state(s, "rot", "minimized"));
     assert_eq!(s.ipc(json!({"cmd": "close_window", "id": red}))["ok"], true);
     s.wait("minimiertes geschlossen", |s| s.windows().is_empty());
+}
+
+/// Super klappt das Dock mit dem Startmenü aus: vom Rand her, wenn es versteckt ist, und über ein
+/// Vollbild gelegt. Beim Schließen geht es wieder.
+#[test]
+fn super_unfolds_the_dock_even_over_a_fullscreen_window() {
+    if !Command::new("foot").arg("--version").output().is_ok_and(|o| o.status.success()) {
+        assert!(std::env::var_os("CI").is_none(), "foot fehlt");
+        eprintln!("übersprungen: foot fehlt");
+        return;
+    }
+    let Some(mut s) = Setup::new("super") else { return };
+    s.wait("Dock da", |s| s.on(&[A]) && s.docks()[0].2 < 600);
+    let layer = |s: &Setup, ns: &str| {
+        let r = s.ipc(json!({"cmd": "layers"}));
+        r["layers"].as_array().unwrap().iter().find(|l| l["namespace"] == ns).cloned()
+    };
+    let n = |l: &Value, k: &str| l[k].as_i64().unwrap();
+    // Ausgeklappt, und das Menü endet darüber
+    let open = |s: &Setup| {
+        let (Some(d), Some(m)) = (layer(s, "nocta-dock"), layer(s, "nocta-launcher")) else { return false };
+        n(&d, "y") + n(&d, "height") == 590 && n(&m, "height") > 0 && n(&m, "y") + n(&m, "height") <= n(&d, "y")
+    };
+    let on_top = |s: &Setup| layer(s, "nocta-dock").is_some_and(|d| d["layer"] == "Overlay");
+    let tap = |s: &Setup| assert_eq!(s.ipc(json!({"cmd": "key", "code": 125}))["ok"], true);
+
+    s.config(json!({"look": {"hide": "auto"}}));
+    s.wait("versteckt", |s| s.docks().first().is_none_or(|d| d.2 >= 600));
+    tap(&s);
+    s.wait("Super klappt es aus", open);
+    tap(&s);
+    s.wait("mit dem Menü wieder weg", |s| layer(s, "nocta-launcher").is_none() && s.docks().first().is_none_or(|d| d.2 >= 600));
+
+    s.config(json!({}));
+    s.wait("steht wieder", |s| s.docks().first().is_some_and(|d| d.2 + d.4 == 590));
+    let mut apps = Apps(Vec::new());
+    let game = Command::new("foot")
+        .args(["-F", "-T", "Spiel", "-o", "colors.background=cc0000", "-o", "colors.alpha=1.0", "sleep", "120"])
+        .env("XDG_RUNTIME_DIR", &s.runtime)
+        .env("XDG_CONFIG_HOME", &s.runtime)
+        .env("WAYLAND_DISPLAY", "wl")
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("foot startet");
+    apps.0.push(game);
+    s.wait("Vollbild", |s| s.ipc(json!({"cmd": "windows"}))["fullscreen_on"] == json!([A]));
+    let shot = s.runtime.join("shot.png");
+    // Glas des Docks liegt über dem Rot des Spiels
+    let covered = |s: &Setup| {
+        s.ipc(json!({"cmd": "screenshot", "path": shot.to_str().unwrap()}));
+        let (_, x, y, _, h) = s.docks()[0].clone();
+        let p = tiny_skia::Pixmap::load_png(&shot).unwrap().pixel(x as u32 + 14, (y + h / 2) as u32).unwrap();
+        (p.red(), p.green(), p.blue()) != (204, 0, 0)
+    };
+    s.wait("Spiel verdeckt das Dock", |s| !covered(s));
+    tap(&s);
+    s.wait("Dock über dem Spiel", |s| on_top(s) && open(s) && covered(s));
+    tap(&s);
+    s.wait("Spiel wieder allein", |s| !on_top(s) && !covered(s));
 }

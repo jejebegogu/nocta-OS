@@ -445,6 +445,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let compositor = CompositorState::bind(&globals, &qh).map_err(|_| "wl_compositor fehlt")?;
     let xdg = XdgShell::bind(&globals, &qh).map_err(|_| "xdg_wm_base fehlt")?;
     let shm = Shm::bind(&globals, &qh).map_err(|_| "wl_shm fehlt")?;
+    // Zwischenablage anmelden, bevor es das Fenster gibt: Der Compositor nennt ihren Inhalt nur beim
+    // Wechsel des Fokus. Danach angemeldet, ginge Einfügen in einem neuen Fenster nicht.
+    let seat_state = SeatState::new(&globals, &qh);
+    let ddm = DataDeviceManagerState::bind(&globals, &qh).map_err(|_| "wl_data_device_manager fehlt")?;
+    let psm = PrimarySelectionManagerState::bind(&globals, &qh).ok();
+    let seat = seat_state.seats().next();
+    let data_device = seat.as_ref().map(|s| ddm.get_data_device(&qh, s));
+    let primary_device = seat.as_ref().and_then(|s| psm.as_ref().map(|m| m.get_selection_device(&qh, s)));
     let surface = compositor.create_surface(&qh);
     let window = xdg.create_window(surface, WindowDecorations::RequestServer, &qh);
     window.set_title(fixed_title.clone().unwrap_or_else(|| "Terminal".into()));
@@ -504,7 +512,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut app = App {
         registry_state: RegistryState::new(&globals),
         output_state: OutputState::new(&globals, &qh),
-        seat_state: SeatState::new(&globals, &qh),
+        seat_state,
         pool: SlotPool::new(size.0 * size.1 * 4 * 2, &shm)?,
         shm,
         window,
@@ -538,12 +546,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         serial: 0,
         mouse_btn: None,
         mouse_cell: None,
-        ddm: DataDeviceManagerState::bind(&globals, &qh).map_err(|_| "wl_data_device_manager fehlt")?,
-        data_device: None,
+        ddm,
+        data_device,
         clip_source: None,
         clip_text: String::new(),
-        psm: PrimarySelectionManagerState::bind(&globals, &qh).ok(),
-        primary_device: None,
+        psm,
+        primary_device,
         primary_source: None,
         primary_text: String::new(),
         exit: false,

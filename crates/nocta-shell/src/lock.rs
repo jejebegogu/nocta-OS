@@ -65,9 +65,9 @@ pub enum Mode {
 #[allow(clippy::too_many_arguments)]
 /// Energieknöpfe unten rechts auf Anmelde- und Sperrbildschirm
 pub const POWER: [(&str, crate::control::PowerAction); 3] = [
-    ("Standby", crate::control::PowerAction::Suspend),
-    ("Neustart", crate::control::PowerAction::Reboot),
-    ("Ausschalten", crate::control::PowerAction::PowerOff),
+    (crate::control::PowerAction::Suspend.label(), crate::control::PowerAction::Suspend),
+    (crate::control::PowerAction::Reboot.label(), crate::control::PowerAction::Reboot),
+    (crate::control::PowerAction::PowerOff.label(), crate::control::PowerAction::PowerOff),
 ];
 const POWER_BW: f32 = 116.0;
 const POWER_BH: f32 = 38.0;
@@ -295,7 +295,11 @@ pub fn render(
         let label = tr(POWER[i].0);
         let lw = text::measure(label, bs, Weight::SemiBold);
         let col = if hot { t.color("text-primary") } else { t.color("text-secondary") };
-        text::draw(&mut pm, label, bs, Weight::SemiBold, rx + (rw - lw) / 2.0, ry + rh / 2.0 - bs * 0.45, col);
+        // Zeichen und Wort zusammen mittig
+        let gw = 16.0 + 7.0;
+        let x0 = rx + (rw - lw - gw) / 2.0;
+        crate::pages::glyph_on(&mut pm, POWER[i].1.glyph(), x0 + 8.0, ry + rh / 2.0, 0.9, col);
+        text::draw(&mut pm, label, bs, Weight::SemiBold, x0 + gw, ry + rh / 2.0 - bs * 0.45, col);
     }
 
     let mut out = pm.data().to_vec();

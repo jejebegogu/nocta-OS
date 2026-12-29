@@ -61,6 +61,8 @@ pub struct Nocta {
     pub start_keys: Option<Vec<(smithay::input::keyboard::Keycode, smithay::backend::input::KeyState)>>,
     /// Zählt die Aufrufe, damit nur der Zeitgeber des letzten die Tasten freigibt
     pub start_wait: u64,
+    /// Fläche, der die festgehaltene Maus abgenommen wurde, und wo sie dabei stand (constraints.rs)
+    pub pointer_freed: Option<(WlSurface, smithay::utils::Point<f64, smithay::utils::Logical>)>,
     /// Laufender Alt+Tab-Wechsel (switcher.rs)
     pub switcher: Option<crate::switcher::Switcher>,
     /// Fenstervorschau am Dock (dock_preview.rs)
@@ -266,6 +268,7 @@ impl Nocta {
             super_launch: false,
             start_keys: None,
             start_wait: 0,
+            pointer_freed: None,
             switcher: None,
             dock_preview: None,
             video_quality: Default::default(),

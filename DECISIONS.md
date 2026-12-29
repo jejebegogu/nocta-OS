@@ -2309,6 +2309,8 @@ Wunsch des Nutzers: Tab-Leiste ab Werk ausgeklappt, darin ein Zahnrad, eigene Ta
   zurückführt), `ll`, `la`. Sie kommen beim ersten Start einmalig in die Datei des Benutzers, nie über
   etwas Eigenes. Der Merker `aliases=added` sorgt dafür, dass Gelöschtes gelöscht bleibt. Eine
   systemweite Datei wäre einfacher, ließe sich aber weder ansehen noch löschen.
+- Nachtrag 2026-12-28 (Wunsch): Der Speicherort der Alias-Datei steht mit vollem Pfad da. Klick öffnet sie, der Pfad lässt sich
+  markieren oder per Knopf kopieren. „Im Terminal öffnen“ zeigt sie in einem neuen Fenster mit nano, das in jedem Abbild liegt.
 
 ## D-192 · 2026-12-27 · angenommen · Nachfrage, wenn ein Programm nicht mehr reagiert
 **Kontext:** Hängt ein Spiel im Vollbild, soll eine Meldung zur Wahl stellen: warten, neu starten oder schließen.
@@ -2494,6 +2496,45 @@ trennen. Neue Netze bekommen sie beim ersten Verbinden von der Leiste. Fällt ei
 (D-148) kein Internet, nimmt NetworkManager den anderen. Laufende Übertragungen können beim Umschalten abbrechen.
 **Alternativen:** Das andere Netz trennen (verworfen: dann fehlt der Ersatz); Vorgabe in `/etc/NetworkManager` (verworfen: braucht
 das Passwort).
+
+## D-214 · 2026-12-29 · angenommen · Mixer: Name und Symbol aus dem Programm statt aus seiner Selbstauskunft
+**Kontext:** Im Mixer standen Buchstabenkacheln. Nocta suchte nur das Symbol, das ein Programm PipeWire meldet. Spotify nennt
+`spotify-client`, als Flatpak heißt es `com.spotify.Client`; Spiele unter Proton melden bloß `wine64-preloader` und oft einen
+internen Namen.
+**Entscheidung:** `stream_app.rs` bestimmt die App in dieser Reihenfolge: Flatpak-Kennung vom PipeWire-Client, Programmdatei
+gegen die Starterdateien, Steam-AppID aus der Umgebung des Prozesses oder seiner Eltern (Name aus dem Manifest, Symbol aus
+Steams Bildspeicher), zuletzt der gemeldete Symbolname. Das gilt für Kontrollzentrum und Einstellungen. Die Insel ordnet
+Ströme weiter über die rohen Angaben ihrem Player zu und zeigt kein App-Symbol.
+**Alternativen:** Feste Liste „spotify-client heißt com.spotify.Client“ (verworfen: hilft nur einer App); Steam-Symbole aus dem
+Netz laden (verworfen: Steam hat sie schon auf der Platte).
+**Folgen:** Steam selbst hinzugefügte Spiele haben kein Manifest und behalten Namen und Kachel. Mit echtem Spotify und Proton
+am Haupt-PC noch nicht gesehen.
+
+## D-213 · 2026-12-28 · angenommen · Super klappt das Dock mit dem Startmenü aus
+**Kontext:** War das Dock versteckt oder ein Spiel im Vollbild, brachte Super nur das Startmenü. Gewünscht ist beides.
+**Entscheidung:** `nocta-launcher` öffnet beim Start eine Verbindung zum Socket des Docks, nennt seinen Bildschirm und hält
+sie bis zum Programmende. So lange bleibt das Dock ausgeklappt; im Vollbild wechselt es dafür auf die Ebene `Overlay`
+und gleitet vom Rand herein. Hat der Bildschirm kein Dock, klappt das auf den anderen aus. Das Menü rechnet den Platz
+des ausgeklappten Docks von vornherein ein. Solange das Menü offen ist, hält kein Spiel den Mauszeiger fest.
+**Alternativen:** Compositor zeichnet im Vollbild das Dock mit (verworfen: brächte die Leiste und das Verstecken nicht
+unter einen Hut); Dock fragt per IPC ab (verworfen: bis zu 0,4 s zu spät).
+**Folgen:** Stürzt das Menü ab, fällt die Verbindung weg und das Dock geht von selbst.
+
+## D-219 · 2026-12-29 · angenommen · Begrenzer vor dem Ausgabegerät
+**Kontext:** Am Haupt-PC knackte Spotify neben einem Spiel weiter (alles auf 100 %, Gesamt 40 %, Klinke am Mainboard); allein
+war es sauber, unter Windows und an der PS5 auch zusammen. PipeWire addiert die Programme ohne Begrenzer. Was über Vollausschlag
+geht, wird beim Umwandeln für die Karte abgeschnitten, und die Gesamtlautstärke regelt die Karte erst danach.
+**Messung** (VM mit nachgebauter HDA-Karte, PipeWire 1.4.7, WirePlumber 0.5.10, laute Musik und Spielton je 100 %, 12 s): Musik
+allein 0 abgeschnittene Stellen, beide zusammen 722 (Gesamt 40 %) und 613 (100 %), mit Begrenzer 8 und 7 Berührungen der
+Obergrenze. Musik allein klingt mit Begrenzer gleich laut wie ohne.
+**Entscheidung:** `pipewire.conf.d/60-nocta-begrenzer.conf` lädt den Fast Lookahead Limiter aus `swh-plugins` (Grenze -0,3 dB)
+als smarten Filter; WirePlumber hängt ihn vor das jeweilige Standardgerät. Fehlt das Plugin, startet PipeWire ohne ihn. In
+Mixer und Geräteliste taucht er nicht auf. Er hat zwei Kanäle. Hat das Standardgerät mehr, schaltet `nocta-begrenzer.lua` (WirePlumber) ihn ab, sonst wieder an; geprüft
+mit einem nachgebauten 5.1-Gerät beim laufenden Umschalten.
+**Alternativen:** Derselbe Begrenzer als `audioconvert.filter-graph` im Gerät (verworfen: PipeWire 1.4 verliert dabei die
+Software-Lautstärke, der Ton wird doppelt leiser, und Mono-Geräte lassen PipeWire abstürzen); Programme pauschal leiser mischen
+(verworfen: alles würde leiser).
+**Folgen:** Surround-Geräte bleiben ohne Begrenzer. Ob das Knacken am Haupt-PC daher kam, ist offen. KI-AUDIO-003.
 
 ## D-215 · 2026-12-29 · angenommen · Bildschirme nach echter Größe, Zoom nur noch ab 100 %
 **Kontext:** Zwei Bildschirme sind gleich hoch, haben aber 1440 und 1080 Zeilen. In der Anordnung wirkte der eine höher, und

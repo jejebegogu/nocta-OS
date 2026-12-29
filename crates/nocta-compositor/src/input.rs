@@ -555,6 +555,7 @@ impl Nocta {
             && self.cursor_override.is_none()
             && self.pointer_over_client
             && !self.hang_wants_arrow()
+            && !self.freed_wants_arrow()
             && matches!(self.cursor_status, smithay::input::pointer::CursorImageStatus::Hidden)
     }
 

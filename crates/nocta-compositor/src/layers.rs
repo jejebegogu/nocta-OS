@@ -118,6 +118,10 @@ impl Nocta {
                 kb.set_focus(self, Some(surface.clone()), smithay::utils::SERIAL_COUNTER.next_serial());
             }
             if start_menu {
+                // Ein Spiel hält den Zeiger vielleicht fest
+                if let Some(focus) = self.seat.get_pointer().and_then(|p| p.current_focus()) {
+                    self.release_constraint(&focus);
+                }
                 self.release_start_keys();
             }
         } else if released && !self.is_locked() {
@@ -175,6 +179,11 @@ impl Nocta {
         let at = map.layer_geometry(dock)?.loc.to_f64() + r.loc + Point::from((r.size.w / 2.0, r.size.h / 2.0));
         let inside = |v: f64, max: f64| v.clamp(0.0, max);
         Some(screen.loc + Point::from((inside(at.x, screen.size.w), inside(at.y, screen.size.h))))
+    }
+
+    /// Ist das Startmenü gerade offen?
+    pub fn start_menu_open(&self) -> bool {
+        self.space.outputs().any(|o| layer_map_for_output(o).layers().any(|l| l.namespace() == "nocta-launcher"))
     }
 
     /// Shell-Fläche mit diesem Namensraum schließen; `true`, wenn es eine gab.

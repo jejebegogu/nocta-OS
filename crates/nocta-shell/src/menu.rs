@@ -3,14 +3,15 @@
 
 use crate::canvas::{fade, Canvas, Rect};
 use crate::icons;
+use crate::pages::Glyph;
 use crate::text::Weight;
 use nocta_design::tokens;
 
 /// Ein Menüpunkt
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
-    /// Wählbarer Eintrag; `danger` färbt ihn rot (Beenden, Entfernen)
-    Item { label: String, danger: bool },
+    /// Wählbarer Eintrag; `danger` färbt ihn rot (Beenden, Entfernen), `glyph` steht davor
+    Item { label: String, danger: bool, glyph: Option<Glyph> },
     /// Nicht wählbare Zwischenüberschrift
     Heading(String),
     /// Trennlinie
@@ -19,10 +20,17 @@ pub enum Row {
 
 impl Row {
     pub fn item(label: impl Into<String>) -> Self {
-        Row::Item { label: label.into(), danger: false }
+        Row::Item { label: label.into(), danger: false, glyph: None }
     }
     pub fn danger(label: impl Into<String>) -> Self {
-        Row::Item { label: label.into(), danger: true }
+        Row::Item { label: label.into(), danger: true, glyph: None }
+    }
+    /// Zeichen vor dem Eintrag. Hat ein Eintrag eines, rücken alle Einträge gleich weit ein.
+    pub fn with_glyph(mut self, g: Glyph) -> Self {
+        if let Row::Item { glyph, .. } = &mut self {
+            *glyph = Some(g);
+        }
+        self
     }
     fn height(&self) -> f32 {
         match self {
@@ -38,6 +46,8 @@ const PAD: f32 = 6.0;
 const HEAD: f32 = 30.0;
 const ROW: f32 = 34.0;
 const SEP: f32 = 9.0;
+/// Platz für ein Zeichen vor dem Text (Zeichen 16 px + Abstand)
+const GLYPH_SPACE: f32 = 26.0;
 
 /// Breite und Höhe; der Titel (falls vorhanden) ist eine eigene Zeile oben
 pub fn size(title: Option<&str>, rows: &[Row]) -> (i32, i32) {
@@ -77,6 +87,8 @@ pub fn render(title: Option<&str>, rows: &[Row], hover: &[f32], k: f32) -> Canva
     let body = t.typography.size_body as f32;
     let px = t.spacing("md") as f32;
     let mut y = PAD;
+    let glyphs = rows.iter().any(|r| matches!(r, Row::Item { glyph: Some(_), .. }));
+    let indent = if glyphs { GLYPH_SPACE } else { 0.0 };
     if let Some(title) = title {
         let head = cv.ellipsize(title, body - 1.0, Weight::SemiBold, w as f32 - 2.0 * px);
         cv.text(&head, body - 1.0, Weight::SemiBold, px, y + HEAD / 2.0, t.color("text-tertiary"));
@@ -91,7 +103,7 @@ pub fn render(title: Option<&str>, rows: &[Row], hover: &[f32], k: f32) -> Canva
                 let s = cv.ellipsize(s, body - 2.0, Weight::SemiBold, w as f32 - 2.0 * px);
                 cv.text(&s, body - 2.0, Weight::SemiBold, px, y + HEAD / 2.0 + 2.0, t.color("text-tertiary"));
             }
-            Row::Item { label, danger } => {
+            Row::Item { label, danger, glyph } => {
                 let hv = hover.get(i).copied().unwrap_or(0.0).clamp(0.0, 1.0);
                 if hv > 0.001 {
                     let full = w as f32 - 2.0 * PAD;
@@ -105,8 +117,12 @@ pub fn render(title: Option<&str>, rows: &[Row], hover: &[f32], k: f32) -> Canva
                     (true, false) => t.color("danger"),
                     _ => t.color("text-primary"),
                 };
-                let s = cv.ellipsize(label, body, Weight::Medium, w as f32 - 2.0 * px - 4.0);
-                cv.text(&s, body, Weight::Medium, px + 2.0 * hv, y + ROW / 2.0, color);
+                if let Some(g) = glyph {
+                    let gc = if *danger { color } else { crate::canvas::mix(t.color("text-secondary"), t.color("text-primary"), hv) };
+                    crate::pages::glyph(&mut cv, *g, px + 8.0 + 2.0 * hv, y + ROW / 2.0, 0.95, gc);
+                }
+                let s = cv.ellipsize(label, body, Weight::Medium, w as f32 - 2.0 * px - 4.0 - indent);
+                cv.text(&s, body, Weight::Medium, px + indent + 2.0 * hv, y + ROW / 2.0, color);
             }
         }
         y += r.height();
