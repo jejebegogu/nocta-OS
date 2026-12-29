@@ -185,7 +185,7 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   `size-body`); zum Nachbarn wandert es sofort mit. Beim Ziehen und im Menü ist es weg.
   Laufende Apps zeigen stattdessen nach 400 ms ihre Fenster (`nocta-dock-preview`, D-188): ein Live-Bild im
   Seitenverhältnis des Fensters (Radius `lg`, Kante `border`, Schatten), darüber eine Glas-Pille (30 px) mit Symbol,
-  Titel und ×. Unten nebeneinander, höchstens 380×160, am seitlichen Dock untereinander, höchstens 280×180 (viele
+  Titel und ×. Hinter dem Bild liegt `surface-sunken` mit 90 %, damit durchsichtige Fenster lesbar bleiben. Unten nebeneinander, höchstens 380×160, am seitlichen Dock untereinander, höchstens 280×180 (viele
   Fenster: kleiner). Pille mit Abstand `spacing.sm` oder halb auf der Oberkante („Dock bearbeiten“ → Vorschau), dort und
   unter Einstellungen → Dock abschaltbar, dann erscheint nur der Name. Hover: Kante `accent`, Pille `state-hover`, ×
   auf `danger`. Minimierte in `text-secondary`.

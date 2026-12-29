@@ -1161,6 +1161,37 @@ einen geheimen Schlüssel im offenen Quelltext).
 **Folgen:** Nur lesen, Termine erscheinen nach dem nächsten Abruf (alle 10 Minuten); wie schnell
 Google Änderungen in die iCal-Datei schreibt, bestimmt Google.
 
+## D-220 · 2026-12-29 · angenommen · GPU-Auslastung in der Leiste, ohne die Karte zu wecken
+**Kontext:** Neben CPU und RAM fehlte die Grafikkarte. Das Messen darf sie im Leerlauf nicht wach halten und nichts bremsen.
+**Entscheidung:** `nocta-shell::gpu` misst alle 2 s in einem eigenen Faden, nur solange der Baustein belegt ist. NVIDIA über
+[NVML](https://docs.nvidia.com/deploy/nvml-api/), zur Laufzeit geladen; AMD über `gpu_busy_percent`; Intel über die Rechenzeit
+in [fdinfo](https://docs.kernel.org/gpu/drm-usage-stats.html). Schläft die Karte laut `power/runtime_status`, zählt sie als 0 %,
+ohne angefasst zu werden. Darf eine NVIDIA-Karte schlafen und tut sie nichts, wird NVML geschlossen und 30 s nicht gefragt.
+Bei mehreren Karten zählt die stärkste (NVIDIA, dann AMD nach Speicher, dann Intel).
+**Alternativen:** `nvidia-smi` aufrufen (verworfen: jedes Mal ein neues Programm samt Treiberstart); bei Intel die Zähler des
+Kernels über perf (verworfen: braucht Sonderrechte) oder die RC6-Zeit (verworfen: zeigt „wach“, nicht „ausgelastet“).
+
+## D-215 · 2026-12-29 · angenommen · Leiste direkt bearbeiten, Bausteine beliebig oft
+**Kontext:** Die Leiste ließ sich nur über Menüs und die Einstellungen belegen, jeder Baustein nur einmal. Gewünscht: direkt
+greifen und ziehen, und auf Wunsch „die ganze Bar voller Datum“.
+**Entscheidung:** Rechtsklick → „Leiste anpassen“ macht die Bausteine wie im Dock greifbar, je mit einem ×; darunter liegt der
+Vorrat (`nocta-panel-edit`), der sich nach jedem Herausziehen wieder füllt. Bausteine haben keine Kennung mehr, sondern eine
+Stelle (Bereich und Nummer); nur die Insel bleibt einmalig, weil sie auf einer eigenen Fläche lebt. Beim Bearbeiten zeigt auch
+ein Baustein ohne Inhalt seinen Namen. Wird es eng, geben Fenstertitel und Lauftext nach; im Bearbeitungsmodus nimmt eine
+volle Leiste nichts mehr an, außerhalb fallen die innersten Bausteine des vollsten Bereichs weg, statt sich zu überdecken.
+**Alternativen:** Die Insel mehrfach (verworfen: zwei Flächen, eine Tastatur, ein Ton); Bausteine verkleinern, bis alles
+passt (verworfen: unlesbar).
+
+## D-216 · 2026-12-29 · angenommen · Akkus am Logi-Bolt-Empfänger selbst abfragen
+**Kontext:** Eine MX Master 4 am Bolt-Empfänger fehlte bei den Akkus: Der Kerneltreiber `hid-logitech-dj` kennt den Empfänger
+nicht, also weiß auch UPower nichts von ihr. Solaar zeigt den Stand, weil es selbst mit dem Empfänger spricht.
+**Entscheidung:** `nocta-shell::bolt` fragt über `/dev/hidraw*` mit HID++ 2.0 (`UNIFIED_BATTERY`, sonst `BATTERY_STATUS`)
+alle 2 Minuten, nur solange der Baustein belegt ist. Eigene Absenderkennung, damit sich Antworten nicht mit Solaar mischen;
+es wird nur gelesen. Ein schlafendes Gerät behält den letzten Stand. Was UPower schon kennt, erscheint nicht doppelt.
+Solaar bleibt für Tasten und Gesten nötig; sein Symbol lässt sich im Rechtsklick-Menü ausblenden, ohne es zu beenden.
+**Alternativen:** Ausgabe von `solaar show` lesen (verworfen: langsam, stört das laufende Solaar); auf den Kernel warten
+(verworfen: Zeitpunkt offen).
+
 ## D-093 · 2026-12-24 · angenommen · X11-Fenster: Nocta-Rahmen, wenn sie keinen eigenen haben
 **Kontext:** Electron-Apps über Xwayland (Claude im VM-Lauf) wünschen Fensterdekoration vom
 Fenstermanager, bekamen aber keine: kein Schließen-Knopf, keine Titelleiste, und neue Fenster
@@ -2309,6 +2340,8 @@ Wunsch des Nutzers: Tab-Leiste ab Werk ausgeklappt, darin ein Zahnrad, eigene Ta
   zurückführt), `ll`, `la`. Sie kommen beim ersten Start einmalig in die Datei des Benutzers, nie über
   etwas Eigenes. Der Merker `aliases=added` sorgt dafür, dass Gelöschtes gelöscht bleibt. Eine
   systemweite Datei wäre einfacher, ließe sich aber weder ansehen noch löschen.
+- Nachtrag 2026-12-28 (Wunsch): Der Speicherort der Alias-Datei steht mit vollem Pfad da. Klick öffnet sie, der Pfad lässt sich
+  markieren oder per Knopf kopieren. „Im Terminal öffnen“ zeigt sie in einem neuen Fenster mit nano, das in jedem Abbild liegt.
 
 ## D-192 · 2026-12-27 · angenommen · Nachfrage, wenn ein Programm nicht mehr reagiert
 **Kontext:** Hängt ein Spiel im Vollbild, soll eine Meldung zur Wahl stellen: warten, neu starten oder schließen.
@@ -2495,6 +2528,19 @@ trennen. Neue Netze bekommen sie beim ersten Verbinden von der Leiste. Fällt ei
 **Alternativen:** Das andere Netz trennen (verworfen: dann fehlt der Ersatz); Vorgabe in `/etc/NetworkManager` (verworfen: braucht
 das Passwort).
 
+## D-214 · 2026-12-29 · angenommen · Mixer: Name und Symbol aus dem Programm statt aus seiner Selbstauskunft
+**Kontext:** Im Mixer standen Buchstabenkacheln. Nocta suchte nur das Symbol, das ein Programm PipeWire meldet. Spotify nennt
+`spotify-client`, als Flatpak heißt es `com.spotify.Client`; Spiele unter Proton melden bloß `wine64-preloader` und oft einen
+internen Namen.
+**Entscheidung:** `stream_app.rs` bestimmt die App in dieser Reihenfolge: Flatpak-Kennung vom PipeWire-Client, Programmdatei
+gegen die Starterdateien, Steam-AppID aus der Umgebung des Prozesses oder seiner Eltern (Name aus dem Manifest, Symbol aus
+Steams Bildspeicher), zuletzt der gemeldete Symbolname. Das gilt für Kontrollzentrum und Einstellungen. Die Insel ordnet
+Ströme weiter über die rohen Angaben ihrem Player zu und zeigt kein App-Symbol.
+**Alternativen:** Feste Liste „spotify-client heißt com.spotify.Client“ (verworfen: hilft nur einer App); Steam-Symbole aus dem
+Netz laden (verworfen: Steam hat sie schon auf der Platte).
+**Folgen:** Steam selbst hinzugefügte Spiele haben kein Manifest und behalten Namen und Kachel. Mit echtem Spotify und Proton
+am Haupt-PC noch nicht gesehen.
+
 ## D-213 · 2026-12-28 · angenommen · Super klappt das Dock mit dem Startmenü aus
 **Kontext:** War das Dock versteckt oder ein Spiel im Vollbild, brachte Super nur das Startmenü. Gewünscht ist beides.
 **Entscheidung:** `nocta-launcher` öffnet beim Start eine Verbindung zum Socket des Docks, nennt seinen Bildschirm und hält
@@ -2505,33 +2551,18 @@ des ausgeklappten Docks von vornherein ein. Solange das Menü offen ist, hält k
 unter einen Hut); Dock fragt per IPC ab (verworfen: bis zu 0,4 s zu spät).
 **Folgen:** Stürzt das Menü ab, fällt die Verbindung weg und das Dock geht von selbst.
 
-## D-214 · 2026-12-29 · angenommen · GPU-Auslastung in der Leiste, ohne die Karte zu wecken
-**Kontext:** Neben CPU und RAM fehlte die Grafikkarte. Das Messen darf sie im Leerlauf nicht wach halten und nichts bremsen.
-**Entscheidung:** `nocta-shell::gpu` misst alle 2 s in einem eigenen Faden, nur solange der Baustein belegt ist. NVIDIA über
-[NVML](https://docs.nvidia.com/deploy/nvml-api/), zur Laufzeit geladen; AMD über `gpu_busy_percent`; Intel über die Rechenzeit
-in [fdinfo](https://docs.kernel.org/gpu/drm-usage-stats.html). Schläft die Karte laut `power/runtime_status`, zählt sie als 0 %,
-ohne angefasst zu werden. Darf eine NVIDIA-Karte schlafen und tut sie nichts, wird NVML geschlossen und 30 s nicht gefragt.
-Bei mehreren Karten zählt die stärkste (NVIDIA, dann AMD nach Speicher, dann Intel).
-**Alternativen:** `nvidia-smi` aufrufen (verworfen: jedes Mal ein neues Programm samt Treiberstart); bei Intel die Zähler des
-Kernels über perf (verworfen: braucht Sonderrechte) oder die RC6-Zeit (verworfen: zeigt „wach“, nicht „ausgelastet“).
-
-## D-215 · 2026-12-29 · angenommen · Leiste direkt bearbeiten, Bausteine beliebig oft
-**Kontext:** Die Leiste ließ sich nur über Menüs und die Einstellungen belegen, jeder Baustein nur einmal. Gewünscht: direkt
-greifen und ziehen, und auf Wunsch „die ganze Bar voller Datum“.
-**Entscheidung:** Rechtsklick → „Leiste anpassen“ macht die Bausteine wie im Dock greifbar, je mit einem ×; darunter liegt der
-Vorrat (`nocta-panel-edit`), der sich nach jedem Herausziehen wieder füllt. Bausteine haben keine Kennung mehr, sondern eine
-Stelle (Bereich und Nummer); nur die Insel bleibt einmalig, weil sie auf einer eigenen Fläche lebt. Beim Bearbeiten zeigt auch
-ein Baustein ohne Inhalt seinen Namen. Wird es eng, geben Fenstertitel und Lauftext nach; im Bearbeitungsmodus nimmt eine
-volle Leiste nichts mehr an, außerhalb fallen die innersten Bausteine des vollsten Bereichs weg, statt sich zu überdecken.
-**Alternativen:** Die Insel mehrfach (verworfen: zwei Flächen, eine Tastatur, ein Ton); Bausteine verkleinern, bis alles
-passt (verworfen: unlesbar).
-
-## D-216 · 2026-12-29 · angenommen · Akkus am Logi-Bolt-Empfänger selbst abfragen
-**Kontext:** Eine MX Master 4 am Bolt-Empfänger fehlte bei den Akkus: Der Kerneltreiber `hid-logitech-dj` kennt den Empfänger
-nicht, also weiß auch UPower nichts von ihr. Solaar zeigt den Stand, weil es selbst mit dem Empfänger spricht.
-**Entscheidung:** `nocta-shell::bolt` fragt über `/dev/hidraw*` mit HID++ 2.0 (`UNIFIED_BATTERY`, sonst `BATTERY_STATUS`)
-alle 2 Minuten, nur solange der Baustein belegt ist. Eigene Absenderkennung, damit sich Antworten nicht mit Solaar mischen;
-es wird nur gelesen. Ein schlafendes Gerät behält den letzten Stand. Was UPower schon kennt, erscheint nicht doppelt.
-Solaar bleibt für Tasten und Gesten nötig; sein Symbol lässt sich im Rechtsklick-Menü ausblenden, ohne es zu beenden.
-**Alternativen:** Ausgabe von `solaar show` lesen (verworfen: langsam, stört das laufende Solaar); auf den Kernel warten
-(verworfen: Zeitpunkt offen).
+## D-219 · 2026-12-29 · angenommen · Begrenzer vor dem Ausgabegerät
+**Kontext:** Am Haupt-PC knackte Spotify neben einem Spiel weiter (alles auf 100 %, Gesamt 40 %, Klinke am Mainboard); allein
+war es sauber, unter Windows und an der PS5 auch zusammen. PipeWire addiert die Programme ohne Begrenzer. Was über Vollausschlag
+geht, wird beim Umwandeln für die Karte abgeschnitten, und die Gesamtlautstärke regelt die Karte erst danach.
+**Messung** (VM mit nachgebauter HDA-Karte, PipeWire 1.4.7, WirePlumber 0.5.10, laute Musik und Spielton je 100 %, 12 s): Musik
+allein 0 abgeschnittene Stellen, beide zusammen 722 (Gesamt 40 %) und 613 (100 %), mit Begrenzer 8 und 7 Berührungen der
+Obergrenze. Musik allein klingt mit Begrenzer gleich laut wie ohne.
+**Entscheidung:** `pipewire.conf.d/60-nocta-begrenzer.conf` lädt den Fast Lookahead Limiter aus `swh-plugins` (Grenze -0,3 dB)
+als smarten Filter; WirePlumber hängt ihn vor das jeweilige Standardgerät. Fehlt das Plugin, startet PipeWire ohne ihn. In
+Mixer und Geräteliste taucht er nicht auf. Er hat zwei Kanäle. Hat das Standardgerät mehr, schaltet `nocta-begrenzer.lua` (WirePlumber) ihn ab, sonst wieder an; geprüft
+mit einem nachgebauten 5.1-Gerät beim laufenden Umschalten.
+**Alternativen:** Derselbe Begrenzer als `audioconvert.filter-graph` im Gerät (verworfen: PipeWire 1.4 verliert dabei die
+Software-Lautstärke, der Ton wird doppelt leiser, und Mono-Geräte lassen PipeWire abstürzen); Programme pauschal leiser mischen
+(verworfen: alles würde leiser).
+**Folgen:** Surround-Geräte bleiben ohne Begrenzer. Ob das Knacken am Haupt-PC daher kam, ist offen. KI-AUDIO-003.

@@ -345,9 +345,20 @@ fn window_preview_shows_activates_and_closes_windows() {
     let Some(mut s) = Setup::new("preview") else { return };
     s.wait("Dock da", |s| s.on(&[A]) && s.docks()[0].2 < 600);
     let mut apps = Apps(Vec::new());
-    for (title, color) in [("rot", "cc0000"), ("blau", "0000cc")] {
+    let mut open = |s: &mut Setup, title: &str, color: &str, alpha: &str| {
         let app = Command::new("foot")
-            .args(["-a", "probe", "-T", title, "-o", &format!("colors.background={color}"), "-o", "colors.alpha=1.0", "-W", "40x12"])
+            .args([
+                "-a",
+                "probe",
+                "-T",
+                title,
+                "-o",
+                &format!("colors.background={color}"),
+                "-o",
+                &format!("colors.alpha={alpha}"),
+                "-W",
+                "40x12",
+            ])
             .args(["sleep", "120"])
             .env("XDG_RUNTIME_DIR", &s.runtime)
             .env("XDG_CONFIG_HOME", &s.runtime)
@@ -357,7 +368,9 @@ fn window_preview_shows_activates_and_closes_windows() {
             .expect("foot startet");
         apps.0.push(app);
         s.wait(title, |s| s.windows().iter().any(|w| w["title"] == title));
-    }
+    };
+    open(&mut s, "rot", "cc0000", "1.0");
+    open(&mut s, "blau", "0000cc", "1.0");
     let id = |s: &Setup, title: &str| s.windows().iter().find(|w| w["title"] == title).map(|w| w["id"].as_u64().unwrap());
     let state = |s: &Setup, title: &str, key: &str| s.windows().iter().find(|w| w["title"] == title).is_some_and(|w| w[key] == true);
     let (red, blue) = (id(&s, "rot").unwrap(), id(&s, "blau").unwrap());
@@ -419,6 +432,19 @@ fn window_preview_shows_activates_and_closes_windows() {
     // Zeiger weg: Vorschau zu
     go(&s, 20, 200);
     s.wait("Vorschau zu", |s| preview(s).is_none());
+
+    // Durchsichtiges Fenster: dunkler Grund (surface-sunken) statt dem, was dahinter liegt
+    open(&mut s, "glas", "000000", "0.0");
+    let glass = id(&s, "glas").unwrap();
+    go(&s, tile.0, tile.1);
+    s.wait("beide in der Vorschau", |s| preview(s).is_some_and(|p| p.2 > pw * 2 / 3));
+    let (px, py, pw, ph) = preview(&s).unwrap();
+    s.wait("dunkler Grund", |s| matches!(color(s, px + pw * 3 / 4, py + ph / 2 + 10), (20..=48, 28..=58, 36..=66)));
+    s.wait("deckendes Fenster unverändert", |s| matches!(color(s, px + pw / 4, py + ph / 2 + 10), (190..=215, 0..=15, 0..=15)));
+    go(&s, 20, 200);
+    s.wait("Vorschau wieder zu", |s| preview(s).is_none());
+    s.ipc(json!({"cmd": "close_window", "id": glass}));
+    s.wait("glas zu", |s| id(s, "glas").is_none());
 
     // Ausgeschaltet: nur noch der Name
     s.config(json!({"look": {"preview": false}}));

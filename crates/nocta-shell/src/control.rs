@@ -166,7 +166,8 @@ pub fn read() -> State {
             .into_iter()
             .filter_map(|n| {
                 let v = crate::audio::volume(&n.id.to_string())?;
-                Some(AppVolume { id: n.id, label: n.label, icon: n.icon, level: v.level, muted: v.muted })
+                let shown = crate::stream_app::present(&n);
+                Some(AppVolume { id: n.id, label: shown.label, icon: shown.icon, level: v.level, muted: v.muted })
             })
             .take(MAX_APPS)
             .collect(),
@@ -662,7 +663,11 @@ fn tile_text(s: &State, tile: Tile) -> (&'static str, String, bool, bool) {
             } else if wired_only && !wifi.wifi_device {
                 tr("Verbunden").to_string()
             } else if wired_only {
-                tf!("Kabel · WLAN {}", "Cable · Wi-Fi {}", if wifi.enabled { "an" } else { "aus" })
+                if wifi.enabled {
+                    tf!("Kabel · WLAN an", "Cable · Wi-Fi on")
+                } else {
+                    tf!("Kabel · WLAN aus", "Cable · Wi-Fi off")
+                }
             } else if !wifi.enabled {
                 tr("Aus").to_string()
             } else {

@@ -985,7 +985,7 @@ Treiber, Sprache/Tastatur im Rundgang (macht heute der Installer).
 - Zufall und Wiederholen (MPRIS `Shuffle`, `LoopStatus`) sind mit einem nachgebauten Player geprüft, nicht mit
   dem echten Spotify. Lehnt ein Player das Umschalten ab, springt die Taste nach 1,5 s zurück; meldet er die
   Eigenschaft gar nicht (die meisten Browser), fehlt sie.
-- GPU-Auslastung (D-214) ist mit nachgestellter NVML-Bibliothek und nachgestellten sysfs/proc-Dateien geprüft, nicht mit
+- GPU-Auslastung (D-220) ist mit nachgestellter NVML-Bibliothek und nachgestellten sysfs/proc-Dateien geprüft, nicht mit
   echten Karten. Bei Intel zählen nur Programme des angemeldeten Nutzers, deren fdinfo lesbar ist.
 - Akkustände verbundener Geräte kommen von UPower, am Logi-Bolt-Empfänger von Nocta selbst (D-216). Letzteres ist nur mit
   nachgestellten Antworten geprüft. Schläft die Maus beim Anmelden, erscheint sie nach der ersten Bewegung, spätestens
@@ -1176,7 +1176,8 @@ Es knackte auch noch mit dem Update, das rtkit bringt (D-167). Dazu kommt ein gr
 Aussetzer damit fast weg, auch ohne Vorrang; mit echter Soundkarte und Spiel ist es ungeprüft, die Ursache nicht bewiesen. Knackt es weiter, zeigt der Abschnitt „Ton“ im Fehlerbericht,
 wer aussetzt (während es knackt erstellen). Am 28.12. knackte es mit dem größeren Puffer weiter, nach Eindruck des Nutzers nur bei
 Spotify. Weiterer Verdacht: Übersteuern, denn über 100 % verstärkt Nocta ohne Begrenzer (150 % sind +10,6 dB); der Bericht nennt
-deshalb jetzt die Lautstärken. Beim Vorspulen knackt Azahar weiter. Wer in Azahar selbst OpenGL wählt, bekommt
+deshalb jetzt die Lautstärken. Laut Bildschirmfoto stand nichts über 100 %, aber Spiel und Spotify zusammen übersteuern
+auch so; dagegen hilft der Begrenzer (D-219), Wirkung am Haupt-PC offen. Vor Surround-Geräten bleibt er weg. Beim Vorspulen knackt Azahar weiter. Wer in Azahar selbst OpenGL wählt, bekommt
 auf NVIDIA weiter die Meldung; das gilt auch für Azahar als AppImage (dort Vulkan wählen).
 
 ## KI-NOTES-001 · Penumbra: erster Umfang (2026-12-26)
