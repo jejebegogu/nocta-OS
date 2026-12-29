@@ -79,6 +79,13 @@ Canvas {
             c.roundedRect(2, 5, 14, 9, 2, 2); c.stroke(); c.beginPath();
             for (let i = 0; i < 4; i++) { c.moveTo(5 + i * 2.7, 8); c.lineTo(5.2 + i * 2.7, 8); }
             c.moveTo(6, 11); c.lineTo(12, 11); c.stroke(); break;
+        case "shortcut": // zwei Tastenkappen (Tastenkürzel, getrennt von „keyboard“)
+            c.roundedRect(2, 6, 6, 6, 1.5, 1.5); c.roundedRect(10, 6, 6, 6, 1.5, 1.5); c.stroke(); c.beginPath();
+            c.moveTo(4.2, 10); c.lineTo(5.8, 10); c.moveTo(12, 8.2); c.lineTo(14, 8.2); c.stroke(); break;
+        case "boot": // Startauswahl: Liste mit gewähltem Eintrag
+            c.roundedRect(2.5, 3, 13, 12, 2, 2); c.stroke(); c.beginPath();
+            c.moveTo(5.5, 6.8); c.lineTo(7, 7.8); c.lineTo(5.5, 8.8); c.moveTo(8.5, 7.8); c.lineTo(12.5, 7.8);
+            c.moveTo(8.5, 11.5); c.lineTo(12.5, 11.5); c.stroke(); break;
         case "chip":
             c.rect(5, 5, 8, 8); c.stroke(); c.beginPath();
             for (let i = 0; i < 3; i++) { const p = 6.8 + i * 2.2; c.moveTo(p, 2.5); c.lineTo(p, 5); c.moveTo(p, 13); c.lineTo(p, 15.5); c.moveTo(2.5, p); c.lineTo(5, p); c.moveTo(13, p); c.lineTo(15.5, p); }
