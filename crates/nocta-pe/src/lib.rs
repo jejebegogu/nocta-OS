@@ -25,6 +25,7 @@ macro_rules! eprintln {
 pub mod builtin;
 pub mod calltrace64;
 pub mod cmd;
+pub mod crash;
 pub mod fence;
 pub mod icon;
 pub mod loader;

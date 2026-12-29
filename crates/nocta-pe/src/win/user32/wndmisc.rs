@@ -823,10 +823,62 @@ const TME_NONCLIENT: u32 = 0x10;
 const TME_QUERY: u32 = 0x4000_0000;
 const TME_CANCEL: u32 = 0x8000_0000;
 
+const WM_MOUSEHOVER: u32 = 0x02A1;
+const WM_NCMOUSEHOVER: u32 = 0x02A0;
+/// Wartezeit, wenn das Programm keine nennt (SPI_GETMOUSEHOVERTIME)
+const HOVER_MS: u32 = 400;
+/// So weit darf der Zeiger wandern und ruht trotzdem (Rechteck von 4×4 Punkten, SPI_GETMOUSEHOVERWIDTH)
+const HOVER_REACH: i32 = 2;
+
+/// Verfolgung bis zum Ruhen des Zeigers
+#[derive(Clone, Copy)]
+pub(super) struct Hover {
+    hwnd: usize,
+    nc: bool,
+    at: (i32, i32),
+    wait: u32,
+    pub(super) until: Instant,
+}
+
+/// Der Zeiger hat sich über `hwnd` bewegt: Die Wartezeit beginnt neu, in einem anderen Fenster endet die Verfolgung
+pub(super) fn hover_moved(u: &mut Ui, me: u32, hwnd: usize, nc: bool) {
+    let at = u.pointer;
+    let Some(h) = u.track_hover.get_mut(&me) else { return };
+    if (h.hwnd, h.nc) != (hwnd, nc) {
+        u.track_hover.remove(&me);
+    } else if (at.0 - h.at.0).abs() > HOVER_REACH || (at.1 - h.at.1).abs() > HOVER_REACH {
+        h.at = at;
+        h.until = Instant::now() + Duration::from_millis(h.wait as u64);
+    }
+}
+
+/// Fälliges WM_MOUSEHOVER. Danach ist die Verfolgung wie unter Windows zu Ende.
+pub(super) fn hover_due(u: &mut Ui, me: u32, remove: bool) -> Option<Msg> {
+    let h = *u.track_hover.get(&me)?;
+    if !u.wnds.contains_key(&h.hwnd) {
+        u.track_hover.remove(&me);
+        return None;
+    }
+    if h.until > Instant::now() {
+        return None;
+    }
+    if remove {
+        u.track_hover.remove(&me);
+    }
+    let pt = u.pointer;
+    let (message, wparam, origin) = if h.nc {
+        (WM_NCMOUSEHOVER, 2, (0, 0)) // HTCAPTION
+    } else {
+        (WM_MOUSEHOVER, key_state(u), client_origin(u, h.hwnd))
+    };
+    Some(Msg { hwnd: h.hwnd, message, wparam, lparam: mk_lparam(pt.0 - origin.0, pt.1 - origin.1), time: now_ms(), pt, mods: 0 })
+}
+
 /// Zeiger liegt jetzt über `h` (None: hat alle Fenster verlassen). Wie unter Windows bekommt
 /// das verfolgte Fenster dann genau ein WM_MOUSELEAVE, danach endet die Verfolgung.
 pub(super) fn pointer_over(u: &mut Ui, h: Option<usize>) {
     let left: Vec<(u32, (usize, bool))> = u.track_leave.iter().filter(|(_, (w, _))| Some(*w) != h).map(|(t, w)| (*t, *w)).collect();
+    u.track_hover.retain(|_, t| Some(t.hwnd) == h);
     for (t, (w, nc)) in left {
         u.track_leave.remove(&t);
         enqueue(u, w, frame::leave_message(nc), 0, 0);
@@ -843,16 +895,19 @@ unsafe extern "win64" fn TrackMouseEvent(t: *mut TrackMouseEventS) -> i32 {
     };
     let me = tid();
     if flags & TME_QUERY != 0 {
-        let cur = ui(|u| u.track_leave.get(&me).copied());
+        let (leave, hovering) = ui(|u| (u.track_leave.get(&me).copied(), u.track_hover.get(&me).copied()));
+        let cur = leave.or(hovering.map(|h| (h.hwnd, h.nc)));
+        let kinds = if leave.is_some() { TME_LEAVE } else { 0 } | if hovering.is_some() { TME_HOVER } else { 0 };
+        let wait = hovering.map_or(0, |h| h.wait);
         if crate::wow::active() {
             let p = t as *mut u32;
-            *p.add(1) = cur.map_or(0, |(_, nc)| TME_LEAVE | if nc { TME_NONCLIENT } else { 0 });
+            *p.add(1) = cur.map_or(0, |(_, nc)| kinds | if nc { TME_NONCLIENT } else { 0 });
             *p.add(2) = cur.map_or(0, |(h, _)| h) as u32;
-            *p.add(3) = 0;
+            *p.add(3) = wait;
         } else {
-            (*t).flags = cur.map_or(0, |(_, nc)| TME_LEAVE | if nc { TME_NONCLIENT } else { 0 });
+            (*t).flags = cur.map_or(0, |(_, nc)| kinds | if nc { TME_NONCLIENT } else { 0 });
             (*t).hwnd = cur.map_or(0, |(h, _)| h);
-            (*t).hover = 0;
+            (*t).hover = wait;
         }
         return 1;
     }
@@ -861,6 +916,9 @@ unsafe extern "win64" fn TrackMouseEvent(t: *mut TrackMouseEventS) -> i32 {
         return 0;
     }
     if flags & TME_CANCEL != 0 {
+        if flags & TME_HOVER != 0 {
+            ui(|u| u.track_hover.retain(|_, w| w.hwnd != hwnd));
+        }
         if flags & TME_LEAVE != 0 {
             ui(|u| u.track_leave.retain(|_, w| w.0 != hwnd));
         }
@@ -868,8 +926,15 @@ unsafe extern "win64" fn TrackMouseEvent(t: *mut TrackMouseEventS) -> i32 {
     }
     let nc = flags & TME_NONCLIENT != 0;
     if flags & TME_HOVER != 0 {
-        // WM_MOUSEHOVER gibt es noch nicht (KNOWN_ISSUES KI-PE-015)
-        eprintln!("nocta-pe: TrackMouseEvent: TME_HOVER wird noch nicht gemeldet (Wartezeit {hover} ms)");
+        let wait = if matches!(hover, 0 | u32::MAX) { HOVER_MS } else { hover };
+        let until = Instant::now() + Duration::from_millis(wait as u64);
+        ui(|u| {
+            // Ohne Zeiger über einem unserer Fenster gibt es nichts, was ruhen könnte
+            if u.pointer_surface != 0 {
+                let at = u.pointer;
+                u.track_hover.insert(me, Hover { hwnd, nc, at, wait, until });
+            }
+        });
     }
     if flags & TME_LEAVE != 0 {
         let over = ui(|u| {

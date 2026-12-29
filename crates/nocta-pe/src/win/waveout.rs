@@ -12,7 +12,7 @@ use super::fs::{put_a, put_w};
 use super::sync;
 use crate::wow;
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -560,8 +560,19 @@ extern "win64" fn waveInOpen(_out: usize, _dev: u32, _format: usize, _cb: usize,
 
 // ---- Zeitgeber -----------------------------------------------------------------------------------------
 
-/// laufende Zeitgeber: Kennung → soll weiterlaufen
-static TIMERS: Mutex<Option<HashMap<u32, Arc<Mutex<bool>>>>> = Mutex::new(None);
+/// timeKillEvent kehrt erst zurück, wenn kein Aufruf mehr läuft
+const TIME_KILL_SYNCHRONOUS: u32 = 0x100;
+
+struct Timer {
+    alive: AtomicBool,
+    /// Gehalten, solange das Programm aufgerufen wird
+    calling: Mutex<()>,
+    thread: AtomicU32,
+    flags: u32,
+}
+
+/// laufende Zeitgeber nach Kennung
+static TIMERS: Mutex<Option<HashMap<u32, Arc<Timer>>>> = Mutex::new(None);
 
 /// TIME_PERIODIC (1), TIME_CALLBACK_EVENT_SET (0x10), TIME_CALLBACK_EVENT_PULSE (0x20)
 extern "win64" fn timeSetEvent(delay: u32, _resolution: u32, f: usize, user: usize, flags: u32) -> u32 {
@@ -569,15 +580,17 @@ extern "win64" fn timeSetEvent(delay: u32, _resolution: u32, f: usize, user: usi
         return 0;
     }
     let id = NEXT.fetch_add(1, Ordering::SeqCst);
-    let alive = Arc::new(Mutex::new(true));
-    TIMERS.lock().unwrap().get_or_insert_with(HashMap::new).insert(id, alive.clone());
+    let timer = Arc::new(Timer { alive: AtomicBool::new(true), calling: Mutex::new(()), thread: AtomicU32::new(0), flags });
+    TIMERS.lock().unwrap().get_or_insert_with(HashMap::new).insert(id, timer.clone());
     sync::spawn_app_thread(move || {
+        timer.thread.store(sync::tid(), Ordering::SeqCst);
         let mut next = Instant::now();
         loop {
             // Am Soll-Zeitpunkt entlang, damit sich Verspätungen nicht summieren
             next += Duration::from_millis(delay as u64);
             std::thread::sleep(next.saturating_duration_since(Instant::now()));
-            if !*alive.lock().unwrap() {
+            let calling = timer.calling.lock().unwrap();
+            if !timer.alive.load(Ordering::SeqCst) {
                 return;
             }
             match flags & 0x30 {
@@ -592,6 +605,7 @@ extern "win64" fn timeSetEvent(delay: u32, _resolution: u32, f: usize, user: usi
                     }
                 }
             }
+            drop(calling);
             if flags & 1 == 0 {
                 if let Some(m) = TIMERS.lock().unwrap().as_mut() {
                     m.remove(&id);
@@ -603,9 +617,14 @@ extern "win64" fn timeSetEvent(delay: u32, _resolution: u32, f: usize, user: usi
     id
 }
 extern "win64" fn timeKillEvent(id: u32) -> u32 {
-    match TIMERS.lock().unwrap().as_mut().and_then(|m| m.remove(&id)) {
-        Some(a) => {
-            *a.lock().unwrap() = false;
+    let timer = TIMERS.lock().unwrap().as_mut().and_then(|m| m.remove(&id));
+    match timer {
+        Some(t) => {
+            t.alive.store(false, Ordering::SeqCst);
+            // Einen laufenden Aufruf abwarten, außer das Programm beendet den Takt aus diesem Aufruf heraus
+            if t.flags & TIME_KILL_SYNCHRONOUS != 0 && t.thread.load(Ordering::SeqCst) != sync::tid() {
+                drop(t.calling.lock().unwrap());
+            }
             OK
         }
         None => INVALPARAM,
