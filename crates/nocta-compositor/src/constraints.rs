@@ -84,8 +84,8 @@ impl Nocta {
     /// Nach jeder Zeigerbewegung: eine wartende Einschränkung der Fläche unter dem Zeiger
     /// einschalten (das Protokoll verlangt, dass sie erst greift, wenn der Zeiger drin ist).
     pub fn maybe_activate_constraint(&mut self) {
-        // Die Nachfrage zum hängenden Spiel muss mit der Maus erreichbar sein
-        if self.hang_showing() {
+        // Die Nachfrage zum hängenden Spiel, Startmenü und Dock müssen mit der Maus erreichbar sein
+        if self.hang_showing() || self.start_menu_open() {
             return;
         }
         let pointer = self.seat.get_pointer().unwrap();

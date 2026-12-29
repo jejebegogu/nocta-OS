@@ -219,7 +219,7 @@ int main(void) {
     IAudioClient_Release(mit);
     IMMDeviceEnumerator_Release(liste);
 
-    UINT id = timeSetEvent(10, 0, takt_ruf, 9, TIME_PERIODIC);
+    UINT id = timeSetEvent(10, 0, takt_ruf, 9, TIME_PERIODIC | TIME_KILL_SYNCHRONOUS);
     Sleep(500);
     timeKillEvent(id);
     LONG bis = ticks;

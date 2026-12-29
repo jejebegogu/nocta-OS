@@ -664,9 +664,21 @@ fn unhandled_exception() {
         return;
     };
     // Windows-Exitcode 0xC0000005; Linux reicht nur das unterste Byte weiter
-    let (code, out, err) = run(&exe, &["--strict"], &[]);
-    assert_eq!((code, out.as_str()), (5, "vor absturz\n"));
+    let state = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("absturz-{}", mingw("gcc")));
+    let _ = std::fs::remove_dir_all(&state);
+    let o = Command::new(env!("CARGO_BIN_EXE_nocta-run")).arg("--strict").arg(&exe).env("XDG_STATE_HOME", &state).output().unwrap();
+    assert_eq!((o.status.code(), &o.stdout[..]), (Some(5), &b"vor absturz\n"[..]));
+    let err = String::from_utf8_lossy(&o.stderr);
     assert!(err.contains("Zugriffsverletzung (Schreiben nach 0x8)"), "{err}");
+    // Der Absturzbericht nennt die Stelle, den Speicher und bei 64 Bit die Aufrufkette bis zum Programmeinstieg
+    let files: Vec<_> = std::fs::read_dir(state.join("nocta/windows")).unwrap().flatten().collect();
+    assert_eq!(files.len(), 1);
+    let report = std::fs::read_to_string(files[0].path()).unwrap().to_lowercase();
+    assert!(report.contains("schreiben nach 0x8") && report.contains("nicht belegt"), "{report}");
+    if !i686() {
+        let chain = report.split("aufrufkette\n").nth(1).unwrap().split("\nregister").next().unwrap();
+        assert!(chain.lines().filter(|l| l.contains("unhandled.exe+0x")).count() >= 3, "{report}");
+    }
     let (code, out, err) = run(&exe, &["--strict"], &["filter"]);
     assert_eq!((code, out.as_str(), err.as_str()), (5, "vor absturz\ntop-filter C0000005\n", ""));
 }
@@ -3346,6 +3358,8 @@ fn own_title_bar() {
     wait_line(&rx, &mut seen, "ueber dem Inhalt");
     click(&c, x + 60, y + 110);
     wait_line(&rx, &mut seen, "Klick bei 60,110");
+    wait_line(&rx, &mut seen, "verfolgt 1, warten 200");
+    wait_line(&rx, &mut seen, "ruht bei 60,110, danach nur noch Verlassen 1");
     motion(&c, x + 50, y + 10);
     wait_line(&rx, &mut seen, "Inhalt verlassen");
     wait_line(&rx, &mut seen, "ueber dem Titel 2");

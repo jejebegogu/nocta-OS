@@ -206,6 +206,9 @@ pub(super) fn retarget(mut m: Msg, remove: bool) -> Msg {
     }
     let me = tid();
     let nc = m.message == WM_NCMOUSEMOVE;
+    if remove {
+        ui(|u| wndmisc::hover_moved(u, me, m.hwnd, nc));
+    }
     ui(|u| match u.track_leave.get(&me).copied() {
         Some((h, was_nc)) if remove && (h, was_nc) != (m.hwnd, nc) => {
             u.track_leave.remove(&me);
