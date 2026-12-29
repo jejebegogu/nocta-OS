@@ -2428,6 +2428,19 @@ Kernen, die Hülle für die Animation schreibt Nocta selbst.
 für zwölf Bilder je Sekunde); immer ohne Verlust (verworfen: Videos rund siebenmal so groß).
 **Folgen:** Nicht jedes fremde Programm spielt WebP ab, GIF bleibt deshalb.
 
+## D-225 · 2026-12-29 · angenommen · Dateien: ZIP, Vorschaubilder, Liste, zuletzt geöffnet
+**Kontext:** Archive ließen sich nur über lxqt-archiver öffnen, Fotos sahen alle gleich aus, es gab nur Kacheln.
+**Entscheidung:** Packen und Entpacken macht libarchive im Programm selbst, in der Warteschlange von Kopieren mit demselben
+Balken und Abbrechen. Alles entsteht versteckt daneben und bekommt erst fertig seinen Namen, nie über Vorhandenem. Einträge,
+die aus dem Zielordner hinausführen, werden nicht geschrieben. Ein einzelnes Ding landet direkt im Ordner, mehrere in einem
+neuen mit dem Namen des Archivs. Vorschaubilder liest Qt, Videos und unbekannte Bildarten `ffmpeg`; sie liegen im
+gemeinsamen Zwischenspeicher `~/.cache/thumbnails`. Die Liste ist dasselbe Raster mit einer Spalte, damit Auswahl, Ziehen und
+Umbenennen überall gleich sind; die Wahl gilt für alle Ordner. „Geöffnet“ führt Dateien selbst Buch
+(`~/.local/share/nocta/files-opened`) und liest dazu die Liste der GTK-Programme; nie Geöffnetes steht immer hinten.
+**Alternativen:** `unzip`/`7z`/`bsdtar` aufrufen (kein verlässlicher Fortschritt, Fehlertexte raten); Zugriffszeit für
+„Geöffnet“ (Linux schreibt sie höchstens täglich, Vorschaubilder ändern sie); eigene ListView (zweite Auswahl- und Ziehlogik).
+**Folgen:** Neue Abhängigkeit libarchive13t64, zum Bauen libarchive-dev. Grenzen: KI-FILES-013.
+
 ## D-201 · 2026-12-27 · angenommen · Dateien: Neuestes oben, Sortieren und Filtern
 **Kontext:** Dateien ordnete fest nach Namen. Neue Dateien landeten irgendwo, der neueste Fehlerbericht war nicht zu finden.
 **Entscheidung:** Ab Werk steht oben, was zuletzt in den Ordner kam, Ordner und Dateien gemischt. Maßgeblich ist die

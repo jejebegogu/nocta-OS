@@ -17,6 +17,7 @@ import sys
 import tempfile
 import threading
 import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import unquote
 
@@ -695,7 +696,7 @@ def sortieren_und_filtern(s):
     time.sleep(0.5)
     s.shot("platte")
     left = w["x"] + w["width"] - 46 - 388 + 14  # linke Kante der Platte
-    click(s, (left + 245, w["y"] + 52 + 50))
+    click(s, (left + 312, w["y"] + 52 + 50))
     s.until(lambda: json.loads(store.read_text()).get(str(d)) if store.exists() else None, lambda v: v == "name asc", "Sortierung gemerkt")
     s.key("esc")
     time.sleep(0.3)
@@ -717,6 +718,60 @@ def sortieren_und_filtern(s):
     click(s, (x, y + 38))
     s.key("del")
     s.until(lambda: names(d), lambda n: n == [f for f in before if f != "c.txt"], "nur die sichtbare Datei im Papierkorb")
+
+
+@test
+def liste_vorschau_und_zip(s):
+    """D-225: Vorschaubild, Liste mit Auswahlrahmen neben den Namen, Packen und Entpacken im Rechtsklick-Menü"""
+    d = s.home / "Alles"
+    d.mkdir()
+    for n in ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"]:
+        (d / n).write_text(n)
+    code = ("import gi, sys; gi.require_version('GdkPixbuf', '2.0'); from gi.repository import GdkPixbuf as G; "
+            "p = G.Pixbuf.new(G.Colorspace.RGB, False, 8, 800, 600); p.fill(0xe01020ff); p.savev(sys.argv[1], 'png', [], [])")
+    subprocess.run([PYTHON, "-c", code, str(d / "rot.png")], check=True)
+    with zipfile.ZipFile(d / "z.zip", "w") as z:
+        z.writestr("eins.txt", "1")
+        z.writestr("ordner/zwei.txt", "2")
+    w = s.files(d, title="Alles")
+    x, y = w["tile"](5)
+    red = lambda c: c[0] > 180 and c[1] < 70 and c[2] < 80
+    s.until(lambda: s.pixel((x - 30, y))[0], red, "Vorschaubild ist da")
+
+    click(s, (w["x"] + w["width"] - 182, w["y"] + 26))
+    store = s.t / "conf/nocta/files-sort"
+    s.until(lambda: json.loads(store.read_text()), lambda v: v.get("list-view"), "Liste gemerkt")
+    time.sleep(0.4)
+    row = lambda i, at=60: (w["x"] + 212 + 8 + at, w["y"] + 52 + 30 + 8 + 34 * i + 17)
+    side = 380  # in der Datumsspalte, neben dem Namen
+    s.shot("liste")
+    # Rahmen über b und c, daneben begonnen; danach ein Klick neben den Namen von d
+    s.drag(row(1, side), row(2, side + 80), "liste-rahmen")
+    s.key("del")
+    s.until(lambda: names(d), lambda n: n == ["a.txt", "d.txt", "e.txt", "rot.png", "z.zip"], "b und c im Papierkorb")
+    time.sleep(0.5)
+    click(s, row(1, side))
+    s.key("del")
+    s.until(lambda: names(d), lambda n: n == ["a.txt", "e.txt", "rot.png", "z.zip"], "d im Papierkorb")
+    time.sleep(0.5)
+
+    def menu(i, entry):
+        at = row(i)
+        s.move(*at)
+        s.move(*at, button="press", which="right")
+        s.move(*at, button="release", which="right")
+        time.sleep(0.5)
+        s.shot(f"menue-{entry}")
+        click(s, (at[0] + 40, at[1] + 6 + 32 * entry + 16))
+
+    menu(3, 2)  # z.zip: Hier entpacken
+    s.until(lambda: sorted(str(p.relative_to(d / "z")) for p in (d / "z").rglob("*")), lambda n: n == ["eins.txt", "ordner", "ordner/zwei.txt"], "in den Ordner z entpackt")
+    time.sleep(0.6)
+    menu(0, 3)  # Ordner z, steht nach Namen vorn: Als ZIP packen
+    s.until(lambda: names(d), lambda n: "z 2.zip" in n, "gepackt")
+    with zipfile.ZipFile(d / "z 2.zip") as z:
+        assert "z/ordner/zwei.txt" in z.namelist() and z.testzip() is None, z.namelist()
+    s.shot("gepackt")
 
 
 @test

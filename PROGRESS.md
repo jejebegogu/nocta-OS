@@ -191,6 +191,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 - Nachweis: `window_preview_shows_activates_and_closes_windows` mit zwei echten Fenstern (Bildinhalt geprüft), dazu Bilder
   mit Dock unten und links. Auf dem echten PC noch ungesehen.
 
+### 2026-12-29 · Dateien: ZIP, Vorschaubilder, Liste, zuletzt geöffnet (D-225)
+- Rechtsklick: „Hier entpacken“ (ZIP, 7z, RAR, tar und mehr) und „Als ZIP packen“. Bilder und Videos zeigen sich selbst.
+  Liste mit Datum, Typ und Größe als zweite Ansicht, Klick auf die Spalte sortiert. Sortieren nach „Geöffnet“.
+- Nachweis: `packAndUnpack`, `unpackForeignAndHostile`, `thumbnailsAreCachedAndFollowChanges`, `openedIsRememberedAndSorts`,
+  `test_dnd.py liste_vorschau_und_zip` (headless). Auf dem echten PC noch ungesehen.
+
 ### 2026-12-27 · Dateien: Neuestes oben, Sortieren und Filtern (D-201)
 - Neues steht sofort ganz oben, auch Kopien mit altem Datum. Sortieren nach Datum, Name, Größe, Typ in beide Richtungen, je
   Ordner gemerkt; Filter nach Name, Art, Endung, Alter. Gilt auch in der Dateiauswahl anderer Apps.

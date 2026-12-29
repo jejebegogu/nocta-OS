@@ -7,6 +7,7 @@
 #include "iconprovider.h"
 #include "openwith.h"
 #include "properties.h"
+#include "thumbs.h"
 #include "transfer.h"
 #include "pick.h"
 #include <QDir>
@@ -49,6 +50,7 @@ int main(int argc, char *argv[]) {
     NoctaMotion motion("files"); // Einstellungen → Animationen
     motion.install(engine);
     engine.addImageProvider("appicon", new AppIconProvider);
+    engine.addImageProvider("thumb", new ThumbProvider);
     Fs fs;
     OpenWith openWith;
     Properties properties;

@@ -705,6 +705,11 @@ Auf echter Hardware nicht geprüft. „Neu im Ordner“ steigt auch durch Umbene
 einer Sicherung sind alle Dateien gleich neu. Umbenannte Ordner vergessen ihre Sortierung. Gefiltert wird nur der offene
 Ordner, nicht seine Unterordner. Der Desktop behält seine festen Plätze.
 
+## KI-FILES-013 · ZIP, Vorschaubilder, Liste, „Geöffnet“: Grenzen (D-225)
+Auf echter Hardware nicht geprüft. Archive mit Passwort öffnet nur das Archivprogramm (Doppelklick), gepackt wird nur als ZIP
+ohne Passwort. „Geöffnet“ kennt nur, was seit diesem Stand über Dateien, die Dateiauswahl oder GTK-Programme aufging; umbenannte Dateien
+fangen neu an. Vorschaubilder laufen ohne eigene Sandbox mit den Rechten des Nutzers, und PDFs haben keine.
+
 ## KI-FILES-007 · Angeheftete Ordner: Grenzen (D-164)
 Auf echter Hardware nicht geprüft. Außerhalb von Dateien umbenannte oder verschobene Ordner verschwinden aus der
 Seitenleiste. Mit dem Finger geht Anheften und Lösen nur übers Menü (lange drücken), Umsortieren nur mit der Maus.
