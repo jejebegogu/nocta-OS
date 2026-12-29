@@ -1591,3 +1591,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
   (Tests `unhandled_exception`, `report_takes_the_latest_windows_crashes`).
 - Neu: WM_MOUSEHOVER und WM_NCMOUSEHOVER (Test `own_title_bar`).
 - timeKillEvent mit TIME_KILL_SYNCHRONOUS wartet einen laufenden Aufruf ab; `sound_playback_and_loopback` scheiterte daran zufällig.
+
+### WhatsApp und Google Kalender in Umbra (2026-12-29)
+- Beide liefen noch in Firefox, dort flackerte in WhatsApp die Frage nach dauerhaftem Speicher (Ursache: D-223). Jetzt öffnet sie
+  Umbra. Nachweis: Flackern mit Firefox 140 nachgestellt; mit Chromium 159 headless und einer Testseite unter der Adresse von
+  WhatsApp 40 gleiche Bilder in Folge, Kennung passt zum Eintrag. Mit echter WhatsApp-Anmeldung noch unbestätigt.

@@ -173,4 +173,15 @@ mod tests {
         .unwrap();
         assert_eq!((inst.match_rank("foot"), foot.match_rank("foot")), (Some(3), Some(2)));
     }
+
+    /// Chromium bildet die App-Kennung aus der Adresse. Passt sie nicht zum Eintrag, steht WhatsApp
+    /// ohne Symbol und ein zweites Mal im Dock (D-223).
+    #[test]
+    fn whatsapp_entry_matches_the_window_of_umbra() {
+        let script = include_str!("../../../system/overlay/usr/bin/nocta-webapp");
+        let url = script.lines().find_map(|l| l.trim().strip_prefix("whatsapp) url=https://")).unwrap();
+        let host = url.split('/').next().unwrap();
+        let entry = include_str!("../../../system/overlay/usr/share/applications/nocta-whatsapp.desktop");
+        assert_eq!(parse("nocta-whatsapp", entry, "de").unwrap().wm_class, Some(format!("chrome-{host}__-Default")));
+    }
 }
