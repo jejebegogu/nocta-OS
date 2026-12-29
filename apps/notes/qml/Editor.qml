@@ -234,6 +234,7 @@ Item {
             Icon { x: 16; anchors.verticalCenter: parent.verticalCenter; name: parent.icon; width: 24; height: 24; color: Theme.colorAccent }
             Column { x: 56; width: parent.width - 66; anchors.verticalCenter: parent.verticalCenter; spacing: 2; Label { width: parent.width; text: parent.parent.label } Label { width: parent.width; dim: true; visible: text !== ""; text: parent.parent.sub } }
             MouseArea { id: am; anchors.fill: parent; hoverEnabled: true; onClicked: { adding.close(); more.close(); parent.hit() } }
+            Accessible.role: Accessible.Button; Accessible.name: label
         }
         Entry { icon: "image"; label: qsTr("Bild oder PDF"); sub: qsTr("Auf das Blatt oder als eigene Seiten"); onHit: library.pick("insert", "open", qsTr("Bild oder PDF einfügen"), e.app.globs) }
         Entry { icon: "paste"; label: qsTr("Aus der Zwischenablage"); sub: qsTr("Bild oder kopierte Tinte"); enabled: canvas.canPaste; opacity: enabled ? 1 : 0.4; onHit: { canvas.paste(); if (canvas.selected) e.app.choose("image") } }

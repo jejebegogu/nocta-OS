@@ -223,7 +223,7 @@ try:
     s.press("More", 387, 47)
     shot("handy-4-mehr")
     # PDF hinaus über den Speichern-Dialog von Android
-    s.press("Export", 200, 570)
+    s.press("Export", 200, 603)
     shot("handy-5-export")
     s.press("Save as", 330, 540, 12)
     shot("handy-6-speichern")
