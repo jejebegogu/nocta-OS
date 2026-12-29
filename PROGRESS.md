@@ -52,6 +52,16 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   der spätere Rahmenwechsel, und Maximieren verschiebt ein Vollbild nicht mehr.
 - Nachweis: `tests/x11_games.rs` spielt 19 Reihenfolgen durch, fünf davon schlugen vorher fehl. Am Haupt-PC noch ungesehen.
 
+### 2026-12-28 · Alt+Tab gibt die Maus aus Spielen frei (KI-COMP-011)
+- Meldung des Nutzers (The Last Caretaker, mehrere Bildschirme): Nach Alt+Tab blieb die Maus im Spiel gefangen. Die Sperre
+  wurde zwar gelöst, die nächste Bewegung über dem Spiel schaltete sie aber gleich wieder ein. Jetzt hält nur noch das
+  Fenster mit dem Tastaturfokus die Maus, und auch der offene Umschalter macht sie frei.
+- Blendet das verlassene Spiel den Zeiger aus, zeigt Nocta seinen Pfeil. Rohe Bewegung bekommt es dann nicht mehr. Beim
+  Zurückwechseln mit Alt+Tab springt die Maus dorthin, wo sie im Spiel war, und wird wieder gefangen.
+- Nachweis: `alt_tab_frees_the_pointer_and_coming_back_catches_it_again` und der erweiterte Test
+  `proton_style_fullscreen_is_recognized` (Xwayland, eingesperrt wie von Wine und Mausblick), beide ohne die Änderung rot.
+  Mit einem echten Spiel am PC noch ungesehen.
+
 ### 2026-12-28 · „Siehst du dieses Bild?“ nimmt jeden Klick an (D-112)
 - Meldung des Nutzers: Der Klick behielt das Bild nicht. Er zählte nur auf der Karte, obwohl dort „Klick behält es“ steht.
   Jetzt zählt er überall, und der Zeiger zieht mit auf den zweiten Bildschirm.

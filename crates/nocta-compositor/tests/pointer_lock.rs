@@ -43,6 +43,7 @@ fn start_sized(name: &str, size: &str) -> Compositor {
         .env("XDG_CONFIG_HOME", &runtime)
         .env("RUST_LOG", "warn")
         .env("NOCTA_XWAYLAND", "0")
+        .env("NOCTA_HEADLESS_CURSOR", "1")
         .stdout(Stdio::piped())
         .spawn()
         .expect("Compositor startet");
@@ -71,6 +72,7 @@ struct St {
     configured: bool,
     frame_done: bool,
     entered: bool,
+    enter_serial: u32,
     locked: bool,
     confined: bool,
     /// Summe der rohen Bewegung
@@ -117,7 +119,10 @@ impl Dispatch<wl_callback::WlCallback, ()> for St {
 impl Dispatch<wl_pointer::WlPointer, ()> for St {
     fn event(st: &mut Self, _: &wl_pointer::WlPointer, ev: wl_pointer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         match ev {
-            wl_pointer::Event::Enter { .. } => st.entered = true,
+            wl_pointer::Event::Enter { serial, .. } => {
+                st.entered = true;
+                st.enter_serial = serial;
+            }
             wl_pointer::Event::Leave { .. } => st.entered = false,
             _ => {}
         }
@@ -247,7 +252,7 @@ fn open_game(c: &Compositor) -> Game {
     q.roundtrip(&mut st).unwrap();
 
     let list = ipc(c, serde_json::json!({"cmd": "windows"}));
-    let w = &list["windows"][0];
+    let w = list["windows"].as_array().unwrap().iter().find(|w| w["focused"] == true).expect("Spielfenster hat den Fokus");
     let center = (w["x"].as_f64().unwrap() + W as f64 / 2.0, w["y"].as_f64().unwrap() + H as f64 / 2.0);
     ipc(c, serde_json::json!({"cmd": "pointer", "x": center.0, "y": center.1}));
     until(&conn, &mut q, &mut st, |s| s.entered);
@@ -344,4 +349,99 @@ fn start_menu_frees_the_pointer_from_a_game() {
     assert_eq!(nudge(&c, 30.0, 20.0), (at.0 + 30.0, at.1 + 20.0), "bleibt frei, solange das Menü offen ist");
     tap();
     wait("Spiel hält ihn wieder", &|| nudge(&c, 1.0, 0.0) == nudge(&c, 1.0, 0.0));
+}
+
+/// Alt+Tab aus dem Spiel zu einem Fenster auf dem anderen Bildschirm: Die Maus ist frei, obwohl sie
+/// noch über dem Spiel steht, und das gewählte Fenster hat den Fokus. Zurück im Spiel fängt es sie
+/// dort wieder, wo sie war.
+#[test]
+fn alt_tab_frees_the_pointer_and_coming_back_catches_it_again() {
+    const ALT: u32 = 56;
+    const TAB: u32 = 15;
+    const ESC: u32 = 1;
+    let c = start_sized("lock-alttab", "800x600,800x600");
+    let key = |code: u32, state: &str| {
+        assert_eq!(ipc(&c, serde_json::json!({"cmd": "key", "code": code, "state": state}))["ok"], true);
+    };
+    let alt_tab = || {
+        key(ALT, "press");
+        key(TAB, "press");
+        key(TAB, "release");
+        key(ALT, "release");
+    };
+    let focused = || {
+        let v = ipc(&c, serde_json::json!({"cmd": "windows"}));
+        v["windows"].as_array().unwrap().iter().find(|w| w["focused"] == true).map(|w| (w["id"].clone(), w["x"].as_f64().unwrap()))
+    };
+    // Ist rund um den Punkt etwas anderes als das Weiß des Spiels zu sehen?
+    let shot = c.runtime.join("shot.png");
+    let cursor_seen = |(x, y): (f64, f64)| {
+        std::thread::sleep(Duration::from_millis(400));
+        assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot.to_str().unwrap()}))["ok"], true);
+        let img = tiny_skia::Pixmap::load_png(&shot).unwrap();
+        (0..12).any(|i| img.pixel(x as u32 + i / 3, y as u32 + i).is_some_and(|p| p.red() < 200))
+    };
+    for lock in [true, false] {
+        // Das andere Fenster auf Bildschirm 2, das Spiel auf Bildschirm 1
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": 1200.0, "y": 300.0}));
+        let other = open_game(&c);
+        let (other_id, other_x) = focused().unwrap();
+        assert!(other_x >= 800.0, "{other_x}");
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": 400.0, "y": 300.0}));
+        let mut g = open_game(&c);
+        let (game_id, game_x) = focused().unwrap();
+        assert!(game_x < 800.0, "{game_x}");
+        let qh = g.q.handle();
+        let (constraints, life) = (g.st.constraints.clone().unwrap(), zwp_pointer_constraints_v1::Lifetime::Persistent);
+        if lock {
+            constraints.lock_pointer(&g.surface, &g.pointer, None, life, &qh, ());
+        } else {
+            constraints.confine_pointer(&g.surface, &g.pointer, None, life, &qh, ());
+        }
+        g.surface.commit();
+        // Das Spiel blendet den Zeiger aus
+        g.pointer.set_cursor(g.st.enter_serial, None, 0, 0);
+        let held = move |s: &St| if lock { s.locked } else { s.confined };
+        until(&g.conn, &mut g.q, &mut g.st, held);
+        g.st.rel = (0.0, 0.0);
+        assert!(!cursor_seen(g.center), "im Spiel ausgeblendet");
+
+        alt_tab();
+        assert_eq!(focused().unwrap().0, other_id, "gewähltes Fenster hat den Fokus");
+        until(&g.conn, &mut g.q, &mut g.st, |s| !held(s));
+        // Erst noch über dem Spiel, dann bis auf den anderen Bildschirm
+        let mut seen = false;
+        for i in 1..=16 {
+            assert_eq!(nudge(&c, 50.0, 0.0), (g.center.0 + 50.0 * i as f64, g.center.1), "frei, Schritt {i}");
+            seen |= i == 1 && cursor_seen((g.center.0 + 50.0, g.center.1));
+        }
+        assert!(seen, "Pfeil über dem verlassenen Spiel");
+        g.q.roundtrip(&mut g.st).unwrap();
+        assert!(!held(&g.st) && !g.st.entered);
+        assert_eq!(g.st.rel, (0.0, 0.0), "das verlassene Spiel dreht nicht mit");
+        assert_eq!(focused().unwrap().0, other_id);
+
+        alt_tab();
+        assert_eq!(focused().unwrap().0, game_id);
+        until(&g.conn, &mut g.q, &mut g.st, held);
+        assert_eq!(nudge(&c, 0.0, 0.0), g.center, "Maus ist zurück im Spiel");
+        assert_eq!(nudge(&c, 5000.0, 0.0), g.center, "und wieder gefangen");
+
+        // Abgebrochen: im offenen Umschalter frei, danach wieder gefangen
+        key(ALT, "press");
+        key(TAB, "press");
+        key(TAB, "release");
+        until(&g.conn, &mut g.q, &mut g.st, |s| !held(s));
+        key(ESC, "press");
+        key(ESC, "release");
+        key(ALT, "release");
+        assert_eq!(focused().unwrap().0, game_id);
+        until(&g.conn, &mut g.q, &mut g.st, held);
+        drop((g, other));
+        let end = Instant::now() + Duration::from_secs(5);
+        while !ipc(&c, serde_json::json!({"cmd": "windows"}))["windows"].as_array().unwrap().is_empty() {
+            assert!(Instant::now() < end, "Fenster gehen zu");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
 }
