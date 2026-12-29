@@ -260,6 +260,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
   KI-PE-078.
 - Nachweis: Tests `software_graphics`, `text_layout` und `office_start` in 64 und 32 Bit. Auf dem echten PC noch ungesehen.
 
+### 2026-12-30 · Penumbra: saubere Formen, einrastende Linien
+- Form malen und den Stift halten: Rechteck, Quadrat, Dreieck, Raute, Parallelogramm, Kreis, Ellipse, Vielecke und Sterne werden
+  sauber und fast gerade Lagen ausgerichtet; weiterziehen ändert die Größe (`shape.cpp`). Buchstaben unter 9 mm bleiben, wie sie sind.
+- Eine gehaltene Linie rastet mit Anfang und Ende an Enden gerader Linien und Ecken von Formen ein.
+- `<100-6=>`: das Ergebnis steht genau dort, wo die alte Zahl stand. Vorher rückte es jedes Mal um das `<` nach links.
+- Fenster „Neues Notizbuch“: PDF oder Bild direkt öffnen, der Dateiname wird als Name vorgeschlagen.
+- Nachweis: `notes-test` (42 Fälle), Formen und Fenster in der App unter dem Compositor angesehen. Am Gerät noch ungesehen.
+
 ### 2026-12-29 · Penumbra: lange Kommas richtig lesen
 - „20261,34 − 1013,6 =“ ergab 2025965.1667, weil lange, schräge Kommas als 1 oder Bruchstrich gelesen wurden. Jetzt entscheidet
   ihre Lage unter der Zeile.

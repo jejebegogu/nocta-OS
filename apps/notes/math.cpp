@@ -403,9 +403,7 @@ void NoteCanvas::writeResult(const MathLine &m, const QString &line, bool replac
     QPointF at(m.box.right() + H * (r.equation ? 0.9 : 0.35), m.box.top());
     QRectF all = m.used.isEmpty() ? m.box : m.used[0]->bounds();
     for (const ElementPtr &e : m.used) all = united(all, e->bounds());
-    if (replace) {
-        at = QPointF(all.left(), m.box.top());
-    }
+    if (replace) at = m.box.topLeft(); // wo die alte Zahl stand, nicht wo das < stand
     if (!m.page->style.infinite && at.x() + width > m.page->style.size.width() - 3) { // passt nicht mehr: eine Zeile tiefer
         at.setX(std::max(3.0, std::min(m.box.left(), m.page->style.size.width() - 3 - width)));
         if (!replace) at.ry() += std::max(H * 1.5, m.page->style.kind == "lined" || m.page->style.kind == "grid" ? std::ceil(H * 1.3 / m.page->style.spacing) * m.page->style.spacing : 0);
@@ -415,7 +413,21 @@ void NoteCanvas::writeResult(const MathLine &m, const QString &line, bool replac
     if (rolls.isEmpty()) {
         for (int i = 0; i < v.size(); i++) {
             const QString t = r.equation ? QStringLiteral("x=") + v[i] : v[i];
-            for (const ink::Points &s : dice::written(t, at + QPointF(0, i * H * 1.5), H, radius)) add << makeStroke(pen, color, s);
+            QPointF from = at + QPointF(0, i * H * 1.5);
+            double high = H;
+            if (replace) {
+                // Tinte genau auf die alte Stelle und Höhe, sonst wandert die Zahl nach vielen Rechnungen davon
+                const auto box = [&] {
+                    QRectF b;
+                    for (const ink::Points &s : dice::written(t, from, high, radius))
+                        for (const ink::Point &p : s) b = b.isNull() ? QRectF(p.pos(), QSizeF(1e-6, 1e-6)) : united(b, {p.pos(), QSizeF(1e-6, 1e-6)});
+                    return b;
+                };
+                if (const double h = box().height(); h > H * 0.8) high *= H / h;
+                const QRectF b = box();
+                from += QPointF(at.x() - b.left(), b.height() > H * 0.8 ? at.y() - b.top() : 0);
+            }
+            for (const ink::Points &s : dice::written(t, from, high, radius)) add << makeStroke(pen, color, s);
         }
     } else {
         const QSizeF s = dice::size(line, rolls, H);

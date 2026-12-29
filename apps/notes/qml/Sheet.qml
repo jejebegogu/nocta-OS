@@ -8,6 +8,7 @@ Item {
     property real cardWidth: 460
     default property alias content: col.data
     property alias buttons: foot.data
+    readonly property real contentWidth: col.width
     signal closed()
     anchors.fill: parent
     visible: false; z: 100
