@@ -2612,3 +2612,13 @@ Boot schützt es kaum); Plymouth für eine grafische Frage (verworfen: greift in
 verschlüsseln (verworfen: WLAN-Passwörter, Protokolle und Zwischenstände lägen weiter offen).
 **Folgen:** Kernel und initrd sind nicht gegen Austausch geschützt, dafür bräuchte es Secure Boot. Installierte Systeme bekommen
 nichts Neues, der Weg für sie steht in KI-INST-002.
+
+## D-221 · 2026-12-29 · angenommen · Nala neben apt
+**Kontext:** Der Nutzer wünscht sich Nala als Paketmanager.
+**Entscheidung:** Debians Paket `nala` kommt ins Abbild und als Empfehlung (`Recommends`) in nocta-desktop, damit es auch
+installierte Systeme mit dem nächsten Update erreicht. Nala ist eine Oberfläche über apt: gleiche Quellen, gleiche Paketdatenbank,
+gleiche Haken, also auch dieselben Wiederherstellungspunkte von snapper. `apt` bleibt unverändert, App-Center und automatische
+Updates laufen weiter über PackageKit und apt.
+**Alternativen:** `Depends` (verworfen: wer Nala entfernt, verlöre nocta-desktop); `apt` per Alias auf Nala umbiegen (verworfen:
+Anleitungen und Skripte erwarten apts Verhalten); apt ersetzen (nicht möglich, Nala baut darauf auf).
+**Folgen:** Nalas Verlauf (`nala history`) kennt nur, was über Nala lief.

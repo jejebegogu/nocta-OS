@@ -83,6 +83,8 @@ qml6-module-qtquick-templates
 qml6-module-qtqml-workerscript
 qml6-module-qt-labs-folderlistmodel
 qt6-svg-plugins
+# Übersichtliche Oberfläche für apt im Terminal (D-221)
+nala
 # Software-Center (nocta-store über PackageKit mit apt-Backend)
 packagekit
 libqt6dbus6

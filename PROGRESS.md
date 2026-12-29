@@ -26,6 +26,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
   davon gestartet, falsches und richtiges Passwort über Tasten eingegeben (y, z, - und ? auf deutscher Belegung). Der Boot-Test
   des Abbilds installiert den Laptop-Fall verschlüsselt (`freeluks`, `freeboot`). Auf echter Hardware nicht geprüft.
 
+### 2026-12-29 · Nala im Terminal (D-221)
+- `nala` gehört ab Werk dazu, neben `apt`. Installierte Systeme bekommen es mit dem nächsten Nocta-Update.
+- Geprüft mit nala 0.16.0 unter Ubuntu 24.04: Installieren, Rückgängig machen, und die apt-Haken laufen einmal davor und danach (daran hängt snapper).
+  Der Boot-Test prüft `nala=ok`. Am Haupt-PC noch ungesehen.
+
 ### 2026-12-29 · Gleich hohe Bildschirme und scharfer Zoom (D-215)
 - Meldung des Nutzers: Ein Bildschirm wirkt höher, obwohl beide gleich hoch sind, und der Zoom macht alles unscharf.
 - Die Maus wechselt auf derselben echten Höhe den Bildschirm und läuft nicht mehr ins Leere. Die Einstellungen zeichnen

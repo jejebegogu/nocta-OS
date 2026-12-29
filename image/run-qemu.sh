@@ -179,7 +179,7 @@ if [[ "$MODE" == "--test" ]]; then
             # Alle Systemprüfungen müssen bestanden sein, nicht nur der Boot selbst.
             needs=()
             [[ "${NOCTA_KURZ:-0}" == 1 ]] || needs=(install=ok installboot=ok {dual,free,esp2}{,keep,win,menu,boot}=ok freeluks=ok)
-            for need in "${needs[@]}" fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok bootmenu=ok live=ok livedisks=ok liveinstaller=ok liveshot=ok espsync=ok cleanup=ok sysconf3=ok bootset=ok exe=ok scale=ok terminal=ok lock=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok x11=ok multiarch=ok idle=ok screencopy=ok flatpak=ok usb=ok openwith=ok print=ok suche=ok wlan=ok wlanjoin=ok keyring=ok autostart=ok account=ok; do
+            for need in "${needs[@]}" fish=ok fishtheme=ok nala=ok limp=ok compositor=ok btrfs=ok rollback=ok bootmenu=ok live=ok livedisks=ok liveinstaller=ok liveshot=ok espsync=ok cleanup=ok sysconf3=ok bootset=ok exe=ok scale=ok terminal=ok lock=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok x11=ok multiarch=ok idle=ok screencopy=ok flatpak=ok usb=ok openwith=ok print=ok suche=ok wlan=ok wlanjoin=ok keyring=ok autostart=ok account=ok; do
                 [[ " $line " == *" $need"* ]] || { echo "Boot-Test: Prüfung fehlt: $need" >&2; exit 1; }
             done
             exit 0
