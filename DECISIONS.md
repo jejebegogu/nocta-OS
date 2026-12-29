@@ -1793,6 +1793,17 @@ im Rechtsklick-Menü des Widgets „Nocta-Bau“ (`~/.config/nocta/bau-spielpaus
 **Alternativen:** VM einfrieren (verworfen: GitHub hielte den Auftrag für laufend und übernähme nicht). Weniger Kerne
 (verworfen: Speicher und Platte bleiben belegt).
 
+## D-217 · 2026-12-29 · angenommen · Nach einem Nocta-Update zum Neustart auffordern, Bau-VM leert ihren Cache
+**Kontext:** Die Spielpause (D-203) griff am Haupt-PC nicht: Das Update war per `apt` während der laufenden Sitzung
+installiert, Compositor und Dock liefen danach noch in der alten Fassung. Nocta sagte das nirgends. Außerdem belegte die
+Bau-VM 13 GB, obwohl sie nichts tat.
+**Entscheidung:** `nocta-update-check` erkennt, dass sein eigenes Programm ersetzt wurde (`/proc/self/exe` zeigt auf eine
+gelöschte Datei), und meldet einmal, dass ein Neustart fehlt. Das gilt für jeden Weg, auf dem das Paket kommt. Nach jedem
+Auftrag leert die VM ihren Dateicache; die freien Seiten gibt sie über `free-page-reporting` an den PC zurück.
+**Alternativen:** Compositor im Betrieb austauschen (verworfen: alle Fenster gingen zu). VM zwischen Aufträgen
+herunterfahren (verworfen: der Runner in ihr nimmt die Aufträge an).
+**Grenzen:** Während eines Baus belegt die VM weiter bis zur Hälfte des Arbeitsspeichers.
+
 ## D-151 · 2026-12-25 · angenommen · Der Bau-Helfer läuft in einer VM unter Nocta
 **Kontext:** Der PC des Nutzers startet Nocta neben Windows. Der Nutzer möchte den Bau-Helfer aus D-149
 lieber unter Nocta und in einer VM.

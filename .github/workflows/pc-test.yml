@@ -67,3 +67,7 @@ jobs:
         if: always()
         run: |
           [ ! -x packaging/pc-bau/zuschauen.py ] || packaging/pc-bau/melden.sh ende "${{ job.status }}"
+      - name: Speicher an den PC zurückgeben
+        # Der Dateicache der VM läge sonst bis zum nächsten Bau im Arbeitsspeicher des PCs
+        if: always() && runner.environment == 'self-hosted'
+        run: sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null; echo 1 | sudo tee /proc/sys/vm/compact_memory >/dev/null

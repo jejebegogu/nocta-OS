@@ -37,7 +37,10 @@ use smithay_client_toolkit::{
         },
         WaylandSurface,
     },
-    shm::{slot::SlotPool, Shm, ShmHandler},
+    shm::{
+        slot::{Buffer, SlotPool},
+        Shm, ShmHandler,
+    },
 };
 use std::os::fd::AsRawFd;
 use std::time::Duration;
@@ -122,12 +125,26 @@ pub enum PopupPlace {
     At(i32, i32),
 }
 
+/// So viele Bilder einer Fläche darf der Compositor gleichzeitig halten. Ohne Grenze wächst der gemeinsame Speicher,
+/// wenn ein Programm schneller zeichnet, als der Compositor nachkommt, bis über die 2 GiB, die Wayland zulässt.
+const IN_FLIGHT: usize = 3;
+
+/// Bilder einer Fläche, die unterwegs sind
+struct Frames {
+    surface: wl_surface::WlSurface,
+    sent: Vec<Buffer>,
+    /// Jüngstes Bild (Breite, Höhe, 0xAARRGGBB), wenn schon [`IN_FLIGHT`] unterwegs sind; ältere wartende verfallen
+    waiting: Option<(u32, u32, Vec<u32>)>,
+}
+
 pub struct State {
     registry: RegistryState,
     seat_state: SeatState,
     output_state: OutputState,
     shm: Shm,
-    pub pool: Option<SlotPool>,
+    pool: Option<SlotPool>,
+    /// Je Fläche: was der Compositor noch liest und das Bild, das deshalb warten muss
+    frames: Vec<Frames>,
     pointer: Option<wl_pointer::WlPointer>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     keyboard_surface: u32,
@@ -146,6 +163,49 @@ pub struct State {
 }
 
 impl State {
+    fn frames_of(&mut self, s: &wl_surface::WlSurface) -> &mut Frames {
+        self.frames.retain(|f| f.surface.is_alive());
+        let at = self.frames.iter().position(|f| f.surface == *s).unwrap_or_else(|| {
+            self.frames.push(Frames { surface: s.clone(), sent: Vec::new(), waiting: None });
+            self.frames.len() - 1
+        });
+        let f = &mut self.frames[at];
+        f.sent.retain(|b| b.slot().has_active_buffers());
+        f
+    }
+
+    /// Wartende Bilder, für die der Compositor inzwischen etwas freigegeben hat
+    fn take_ready(&mut self) -> Vec<(wl_surface::WlSurface, (u32, u32, Vec<u32>))> {
+        self.frames.retain(|f| f.surface.is_alive());
+        self.frames
+            .iter_mut()
+            .filter(|f| f.waiting.is_some())
+            .filter_map(|f| {
+                f.sent.retain(|b| b.slot().has_active_buffers());
+                let next = (f.sent.len() < IN_FLIGHT).then(|| f.waiting.take())??;
+                Some((f.surface.clone(), next))
+            })
+            .collect()
+    }
+
+    fn send_frame(&mut self, s: &wl_surface::WlSurface, pixels: impl Iterator<Item = u32>, w: u32, h: u32) -> Result<(), String> {
+        let need = w as usize * h as usize * 4;
+        let pool = match &mut self.pool {
+            Some(p) => p,
+            None => self.pool.insert(SlotPool::new(need.max(1 << 20), &self.shm).map_err(|e| e.to_string())?),
+        };
+        let (buffer, canvas) =
+            pool.create_buffer(w as i32, h as i32, (w * 4) as i32, wl_shm::Format::Argb8888).map_err(|e| e.to_string())?;
+        for (dst, src) in canvas.chunks_exact_mut(4).zip(pixels) {
+            dst.copy_from_slice(&src.to_le_bytes());
+        }
+        s.damage_buffer(0, 0, w as i32, h as i32);
+        buffer.attach_to(s).map_err(|e| e.to_string())?;
+        s.commit();
+        self.frames_of(s).sent.push(buffer);
+        Ok(())
+    }
+
     fn offer_selection(&mut self, qh: &QueueHandle<Self>) {
         if let (Some(m), Some(d)) = (self.data_manager.as_ref(), self.data_device.as_ref()) {
             let src = m.create_copy_paste_source(qh, TEXT_MIMES);
@@ -230,6 +290,7 @@ impl Wl {
             pointer: None,
             keyboard: None,
             keyboard_surface: 0,
+            frames: Vec::new(),
             events: Vec::new(),
             seat: None,
             last_serial: 0,
@@ -461,24 +522,45 @@ impl Wl {
         if w == 0 || h == 0 {
             return Ok(());
         }
-        let need = (w * h * 4) as usize;
-        let pool = match &mut self.state.pool {
-            Some(p) => p,
-            None => {
-                self.state.pool = Some(SlotPool::new(need.max(1 << 20), &self.state.shm).map_err(|e| e.to_string())?);
-                self.state.pool.as_mut().unwrap()
-            }
-        };
-        let (buffer, canvas) =
-            pool.create_buffer(w as i32, h as i32, (w * 4) as i32, wl_shm::Format::Argb8888).map_err(|e| e.to_string())?;
-        for (dst, src) in canvas.chunks_exact_mut(4).zip(pixels.iter()) {
-            dst.copy_from_slice(&convert(*src).to_le_bytes());
+        self.read_releases();
+        self.state.frames_of(s).waiting = None;
+        self.send_waiting();
+        let pixels = pixels.iter().map(|p| convert(*p));
+        let f = self.state.frames_of(s);
+        if f.sent.len() >= IN_FLIGHT {
+            f.waiting = Some((w, h, pixels.collect()));
+            return Ok(());
         }
-        s.damage_buffer(0, 0, w as i32, h as i32);
-        buffer.attach_to(s).map_err(|e| e.to_string())?;
-        s.commit();
+        self.state.send_frame(s, pixels, w, h)?;
         let _ = self.conn.flush();
         Ok(())
+    }
+
+    /// Liest, was der Compositor geschickt hat, ohne zu warten: Ein Programm, das nur zeichnet und keine Nachrichten
+    /// abholt, erführe sonst nie, welche Bilder wieder frei sind. Ereignisse bleiben für [`Wl::pump`] liegen.
+    fn read_releases(&mut self) {
+        if let Some(guard) = self.queue.prepare_read() {
+            let mut fd = libc::pollfd { fd: guard.connection_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            // SAFETY: ein gültiger pollfd
+            if unsafe { libc::poll(&mut fd, 1, 0) } > 0 {
+                // Einen Fehler meldet das nächste pump
+                let _ = guard.read();
+            }
+        }
+    }
+
+    /// Schickt wartende Bilder, für die wieder Platz ist
+    fn send_waiting(&mut self) {
+        let ready = self.state.take_ready();
+        if ready.is_empty() {
+            return;
+        }
+        for (s, (w, h, pixels)) in ready {
+            if let Err(e) = self.state.send_frame(&s, pixels.into_iter(), w, h) {
+                eprintln!("nocta-pe: Fensterinhalt nicht angezeigt: {e}");
+            }
+        }
+        let _ = self.conn.flush();
     }
 
     /// Fenster ab dem letzten Mausklick vom Compositor verschieben (`None`) oder an einer Kante ziehen
@@ -495,6 +577,12 @@ impl Wl {
     /// Verarbeitet anstehende Ereignisse; wartet höchstens `timeout` auf neue (None = ewig),
     /// bricht auch ab, wenn `wake_fd` lesbar wird.
     pub fn pump(&mut self, timeout: Option<Duration>, wake_fd: i32) -> Result<(), String> {
+        let r = self.pump_events(timeout, wake_fd);
+        self.send_waiting();
+        r
+    }
+
+    fn pump_events(&mut self, timeout: Option<Duration>, wake_fd: i32) -> Result<(), String> {
         self.queue.dispatch_pending(&mut self.state).map_err(|e| e.to_string())?;
         let _ = self.conn.flush();
         // Auch bei Wartezeit 0 lesen (poll mit 0 ms): sonst bekämen Programme, die nur

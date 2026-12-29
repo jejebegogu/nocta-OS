@@ -3,7 +3,7 @@ name: PC-Bau-Test
 # Nur die Anmeldung bei GitHub fehlt, dafür bräuchte es ein echtes Token.
 on:
   push:
-    paths: ["packaging/pc-bau/**", ".github/workflows/pc-bau-test.yml"]
+    paths: ["packaging/pc-bau/**", "system/overlay/usr/lib/nocta/bau-pause", ".github/workflows/pc-bau-test.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -76,6 +76,16 @@ jobs:
           for i in $(seq 90); do grep -aqs NETZ-OK $D/konsole.log && break; sleep 2; done
           echo "Zweiter Start nach $((i * 2)) s mit Netz"; grep -aq NETZ-OK $D/konsole.log
           if grep -a 'NOCTA-BAU:' $D/konsole.log; then echo "Ersteinrichtung lief nochmal"; exit 1; fi
+          belegt() { awk '/^VmRSS/ {print int($2 / 1024)}' "/proc/$(systemctl --user show -p MainPID --value nocta-bau)/status"; }
+          warte() { for i in $(seq 90); do grep -aqs "$1" $D/konsole.log && return; sleep 2; done; echo "$1 fehlt"; exit 1; }
+          warte CACHE-VOLL; voll=$(belegt); warte CACHE-LEER; leer=$(belegt)
+          echo "Speicher am PC: $voll MB mit vollem Cache, $leer MB danach"
+          [ "$leer" -lt $((voll - 2000)) ]
+          # Spielpause (D-203) mit echtem systemd
+          P=system/overlay/usr/lib/nocta/bau-pause
+          zustand() { for i in $(seq 40); do [ "$(systemctl --user is-active nocta-bau)" = "$1" ] && return; sleep 1; done; echo "nocta-bau ist nicht $1"; exit 1; }
+          $P an; zustand inactive; test -e "$XDG_RUNTIME_DIR/nocta-bau-spiel"
+          $P aus; zustand active; test ! -e "$XDG_RUNTIME_DIR/nocta-bau-spiel"
           bash packaging/pc-bau/einrichten.sh entfernen
           test ! -e $D
           [ "$(systemctl --user is-active nocta-bau)" = inactive ]

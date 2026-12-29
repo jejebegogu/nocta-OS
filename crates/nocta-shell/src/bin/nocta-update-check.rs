@@ -6,14 +6,16 @@
 //!
 //! Klick auf die Mitteilung öffnet das App-Center auf der Update-Seite. Installiert wird
 //! nichts automatisch.
+//!
+//! Wird Nocta selbst aktualisiert (auch über apt im Terminal), sagt der Dienst, dass Leiste, Dock und
+//! Compositor bis zur nächsten Anmeldung noch die alten sind (D-217).
 
 use nocta_i18n::tr;
 use nocta_shell::updates;
 use std::time::{Duration, Instant};
 
-fn notify(found: &updates::Found, replaces: u32) -> Option<u32> {
+fn notify((summary, body): (String, String), app: &str, actions: Vec<&str>, replaces: u32) -> Option<u32> {
     let bus = zbus::blocking::Connection::session().ok()?;
-    let (summary, body) = updates::message(found);
     let hints: std::collections::HashMap<&str, zbus::zvariant::Value> = std::collections::HashMap::new();
     let reply = bus
         .call_method(
@@ -21,7 +23,7 @@ fn notify(found: &updates::Found, replaces: u32) -> Option<u32> {
             "/org/freedesktop/Notifications",
             Some("org.freedesktop.Notifications"),
             "Notify",
-            &(tr("App-Center"), replaces, "nocta-store", summary, body, vec!["default", tr("Anzeigen")], hints, -1i32),
+            &(app, replaces, "nocta-store", summary, body, actions, hints, -1i32),
         )
         .map_err(|e| eprintln!("nocta-update-check: Mitteilung nicht gesendet: {e}"))
         .ok()?;
@@ -69,8 +71,16 @@ fn main() {
     listen_for_clicks(current.clone());
     let mut next = Instant::now() + Duration::from_secs(first);
     let mut last: Option<updates::Found> = None;
+    let mut replaced = 0; // so viele Runden ist das eigene Programm schon ersetzt
     loop {
         std::thread::sleep(Duration::from_secs(5).min(next.saturating_duration_since(Instant::now()).max(Duration::from_millis(200))));
+        // Einmal melden, und erst wenn dpkg nach dem Auspacken Zeit zum Fertigwerden hatte
+        if replaced < 4 && updates::replaced(std::path::Path::new("/proc/self/exe")) {
+            replaced += 1;
+            if replaced == 4 {
+                notify(updates::restart_message(), "Nocta", Vec::new(), 0);
+            }
+        }
         if Instant::now() < next {
             continue;
         }
@@ -82,7 +92,13 @@ fn main() {
         match updates::check(true) {
             // Nur melden, wenn es Updates gibt und sich etwas geändert hat (kein Dauer-Nerven)
             Ok(f) if f.total > 0 && last.as_ref() != Some(&f) => {
-                let id = notify(&f, current.load(std::sync::atomic::Ordering::SeqCst)).unwrap_or(0);
+                let id = notify(
+                    updates::message(&f),
+                    tr("App-Center"),
+                    vec!["default", tr("Anzeigen")],
+                    current.load(std::sync::atomic::Ordering::SeqCst),
+                )
+                .unwrap_or(0);
                 current.store(id, std::sync::atomic::Ordering::SeqCst);
                 last = Some(f);
             }

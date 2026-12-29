@@ -249,6 +249,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Nachweis: Test mit nachgestelltem Spiel im headless-Compositor, Skript mit nachgestelltem `systemctl`, Widget-Test.
   Mit echter VM und echtem Spiel noch ungesehen.
 
+### 2026-12-29 · Hinweis auf Neustart nach Nocta-Updates, Bau-VM gibt Speicher zurück (D-217)
+- Kommt ein Nocta-Update in eine laufende Sitzung, auch über `apt`, erscheint eine Mitteilung. Vorher fehlten Neuerungen
+  ohne Erklärung, zuletzt die Spielpause der Bau-VM am Haupt-PC.
+- Nachweis: Test mit ersetztem Programm; `pc-bau-test.yml` misst den Speicher der VM und prüft die Spielpause mit echtem
+  systemd.
+
 ### 2026-12-26 · Desktop-Widget „Nocta-Bau“ (D-162)
 - Zeigt, ob die Bau-VM läuft, welche Änderung sie baut, Schritt und Dauer, danach das Ergebnis. Pausieren, Weitermachen
   und der Lauf bei GitHub per Knopf. Starter in der App-Übersicht heißen jetzt auch englisch.
@@ -1458,3 +1464,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Schalter „WLAN bevorzugen“ unter Netzwerk, darunter steht, worüber das Internet gerade läuft (D-212). Nachweis: Test
   `wifi_can_go_before_the_cable`; mit echtem NetworkManager 1.46 und zwei virtuellen Kabeln wechselt die Metrik ohne Trennen;
   headless durchgeklickt. Mit echtem Kabel und WLAN zugleich noch unbestätigt.
+
+### OneNote: großes Fenster und Absturzberichte (2026-12-28)
+- Bei 3440×1440 verlor OneNote nach dem Öffnen die Verbindung zum Compositor. Zeichnet ein Programm schneller, als der Compositor
+  nachkommt, wuchs der gemeinsame Bildspeicher ohne Grenze, bis Wayland ihn bei 2 GiB ablehnte. Jetzt sind je Fläche höchstens
+  drei Bilder unterwegs, danach wartet nur das jüngste. Nachweis: echtes OneNote bleibt in dieser Größe offen.
+- Offen: Auf dem PC des Nutzers stürzt OneNote eine Sekunde nach dem Hauptfenster ab, mit anderer Ursache (KI-PE-096).
+- Dafür schreibt Nocta bei jedem Absturz eines Windows-Programms einen Bericht mit Aufrufkette, Registern und Zustand des
+  angesprochenen Speichers nach `~/.local/state/nocta/windows/`. Der Fehlerbericht der Einstellungen nimmt die drei jüngsten mit
+  (Tests `unhandled_exception`, `report_takes_the_latest_windows_crashes`).
+- Neu: WM_MOUSEHOVER und WM_NCMOUSEHOVER (Test `own_title_bar`).
+- timeKillEvent mit TIME_KILL_SYNCHRONOUS wartet einen laufenden Aufruf ab; `sound_playback_and_loopback` scheiterte daran zufällig.

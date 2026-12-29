@@ -59,6 +59,10 @@ if [[ "${NOCTA_BAU_PROBE:-0}" == 1 ]]; then   # pc-bau-test.yml: ohne echtes Tok
     ! sudo -u "$BENUTZER" ./config.sh --unattended --url "$REPO_URL" --token "$TOKEN" || fehler "Probe-Token angenommen"
     # Netz nach dem Neustart, wenn cloud-init nicht mehr läuft
     echo '@reboot root curl -fsS --retry 20 --retry-all-errors -o /dev/null https://github.com && echo NETZ-OK > /dev/ttyS0' > /etc/cron.d/probe
+    # Dateicache füllen und leeren wie nach einem Bau; der Test misst am PC, ob der Speicher zurückkommt
+    cat > /etc/cron.d/probe-speicher <<'C'
+@reboot root sleep 30; head -c 3G /dev/urandom > /var/tmp/voll; sync; echo CACHE-VOLL > /dev/ttyS0; sleep 20; echo 3 > /proc/sys/vm/drop_caches; echo 1 > /proc/sys/vm/compact_memory; sleep 20; echo CACHE-LEER > /dev/ttyS0
+C
     touch /etc/cloud/cloud-init.disabled
     sync
     melde "FERTIG (Probe)"
