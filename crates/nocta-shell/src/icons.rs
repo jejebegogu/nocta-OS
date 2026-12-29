@@ -47,7 +47,7 @@ pub fn lookup(name: &str) -> Option<PathBuf> {
     ["png", "svg"].iter().map(|e| PathBuf::from(format!("/usr/share/pixmaps/{name}.{e}"))).find(|p| p.exists())
 }
 
-/// Icon als Pixmap der Kantenlänge `size` laden (PNG oder SVG).
+/// Icon als Pixmap der Kantenlänge `size` laden (PNG, JPEG oder SVG).
 pub fn load(path: &Path, size: u32) -> Option<Pixmap> {
     let mut out = Pixmap::new(size, size)?;
     if path.extension().is_some_and(|e| e == "svg") {
@@ -59,7 +59,10 @@ pub fn load(path: &Path, size: u32) -> Option<Pixmap> {
         resvg::render(&tree, Transform::from_row(k, 0.0, 0.0, k, dx, dy), &mut out.as_mut());
         return Some(out);
     }
-    let mut src = Pixmap::decode_png(&std::fs::read(path).ok()?).ok()?;
+    let data = std::fs::read(path).ok()?;
+    // Steam legt die Symbole der Spiele als JPEG ab
+    let mut src =
+        if data.starts_with(&[0xFF, 0xD8]) { crate::wallpaper::decode(&data, 4096).ok()? } else { Pixmap::decode_png(&data).ok()? };
     // Bikubisch liest nur 4×4 Pixel; bei starkem Verkleinern flimmern sonst die Kanten
     while src.width().max(src.height()) >= size.max(1) * 2 && src.width().min(src.height()) >= 2 {
         src = halve(&src)?;

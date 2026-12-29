@@ -25,6 +25,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Nachweis: `window_preview_shows_activates_and_closes_windows` (durchsichtiges Fenster, Farbe geprüft), Bilder vorher und
   nachher auch mit minimiertem Fenster (headless-gles). Auf dem echten PC noch ungesehen.
 
+### 2026-12-29 · Mixer zeigt die richtigen Symbole und Spielnamen (D-214)
+- Meldung des Nutzers: Spotify und „Voyage“ hatten im Kontrollzentrum nur Buchstabenkacheln.
+- Der Mixer findet Name und Symbol jetzt über Flatpak-Kennung, Programmdatei oder Steam-AppID, auch in Einstellungen → Ton.
+- „Cable · Wi-Fi an“ heißt auf Englisch jetzt „on“ bzw. „off“.
+- Nachweis: Tests in `stream_app.rs` und `audio.rs`; dazu im Container mit echtem PipeWire nachgestellte Ströme (Spotify über
+  den Programmnamen, Spiel über `SteamAppId`). Echtes Spotify und Proton-Spiel am Haupt-PC noch nicht gesehen.
+
 ### 2026-12-28 · Super klappt das Dock aus (D-213)
 - Ein Tipp auf Super holt mit dem Startmenü auch das versteckte Dock, auch über ein Spiel im Vollbild. Hielt das Spiel die
   Maus fest, ist sie so lange frei; vorher waren Menü und Dock dann nicht anklickbar.
@@ -101,6 +108,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Strg+C kopiert bei Auswahl, sonst bricht es ab; Strg+V fügt ein. `..` bis 17 Punkte, `ll` und `la` sind vorbelegt.
 - Nachweis: Tests in nocta-design, nocta-shell (mit echter fish und bash) und nocta-terminal; im Headless-Compositor
   durchgeklickt, samt geänderter Taste und neuem Alias in einem neuen Tab. Auf dem echten PC noch nicht gesehen.
+- 2026-12-28: Alias-Datei mit vollem Pfad verlinkt, Pfad kopierbar, Knopf öffnet sie mit nano im Terminal;
+  im Headless-Compositor durchgeklickt. Dabei behoben: In einem frisch geöffneten Terminal-Fenster ging Einfügen nicht,
+  bis man das Fenster einmal gewechselt hatte.
 
 ### 2026-12-26 · Schloss für die Bildschirmtastatur (D-187)
 - Schalter neben dem Tastaturknopf: Antippen sperrt, eine Sekunde halten entsperrt, ein Ring zeigt den Fortschritt.

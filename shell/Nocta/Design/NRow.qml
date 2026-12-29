@@ -1,4 +1,4 @@
-// Eine Einstellungszeile: optional App-Icon links (`icon`: Name im Icon-Theme, braucht den
+// Eine Einstellungszeile: optional App-Icon links (`icon`: absoluter Pfad oder Name im Icon-Theme, der braucht den
 // Bildlieferanten „appicon“ der App, apps/shared/iconprovider.h), Titel, optional Untertitel, rechts ein Steuerelement.
 import QtQuick
 import QtQuick.Layouts
@@ -18,7 +18,7 @@ Item {
         anchors.left: parent.left; anchors.leftMargin: Theme.spacingLg
         anchors.verticalCenter: parent.verticalCenter
         width: 24; height: 24; sourceSize: Qt.size(48, 48)
-        source: r.icon !== "" ? "image://appicon/" + r.icon : ""
+        source: r.icon === "" ? "" : r.icon.startsWith("/") ? "file://" + r.icon : "image://appicon/" + r.icon
         smooth: true; mipmap: true
     }
     // Ohne passendes Icon eine Monogramm-Kachel (Farbe fest aus dem Titel wie im Dock),

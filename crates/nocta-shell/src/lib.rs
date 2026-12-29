@@ -50,6 +50,7 @@ pub mod shot;
 pub mod shotfile;
 pub mod sounds;
 pub mod start;
+pub mod stream_app;
 pub mod sysinfo;
 pub mod terminal;
 pub mod text;
