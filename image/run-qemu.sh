@@ -135,16 +135,29 @@ if [[ "$MODE" == "--test" ]]; then
                 [[ " $line " == *" $name=ok"* ]] || continue
                 # shellcheck disable=SC2086
                 if image/make-dual-disk.sh --verify $opt "$disk" "$parts"; then line="$line ${name}keep=ok"; fi
+                # free ist verschlüsselt (D-222): Partition trägt den LUKS-Kopf, und beim Start tippt der Test das
+                # Passwort ein, sobald der Boot-Manager Nocta gestartet hat (so lange, bis die Anmeldung da ist)
+                TIPP=() tast="$parts/tastatur"
+                if [[ "$name" == free ]]; then
+                    TIPP=(-chardev "socket,id=tast,path=$tast,server=on,wait=off" -mon chardev=tast,mode=readline)
+                    start=$(sfdisk --json "$disk" | jq -r '.partitiontable.partitions[] | select(.name == "nocta-root") | .start')
+                    if [[ "$(dd if="$disk" bs=512 skip="$start" count=1 status=none | head -c 4)" == LUKS ]]; then line="$line freeluks=ok"; fi
+                fi
                 LOG3="$(mktemp)"
                 timeout "${NOCTA_INSTALL_BOOT_TIMEOUT:-600}" qemu-system-x86_64 "${ACCEL[@]}" -m 2048 -smp 2 -snapshot \
                     -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" -drive if=pflash,format=raw,file="$VARS" \
-                    -drive file="$disk",format=raw,if=virtio -display none -vga none -device virtio-gpu-pci -serial file:"$LOG3" "${MONITOR[@]}" &
-                P3=$!
+                    -drive file="$disk",format=raw,if=virtio -display none -vga none -device virtio-gpu-pci -serial file:"$LOG3" "${MONITOR[@]}" "${TIPP[@]}" &
+                P3=$! versuche=0
                 zeigen "$LOG3"
                 ok3=""
                 while kill -0 "$P3" 2>/dev/null; do
                     if grep -q "nocta-$name login:" "$LOG3"; then ok3=1; break; fi
                     sleep 2
+                    if [[ "$name" == free ]] && tr -cd '[:print:]\n' < "$LOG3" | grep -q 'starte nocta.conf'; then
+                        sleep 10
+                        versuche=$((versuche + 1))
+                        image/tippen.py "$tast" 'Zypern-8 yz?' "$PWD/build/unlock$versuche-screenshot.png" || true
+                    fi
                 done
                 kill "$P3" 2>/dev/null || true; wait "$P3" 2>/dev/null || true
                 # Unser Boot-Manager (D-110) meldet seine Einträge auf der Konsole; er muss Windows
@@ -153,6 +166,7 @@ if [[ "$MODE" == "--test" ]]; then
                 sed "s/^/$name: /" <<< "$menu"
                 if grep -q 'Eintrag auto-windows ' <<< "$menu"; then line="$line ${name}win=ok"; fi
                 if grep -q 'starte nocta.conf' <<< "$menu"; then line="$line ${name}menu=ok"; fi
+                if [[ "$name" == free ]]; then echo "free: Festplatten-Passwort $versuche-mal getippt"; fi
                 if [[ -n "$ok3" ]]; then
                     line="$line ${name}boot=ok"
                 else
@@ -164,7 +178,7 @@ if [[ "$MODE" == "--test" ]]; then
             echo "$line"
             # Alle Systemprüfungen müssen bestanden sein, nicht nur der Boot selbst.
             needs=()
-            [[ "${NOCTA_KURZ:-0}" == 1 ]] || needs=(install=ok installboot=ok {dual,free,esp2}{,keep,win,menu,boot}=ok)
+            [[ "${NOCTA_KURZ:-0}" == 1 ]] || needs=(install=ok installboot=ok {dual,free,esp2}{,keep,win,menu,boot}=ok freeluks=ok)
             for need in "${needs[@]}" fish=ok fishtheme=ok limp=ok compositor=ok btrfs=ok rollback=ok bootmenu=ok live=ok livedisks=ok liveinstaller=ok liveshot=ok espsync=ok cleanup=ok sysconf3=ok bootset=ok exe=ok scale=ok terminal=ok lock=ok drm=ok drmwin=ok panel=ok dock=ok launcher=ok control=ok notify=ok drmshot=ok x11=ok multiarch=ok idle=ok screencopy=ok flatpak=ok usb=ok openwith=ok print=ok suche=ok wlan=ok wlanjoin=ok keyring=ok autostart=ok account=ok; do
                 [[ " $line " == *" $need"* ]] || { echo "Boot-Test: Prüfung fehlt: $need" >&2; exit 1; }
             done

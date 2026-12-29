@@ -1,0 +1,15 @@
+#!/bin/sh
+# Verschlüsselte Platte (D-222): Sprache und Tastaturbelegung für /usr/lib/nocta/unlock-prompt ins initramfs.
+# Das Skript selbst nimmt der Hook cryptroot aus /etc/crypttab mit, die Belegung kommt mit KEYMAP=y.
+PREREQ=""
+case "$1" in prereqs) echo "$PREREQ"; exit 0 ;; esac
+. /usr/share/initramfs-tools/hook-functions
+grep -qs '^[^#].*keyscript=/usr/lib/nocta/unlock-prompt' /etc/crypttab || exit 0
+lang=en keys=
+case "$(sed -n 's/^LANG="\{0,1\}\([^"]*\).*/\1/p' /etc/default/locale 2>/dev/null)" in de*) lang=de ;; esac
+keys=$(sed -n 's/^XKBLAYOUT="\{0,1\}\([a-z]*\).*/\1/p' /etc/default/keyboard 2>/dev/null | tr 'a-z' 'A-Z')
+mkdir -p "$DESTDIR/etc"
+printf 'NOCTA_LANG=%s\nNOCTA_KEYS=%s\n' "$lang" "$keys" > "$DESTDIR/etc/nocta-unlock.conf"
+# Zeichnen der Abfrage mittig; busybox hat stty nicht in jeder Fassung
+[ -x /usr/bin/stty ] && copy_exec /usr/bin/stty /bin/stty
+exit 0

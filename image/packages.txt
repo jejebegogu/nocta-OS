@@ -55,6 +55,12 @@ snapper
 rsync
 dosfstools
 fdisk
+# Festplatte bei der Installation verschlüsseln (D-222): LUKS, Entsperren im initramfs und die
+# Tastaturbelegung dafür (setupcon). Nur der Installer nutzt es, deshalb nicht im Paket nocta-desktop.
+cryptsetup
+cryptsetup-initramfs
+console-setup
+kbd
 bluez
 # Bluetooth-Kopfhörer und -Lautsprecher (D-148): ohne dieses Modul koppeln sie, aber PipeWire hat keinen Ton dafür
 libspa-0.2-bluetooth

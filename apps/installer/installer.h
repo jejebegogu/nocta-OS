@@ -6,6 +6,7 @@
 // Das Backend holt sich Rechte selbst über pkexec (polkit-Aktion org.nocta.install).
 #pragma once
 #include "i18n.h"
+#include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QFile>
@@ -18,6 +19,7 @@ class Installer : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList disks READ disks NOTIFY disksChanged)
     Q_PROPERTY(QString diskError READ diskError NOTIFY disksChanged)
+    Q_PROPERTY(bool canEncrypt READ canEncrypt NOTIFY disksChanged)
     Q_PROPERTY(bool running READ running NOTIFY progressChanged)
     Q_PROPERTY(QString step READ step NOTIFY progressChanged)
     Q_PROPERTY(int percent READ percent NOTIFY progressChanged)
@@ -28,6 +30,7 @@ public:
     using QObject::QObject;
     QVariantList disks() const { return m_disks; }
     QString diskError() const { return m_diskError; }
+    bool canEncrypt() const { return m_canEncrypt; }
     bool running() const { return m_proc != nullptr; }
     QString step() const { return m_step; }
     int percent() const { return m_percent; }
@@ -46,7 +49,9 @@ public:
             const QString err = stripName(p.readAllStandardError());
             m_diskError = err.isEmpty() ? nocta::tr("Die Festplatten konnten nicht gelesen werden.") : err;
         } else {
-            m_disks = QJsonDocument::fromJson(p.readAllStandardOutput()).object().value("disks").toArray().toVariantList();
+            const QJsonObject o = QJsonDocument::fromJson(p.readAllStandardOutput()).object();
+            m_disks = o.value("disks").toArray().toVariantList();
+            m_canEncrypt = o.value("can_encrypt").toBool();
             m_diskError.clear();
         }
         emit disksChanged();
@@ -168,6 +173,15 @@ public:
         return first + out;
     }
 
+    // Im Live-System gilt die gewählte Tastaturbelegung sofort. Sonst entstünden die Passwörter hier mit
+    // einer anderen Belegung, als beim Start der Platte und bei der Anmeldung gilt. In einem installierten
+    // Nocta (Installation auf eine zweite Platte) bleibt die eigene Einstellung unberührt.
+    Q_INVOKABLE void setKeyboard(const QString &layout) {
+        if (!QDir(QStringLiteral("/run/nocta-live")).exists() && !qEnvironmentVariableIsSet("NOCTA_SYSCONF")) return;
+        const QString env = qEnvironmentVariable("NOCTA_SYSCONF");
+        QProcess::startDetached(env.isEmpty() ? QStringLiteral("nocta-sysconf") : env, {"set", "input.keyboard_layout", layout});
+    }
+
     // Neustart nach der Installation (logind, wie im Store)
     // Der Installer spricht ab der Auswahl die Sprache, in der Nocta installiert wird
     Q_INVOKABLE void setLanguage(const QString &locale) {
@@ -196,6 +210,7 @@ private:
     }
     QVariantList m_disks;
     QString m_diskError;
+    bool m_canEncrypt = false;
     QProcess *m_proc = nullptr;
     QByteArray m_buf;
     QString m_step, m_message, m_error;

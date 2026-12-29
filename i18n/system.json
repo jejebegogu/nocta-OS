@@ -1,1 +1,7 @@
-{}
+{
+"Dieses Nocta kann die Festplatte noch nicht verschlüsseln, dafür braucht es ein neueres Installationsabbild": "This Nocta can't encrypt the disk yet, that needs a newer installation image",
+"Festplatten-Passwort: mindestens 8 Zeichen": "Disk password: at least 8 characters",
+"Festplatten-Passwort: nur Buchstaben ohne Umlaute, Ziffern, Leerzeichen und einfache Satzzeichen": "Disk password: only unaccented letters, digits, spaces and simple punctuation",
+"Richte die Passwortabfrage beim Start ein": "Setting up the password prompt at startup",
+"Verschlüssele die Festplatte": "Encrypting the disk"
+}
