@@ -2592,3 +2592,13 @@ eigene Größe und zeichnen über wp_viewporter in echten Pixeln. Ein gespeicher
 **Alternativen:** Fenster je Bildschirm umrechnen, sodass sie überall gleich groß sind (verworfen: wieder verkleinert und
 unscharf); Zoom unter 100 % behalten und Apps zwingen (verworfen: liegt in Qt und Chromium).
 **Folgen:** Apps lassen sich nicht mehr unter 100 % stellen. Übrige Grenzen: KI-COMP-006.
+
+## D-221 · 2026-12-29 · angenommen · Nala neben apt
+**Kontext:** Der Nutzer wünscht sich Nala als Paketmanager.
+**Entscheidung:** Debians Paket `nala` kommt ins Abbild und als Empfehlung (`Recommends`) in nocta-desktop, damit es auch
+installierte Systeme mit dem nächsten Update erreicht. Nala ist eine Oberfläche über apt: gleiche Quellen, gleiche Paketdatenbank,
+gleiche Haken, also auch dieselben Wiederherstellungspunkte von snapper. `apt` bleibt unverändert, App-Center und automatische
+Updates laufen weiter über PackageKit und apt.
+**Alternativen:** `Depends` (verworfen: wer Nala entfernt, verlöre nocta-desktop); `apt` per Alias auf Nala umbiegen (verworfen:
+Anleitungen und Skripte erwarten apts Verhalten); apt ersetzen (nicht möglich, Nala baut darauf auf).
+**Folgen:** Nalas Verlauf (`nala history`) kennt nur, was über Nala lief.
