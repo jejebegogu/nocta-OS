@@ -105,6 +105,8 @@ struct Client {
     closed: bool,
     /// Größe aus dem letzten xdg_toplevel.configure (0 = Client wählt).
     configured_size: (i32, i32),
+    /// Gemeldete Wechsel zwischen aktiv und inaktiv, der Reihe nach
+    activations: Vec<bool>,
     /// Angebotene Globals (Schnittstellennamen)
     globals: Vec<String>,
     /// Ausgänge mit der Nummer ihres Globals
@@ -185,7 +187,14 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Client {
     fn event(st: &mut Self, _: &xdg_toplevel::XdgToplevel, ev: xdg_toplevel::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         match ev {
             xdg_toplevel::Event::Close => st.closed = true,
-            xdg_toplevel::Event::Configure { width, height, .. } => st.configured_size = (width, height),
+            xdg_toplevel::Event::Configure { width, height, states } => {
+                st.configured_size = (width, height);
+                let on = xdg_toplevel::State::Activated as u32;
+                let active = states.chunks_exact(4).any(|b| u32::from_ne_bytes(b.try_into().unwrap()) == on);
+                if st.activations.last() != Some(&active) {
+                    st.activations.push(active);
+                }
+            }
             _ => {}
         }
     }
@@ -827,6 +836,23 @@ fn minimize_button_hides_window_and_restore_brings_it_back() {
     assert_eq!(back["focused"], true);
     assert_eq!(xy(&back), xy(&before));
     assert_eq!(ipc(&c, serde_json::json!({"cmd": "restore"}))["ok"], false, "nichts mehr minimiert");
+}
+
+/// Chromium und Electron (Discord) halten sich nach dem Minimieren für unsichtbar, bis ein neues
+/// „aktiv“ kommt, und nehmen bis dahin keine Klicks an. Also muss der Wechsel jedes Mal ankommen (D-229).
+#[test]
+fn minimizing_and_restoring_tells_the_app() {
+    let c = start("minaktiv");
+    let (conn, mut q, mut st, _w) = open_window(&c.runtime, &c.socket, "App", 0xFF00FF00);
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.activations.last() == Some(&true));
+    for back in ["restore", "activate_app", "activate_window"] {
+        st.activations.clear();
+        assert_eq!(ipc(&c, serde_json::json!({"cmd": "activate_app", "app_id": "nocta.test"}))["action"], "minimized");
+        roundtrip_until(&conn, &mut q, &mut st, |s| s.activations == [false]);
+        let id = window_by_title(&c, "App")["id"].clone();
+        assert_eq!(ipc(&c, serde_json::json!({"cmd": back, "app_id": "nocta.test", "id": id}))["ok"], true, "{back}");
+        roundtrip_until(&conn, &mut q, &mut st, |s| s.activations == [false, true]);
+    }
 }
 
 #[test]
@@ -1774,7 +1800,7 @@ fn snapped_windows_switch_and_minimize_as_a_group() {
     };
     let minimized = || ["Links", "Mitte", "Rechts"].map(|t| window_by_title(&c, t)["minimized"] == true);
     let _other = open_window(&c.runtime, &c.socket, "Browser", 0xFFFFFFFF);
-    let _l = open_window(&c.runtime, &c.socket, "Links", 0xFFFF0000);
+    let (lconn, mut lq, mut lst, _l) = open_window(&c.runtime, &c.socket, "Links", 0xFFFF0000);
     combo(&[SUPER], left);
     combo(&[SUPER], left);
     let _m = open_window(&c.runtime, &c.socket, "Mitte", 0xFF00FF00);
@@ -1801,7 +1827,11 @@ fn snapped_windows_switch_and_minimize_as_a_group() {
     assert_eq!(minimized(), [true; 3]);
     assert_eq!(focused_title(&c), "Browser");
     assert_eq!(list()[1], ("Rechts".into(), 3, true));
+    roundtrip_until(&lconn, &mut lq, &mut lst, |s| s.activations.last() == Some(&false));
+    lst.activations.clear();
     combo(&[ALT], TAB);
+    // Auch der Nachbar ohne Fokus erfährt, dass er wieder zu sehen ist (D-229)
+    roundtrip_until(&lconn, &mut lq, &mut lst, |s| s.activations == [true, false]);
     assert_eq!(minimized(), [false; 3]);
     assert_eq!(["Links", "Mitte", "Rechts"].map(|t| xy(&window_by_title(&c, t))), at);
     assert_eq!(focused_title(&c), "Rechts");
