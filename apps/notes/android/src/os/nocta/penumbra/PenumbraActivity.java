@@ -7,6 +7,8 @@ import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.ImageDecoder;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
@@ -257,6 +259,7 @@ public class PenumbraActivity extends QtActivity {
         final String type = getContentResolver().getType(u);
         final String low = n.toLowerCase(Locale.ROOT);
         if (type != null) {
+            if (type.startsWith("image/hei") || type.equals("image/avif")) return n.replaceAll("\\.[A-Za-z0-9]+$", "") + ".jpg"; // siehe jpeg()
             if (type.equals("application/pdf") && !low.endsWith(".pdf")) n += ".pdf";
             else if (type.startsWith("image/") && low.indexOf('.') < 0) n += "." + type.substring(6).replace("jpeg", "jpg").replaceAll("\\+.*", "");
         }
@@ -268,6 +271,12 @@ public class PenumbraActivity extends QtActivity {
         for (int n; (n = in.read(buf)) > 0;) out.write(buf, 0, n);
     }
 
+    private void jpeg(Uri u, OutputStream out) throws java.io.IOException {
+        final Bitmap b = ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(), u), (d, i, s) -> d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE));
+        b.compress(Bitmap.CompressFormat.JPEG, 94, out);
+        b.recycle();
+    }
+
     private void bring(final Uri u, final String forTag) {
         new Thread(() -> {
             String path = "";
@@ -275,7 +284,9 @@ public class PenumbraActivity extends QtActivity {
             final File f = new File(dir, nameOf(u));
             if (dir.mkdirs()) {
                 try (InputStream in = getContentResolver().openInputStream(u); OutputStream out = new FileOutputStream(f)) {
-                    copy(in, out);
+                    final String type = String.valueOf(getContentResolver().getType(u));
+                    // Fotos der Samsung-Kamera sind oft HEIC, das kennt Qt nicht
+                    if (type.startsWith("image/hei") || type.equals("image/avif")) jpeg(u, out); else copy(in, out);
                     path = f.getPath();
                 } catch (Exception x) { path = ""; }
             }

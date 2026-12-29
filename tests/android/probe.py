@@ -128,7 +128,7 @@ try:
     print(sh(f"dumpsys activity top | grep -E 'PenumbraActivity|mCurrentConfig' | head -3", check=False))
     s.tap(740, 500)
     shot("tablet-2-neu")
-    s.tap(935, 800)  # gegebenenfalls anhand der Bilder nachstellen
+    s.tap(997, 779)  # gegebenenfalls anhand der Bilder nachstellen
     time.sleep(2)
     shot("tablet-3-leer")
     print(sh(f"find {ROOT} -type f | grep -v lib | head -40", check=False))

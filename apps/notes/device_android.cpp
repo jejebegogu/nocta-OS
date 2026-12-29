@@ -4,7 +4,6 @@
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QJniObject>
-#include <QMimeDatabase>
 #include <QPointingDevice>
 #include <QTimer>
 #include <QWindow>
@@ -79,12 +78,8 @@ void Device::start() {
     activity().callMethod<void>("start");
 }
 void Device::open(const QString &tag, const QStringList &globs) {
-    QStringList mimes;
-    for (const QString &g : globs) {
-        const QString m = QMimeDatabase().mimeTypeForFile("x" + g.mid(1), QMimeDatabase::MatchExtension).name();
-        if (!mimes.contains(m)) mimes << m;
-    }
-    activity().callMethod<void>("open", "(Ljava/lang/String;Ljava/lang/String;)V", QJniObject::fromString(tag).object<jstring>(), QJniObject::fromString(mimes.join(' ')).object<jstring>());
+    const QString mimes = globs == QStringList{"*.pdf"} ? "application/pdf" : "application/pdf image/*";
+    activity().callMethod<void>("open", "(Ljava/lang/String;Ljava/lang/String;)V", QJniObject::fromString(tag).object<jstring>(), QJniObject::fromString(mimes).object<jstring>());
 }
 void Device::save(const QStringList &files, const QString &mime) {
     activity().callMethod<void>("save", "(Ljava/lang/String;Ljava/lang/String;)V", QJniObject::fromString(files.join('\n')).object<jstring>(), QJniObject::fromString(mime).object<jstring>());

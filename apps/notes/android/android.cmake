@@ -1,12 +1,12 @@
 # Penumbra als APK. Gleicher Quelltext wie am Laptop, dazu Stift, Ton und Dateien von Android.
-find_package(Qt6 6.10 REQUIRED COMPONENTS Gui GuiPrivate Qml Quick QuickTemplates2 Svg Pdf)
+find_package(Qt6 6.10 REQUIRED COMPONENTS Gui GuiPrivate Qml Quick QuickTemplates2 Svg)
 qt_standard_project_setup(REQUIRES 6.10)
 qt_policy(SET QTP0002 NEW)
 set(PENUMBRA_VERSION "0.1" CACHE STRING "Angezeigte Version")
 set(PENUMBRA_BUILD "1" CACHE STRING "Fortlaufende Nummer; Android nimmt nur größere als Update an")
 set(PENUMBRA_FONTS "" CACHE STRING "Schriftdateien (Inter, JetBrains Mono)")
 
-qt_add_executable(penumbra MANUAL_FINALIZATION main.cpp ${PARTS} device_android.cpp sidebutton.h scratch_android.cpp ../shared/motion.h)
+qt_add_executable(penumbra MANUAL_FINALIZATION main.cpp ${PARTS} device_android.cpp pdf_android.cpp sidebutton.h scratch_android.cpp ../shared/motion.h)
 target_include_directories(penumbra PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../shared)
 file(GLOB QML_FILES RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS qml/*.qml qml/*.js)
 qt_add_resources(penumbra "qml" PREFIX "/" FILES ${QML_FILES})
@@ -22,7 +22,7 @@ endforeach()
 include(${CMAKE_CURRENT_SOURCE_DIR}/../shared/i18n.cmake)
 nocta_i18n(penumbra)
 target_compile_definitions(penumbra PRIVATE NOCTA_QML_DIR="/nicht/da" NOCTA_SRC_QML_DIR="/nicht/da")
-target_link_libraries(penumbra PRIVATE Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickTemplates2 Qt6::Svg Qt6::Pdf aaudio)
+target_link_libraries(penumbra PRIVATE Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickTemplates2 Qt6::Svg aaudio jnigraphics)
 set_target_properties(penumbra PROPERTIES
     QT_ANDROID_PACKAGE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/android
     QT_ANDROID_PACKAGE_NAME os.nocta.penumbra

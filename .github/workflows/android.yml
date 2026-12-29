@@ -31,13 +31,13 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/qt
-          key: qt-${{ env.QT_VERSION }}-${{ matrix.abi }}-1
+          key: qt-${{ env.QT_VERSION }}-${{ matrix.abi }}-2
       - name: Qt laden
         if: steps.qt.outputs.cache-hit != 'true'
         run: |
           pipx install aqtinstall
           aqt install-qt linux desktop "$QT_VERSION" linux_gcc_64 -O ~/qt
-          aqt install-qt all_os android "$QT_VERSION" android_${{ matrix.abi }} -m qtpdf qtimageformats -O ~/qt
+          aqt install-qt all_os android "$QT_VERSION" android_${{ matrix.abi }} -m qtimageformats -O ~/qt
       - name: Android-Werkzeuge und Schriften
         run: |
           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" "platforms;android-36" "build-tools;36.0.0" >/dev/null

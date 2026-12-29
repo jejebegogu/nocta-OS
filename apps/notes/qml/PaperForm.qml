@@ -77,7 +77,7 @@ Column {
             model: [{ value: "", label: qsTr("Aus") }, { value: "fibre", label: qsTr("Papier") }, { value: "fabric", label: qsTr("Textil") }]
             current: !f.value.texture ? "" : f.value.fabric ? "fabric" : "fibre"
             onPicked: (v) => f.put({ texture: v !== "", fabric: v === "fabric", textureStrength: f.value.textureStrength || 0.5 }) }
-        NSlider { enabled: !!f.value.texture; opacity: enabled ? 1 : 0.4; width: 160; from: 0.1; to: 1; value: f.value.textureStrength || 0.5; onMoved: f.put({ textureStrength: value }); Accessible.name: qsTr("Stärke der Papierstruktur") }
+        NSlider { enabled: !!f.value.texture; opacity: enabled ? 1 : 0.4; width: 160; height: 34; from: 0.1; to: 1; value: f.value.textureStrength || 0.5; onMoved: f.put({ textureStrength: value }); Accessible.name: qsTr("Stärke der Papierstruktur") }
     }
     Row {
         visible: ["lined", "grid", "dots", "blank"].includes(f.value.kind) && !f.value.infinite; spacing: 12; height: 30
