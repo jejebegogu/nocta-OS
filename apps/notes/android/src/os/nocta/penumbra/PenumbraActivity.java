@@ -48,7 +48,7 @@ public class PenumbraActivity extends QtActivity {
     private final int[] at = new int[2];
 
     @Override
-    protected void onCreate(Bundle state) {
+    public void onCreate(Bundle state) {
         super.onCreate(state);
         final View root = getWindow().getDecorView();
         root.setOnApplyWindowInsetsListener((v, w) -> { report(w); return v.onApplyWindowInsets(w); });
@@ -59,7 +59,7 @@ public class PenumbraActivity extends QtActivity {
 
     // Stift so flüssig wie möglich: höchste Bildrate, die der Bildschirm bei dieser Auflösung kann
     private void fastScreen() {
-        final Display d = Build.VERSION.SDK_INT >= 30 ? getDisplay() : getWindowManager().getDefaultDisplay();
+        final Display d = getDisplay();
         if (d == null) return;
         final Display.Mode now = d.getMode();
         float best = 0;
@@ -193,14 +193,8 @@ public class PenumbraActivity extends QtActivity {
 
     private void report(WindowInsets w) {
         if (!ready) return;
-        int l, t, r, b, k = 0;
-        if (Build.VERSION.SDK_INT >= 30) {
-            final Insets i = w.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            l = i.left; t = i.top; r = i.right; b = i.bottom;
-            k = w.getInsets(WindowInsets.Type.ime()).bottom;
-        } else {
-            l = w.getSystemWindowInsetLeft(); t = w.getSystemWindowInsetTop(); r = w.getSystemWindowInsetRight(); b = w.getSystemWindowInsetBottom();
-        }
+        final Insets i = w.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+        int l = i.left, t = i.top, r = i.right, b = i.bottom, k = w.getInsets(WindowInsets.Type.ime()).bottom;
         // Nur was wirklich über unserer Fläche liegt
         final View root = getWindow().getDecorView(), c = findViewById(android.R.id.content);
         if (c != null && c.getWidth() > 0) {

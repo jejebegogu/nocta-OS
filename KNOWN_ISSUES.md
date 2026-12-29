@@ -1204,6 +1204,12 @@ auf NVIDIA weiter die Meldung; das gilt auch für Azahar als AppImage (dort Vulk
   sin(…), π, Logarithmus mit anderer Basis, das Ergebnis als Bruch.
 - Von 300 nachgestellten Gleichungen mit x wurden 295 richtig gelesen. Meist verlesen: ein steiler Schrägstrich als 1.
 
+## KI-NOTES-003 · Penumbra für Android: Grenzen der ersten Fassung (2026-12-29)
+- Mit echtem S Pen ungeprüft; der Emulator ahmt Schweben, Druck und Taste nur nach.
+- Notizbücher wandern nicht von selbst zwischen Laptop, Tablet und Handy. Hinaus geht es als PDF oder PNG.
+- Bilder aus der Zwischenablage anderer Apps kommen nicht an, eigene Tinte schon.
+- Updates kommen als neue APK von Hand.
+
 ## KI-FILES-010 · Kopieren und Laufwerke im Hintergrund: Grenzen (2026-12-25)
 - Geprüft mit nachgestelltem `udisksctl` und headless, nicht mit echtem Stick, echter Windows-Platte oder polkitd.
 - Solange kopiert wird, lässt sich das Fenster nicht schließen (erst abbrechen). Abmelden mitten im Kopieren kann eine

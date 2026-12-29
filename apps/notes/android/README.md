@@ -2,7 +2,7 @@
 
 Gleicher Quelltext wie am Laptop. Eigen sind hier nur Stift, Ränder und Dateiauswahl
 (`PenumbraActivity.java`, `../device_android.cpp`), PDF (`PdfPages.java`, `../pdf_android.cpp`) und das
-Schreibgeräusch (`../scratch_android.cpp`). Warum: D-222 in `DECISIONS.md`.
+Schreibgeräusch (`../scratch_android.cpp`). Warum: D-228 in `DECISIONS.md`.
 
 ## Bauen
 Der Ablauf „Penumbra für Android“ (`.github/workflows/android.yml`) baut bei jeder Änderung an `apps/notes`

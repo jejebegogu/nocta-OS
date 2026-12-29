@@ -2154,6 +2154,21 @@ Dateien. Am wichtigsten ist der Handballen-Schutz.
 hätten den Kern umgebaut); PDF als Speicherformat (verworfen: Striche ließen sich danach schlecht ändern).
 **Folgen:** Neue Abhängigkeit `libpoppler-qt6-3t64`. KI-NOTES-001.
 
+## D-228 · 2026-12-29 · angenommen · Penumbra auch für Android, aus demselben Quelltext
+**Kontext:** Der Nutzer will Penumbra als APK auf dem Galaxy Tab S10 Ultra und dem S26 Ultra.
+**Entscheidung:** Qt für Android baut `apps/notes` unverändert mit; eigen sind nur die Ränder zum System.
+- **Stift:** `PenumbraActivity` nimmt den Stift vor Qt entgegen. Qt meldet unter Android weder Nähe noch Schweben als
+  Stift und lässt Zwischenpunkte weg; davon leben Handballen-Schutz und runde Bögen.
+- **Eine Taste statt zwei:** Der S Pen hat nur eine. Angetippt ist sie die obere vom Laptop (Waffenrad), ab 0,18 s gehalten
+  oder mit ihr aufgesetzt die untere (Radierer bis zum Abheben).
+- **Ablage:** in den Daten der App, ohne jede Berechtigung. Beim Deinstallieren fragt Android, ob sie bleiben sollen.
+- **Dateien:** rein und raus über den Auswahldialog von Android; „Öffnen mit“ und „Teilen“ legen ein Notizbuch an.
+- **PDF und Ton:** Androids eigener PDF-Leser und AAudio statt Poppler und PipeWire.
+- **Signatur:** Der Schlüssel liegt nicht im Repo, weil es öffentlich ist. Der Ablauf baut unsigniert.
+**Alternativen:** Neu in Kotlin (verworfen: zwei Apps, die auseinanderlaufen); gemeinsamer Dokumente-Ordner (verworfen: bräuchte
+Zugriff auf alle Dateien des Geräts).
+**Folgen:** Neue Oberfläche in `apps/notes/qml` muss auch bei 412 Punkten Breite passen. KI-NOTES-003.
+
 ## D-179 · 2026-12-26 · angenommen · Große Registry als Datei mit Änderungsprotokoll
 **Kontext:** Jede Änderung schrieb die ganze JSON-Datei neu (D-028). OneNotes Installer trägt tausende Werte ein, das dauerte
 Minuten. Schrieben zwei Prozesse gleichzeitig, gewann der letzte, und die Änderung des anderen war weg.
