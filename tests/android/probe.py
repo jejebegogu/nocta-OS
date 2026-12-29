@@ -3,7 +3,7 @@
 
 Der Stift ist ein über uinput angemeldeter Digitizer mit Druck, Schweben und Taste, geht also durch
 denselben Weg wie ein S Pen. Geprüft wird an den gespeicherten Seiten und an der Lage des Blatts."""
-import json, math, os, subprocess, sys, time
+import json, math, os, re, subprocess, sys, time
 
 APK, OUT = sys.argv[1], sys.argv[2]
 PKG = "os.nocta.penumbra"
@@ -41,6 +41,22 @@ class Screen:
         self.w, self.h, self.k = w, h, d / 160
         sh(f"wm size {w}x{h}; wm density {d}")
         time.sleep(4)
+        # Der Digitizer deckt den ganzen Bildschirm ab, auch die Ränder neben einer kleineren Ansicht
+        pw, ph = map(int, re.search(r"Physical size: (\d+)x(\d+)", sh("wm size")).groups())
+        f = min(pw / w, ph / h)
+        self.raw = lambda x, y: (int((pw - w * f) / 2 + x * self.k * f), int((ph - h * f) / 2 + y * self.k * f))
+        self.pw, self.ph = pw, ph
+
+    # Knopf über seinen Namen für Bedienhilfen antippen, sonst an der Stelle x, y (dp)
+    def press(self, name, x, y, wait=2):
+        sh("rm -f /data/local/tmp/ui.xml; uiautomator dump /data/local/tmp/ui.xml", check=False)
+        ui = sh("cat /data/local/tmp/ui.xml", check=False)
+        hits = [m for m in re.findall(r'<node[^>]*?(?:text|content-desc)="' + re.escape(name) + r'"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', ui)]
+        print(f"        {name}: {hits or 'nicht gefunden, tippe blind'}")
+        if hits:
+            a, b, c, d = map(int, hits[-1])
+            x, y = (a + c) / 2 / self.k, (b + d) / 2 / self.k
+        self.tap(x, y, wait)
 
     def tap(self, x, y, wait=1.2):
         sh(f"input tap {int(x * self.k)} {int(y * self.k)}")
@@ -54,13 +70,13 @@ class Screen:
         ax = lambda c, m: {"code": c, "info": {"value": 0, "minimum": 0, "maximum": m, "fuzz": 0, "flat": 0, "resolution": 0}}
         out = [{"id": 1, "command": "register", "name": "Probe-Stift", "vid": 0x56A, "pid": 0x5E0, "bus": "usb",
                 "configuration": [{"type": 100, "data": [1, 3]}, {"type": 101, "data": [320, 330, 331]}, {"type": 103, "data": [0, 1, 24, 25]}, {"type": 110, "data": [1]}],
-                "abs_info": [ax(0, self.w - 1), ax(1, self.h - 1), ax(24, 4095), ax(25, 100)]},
+                "abs_info": [ax(0, self.pw - 1), ax(1, self.ph - 1), ax(24, 4095), ax(25, 100)]},
                {"id": 1, "command": "delay", "duration": 1500}]
         down = False
         inject = lambda *e: out.append({"id": 1, "command": "inject", "events": [*e, 0, 0, 0]})
         for s in steps:
             if s[0] in ("move", "hover"):
-                x, y = int(s[1] * self.k), int(s[2] * self.k)
+                x, y = self.raw(s[1], s[2])
                 e = [3, 0, x, 3, 1, y, 1, 320, 1]
                 if s[0] == "move":
                     e += [3, 25, 0, 3, 24, int(s[3] * 4095), 1, 330, 1]
@@ -126,12 +142,11 @@ try:
     shot("tablet-1-ablage")
     expect(running(), "App läuft")
     print(sh(f"dumpsys activity top | grep -E 'PenumbraActivity|mCurrentConfig' | head -3", check=False))
-    s.tap(740, 500)
+    s.press("Create notebook", 740, 548)
     shot("tablet-2-neu")
-    s.tap(997, 779)  # gegebenenfalls anhand der Bilder nachstellen
-    time.sleep(2)
+    s.press("Create", 997, 779)
     shot("tablet-3-leer")
-    print(sh(f"find {ROOT} -type f | grep -v lib | head -40", check=False))
+    print(sh(f"find {ROOT} -type f | grep -v -e lib -e qmlc | head -40", check=False))
     base = page_bytes()
     s.pen(wave(560, 420, 300))
     a = page_bytes()
@@ -166,12 +181,12 @@ try:
     s = Screen(824, 1784, 320)
     start()
     shot("handy-1-ablage")
-    s.tap(110, 260)
+    s.tap(110, 230)
     time.sleep(1.5)
     shot("handy-2-notizbuch")
     s.pen(wave(100, 420, 200))
     shot("handy-3-geschrieben")
-    s.tap(385, 50)
+    s.press("More", 387, 47)
     shot("handy-4-mehr")
 finally:
     log = adb("logcat", "-d", check=False)

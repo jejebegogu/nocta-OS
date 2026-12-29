@@ -20,6 +20,7 @@ import android.view.MotionEvent;
 import android.view.PointerIcon;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import java.io.File;
 import java.io.FileInputStream;
@@ -70,11 +71,24 @@ public class PenumbraActivity extends QtActivity {
         getWindow().setAttributes(p);
     }
 
+    // Penumbra ist immer dunkel, auch wenn das Gerät hell eingestellt ist
+    private void lightIcons() {
+        final WindowInsetsController c = getWindow().getInsetsController();
+        if (c != null) c.setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        if (has) lightIcons();
+    }
+
     // ---- aus C++ ----
 
     public void start() {
         runOnUiThread(() -> {
             ready = true;
+            lightIcons();
             final WindowInsets w = getWindow().getDecorView().getRootWindowInsets();
             if (w != null) report(w);
             if (waiting != null) { picked("import", waiting); waiting = null; }
