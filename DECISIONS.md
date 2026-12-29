@@ -2309,6 +2309,8 @@ Wunsch des Nutzers: Tab-Leiste ab Werk ausgeklappt, darin ein Zahnrad, eigene Ta
   zurückführt), `ll`, `la`. Sie kommen beim ersten Start einmalig in die Datei des Benutzers, nie über
   etwas Eigenes. Der Merker `aliases=added` sorgt dafür, dass Gelöschtes gelöscht bleibt. Eine
   systemweite Datei wäre einfacher, ließe sich aber weder ansehen noch löschen.
+- Nachtrag 2026-12-28 (Wunsch): Der Speicherort der Alias-Datei steht mit vollem Pfad da. Klick öffnet sie, der Pfad lässt sich
+  markieren oder per Knopf kopieren. „Im Terminal öffnen“ zeigt sie in einem neuen Fenster mit nano, das in jedem Abbild liegt.
 
 ## D-192 · 2026-12-27 · angenommen · Nachfrage, wenn ein Programm nicht mehr reagiert
 **Kontext:** Hängt ein Spiel im Vollbild, soll eine Meldung zur Wahl stellen: warten, neu starten oder schließen.
