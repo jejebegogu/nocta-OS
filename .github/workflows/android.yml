@@ -27,6 +27,13 @@ jobs:
           fetch-depth: 0 # die Zahl der Commits ist die fortlaufende Nummer
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
+      - name: Gradle aus dem Zwischenspeicher # Maven drosselt sonst ab und zu
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ env.QT_VERSION }}-1
       - name: Qt aus dem Zwischenspeicher
         id: qt
         uses: actions/cache@v4
