@@ -259,6 +259,60 @@ private slots:
         for (const ink::Point &q : p) QVERIFY(ink::segmentDistance(q.pos(), p.first().pos(), p.last().pos()) < 0.02);
         QVERIFY(p.last().y - p.first().y > 10);
     }
+    // Wie von Hand: Ecken ablaufen, dabei leicht wackeln, am Ende halten
+    void sketch(const QVector<QPointF> &way, QPointF drag = {}) {
+        near(true);
+        tablet(QEvent::TabletPress, way[0], Qt::LeftButton, Qt::LeftButton);
+        int k = 0;
+        for (int i = 1; i < way.size(); i++)
+            for (int j = 1; j <= 20; j++, k++)
+                tablet(QEvent::TabletMove, way[i - 1] + (way[i] - way[i - 1]) * j / 20 + QPointF(std::sin(k * 0.4), std::cos(k * 0.3)) * 1.5, Qt::NoButton, Qt::LeftButton);
+        QTest::qWait(600);
+        if (!drag.isNull()) tablet(QEvent::TabletMove, drag, Qt::NoButton, Qt::LeftButton);
+        tablet(QEvent::TabletRelease, drag.isNull() ? way.last() : drag, Qt::LeftButton, Qt::NoButton);
+        near(false);
+    }
+    void holdMakesShapes() {
+        m_c->openNotebook(book());
+        sketch({{200, 200}, {420, 206}, {416, 330}, {203, 326}, {201, 204}});
+        QVector<QPointF> c = shape::anchors(items().last()->pts);
+        QCOMPARE(c.size(), 5); // Anfang = Ende
+        QCOMPARE(c.first(), c.last());
+        for (int i = 0; i < 4; i++) QVERIFY(qMin(std::abs(c[i].x() - c[i + 1].x()), std::abs(c[i].y() - c[i + 1].y())) < 0.01);
+
+        QVector<QPointF> round;
+        for (int i = 0; i <= 24; i++) round << QPointF(300 + 90 * std::cos(i * M_PI / 12), 480 + 84 * std::sin(i * M_PI / 12));
+        const auto spread = [&] {
+            const ink::Points &p = items().last()->pts;
+            const QPointF m = ink::bounds(p).center();
+            double lo = 1e9, hi = 0;
+            for (const ink::Point &q : p) { const double r = QLineF(m, q.pos()).length(); lo = qMin(lo, r); hi = qMax(hi, r); }
+            return qMakePair(lo, hi);
+        };
+        sketch(round);
+        QVERIFY(spread().second - spread().first < 0.02);
+        const double was = spread().second;
+        sketch(round, {480, 480}); // weitergezogen: doppelt so groß
+        QVERIFY(std::abs(spread().second / was - 2) < 0.1);
+        QVERIFY(spread().second - spread().first < 0.02);
+
+        // Ein Buchstabe bleibt einer, auch wenn der Stift stehen bleibt
+        sketch({{600, 200}, {650, 204}, {604, 260}, {650, 262}});
+        QVERIFY(shape::anchors(items().last()->pts).isEmpty());
+    }
+    void heldLineSnapsToEnd() {
+        m_c->openNotebook(book());
+        sketch({{200, 300}, {400, 260}});
+        sketch({{408, 266}, {470, 420}});
+        QCOMPARE(items().size(), 2);
+        const QPointF end = items()[0]->pts.last().pos();
+        QCOMPARE(items()[1]->pts.first().pos(), end);
+        sketch({{476, 414}, {205, 306}}); // schließt das Dreieck
+        QCOMPARE(items()[2]->pts.first().pos(), items()[1]->pts.last().pos());
+        QCOMPARE(items()[2]->pts.last().pos(), items()[0]->pts.first().pos());
+        sketch({{440, 262}, {520, 262}}); // zu weit weg: bleibt für sich
+        QVERIFY(QLineF(items()[3]->pts.first().pos(), end).length() > 5);
+    }
     void fingerMovesPalmDoesNot() {
         m_c->openNotebook(book());
         const auto swipe = [&](int id, QPointF a, double dy, bool release = true) {
@@ -637,20 +691,52 @@ private slots:
             QCOMPARE(recognize::read(in, 8)[0].text(), want);
         }
     }
+    void hand(const QString &t, double x, double y) {
+        const double z = m_c->pxPerMm();
+        QVector<ink::Points> way = dice::written(t, {x, y}, 8, 0.3);
+        if (t == "<" || t == ">") { // hat keine eigene Schrift
+            const float in = t == "<" ? 5 : 0, out = 5 - in, l = float(x), m = float(y);
+            way = {{}};
+            for (int i = 0; i <= 20; i++) way[0] << ink::Point{l + in + (out - in) * (1 - std::abs(i - 10) / 10.f), m + 1.5f + i * 0.25f, 0.3f};
+        }
+        for (const ink::Points &s : std::as_const(way)) {
+            near(true);
+            const auto at = [&](const ink::Point &p) { return QPointF(450 - 105 * z, 12) + p.pos() * z; };
+            tablet(QEvent::TabletPress, at(s[0]), Qt::LeftButton, Qt::LeftButton);
+            for (const ink::Point &p : s) tablet(QEvent::TabletMove, at(p), Qt::NoButton, Qt::LeftButton);
+            tablet(QEvent::TabletRelease, at(s.last()), Qt::LeftButton, Qt::NoButton);
+            near(false);
+        }
+    }
+    // Lebenspunkte: <100-6=> immer wieder, die Zahl bleibt an ihrer Stelle
+    void resultStaysPut() {
+        m_c->openNotebook(book({{"kind", "blank"}}));
+        QSignalSpy done(m_c, &NoteCanvas::mathDone);
+        const auto ink = [&] {
+            QRectF b;
+            for (const ElementPtr &e : items()) for (const ink::Point &p : e->pts) b = b.isNull() ? QRectF(p.pos(), QSizeF(1e-6, 1e-6)) : QRectF(QPointF(qMin(b.left(), double(p.x)), qMin(b.top(), double(p.y))), QPointF(qMax(b.right(), double(p.x)), qMax(b.bottom(), double(p.y))));
+            return b;
+        };
+        hand("100", 60, 60);
+        const QRectF first = ink();
+        int n = 0;
+        for (int by : {6, 18, 14, 57}) {
+            const QRectF b = ink();
+            hand("<", b.left() - 7, 60);
+            const QString rest = QStringLiteral("-%1=").arg(by);
+            hand(rest, b.right() + 1.5, 60);
+            hand(">", b.right() + 3 + dice::writtenWidth(rest, 8), 60);
+            n++;
+            QTRY_COMPARE_WITH_TIMEOUT(done.size(), n, 3000);
+            const QRectF now = ink();
+            QVERIFY2(std::abs(now.left() - first.left()) < 0.5 && std::abs(now.top() - first.top()) < 0.8 && std::abs(now.height() - first.height()) < 1,
+                     qPrintable(QString("%1: %2 %3 %4 statt %5 %6 %7").arg(done.last()[0].toString()).arg(now.left()).arg(now.top()).arg(now.height()).arg(first.left()).arg(first.top()).arg(first.height())));
+        }
+        QVERIFY(done.last()[0].toString().endsWith("= 5"));
+    }
     void fillsIn() {
         m_c->openNotebook(book({{"kind", "blank"}}));
         const double z = m_c->pxPerMm();
-        const auto hand = [&](const QString &t, double x, double y) {
-            const QRectF page = m_c->property("open").toBool() ? QRectF(450 - 105 * z, 12, 0, 0) : QRectF();
-            for (const ink::Points &s : dice::written(t, {x, y}, 8, 0.3)) {
-                near(true);
-                const auto at = [&](const ink::Point &p) { return page.topLeft() + p.pos() * z; };
-                tablet(QEvent::TabletPress, at(s[0]), Qt::LeftButton, Qt::LeftButton);
-                for (const ink::Point &p : s) tablet(QEvent::TabletMove, at(p), Qt::NoButton, Qt::LeftButton);
-                tablet(QEvent::TabletRelease, at(s.last()), Qt::LeftButton, Qt::NoButton);
-                near(false);
-            }
-        };
         QSignalSpy done(m_c, &NoteCanvas::mathDone);
         hand("198-8=", 20, 30);
         const int before = int(items().size());

@@ -88,9 +88,8 @@ Window {
     // Datei: fragen, ob aufs Blatt oder als Seiten
     property string offered: ""
     function offer(file) { offered = file; offerSheet.info = library.fileInfo(file); offerSheet.page = 1; offerSheet.open() }
-    function importBook(file) {
-        const i = library.fileInfo(file)
-        const r = library.createNotebook(view.dir, i.name, { kind: "blank" }, "#3f6fb0")
+    function importBook(file, name, cover) {
+        const r = library.createNotebook(view.dir, name || library.fileInfo(file).name, { kind: "blank" }, cover || "#3f6fb0")
         if (r.error) return say(r.error)
         openBook(r.path)
         editor.insert(file, true)
@@ -102,6 +101,7 @@ Window {
         function onPicked(tag, paths) {
             if (tag === "insert") win.offer(paths[0])
             else if (tag === "import") win.importBook(paths[0])
+            else if (tag === "create") view.useFile(paths[0])
             else if (tag === "export") editor.runExport(paths[0])
         }
         function onFailed(error) { win.say(error) }

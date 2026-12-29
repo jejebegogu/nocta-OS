@@ -20,6 +20,7 @@ Item {
         if (s) s.close(); else if (search.text) search.text = ""; else if (deep) dir = library.parentDir(dir); else return false
         return true
     }
+    function useFile(file) { create.use(file) }
     function fail(t) { if (t) app.say(t) }
 
     Item {
@@ -159,8 +160,19 @@ Item {
         id: create
         title: qsTr("Neues Notizbuch"); cardWidth: 556
         property string cover: "#2a9d8f"
-        function start() { title2.text = ""; form.value = Object.assign({}, form.value, l.app.cfg.paper || {}); open(); if (!device.android) title2.forceActiveFocus() } // sonst verdeckt gleich die Tastatur das Papier
+        property string file: "" // PDF oder Bild, aus dem das Notizbuch wird
+        property var info: ({})
+        property string named: ""
+        function use(f) {
+            if (!visible) return
+            file = f; info = library.fileInfo(f)
+            if (!title2.text.trim() || title2.text === named) title2.text = info.name // selbst Getipptes bleibt
+            named = info.name
+        }
+        function drop() { if (title2.text === named) title2.text = ""; file = "" }
+        function start() { title2.text = ""; file = ""; form.value = Object.assign({}, form.value, l.app.cfg.paper || {}); open(); if (!device.android) title2.forceActiveFocus() } // sonst verdeckt gleich die Tastatur das Papier
         function go() {
+            if (file) { close(); return l.app.importBook(file, title2.text.trim(), cover) }
             l.app.set({ paper: form.value })
             const r = library.createNotebook(l.dir, title2.text, form.value, cover)
             close()
@@ -176,7 +188,17 @@ Item {
                     MouseArea { anchors.fill: parent; onClicked: create.cover = modelData } }
             }
         }
-        PaperForm { id: form; width: parent.width; colorSheet: colors }
+        Row {
+            spacing: l.app.narrow ? 5 : 8
+            Label { width: l.app.narrow ? 72 : 92; text: qsTr("Datei"); anchors.verticalCenter: parent.verticalCenter }
+            TextButton { icon: "folder"; label: create.file ? qsTr("Andere") : qsTr("Datei öffnen"); onClicked: library.pick("create", "open", qsTr("PDF oder Bild als Notizbuch öffnen"), l.app.globs) }
+            Label {
+                width: Math.min(implicitWidth, create.contentWidth - (l.app.narrow ? 250 : 270)); elide: Text.ElideMiddle; dim: !create.file; anchors.verticalCenter: parent.verticalCenter
+                text: !create.file ? qsTr("PDF oder Bild zum Draufschreiben") : create.file.split("/").pop() + (create.info.pages > 1 ? " · " + qsTr("%1 Seiten").arg(create.info.pages) : "")
+            }
+            IconButton { visible: create.file !== ""; icon: "close"; iconSize: 16; tip: qsTr("Doch ohne Datei"); onClicked: create.drop() }
+        }
+        PaperForm { id: form; visible: !create.file; width: parent.width; colorSheet: colors }
         buttons: [ TextButton { label: qsTr("Abbrechen"); onClicked: create.close() }, TextButton { label: qsTr("Anlegen"); main: true; onClicked: create.go() } ]
     }
     ColorSheet { id: colors; z: 110; recent: l.app.cfg.recent }

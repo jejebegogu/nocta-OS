@@ -31,7 +31,7 @@ Sheet {
         NSlider { width: 220; value: s.app.cfg.stabilize; onMoved: s.app.set({ stabilize: value }) } }
     Line { title: qsTr("Druck"); sub: qsTr("Links reicht leichter Druck, rechts musst du fester aufdrücken.")
         NSlider { width: 220; from: 0.4; to: 2; value: s.app.cfg.gain; onMoved: s.app.set({ gain: value }) } }
-    Line { title: qsTr("Strich halten macht ihn gerade")
+    Line { title: qsTr("Halten macht Linien gerade und Formen sauber")
         NSwitch { checked: s.app.cfg.straighten; onToggled: s.app.set({ straighten: checked }) } }
     Line { title: qsTr("Rechnen und würfeln"); sub: qsTr("Nach = steht das Ergebnis da, <198-8=> wird ersetzt. Bei Gleichungen mit x wird die Lösung angeboten.")
         NSwitch { checked: s.app.cfg.math; onToggled: s.app.set({ math: checked }) } }

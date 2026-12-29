@@ -10,6 +10,7 @@
 #include "palm.h"
 #include "render.h"
 #include "scratch.h"
+#include "shape.h"
 #include <QBasicTimer>
 #include <QElapsedTimer>
 #include <QPointer>
@@ -308,6 +309,7 @@ private:
     void pointerUp(qint64 ms, bool cancel = false);
     void startAction(Action a, QPointF p, double pressure, qint64 ms);
     void holdReached();
+    bool anchorNear(QPointF mm, double px, QPointF *out) const;
     void eraseAt(QPointF from, QPointF to);
     void finishLasso();
     QPointF snapToRuler(QPointF screen, bool start);
@@ -420,6 +422,9 @@ private:
     qint64 m_downMs = 0;
     QTimer m_hold;
     ink::Modeler m_ink;
+    shape::Shape m_shape;      // nach dem Halten erkannte Form
+    QPointF m_shapeGrab;       // dort stand der Stift, als sie einrastete
+    QVector<QPointF> m_anchors; // Enden und Ecken auf der Seite, an denen Linien einrasten
     ink::Points m_shown; // so liegt der laufende Strich gerade auf dem Schirm
     QPolygonF m_lasso;
     // Stifttaste zum Radieren: kurz gehalten bleibt der Radierer, bis der Stift nach dem Radieren abhebt

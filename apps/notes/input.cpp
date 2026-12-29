@@ -17,6 +17,7 @@ constexpr int kEraserHoldMs = 180;   // Radiertaste so lange halten, dann bleibt
 constexpr int kEraserSwapMs = 90;    // so schnell setzt niemand neu an
 constexpr int kEraserAwayMs = 5000;
 constexpr int kGrabMs = 190;      // Bild halten = greifen
+constexpr double kSnapStart = 26, kSnapEnd = 18; // Pixel: so nah rastet eine gehaltene Linie an einem Ende ein
 constexpr qint64 kPalmUndo = 450; // so lange vor dem Stift kann die Hand gelandet sein
 double len(QPointF p) { return std::hypot(p.x(), p.y()); }
 double dot(QPointF a, QPointF b) { return a.x() * b.x() + a.y() * b.y(); }
@@ -197,6 +198,7 @@ void NoteCanvas::pointerDown(QPointF p, double pressure, qint64 ms, bool eraser,
     newPan();
     m_downMs = ms;
     m_straight = false;
+    m_shape = {};
     m_strokePage = pageUnder(p);
     if (m_edit && !eraser) { // daneben getippt: nur fertig, nicht gleich das nächste Feld
         finishEdit();
@@ -295,14 +297,26 @@ void NoteCanvas::pointerMove(QPointF p, double pressure, qint64 ms) {
     case Action::Ink: {
         if (m_onEdge) p = snapToRuler(p, false);
         const QPointF q = toPage(m_strokePage, p);
+        if (m_shape) { // ziehen macht größer oder kleiner
+            const double was = len(m_shapeGrab - m_shape.center), now = len(q - m_shape.center);
+            const double k = len(q - m_shapeGrab) * m_zoom < 8 || was * m_zoom < 12 ? 1 : qMax(now / was, 0.1);
+            liveDirty(inkDirtyRect(m_shown, 0));
+            m_shown = shape::trace(m_shape.scaled(k), m_ink.evenRadius());
+            liveDirty(inkDirtyRect(m_shown, 0));
+            break;
+        }
         if (m_straight) {
             liveDirty(inkDirtyRect(m_shown, 0));
-            QPointF end = q;
-            const QPointF v = q - m_ink.start();
+            QPointF start = m_ink.start(), end = q;
+            const bool joinStart = anchorNear(start, kSnapStart, &start);
+            const QPointF v = q - start;
             // Fast waagrecht, senkrecht oder 45°: rastet ein
             const double a = std::atan2(v.y(), v.x()) * 180 / M_PI, near = std::round(a / 45) * 45;
-            if (std::abs(a - near) < 2.2) end = m_ink.start() + rot({len(v), 0}, near);
-            m_shown = m_ink.line(m_ink.start(), end);
+            QPointF other;
+            const bool joinEnd = anchorNear(q, kSnapEnd, &other) && len(other - start) > 1;
+            if (joinEnd) end = other;
+            else if (std::abs(a - near) < 2.2) end = start + rot({len(v), 0}, near);
+            m_shown = m_ink.line(start, end, joinStart, joinEnd);
             liveDirty(inkDirtyRect(m_shown, 0));
             break;
         }
@@ -382,10 +396,27 @@ void NoteCanvas::holdReached() {
         return;
     }
     if (m_down && m_action == Action::Ink && len(m_lastPos - m_downPos) < 5 && holdMath(m_downPos)) return pointerUp(0, true);
-    if (!m_straighten || !m_down || m_action != Action::Ink || m_straight || m_onEdge || !m_ink.looksStraight()) return;
-    m_straight = true;
+    if (!m_straighten || !m_down || m_action != Action::Ink || m_straight || m_shape || m_onEdge) return;
+    if (m_ink.looksStraight()) {
+        m_straight = true;
+        m_anchors.clear();
+        for (const ElementPtr &e : std::as_const(m_book->page(m_strokePage).items))
+            if (e->kind == Element::Stroke) m_anchors += shape::anchors(e->pts);
+    } else {
+        m_shape = shape::recognize(m_ink.display());
+        if (!m_shape) return;
+        m_shapeGrab = toPage(m_strokePage, m_lastPos);
+    }
     liveDirty(inkDirtyRect(m_shown, 0));
     pointerMove(m_lastPos, m_ink.pressure(), 0);
+}
+
+bool NoteCanvas::anchorNear(QPointF mm, double px, QPointF *out) const {
+    double best = px / m_zoom;
+    bool found = false;
+    for (const QPointF &a : m_anchors)
+        if (const double d = len(a - mm); d < best) { best = d; *out = a; found = true; }
+    return found;
 }
 
 void NoteCanvas::pointerUp(qint64, bool cancel) {
@@ -403,7 +434,7 @@ void NoteCanvas::pointerUp(qint64, bool cancel) {
     switch (a) {
     case Action::Ink: {
         const QRectF box = inkDirtyRect(m_shown, 0);
-        const ink::Points pts = m_straight ? m_shown : m_ink.finish();
+        const ink::Points pts = m_straight || m_shape ? m_shown : m_ink.finish();
         m_down = false; // paintLive malt ihn dann nicht mehr
         m_shown.clear();
         liveDirty(box);
