@@ -8,6 +8,7 @@ Rectangle {
     property string icon: ""
     property bool main: false
     property bool danger: false
+    property bool bare: false // nur das Symbol
     signal clicked()
     implicitWidth: row.implicitWidth + 28; implicitHeight: 36; radius: Theme.radiusMd
     opacity: enabled ? 1 : 0.4
@@ -22,7 +23,7 @@ Rectangle {
     Row {
         id: row; anchors.centerIn: parent; spacing: 8
         Icon { visible: b.icon !== ""; name: b.icon; color: b.ink; width: 18; height: 18; anchors.verticalCenter: parent.verticalCenter }
-        Text { text: b.label; color: b.ink; font.family: b.family; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
+        Text { visible: !b.bare; text: b.label; color: b.ink; font.family: b.family; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
     }
     MouseArea { id: m; anchors.fill: parent; hoverEnabled: true; onClicked: b.clicked() }
     Accessible.role: Accessible.Button; Accessible.name: label

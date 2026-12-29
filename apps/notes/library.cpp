@@ -1,4 +1,5 @@
 #include "library.h"
+#include "device.h"
 #include "i18n.h"
 #include "render.h"
 #include <QDateTime>
@@ -14,7 +15,9 @@
 #include <QPageSize>
 #include <QPainter>
 #include <QPdfWriter>
+#ifndef Q_OS_ANDROID
 #include <QProcess>
+#endif
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QThreadPool>
@@ -24,6 +27,7 @@ namespace {
 const QString kSuffix = QString::fromLatin1(Notebook::kSuffix);
 bool isBook(const QString &p) { return p.endsWith(kSuffix) && QFileInfo::exists(p + "/notizbuch.json"); }
 QString settingsPath() {
+    if (Device::android()) return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/notizen.json";
     const QString c = qEnvironmentVariable("XDG_CONFIG_HOME", QDir::homePath() + "/.config");
     return c + "/nocta/notizen.json";
 }
@@ -52,12 +56,22 @@ bool copyTree(const QString &from, const QString &to) {
 } // namespace
 
 Library::Library(QObject *parent) : QObject(parent) {
-    const QString docs = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    // Android lässt fremde Apps nicht in die eigenen Daten; der gemeinsame Dokumente-Ordner bräuchte Zugriff auf alle Dateien
+    const QString docs = QStandardPaths::writableLocation(Device::android() ? QStandardPaths::AppDataLocation : QStandardPaths::DocumentsLocation);
     // Einmal angelegt, bleibt der Ordner, auch wenn die Sprache wechselt
     for (const char *n : {"Notizen", "Notes"})
         if (m_root.isEmpty() && QFileInfo(docs + "/" + n).isDir()) m_root = docs + "/" + n;
     if (m_root.isEmpty()) m_root = docs + "/" + (nocta::german() ? "Notizen" : "Notes");
     QDir().mkpath(m_root);
+    if (!Device::android()) return;
+    for (const char *d : {"/eingang", "/export"}) QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + d).removeRecursively();
+    connect(Device::instance(), &Device::picked, this, [this](const QString &tag, const QString &path) {
+        if (path.isEmpty()) emit failed(nocta::tr("Die Datei lässt sich nicht lesen."));
+        else emit picked(tag, {path});
+    });
+    connect(Device::instance(), &Device::saved, this, [this](bool ok, const QString &name) {
+        emit exportDone(ok ? QString() : nocta::tr("Die Datei lässt sich dort nicht speichern."), name);
+    });
 }
 
 QVariantMap Library::entry(const QString &path) const {
@@ -183,7 +197,8 @@ QString Library::duplicate(const QString &path) {
 QString Library::trash(const QString &path) {
     if (path == m_root) return {};
     Notebook::flush();
-    if (!QFile::moveToTrash(path)) return nocta::tr("Der Papierkorb nimmt das nicht an.");
+    // Android hat für App-Daten keinen Papierkorb; die Oberfläche fragt dort vorher nach
+    if (Device::android() ? !QDir(path).removeRecursively() : !QFile::moveToTrash(path)) return nocta::tr("Der Papierkorb nimmt das nicht an.");
     emit changed();
     return {};
 }
@@ -224,6 +239,14 @@ void Library::saveSettings(const QVariant &value) {
 }
 
 void Library::pick(const QString &tag, const QString &mode, const QString &title, const QStringList &globs, const QString &name) {
+#ifdef Q_OS_ANDROID
+    // Speichern: erst hier schreiben, dann fragt Android nach dem Ort (exportNotebook)
+    if (mode == "open") return Device::instance()->open(tag, globs);
+    QDir out(QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/export");
+    out.removeRecursively();
+    out.mkpath(".");
+    emit picked(tag, {out.filePath(clean(name))});
+#else
     QJsonObject o{{"mode", mode}, {"title", title}, {"name", name}, {"multiple", false}};
     if (!globs.isEmpty()) o["filters"] = QJsonArray{QJsonObject{{"name", title}, {"globs", QJsonArray::fromStringList(globs)}}};
     o["folder"] = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
@@ -238,6 +261,7 @@ void Library::pick(const QString &tag, const QString &mode, const QString &title
     });
     connect(p, &QProcess::errorOccurred, this, [p](QProcess::ProcessError e) { if (e == QProcess::FailedToStart) p->deleteLater(); });
     p->start(qEnvironmentVariable("NOCTA_FILES", "nocta-files"), {"--pick", QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact))});
+#endif
 }
 
 bool Library::writeExport(const QString &path, const QString &format, const QString &target, int from, int to,
@@ -313,6 +337,13 @@ void Library::exportNotebook(const QString &path, const QString &format, const Q
             const bool stopped = m_cancel;
             m_progress = -1;
             emit exportChanged();
+#ifdef Q_OS_ANDROID
+            if (!stopped && error.isEmpty()) {
+                QStringList files;
+                for (const QFileInfo &f : QFileInfo(target).dir().entryInfoList(QDir::Files, QDir::Name)) files << f.filePath();
+                return Device::instance()->save(files, format == "pdf" ? "application/pdf" : "image/png");
+            }
+#endif
             if (!stopped) emit exportDone(error, target);
         }, Qt::QueuedConnection);
     });

@@ -20,6 +20,9 @@ inline QString localeName() {
         const QString v = qEnvironmentVariable(k);
         if (real(v)) return v;
     }
+#ifdef Q_OS_ANDROID
+    return QLocale::system().name();
+#endif
     QFile f("/etc/default/locale");
     if (f.open(QIODevice::ReadOnly))
         for (const QByteArray &line : f.readAll().split('\n'))

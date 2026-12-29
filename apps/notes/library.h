@@ -43,6 +43,7 @@ signals:
     void picked(const QString &tag, const QStringList &paths);
     void changed();
     void exportChanged();
+    void failed(const QString &error);
     void exportDone(const QString &error, const QString &target);
 
 private:

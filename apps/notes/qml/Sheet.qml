@@ -19,7 +19,7 @@ Item {
         NumberAnimation { target: card; property: "scale"; from: 0.94; to: 1; duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring }
         NumberAnimation { target: s; property: "opacity"; from: 0; to: 1; duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut }
     }
-    Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.34) }
+    Rectangle { anchors.fill: parent; anchors.margins: device.android ? -400 : 0; color: Qt.rgba(0, 0, 0, 0.34) } // auch unter Status- und Gestenleiste
     MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onClicked: s.close(); onWheel: (w) => w.accepted = true }
     Rectangle {
         id: card
@@ -43,6 +43,6 @@ Item {
             contentHeight: col.implicitHeight; clip: true; boundsBehavior: Flickable.StopAtBounds
             Column { id: col; width: parent.width; spacing: Theme.spacingMd }
         }
-        Row { id: foot; spacing: 10; anchors { right: parent.right; bottom: parent.bottom; margins: 16 } }
+        Row { id: foot; spacing: 10; anchors { right: parent.right; bottom: parent.bottom; margins: 16 } transformOrigin: Item.BottomRight; scale: Math.min(1, (card.width - 32) / Math.max(1, width)) }
     }
 }

@@ -9,6 +9,8 @@ Column {
     property bool sizes: true
     property var colorSheet
     spacing: Theme.spacingMd
+    readonly property bool narrow: width < 480 // Handy
+    readonly property real first: narrow ? width : 92 // Beschriftung: daneben oder darüber
     function put(o) { value = Object.assign({}, value, o) }
     readonly property var kinds: [
         { value: "blank", label: qsTr("Blanko"), gap: 8 }, { value: "lined", label: qsTr("Liniert"), gap: 8 }, { value: "grid", label: qsTr("Kariert"), gap: 5 },
@@ -45,7 +47,7 @@ Column {
     Row {
         visible: f.value.kind !== "blank"; spacing: 12; height: 34
         Label { width: 92; text: qsTr("Abstand"); anchors.verticalCenter: parent.verticalCenter }
-        NSlider { width: 210; from: 2; to: f.value.kind === "vocab" ? 30 : 20; stepSize: 0.5; value: f.value.spacing; onMoved: f.put({ spacing: value }); anchors.verticalCenter: parent.verticalCenter }
+        NSlider { width: Math.min(210, f.width - 194); from: 2; to: f.value.kind === "vocab" ? 30 : 20; stepSize: 0.5; value: f.value.spacing; onMoved: f.put({ spacing: value }); anchors.verticalCenter: parent.verticalCenter }
         NTextField {
             width: 78; horizontalAlignment: TextInput.AlignHCenter; leftPadding: 4; rightPadding: 4; anchors.verticalCenter: parent.verticalCenter
             Accessible.name: qsTr("Abstand in Millimetern")
@@ -54,28 +56,28 @@ Column {
             onCommitted: (t) => { const v = parseFloat(t.replace(",", ".")); if (!isNaN(v)) f.put({ spacing: Math.max(1, Math.min(60, v)) }); text = shown(); focus = false }
         }
     }
-    Row {
-        spacing: 8; height: 36
-        Label { width: 92; text: qsTr("Papier"); anchors.verticalCenter: parent.verticalCenter }
+    Flow {
+        width: parent.width; spacing: 8
+        Label { width: f.first; height: f.narrow ? implicitHeight : 32; verticalAlignment: Text.AlignVCenter; text: qsTr("Papier") }
         Repeater {
             model: f.papers
             delegate: Rectangle {
                 required property var modelData
-                width: 30; height: 30; radius: 15; color: modelData; anchors.verticalCenter: parent.verticalCenter
+                width: 30; height: 30; radius: 15; color: modelData
                 border.width: f.value.paper === modelData ? 3 : 1; border.color: f.value.paper === modelData ? Theme.colorAccent : Theme.colorEdgeLight
                 MouseArea { anchors.fill: parent; onClicked: f.put({ paper: modelData }) }
             }
         }
-        IconButton { icon: "plus"; iconSize: 18; width: 32; tip: qsTr("Eigene Papierfarbe"); anchors.verticalCenter: parent.verticalCenter; onClicked: f.colorSheet.start(f.value.paper, (c) => f.put({ paper: c })) }
+        IconButton { icon: "plus"; iconSize: 18; width: 32; height: 32; tip: qsTr("Eigene Papierfarbe"); onClicked: f.colorSheet.start(f.value.paper, (c) => f.put({ paper: c })) }
     }
-    Row {
-        spacing: 12; height: 34
-        Label { width: 92; text: qsTr("Papierstruktur"); anchors.verticalCenter: parent.verticalCenter }
-        Chips { width: line + 1; anchors.verticalCenter: parent.verticalCenter
+    Flow {
+        width: parent.width; spacing: 12
+        Label { width: f.first; height: f.narrow ? implicitHeight : 34; verticalAlignment: Text.AlignVCenter; text: qsTr("Papierstruktur") }
+        Chips { width: line + 1
             model: [{ value: "", label: qsTr("Aus") }, { value: "fibre", label: qsTr("Papier") }, { value: "fabric", label: qsTr("Textil") }]
             current: !f.value.texture ? "" : f.value.fabric ? "fabric" : "fibre"
             onPicked: (v) => f.put({ texture: v !== "", fabric: v === "fabric", textureStrength: f.value.textureStrength || 0.5 }) }
-        NSlider { enabled: !!f.value.texture; opacity: enabled ? 1 : 0.4; width: 160; from: 0.1; to: 1; value: f.value.textureStrength || 0.5; onMoved: f.put({ textureStrength: value }); anchors.verticalCenter: parent.verticalCenter; Accessible.name: qsTr("Stärke der Papierstruktur") }
+        NSlider { enabled: !!f.value.texture; opacity: enabled ? 1 : 0.4; width: 160; from: 0.1; to: 1; value: f.value.textureStrength || 0.5; onMoved: f.put({ textureStrength: value }); Accessible.name: qsTr("Stärke der Papierstruktur") }
     }
     Row {
         visible: ["lined", "grid", "dots", "blank"].includes(f.value.kind) && !f.value.infinite; spacing: 12; height: 30
@@ -86,7 +88,7 @@ Column {
         visible: f.sizes && f.value.kind !== "vocab"; spacing: 12; height: 30
         Label { width: 92; text: qsTr("Unendlich"); anchors.verticalCenter: parent.verticalCenter }
         NSwitch { checked: !!f.value.infinite; onToggled: f.put({ infinite: checked }); anchors.verticalCenter: parent.verticalCenter }
-        Label { dim: true; text: qsTr("Ein Blatt ohne Rand in alle Richtungen"); anchors.verticalCenter: parent.verticalCenter }
+        Label { visible: !f.narrow; dim: true; text: qsTr("Ein Blatt ohne Rand in alle Richtungen"); anchors.verticalCenter: parent.verticalCenter }
     }
     Chips {
         visible: f.sizes && !f.value.infinite; width: parent.width

@@ -14,23 +14,35 @@ Item {
     onDirChanged: { search.text = ""; reload() }
     Component.onCompleted: reload()
     Connections { target: library; function onChanged() { l.reload() } }
+    function goBack() {
+        if (menu.visible) { menu.visible = false; return true }
+        const s = [colors, naming, moving, deleting, create].find(x => x.visible)
+        if (s) s.close(); else if (search.text) search.text = ""; else if (deep) dir = library.parentDir(dir); else return false
+        return true
+    }
     function fail(t) { if (t) app.say(t) }
 
     Item {
         id: head
-        width: parent.width; height: 72
-        IconButton { id: up; visible: l.deep; x: 14; anchors.verticalCenter: parent.verticalCenter; icon: "back"; tip: qsTr("Eine Ebene hoch"); onClicked: l.dir = library.parentDir(l.dir) }
+        width: parent.width; height: l.app.narrow ? 118 : 72
+        readonly property real mid: 36
+        IconButton { id: up; visible: l.deep; x: 14; y: head.mid - height / 2; icon: "back"; tip: qsTr("Eine Ebene hoch"); onClicked: l.dir = library.parentDir(l.dir) }
         Text {
-            anchors { left: parent.left; leftMargin: l.deep ? 60 : 24; right: tools.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+            anchors { left: parent.left; leftMargin: l.deep ? 60 : 24; right: l.app.narrow ? tools.left : search.left; rightMargin: 12 }
+            y: head.mid - height / 2
             text: l.deep ? library.title(l.dir) : appName; elide: Text.ElideRight; color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeHeadline; font.weight: Font.DemiBold
         }
+        NTextField { // auf dem Handy in einer eigenen Zeile
+            id: search
+            x: l.app.narrow ? 20 : tools.x - width - 10; y: l.app.narrow ? 70 : head.mid - height / 2
+            width: l.app.narrow ? parent.width - 40 : l.width > 860 ? 200 : 120; height: 36; placeholderText: qsTr("Suchen"); onTextChanged: l.reload()
+        }
         Row {
-            id: tools; spacing: 10
-            anchors { right: parent.right; rightMargin: 20; verticalCenter: parent.verticalCenter }
-            NTextField { id: search; width: l.width > 860 ? 200 : 120; height: 36; placeholderText: qsTr("Suchen"); onTextChanged: l.reload(); anchors.verticalCenter: parent.verticalCenter }
-            TextButton { icon: "folderplus"; label: qsTr("Ordner"); onClicked: naming.ask(qsTr("Neuer Ordner"), "", (n) => l.fail(library.createFolder(l.dir, n))) }
-            TextButton { icon: "export"; label: qsTr("Importieren"); visible: l.width > 700; onClicked: library.pick("import", "open", qsTr("PDF oder Bild als Notizbuch öffnen"), l.app.globs) }
-            TextButton { icon: "plus"; label: qsTr("Notizbuch"); main: true; onClicked: create.start() }
+            id: tools; spacing: 10; y: head.mid - height / 2
+            anchors { right: parent.right; rightMargin: 20 }
+            TextButton { icon: "folderplus"; label: qsTr("Ordner"); bare: l.app.narrow; onClicked: naming.ask(qsTr("Neuer Ordner"), "", (n) => l.fail(library.createFolder(l.dir, n))) }
+            TextButton { icon: "export"; label: qsTr("Importieren"); bare: l.app.narrow; visible: l.width > 700 || l.app.narrow; onClicked: library.pick("import", "open", qsTr("PDF oder Bild als Notizbuch öffnen"), l.app.globs) }
+            TextButton { icon: "plus"; label: qsTr("Notizbuch"); bare: l.app.narrow; main: true; onClicked: create.start() }
         }
     }
     GridView {
@@ -94,7 +106,7 @@ Item {
         Column {
             id: mc; x: 6; y: 6; width: parent.width - 12
             Repeater {
-                model: [{ id: "rename", icon: "gel", label: qsTr("Umbenennen") }, { id: "move", icon: "folder", label: qsTr("Verschieben") }, { id: "copy", icon: "duplicate", label: qsTr("Verdoppeln") }, { id: "trash", icon: "trash", label: qsTr("In den Papierkorb") }]
+                model: [{ id: "rename", icon: "gel", label: qsTr("Umbenennen") }, { id: "move", icon: "folder", label: qsTr("Verschieben") }, { id: "copy", icon: "duplicate", label: qsTr("Verdoppeln") }, { id: "trash", icon: "trash", label: device.android ? qsTr("Löschen") : qsTr("In den Papierkorb") }]
                 delegate: Rectangle {
                     required property var modelData
                     width: mc.width; height: 38; radius: Theme.radiusSm; color: mm.containsMouse ? Theme.colorStateHover : "transparent"
@@ -104,6 +116,7 @@ Item {
                         if (modelData.id === "rename") naming.ask(qsTr("Umbenennen"), it.name, (n) => l.fail(library.rename(it.path, n)))
                         else if (modelData.id === "move") moving.start(it)
                         else if (modelData.id === "copy") l.fail(library.duplicate(it.path))
+                        else if (device.android) deleting.ask(it) // dort gibt es keinen Papierkorb
                         else l.fail(library.trash(it.path)) } }
                 }
             }
@@ -117,6 +130,14 @@ Item {
         function go() { const n = field.text.trim(); if (!n) return; close(); done(n) }
         NTextField { id: field; width: parent.width; height: 36; placeholderText: qsTr("Name"); Keys.onReturnPressed: naming.go(); Keys.onEnterPressed: naming.go() }
         buttons: [ TextButton { label: qsTr("Abbrechen"); onClicked: naming.close() }, TextButton { label: qsTr("Fertig"); main: true; enabled: field.text.trim() !== ""; onClicked: naming.go() } ]
+    }
+    Sheet {
+        id: deleting
+        property var item: ({})
+        title: qsTr("Löschen"); cardWidth: 380
+        function ask(i) { item = i; open() }
+        Label { width: parent.width; wrapMode: Text.Wrap; text: qsTr("„%1“ endgültig löschen? Das lässt sich nicht rückgängig machen.").arg(deleting.item.name || "") }
+        buttons: [ TextButton { label: qsTr("Abbrechen"); onClicked: deleting.close() }, TextButton { label: qsTr("Löschen"); danger: true; onClicked: { deleting.close(); l.fail(library.trash(deleting.item.path)) } } ]
     }
     Sheet {
         id: moving
@@ -138,7 +159,7 @@ Item {
         id: create
         title: qsTr("Neues Notizbuch"); cardWidth: 556
         property string cover: "#2a9d8f"
-        function start() { title2.text = ""; form.value = Object.assign({}, form.value, l.app.cfg.paper || {}); open(); title2.forceActiveFocus() }
+        function start() { title2.text = ""; form.value = Object.assign({}, form.value, l.app.cfg.paper || {}); open(); if (!device.android) title2.forceActiveFocus() } // sonst verdeckt gleich die Tastatur das Papier
         function go() {
             l.app.set({ paper: form.value })
             const r = library.createNotebook(l.dir, title2.text, form.value, cover)
@@ -147,8 +168,8 @@ Item {
         }
         NTextField { id: title2; width: parent.width; height: 36; placeholderText: qsTr("Name"); Keys.onReturnPressed: create.go() }
         Row {
-            spacing: 8
-            Label { width: 92; text: qsTr("Einband"); anchors.verticalCenter: parent.verticalCenter }
+            spacing: l.app.narrow ? 5 : 8
+            Label { width: l.app.narrow ? 72 : 92; text: qsTr("Einband"); anchors.verticalCenter: parent.verticalCenter }
             Repeater {
                 model: ["#2a9d8f", "#c4644d", "#b8963a", "#3f6fb0", "#7a5bc0", "#b0507f", "#4a5a63", "#1f2a31"]
                 delegate: Rectangle { required property var modelData; width: 26; height: 32; radius: 6; color: modelData; border.width: create.cover === modelData ? 3 : 1; border.color: create.cover === modelData ? Theme.colorAccent : Theme.colorEdgeLight

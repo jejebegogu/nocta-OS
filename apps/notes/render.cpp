@@ -1,5 +1,6 @@
 #include "render.h"
 #include "dice.h"
+#include "pdf.h"
 #include "textbox.h"
 #include <QCache>
 #include <QFileInfo>
@@ -8,7 +9,6 @@
 #include <QMutex>
 #include <QRandomGenerator>
 #include <QtMath>
-#include <poppler-qt6.h>
 
 namespace render {
 
@@ -17,8 +17,9 @@ namespace {
 // ---- Anhänge ----
 
 struct Pdf {
-    QMutex lock; // Poppler darf ein Dokument nur in einem Thread zugleich benutzen
-    std::unique_ptr<Poppler::Document> doc;
+    explicit Pdf(const QString &file) : doc(file) {}
+    QMutex lock; // ein Dokument nur in einem Thread zugleich benutzen
+    PdfFile doc;
 };
 
 std::shared_ptr<Pdf> pdf(const QString &file) {
@@ -28,13 +29,7 @@ std::shared_ptr<Pdf> pdf(const QString &file) {
     auto &p = open[file];
     if (!p) {
         if (open.size() > 12) { const auto keep = p; open.clear(); }
-        auto n = std::make_shared<Pdf>();
-        n->doc = Poppler::Document::load(file);
-        if (n->doc) {
-            n->doc->setRenderHint(Poppler::Document::Antialiasing);
-            n->doc->setRenderHint(Poppler::Document::TextAntialiasing);
-            n->doc->setRenderHint(Poppler::Document::TextSlightHinting, false);
-        }
+        auto n = std::make_shared<Pdf>(file);
         open[file] = n;
         return n;
     }
@@ -88,19 +83,16 @@ void asset(QPainter &p, const QString &file, int pdfPage, const QRectF &box, con
     }
     const auto d = pdf(file);
     QMutexLocker l(&d->lock);
-    const std::unique_ptr<Poppler::Page> pg = d->doc && pdfPage < d->doc->numPages() ? d->doc->page(pdfPage) : nullptr;
-    if (!pg) return missing();
+    if (!d->doc.has(pdfPage)) return missing();
     const QRectF part = box.intersected(visible);
     if (part.isEmpty()) return;
     // Nur den sichtbaren Ausschnitt rastern, auf ganze Pixel gelegt
     const double fullW = box.width() / crop.width(); // mm der ganzen PDF-Seite
     const double fullH = box.height() / crop.height();
-    const QSizeF pt = pg->pageSizeF();
-    const double dx = fullW * scale / pt.width() * 72, dy = fullH * scale / pt.height() * 72;
     const double ox = (part.x() - box.x() + crop.x() * fullW) * scale, oy = (part.y() - box.y() + crop.y() * fullH) * scale;
     const int x = int(std::floor(ox)), y = int(std::floor(oy));
     const int w = int(std::ceil(ox + part.width() * scale)) - x, h = int(std::ceil(oy + part.height() * scale)) - y;
-    const QImage img = pg->renderToImage(dx, dy, x, y, w, h);
+    const QImage img = d->doc.render(pdfPage, {fullW * scale, fullH * scale}, {x, y, w, h});
     if (img.isNull()) return missing();
     p.save();
     p.setClipRect(part, Qt::IntersectClip);
@@ -418,13 +410,11 @@ QSizeF assetSize(const QString &dir, const QString &name, int pdfPage) {
     }
     const auto d = pdf(file);
     QMutexLocker l(&d->lock);
-    const std::unique_ptr<Poppler::Page> pg = d->doc ? d->doc->page(pdfPage) : nullptr;
-    return pg ? pg->pageSizeF() * 25.4 / 72 : QSizeF();
+    return d->doc.size(pdfPage) * 25.4 / 72;
 }
 
 int pdfPages(const QString &file) {
-    const auto doc = Poppler::Document::load(file);
-    return doc && !doc->isLocked() ? doc->numPages() : 0;
+    return PdfFile(file).pages();
 }
 
 } // namespace render
