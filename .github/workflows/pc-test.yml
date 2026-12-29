@@ -60,3 +60,7 @@ jobs:
         run: |
           sudo rm -rf build
           if [ -n "$TEST_LAUFZEIT" ]; then rm -rf "$TEST_LAUFZEIT"; fi
+      - name: Speicher an den PC zurückgeben
+        # Der Dateicache der VM läge sonst bis zum nächsten Bau im Arbeitsspeicher des PCs
+        if: always() && runner.environment == 'self-hosted'
+        run: sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null; echo 1 | sudo tee /proc/sys/vm/compact_memory >/dev/null

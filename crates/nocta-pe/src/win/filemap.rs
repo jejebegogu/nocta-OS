@@ -419,6 +419,7 @@ unsafe extern "win64" fn UnmapViewOfFile(base: usize) -> Bool {
         return FALSE;
     };
     // Erst austragen: nach munmap kann ein anderer Thread die Adresse sofort neu bekommen
+    crate::crash::freed(base, len, "UnmapViewOfFile");
     mem::untrack(base, len);
     libc::munmap(base as *mut _, len);
     TRUE

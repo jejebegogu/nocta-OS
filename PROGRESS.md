@@ -19,15 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
-### 2026-12-28 · Alt+Tab gibt die Maus aus Spielen frei (KI-COMP-011)
-- Meldung des Nutzers (The Last Caretaker, mehrere Bildschirme): Nach Alt+Tab blieb die Maus im Spiel gefangen. Die Sperre
-  wurde zwar gelöst, die nächste Bewegung über dem Spiel schaltete sie aber gleich wieder ein. Jetzt hält nur noch das
-  Fenster mit dem Tastaturfokus die Maus, und auch der offene Umschalter macht sie frei.
-- Blendet das verlassene Spiel den Zeiger aus, zeigt Nocta seinen Pfeil. Rohe Bewegung bekommt es dann nicht mehr. Beim
-  Zurückwechseln mit Alt+Tab springt die Maus dorthin, wo sie im Spiel war, und wird wieder gefangen.
-- Nachweis: `alt_tab_frees_the_pointer_and_coming_back_catches_it_again` und der erweiterte Test
-  `proton_style_fullscreen_is_recognized` (Xwayland, eingesperrt wie von Wine und Mausblick), beide ohne die Änderung rot.
-  Mit einem echten Spiel am PC noch ungesehen.
+### 2026-12-29 · Mixer zeigt die richtigen Symbole und Spielnamen (D-214)
+- Meldung des Nutzers: Spotify und „Voyage“ hatten im Kontrollzentrum nur Buchstabenkacheln.
+- Der Mixer findet Name und Symbol jetzt über Flatpak-Kennung, Programmdatei oder Steam-AppID, auch in Einstellungen → Ton.
+- „Cable · Wi-Fi an“ heißt auf Englisch jetzt „on“ bzw. „off“.
+- Nachweis: Tests in `stream_app.rs` und `audio.rs`; dazu im Container mit echtem PipeWire nachgestellte Ströme (Spotify über
+  den Programmnamen, Spiel über `SteamAppId`). Echtes Spotify und Proton-Spiel am Haupt-PC noch nicht gesehen.
 
 ### 2026-12-28 · Super klappt das Dock aus (D-213)
 - Ein Tipp auf Super holt mit dem Startmenü auch das versteckte Dock, auch über ein Spiel im Vollbild. Hielt das Spiel die
@@ -40,6 +37,16 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   verlangte Bildschirmgröße und legte erst danach den Rahmen ab. Nocta erkannte das nicht als Vollbild. Jetzt zählt auch
   der spätere Rahmenwechsel, und Maximieren verschiebt ein Vollbild nicht mehr.
 - Nachweis: `tests/x11_games.rs` spielt 19 Reihenfolgen durch, fünf davon schlugen vorher fehl. Am Haupt-PC noch ungesehen.
+
+### 2026-12-28 · Alt+Tab gibt die Maus aus Spielen frei (KI-COMP-011)
+- Meldung des Nutzers (The Last Caretaker, mehrere Bildschirme): Nach Alt+Tab blieb die Maus im Spiel gefangen. Die Sperre
+  wurde zwar gelöst, die nächste Bewegung über dem Spiel schaltete sie aber gleich wieder ein. Jetzt hält nur noch das
+  Fenster mit dem Tastaturfokus die Maus, und auch der offene Umschalter macht sie frei.
+- Blendet das verlassene Spiel den Zeiger aus, zeigt Nocta seinen Pfeil. Rohe Bewegung bekommt es dann nicht mehr. Beim
+  Zurückwechseln mit Alt+Tab springt die Maus dorthin, wo sie im Spiel war, und wird wieder gefangen.
+- Nachweis: `alt_tab_frees_the_pointer_and_coming_back_catches_it_again` und der erweiterte Test
+  `proton_style_fullscreen_is_recognized` (Xwayland, eingesperrt wie von Wine und Mausblick), beide ohne die Änderung rot.
+  Mit einem echten Spiel am PC noch ungesehen.
 
 ### 2026-12-28 · „Siehst du dieses Bild?“ nimmt jeden Klick an (D-112)
 - Meldung des Nutzers: Der Klick behielt das Bild nicht. Er zählte nur auf der Karte, obwohl dort „Klick behält es“ steht.
@@ -105,6 +112,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Strg+C kopiert bei Auswahl, sonst bricht es ab; Strg+V fügt ein. `..` bis 17 Punkte, `ll` und `la` sind vorbelegt.
 - Nachweis: Tests in nocta-design, nocta-shell (mit echter fish und bash) und nocta-terminal; im Headless-Compositor
   durchgeklickt, samt geänderter Taste und neuem Alias in einem neuen Tab. Auf dem echten PC noch nicht gesehen.
+- 2026-12-28: Alias-Datei mit vollem Pfad verlinkt, Pfad kopierbar, Knopf öffnet sie mit nano im Terminal;
+  im Headless-Compositor durchgeklickt. Dabei behoben: In einem frisch geöffneten Terminal-Fenster ging Einfügen nicht,
+  bis man das Fenster einmal gewechselt hatte.
 
 ### 2026-12-26 · Schloss für die Bildschirmtastatur (D-187)
 - Schalter neben dem Tastaturknopf: Antippen sperrt, eine Sekunde halten entsperrt, ein Ring zeigt den Fortschritt.
@@ -258,6 +268,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   „Pausiert, du spielst“; im Rechtsklick-Menü lässt es sich abschalten.
 - Nachweis: Test mit nachgestelltem Spiel im headless-Compositor, Skript mit nachgestelltem `systemctl`, Widget-Test.
   Mit echter VM und echtem Spiel noch ungesehen.
+
+### 2026-12-29 · Hinweis auf Neustart nach Nocta-Updates, Bau-VM gibt Speicher zurück (D-217)
+- Kommt ein Nocta-Update in eine laufende Sitzung, auch über `apt`, erscheint eine Mitteilung. Vorher fehlten Neuerungen
+  ohne Erklärung, zuletzt die Spielpause der Bau-VM am Haupt-PC.
+- Nachweis: Test mit ersetztem Programm; `pc-bau-test.yml` misst den Speicher der VM und prüft die Spielpause mit echtem
+  systemd.
 
 ### 2026-12-26 · Desktop-Widget „Nocta-Bau“ (D-162)
 - Zeigt, ob die Bau-VM läuft, welche Änderung sie baut, Schritt und Dauer, danach das Ergebnis. Pausieren, Weitermachen
@@ -1468,3 +1484,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Schalter „WLAN bevorzugen“ unter Netzwerk, darunter steht, worüber das Internet gerade läuft (D-212). Nachweis: Test
   `wifi_can_go_before_the_cable`; mit echtem NetworkManager 1.46 und zwei virtuellen Kabeln wechselt die Metrik ohne Trennen;
   headless durchgeklickt. Mit echtem Kabel und WLAN zugleich noch unbestätigt.
+
+### OneNote: großes Fenster und Absturzberichte (2026-12-28)
+- Bei 3440×1440 verlor OneNote nach dem Öffnen die Verbindung zum Compositor. Zeichnet ein Programm schneller, als der Compositor
+  nachkommt, wuchs der gemeinsame Bildspeicher ohne Grenze, bis Wayland ihn bei 2 GiB ablehnte. Jetzt sind je Fläche höchstens
+  drei Bilder unterwegs, danach wartet nur das jüngste. Nachweis: echtes OneNote bleibt in dieser Größe offen.
+- Offen: Auf dem PC des Nutzers stürzt OneNote eine Sekunde nach dem Hauptfenster ab, mit anderer Ursache (KI-PE-096).
+- Dafür schreibt Nocta bei jedem Absturz eines Windows-Programms einen Bericht mit Aufrufkette, Registern und Zustand des
+  angesprochenen Speichers nach `~/.local/state/nocta/windows/`. Der Fehlerbericht der Einstellungen nimmt die drei jüngsten mit
+  (Tests `unhandled_exception`, `report_takes_the_latest_windows_crashes`).
+- Neu: WM_MOUSEHOVER und WM_NCMOUSEHOVER (Test `own_title_bar`).
+- timeKillEvent mit TIME_KILL_SYNCHRONOUS wartet einen laufenden Aufruf ab; `sound_playback_and_loopback` scheiterte daran zufällig.

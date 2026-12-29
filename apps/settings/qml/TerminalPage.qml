@@ -37,6 +37,12 @@ ColumnLayout {
             if (tag === "terminal") page.d = r && r.ok ? r : null;
             else if (tag === "terminal-set") { page.keyError = err; page.refresh() }
             else if (tag === "terminal-alias") { page.aliasError = err; if (!err) page.editing = null; page.refresh() }
+            else if (tag === "terminal-nano") {
+                page.aliasError = err;
+                // nano liegt in jedem Nocta-Abbild (image/packages.txt)
+                if (!err && !ctl.launchWith("nocta-terminal", ["--title", r.path.split("/").pop(), "-e", "nano", r.path]))
+                    page.aliasError = qsTr("Konnte das Terminal nicht starten (nocta-terminal fehlt?)");
+            }
             else if (tag === "terminal-file") {
                 page.aliasError = err;
                 if (!err && !(ctl.installed("featherpad") ? ctl.launchWith("featherpad", [r.path]) : ctl.launchWith("xdg-open", [r.path])))
@@ -51,6 +57,7 @@ ColumnLayout {
         page.aliasError = ""; page.editing = name; nameField.text = name; commandField.text = command;
         (name ? commandField : nameField).forceActiveFocus();
     }
+    function openAliasFile() { ctl.runAsync("terminal-file", ["terminal", "alias", "file"]) }
     function saveAlias() {
         ctl.runAsync("terminal-alias", ["terminal", "alias", "set"],
                      JSON.stringify({ name: nameField.text, command: commandField.text, old: page.editing }));
@@ -103,8 +110,43 @@ ColumnLayout {
         Layout.fillWidth: true
         NRow {
             title: qsTr("Alias-Datei")
-            subtitle: (page.d && page.d.alias_file || "") + "\n" + qsTr("Ein Alias ist ein kurzer Name für einen längeren Befehl. Änderungen gelten in neuen Tabs.")
-            ActButton { text: qsTr("Datei öffnen"); onClicked: ctl.runAsync("terminal-file", ["terminal", "alias", "file"]) }
+            subtitle: qsTr("Ein Alias ist ein kurzer Name für einen längeren Befehl. Änderungen gelten in neuen Tabs.")
+            divider: false
+        }
+        // Speicherort: ein Klick öffnet die Datei, mit Ziehen lässt sich der Pfad markieren
+        Item {
+            Layout.fillWidth: true
+            implicitHeight: aliasPath.implicitHeight + aliasButtons.implicitHeight + 2 * Theme.spacingMd
+            TextEdit {
+                id: aliasPath
+                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                anchors.leftMargin: Theme.spacingLg; anchors.rightMargin: Theme.spacingLg
+                text: page.d && page.d.alias_file || ""
+                readOnly: true; selectByMouse: true; wrapMode: TextEdit.WrapAnywhere
+                color: pathHover.hovered ? Theme.colorAccentHover : Theme.colorAccent
+                selectionColor: Theme.colorAccent; selectedTextColor: Theme.colorTextOnAccent
+                font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.underline: pathHover.hovered
+                HoverHandler { id: pathHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: page.openAliasFile() }
+            }
+            Flow {
+                id: aliasButtons
+                anchors.left: aliasPath.left; anchors.right: aliasPath.right
+                anchors.top: aliasPath.bottom; anchors.topMargin: Theme.spacingMd
+                spacing: 8
+                ActButton {
+                    text: copied.running ? qsTr("Kopiert") : qsTr("Pfad kopieren")
+                    onClicked: { aliasPath.selectAll(); aliasPath.copy(); aliasPath.deselect(); copied.restart() }
+                    Timer { id: copied; interval: 1500 }
+                }
+                ActButton { text: qsTr("Datei öffnen"); onClicked: page.openAliasFile() }
+                ActButton { text: qsTr("Im Terminal öffnen"); onClicked: ctl.runAsync("terminal-nano", ["terminal", "alias", "file"]) }
+            }
+            Rectangle {
+                anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                anchors.leftMargin: Theme.spacingLg
+                height: 1; color: Theme.colorBorder
+            }
         }
         Repeater {
             model: page.aliases.filter(a => page.allDots || !page.isDots(a.name))

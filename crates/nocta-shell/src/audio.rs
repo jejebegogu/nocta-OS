@@ -19,6 +19,19 @@ pub struct Node {
     pub label: String,
     /// Bei Apps: Symbolname oder Programmname (für Symbole), sonst leer
     pub icon: String,
+    /// Bei Apps: woher der Ton kommt; daraus macht [`crate::stream_app`] Name und Symbol
+    pub origin: Origin,
+}
+
+/// Was PipeWire über das Programm hinter einem Strom weiß
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
+pub struct Origin {
+    /// Prozessnummer, wie das Programm sie selbst sieht (in Flatpaks gilt sie draußen nicht)
+    pub pid: Option<u32>,
+    /// Dateiname des Programms, z. B. `wine64-preloader`
+    pub binary: String,
+    /// Kennung bei Flatpaks, z. B. `com.spotify.Client`
+    pub flatpak: String,
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -32,6 +45,11 @@ pub struct Graph {
 
 fn s(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
+}
+
+/// pw-dump schreibt Nummern mal als Zahl, mal als Text
+fn num(v: &Value) -> Option<u64> {
+    v.as_u64().or_else(|| v.as_str()?.parse().ok())
 }
 
 /// `pw-dump`-Ausgabe zerlegen: Ausgabegeräte, Eingabegeräte, App-Ströme, Standardgeräte.
@@ -70,9 +88,9 @@ pub fn parse_dump(text: &str) -> Graph {
         let desc =
             [&p["node.description"], &p["node.nick"], &p["node.name"]].into_iter().map(s).find(|x| !x.is_empty()).unwrap_or_default();
         match p["media.class"].as_str() {
-            Some("Audio/Sink") => g.sinks.push(Node { id: id as u32, name, label: desc, icon: String::new() }),
+            Some("Audio/Sink") => g.sinks.push(Node { id: id as u32, name, label: desc, icon: String::new(), origin: Origin::default() }),
             Some("Audio/Source") if !name.ends_with(".monitor") => {
-                g.sources.push(Node { id: id as u32, name, label: desc, icon: String::new() })
+                g.sources.push(Node { id: id as u32, name, label: desc, icon: String::new(), origin: Origin::default() })
             }
             // Systemklänge haben eigene Regler (sounds.rs) und würden hier nur kurz aufblitzen
             Some("Stream/Output/Audio") if p["application.name"] != crate::sounds::STREAM_NAME => {
@@ -86,7 +104,14 @@ pub fn parse_dump(text: &str) -> Graph {
                     .map(s)
                     .find(|x| !x.is_empty())
                     .unwrap_or_default();
-                g.streams.push(Node { id: id as u32, name, label, icon });
+                // Die Flatpak-Kennung hängt am Client, nicht am Strom
+                let client = num(&p["client.id"]).and_then(|c| objs.iter().find(|x| x["id"].as_u64() == Some(c)));
+                let origin = Origin {
+                    pid: num(&p["application.process.id"]).and_then(|n| u32::try_from(n).ok()),
+                    binary: s(&p["application.process.binary"]),
+                    flatpak: client.map(|c| s(&c["info"]["props"]["pipewire.access.portal.app_id"])).unwrap_or_default(),
+                };
+                g.streams.push(Node { id: id as u32, name, label, icon, origin });
             }
             _ => {}
         }
@@ -153,7 +178,10 @@ pub fn state_json() -> Value {
         "max": MAX_VOLUME,
         "sinks": g.sinks.iter().map(|n| dev(n, &g.default_sink)).collect::<Vec<_>>(),
         "sources": g.sources.iter().map(|n| dev(n, &g.default_source)).collect::<Vec<_>>(),
-        "streams": g.streams.iter().map(|n| json!({"id": n.id, "label": n.label, "icon": n.icon, "volume": vol(n.id)})).collect::<Vec<_>>(),
+        "streams": g.streams.iter().map(|n| {
+            let shown = crate::stream_app::present(n);
+            json!({"id": n.id, "label": shown.label, "icon": shown.icon, "volume": vol(n.id)})
+        }).collect::<Vec<_>>(),
     })
 }
 
@@ -170,6 +198,25 @@ mod tests {
         let g = parse_dump(&format!("{}\n{}\n{}\n", node(1, "a"), node(2, "b"), node(1, "c")));
         let got: Vec<_> = g.streams.iter().map(|s| (s.id, s.label.as_str())).collect();
         assert_eq!(got, [(1, "c"), (2, "b")]);
+    }
+
+    #[test]
+    fn stream_knows_its_process_and_flatpak() {
+        // Form wie bei PipeWire 1.0.5 mit einem Programm hinter /.flatpak-info: Die Kennung steht nur am Client
+        let dump = json!([
+            {"id": 37, "type": "PipeWire:Interface:Client",
+                "info": {"props": {"application.name": "Spotify", "pipewire.access.portal.app_id": "com.spotify.Client"}}},
+            {"id": 40, "type": "PipeWire:Interface:Node",
+                "info": {"props": {"media.class": "Stream/Output/Audio", "application.name": "Spotify", "client.id": 37,
+                    "application.process.id": 3, "application.process.binary": "spotify"}}},
+            {"id": 41, "type": "PipeWire:Interface:Node",
+                "info": {"props": {"media.class": "Stream/Output/Audio", "application.name": "Voyage", "client.id": "35",
+                    "application.process.id": "19"}}},
+        ]);
+        let g = parse_dump(&dump.to_string());
+        let spotify = Origin { pid: Some(3), binary: "spotify".into(), flatpak: "com.spotify.Client".into() };
+        assert_eq!(g.streams[0].origin, spotify);
+        assert_eq!(g.streams[1].origin, Origin { pid: Some(19), ..Default::default() });
     }
 
     #[test]

@@ -536,6 +536,7 @@ fn walk_frames(rec: &mut ExceptionRecord, ctx: &mut Context) -> ! {
 
 /// Kein Handler: Top-Level-Filter, sonst Meldung und Prozessende mit dem Ausnahmecode.
 fn unhandled(rec: &mut ExceptionRecord, ctx: &mut Context) -> ! {
+    record_crash(rec, Some(ctx));
     let filter = *super::kernel32::UNHANDLED_FILTER.lock().unwrap();
     if filter != 0 {
         let mut ptrs = ExceptionPointers { record: rec, context: ctx };
@@ -551,6 +552,12 @@ fn unhandled(rec: &mut ExceptionRecord, ctx: &mut Context) -> ! {
         restore(ctx);
     }
     exit_with(rec, true)
+}
+
+/// Absturzbericht, solange der Zustand noch der vom Absturz ist: Der Filter des Programms räumt oft schon auf
+pub(super) fn record_crash(rec: &ExceptionRecord, ctx: Option<&Context>) {
+    let target = (rec.code == STATUS_ACCESS_VIOLATION && rec.nparams >= 2).then(|| rec.info[1] as usize);
+    crate::crash::record(&describe(rec), target, ctx);
 }
 
 /// Was für eine Ausnahme es ist und wo sie herkommt, für das Protokoll

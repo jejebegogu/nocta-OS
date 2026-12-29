@@ -27,7 +27,7 @@ static LRESULT CALLBACK ohneproc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
 }
 
 static void verfolgen(HWND h, DWORD flags) {
-    TRACKMOUSEEVENT t = {sizeof t, flags, h, 0};
+    TRACKMOUSEEVENT t = {sizeof t, flags, h, 200};
     TrackMouseEvent(&t);
 }
 
@@ -76,7 +76,20 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_CLOSE: printf("WM_CLOSE von DefWindowProc\n"); break;
     case WM_NCMOUSELEAVE: printf("Titel verlassen\n"); break;
     case WM_MOUSELEAVE: printf("Inhalt verlassen\n"); break;
-    case WM_LBUTTONDOWN: printf("Klick bei %d,%d\n", GET_X_LPARAM(lp), GET_Y_LPARAM(lp)); break;
+    case WM_LBUTTONDOWN: {
+        TRACKMOUSEEVENT t = {sizeof t, TME_QUERY, NULL, 0};
+        printf("Klick bei %d,%d\n", GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+        verfolgen(h, TME_HOVER);
+        TrackMouseEvent(&t);
+        printf("verfolgt %d, warten %lu\n", t.dwFlags == (TME_HOVER | TME_LEAVE) && t.hwndTrack == h, t.dwHoverTime);
+        break;
+    }
+    case WM_MOUSEHOVER: {
+        TRACKMOUSEEVENT t = {sizeof t, TME_QUERY, NULL, 0};
+        TrackMouseEvent(&t);
+        printf("ruht bei %d,%d, danach nur noch Verlassen %d\n", GET_X_LPARAM(lp), GET_Y_LPARAM(lp), t.dwFlags == TME_LEAVE);
+        break;
+    }
     case WM_WINDOWPOSCHANGED: {
         WINDOWPOS *p = (WINDOWPOS *)lp;
         if (!(p->flags & SWP_NOSIZE) && IsWindowVisible(h)) {

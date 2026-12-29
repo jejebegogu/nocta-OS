@@ -85,6 +85,14 @@ fn session_lines(text: &str) -> Vec<String> {
     v
 }
 
+/// Absturzberichte der Windows-Schicht (nocta-pe, crash.rs), die jüngsten zuerst
+fn windows_crashes(dir: &Path) -> String {
+    let mut files = children(dir);
+    files.retain(|p| p.extension().is_some_and(|x| x == "txt"));
+    files.sort();
+    files.iter().rev().take(3).filter_map(|p| std::fs::read_to_string(p).ok()).collect::<Vec<_>>().join("\n")
+}
+
 fn kernel_lines(text: &str) -> Vec<String> {
     let mut v: Vec<String> = text
         .lines()
@@ -189,7 +197,7 @@ pub fn graphics_line(stats: &Value) -> String {
 }
 
 /// Steam-Bibliotheken des Nutzers (auch auf anderen Platten, laut libraryfolders.vdf)
-fn steam_libraries(home: &Path) -> Vec<PathBuf> {
+pub(crate) fn steam_libraries(home: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = Vec::new();
     for root in [".local/share/Steam", ".steam/steam", ".steam/debian-installation", ".var/app/com.valvesoftware.Steam/.local/share/Steam"]
     {
@@ -564,6 +572,7 @@ pub fn create() -> Result<PathBuf, String> {
     let log = kernel.map_or_else(|| tr("nicht lesbar (Passwortabfrage abgebrochen?)").into(), |k| wifi_lines(&k, &names).join("\n"));
     section(tr("WLAN"), format!("{}\n\n{log}", wifi_state(&names).trim_end()));
     section(tr("Proton-Spiele (letzte 24 Stunden)"), games(&home()));
+    section(tr("Abgestürzte Windows-Programme"), windows_crashes(&state.join("windows")));
     let host = read("/etc/hostname");
     let text = anonymize(&t, &home().to_string_lossy(), host.trim());
     let path = crate::savedirs::dir("reports")?.join(tf!(
@@ -617,6 +626,18 @@ mod tests {
     }
 
     #[test]
+    fn report_takes_the_latest_windows_crashes() {
+        let d = std::env::temp_dir().join(format!("nocta-crash-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        for (n, t) in [("1-a.exe.txt", "eins"), ("2-a.exe.txt", "zwei"), ("3-a.exe.txt", "drei"), ("4-a.exe.txt", "vier"), ("5.tmp", "x")] {
+            std::fs::write(d.join(n), t).unwrap();
+        }
+        let s = windows_crashes(&d);
+        std::fs::remove_dir_all(&d).unwrap();
+        assert_eq!(s, "vier\ndrei\nzwei");
+    }
+
+    #[test]
     fn report_keeps_only_compositor_lines_without_colors() {
         let log = "\x1b[2m2026\x1b[0m \x1b[33m WARN\x1b[0m nocta_compositor::watchdog: RUCKLER x\nirgendeine App: geheimer Text\n";
         assert_eq!(session_lines(log), ["2026  WARN nocta_compositor::watchdog: RUCKLER x"]);
@@ -653,7 +674,7 @@ mod tests {
     #[test]
     fn report_shows_volumes_above_full() {
         use crate::audio::{Graph, Node};
-        let n = |id, name: &str| Node { id, name: name.into(), label: name.into(), icon: String::new() };
+        let n = |id, name: &str| Node { id, name: name.into(), label: name.into(), icon: String::new(), origin: Default::default() };
         let g = Graph {
             sinks: vec![n(1, "hdmi"), n(2, "kabel")],
             streams: vec![n(3, "Spotify"), n(4, "Spiel")],

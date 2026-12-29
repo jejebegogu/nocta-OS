@@ -143,9 +143,39 @@ pub fn message(f: &Found) -> (String, String) {
     (summary, body)
 }
 
+/// Zeigt der Verweis (`/proc/…/exe`) auf ein Programm, das ein Update inzwischen ersetzt hat?
+pub fn replaced(exe: &std::path::Path) -> bool {
+    std::fs::read_link(exe).is_ok_and(|t| t.to_string_lossy().ends_with(" (deleted)"))
+}
+
+/// Mitteilung, wenn Nocta aktualisiert wurde, die Sitzung aber noch die alte Fassung ist
+pub fn restart_message() -> (String, String) {
+    (tr("Nocta ist aktualisiert").to_string(), tr("Starte den PC neu, erst dann ist alles Neue da.").to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sees_a_replaced_program() {
+        let dir = std::env::temp_dir().join(format!("nocta-ersetzt-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let prog = dir.join("schlaf");
+        // Mit `cp`, nicht selbst schreiben: Startet ein anderer Test gerade etwas, wäre die Datei sonst „busy“
+        let copy = |to: &std::path::Path| assert!(std::process::Command::new("cp").arg("/bin/sleep").arg(to).status().unwrap().success());
+        copy(&prog);
+        let mut child = std::process::Command::new(&prog).arg("30").spawn().unwrap();
+        let exe = std::path::PathBuf::from(format!("/proc/{}/exe", child.id()));
+        assert!(!replaced(&exe));
+        // Wie dpkg: neue Datei daneben, dann umbenennen
+        copy(&dir.join("schlaf.dpkg-new"));
+        std::fs::rename(dir.join("schlaf.dpkg-new"), &prog).unwrap();
+        assert!(replaced(&exe));
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn parses_config_with_defaults_and_limits() {
