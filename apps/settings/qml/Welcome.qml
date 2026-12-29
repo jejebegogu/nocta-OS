@@ -135,7 +135,7 @@ Window {
             Item { Layout.fillHeight: true }
             Heading { text: qsTr("Dein Bildschirm") }
             Body { text: qsTr("Nocta nimmt beim Start die höchste Bildrate, die dein Monitor kann. Auflösung, Größe von Schrift und Fenstern (Zoom), Nachtlicht und weitere Bildschirme stellst du unter Anzeige ein. Auf einem breiten Monitor rasten Fenster mit Super+← oder Super+→ mehrfach in Hälften, Dritteln und zwei Dritteln ein.") }
-            Act { text: qsTr("Anzeige öffnen"); onClicked: ctl.launchWith("nocta-settings", ["--page", qsTr("Anzeige")]) }
+            Act { text: qsTr("Anzeige öffnen"); onClicked: ctl.launchWith("nocta-settings", ["--page", "Anzeige"]) }
             Item { Layout.fillHeight: true }
         }
     }
@@ -149,7 +149,7 @@ Window {
             RowLayout {
                 spacing: Theme.spacingMd
                 Act { primary: true; text: qsTr("App-Center öffnen"); onClicked: ctl.launch("nocta-store") }
-                Act { text: qsTr("Standard-Apps"); onClicked: ctl.launchWith("nocta-settings", ["--page", qsTr("Apps")]) }
+                Act { text: qsTr("Standard-Apps"); onClicked: ctl.launchWith("nocta-settings", ["--page", "Apps"]) }
             }
             Item { Layout.fillHeight: true }
         }

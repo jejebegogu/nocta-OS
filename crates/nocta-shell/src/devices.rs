@@ -1,5 +1,6 @@
 //! Akkus verbundener Geräte (Maus, Tastatur, Kopfhörer, Controller …) über UPower. UPower kennt
-//! auch Bluetooth-Geräte (BlueZ) und Logitech-Empfänger (Kernel-Treiber hid-logitech-hidpp).
+//! auch Bluetooth-Geräte (BlueZ) und Logitech-Empfänger (Kernel-Treiber hid-logitech-hidpp);
+//! nur Geräte am Logi-Bolt-Empfänger fehlen dort, die holt `bolt.rs`.
 
 use nocta_i18n::tr;
 use std::collections::HashMap;

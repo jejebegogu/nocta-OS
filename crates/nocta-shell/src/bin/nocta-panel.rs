@@ -2,8 +2,8 @@
 //!
 //! Bausteine und ihre Bereiche stehen in `~/.config/nocta/panel` (siehe `bar::Config`); die Datei
 //! wird bei jeder Änderung neu gelesen, die Einstellungen schreiben sie ebenfalls. Rechtsklick auf
-//! die Leiste öffnet ein Menü zum Hinzufügen, Entfernen und Verschieben (Layer-Fläche
-//! `nocta-panel-menu`). Systemwerte (WLAN, Lautstärke, Akku, Auslastung, Medien) liest ein
+//! die Leiste öffnet ein Menü (Layer-Fläche `nocta-panel-menu`); „Leiste anpassen“ macht die
+//! Bausteine greifbar und zeigt darunter den Vorrat (`nocta-panel-edit`, D-215). Systemwerte (WLAN, Lautstärke, Akku, Auslastung, Medien) liest ein
 //! eigener Faden alle 2 s, damit langsame Werkzeuge (`nmcli`, `wpctl`) die Leiste nicht bremsen.
 //! Jeder Bildschirm bekommt eine eigene Leiste.
 //!
@@ -14,7 +14,8 @@
 
 use nocta_design::motion::{self, Anim};
 use nocta_i18n::{tf, tr};
-use nocta_shell::bar::{self, Config, Load, Media, Model, Section, Slot, Ticker, Widget};
+use nocta_shell::bar::{self, Config, Load, Marks, Media, Model, Place, Section, Slot, Ticker, Widget};
+use nocta_shell::bar_edit;
 use nocta_shell::canvas::{hit_at, Rect};
 use nocta_shell::control::{self, PowerAction};
 use nocta_shell::devices;
@@ -66,7 +67,7 @@ struct Bar {
     /// Zeigerposition (x) über dieser Leiste
     pointer: Option<f64>,
     /// Hover-Anteil je Baustein
-    hover: Vec<(Widget, Anim)>,
+    hover: Vec<(Place, Anim)>,
     frame_pending: bool,
     isle: Option<Isle>,
     /// Automatisch verstecken: Streifen am oberen Rand (`nocta-panel-edge`)
@@ -107,14 +108,16 @@ enum Msg {
 /// Was ein Menüpunkt tut
 #[derive(Clone, Debug, PartialEq)]
 enum Act {
-    Move(Widget, Section),
-    Shift(Widget, i32),
-    Remove(Widget),
-    Add(Widget, Section, usize),
+    /// Baustein an eine andere Stelle, gezählt ohne ihn selbst
+    Move(Place, Section, usize),
+    Remove(Place),
+    Edit,
     Settings,
     Power(PowerAction),
     /// Eintrag im DBusMenu eines Statussymbols (Item, Menü-ID)
     Tray(nocta_shell::tray::Item, i32),
+    /// Statussymbol aus- (`true`) oder wieder einblenden; die App läuft weiter
+    HideTray(nocta_shell::tray::Item, bool),
 }
 
 struct Menu {
@@ -130,6 +133,116 @@ struct Menu {
     frame_pending: bool,
 }
 
+/// Ab hier wird aus einem Klick ein Ziehen
+const DRAG: f64 = 4.0;
+/// So weit darf der Zeiger unter die Leiste geraten, ohne dass der Baustein sie verlässt
+const REACH: f64 = 26.0;
+
+/// Bearbeitungsmodus an einer Leiste
+struct Edit {
+    output: wl_output::WlOutput,
+    /// Tafel mit dem Vorrat; ist sie weg, gleiten die Bausteine nur noch an ihren Platz zurück
+    layer: Option<LayerSurface>,
+    configured: bool,
+    frame_pending: bool,
+    scale: i32,
+    /// Linker Rand der Tafel auf der Leiste
+    left: i32,
+    panel: bar_edit::Panel,
+    /// Wie weit der Modus da ist (0…1)
+    on: Anim,
+    /// Belegung, zu der `keys` gehören
+    cfg: Config,
+    /// Jeder Baustein hat eine Nummer, auch gleiche nebeneinander
+    keys: [Vec<u32>; 3],
+    next_key: u32,
+    /// Linke Kante je Baustein, gleitend
+    xs: std::collections::HashMap<u32, Anim>,
+    slots: Vec<Slot>,
+    drag: Option<Drag>,
+    badge: Option<Place>,
+    /// Gedrückt auf der Leiste: wo, und welcher Baustein (`true`: sein ×)
+    press: Option<((f64, f64), Place, bool)>,
+    /// Gedrückt auf der Tafel
+    pressed_at: (f64, f64),
+}
+
+/// Ein Baustein hängt am Zeiger
+struct Drag {
+    widget: Widget,
+    key: u32,
+    /// Belegung ohne ihn
+    rest: Config,
+    keys: [Vec<u32>; 3],
+    /// Woher; `None`: aus dem Vorrat
+    home: Option<Place>,
+    /// Wohin er käme; `None`: Zeiger neben der Leiste
+    at: Option<Place>,
+    /// Zeiger auf der Leiste und Abstand zur linken Kante des Bausteins
+    x: f64,
+    grab: f64,
+}
+
+impl Edit {
+    /// Belegung, wie sie gerade zu sehen ist, samt Nummern und Platz des gezogenen Bausteins
+    fn view(&self) -> (Config, [Vec<u32>; 3], Option<Place>) {
+        let Some(d) = &self.drag else { return (self.cfg.clone(), self.keys.clone(), None) };
+        let (mut cfg, mut keys) = (d.rest.clone(), d.keys.clone());
+        if let Some((s, i)) = d.at.or(d.home) {
+            cfg.section_mut(s).insert(i, d.widget);
+            keys[s as usize].insert(i, d.key);
+        }
+        (cfg, keys, d.at)
+    }
+
+    /// Von außen geänderte Belegung übernehmen
+    fn sync(&mut self, cfg: &Config) {
+        let same = Section::ALL.into_iter().all(|s| cfg.section(s) == self.cfg.section(s));
+        self.cfg = cfg.clone();
+        if !same {
+            for s in Section::ALL {
+                self.keys[s as usize] = cfg.section(s).iter().map(|_| self.fresh()).collect();
+            }
+        }
+    }
+
+    fn fresh(&mut self) -> u32 {
+        self.next_key += 1;
+        self.next_key
+    }
+
+    fn moving(&self) -> bool {
+        !self.on.done() || self.xs.values().any(|a| !a.done())
+    }
+
+    /// Bausteine einen Schritt weiter an ihre Plätze gleiten lassen
+    fn glide(&mut self, w: i32, m: &Model) {
+        let mt = &nocta_design::tokens().motion;
+        let (cfg, keys, lifted) = self.view();
+        let mut slots = if self.layer.is_some() { bar::edit_layout(w, &cfg, m) } else { bar::layout(w, &cfg, m) };
+        for s in &mut slots {
+            let key = keys[s.section as usize][s.index];
+            let n = s.x1 - s.x0;
+            let a = self.xs.entry(key).or_insert_with(|| Anim::still(s.x0));
+            match &self.drag {
+                Some(d) if lifted == Some(s.place()) => {
+                    // Hängt am Zeiger und bleibt auf der Leiste
+                    *a = Anim::still(((d.x - d.grab) as f32).clamp(8.0, (w as f32 - n - 8.0).max(8.0)))
+                }
+                _ => a.retarget(s.x0, mt.normal, mt.ease_out),
+            }
+            s.x0 = a.value();
+            s.x1 = s.x0 + n;
+        }
+        self.xs.retain(|k, _| keys.iter().any(|v| v.contains(k)));
+        self.slots = slots;
+    }
+
+    fn marks(&self) -> Marks {
+        Marks { badge: self.badge, lifted: self.view().2, k: self.on.value() }
+    }
+}
+
 /// Langsame Systemwerte (Hintergrundfaden)
 #[derive(Clone, Default)]
 struct Sys {
@@ -140,6 +253,8 @@ struct Sys {
     gpu: Option<u32>,
     media: Option<(String, Media)>,
     tray: Vec<nocta_shell::tray::Item>,
+    /// Ausgeblendete Symbole laufender Apps
+    tray_hidden: Vec<nocta_shell::tray::Item>,
     devices: Vec<devices::Device>,
 }
 
@@ -160,6 +275,7 @@ struct Panel {
     cfg_mtime: Option<SystemTime>,
     sys: Arc<Mutex<Sys>>,
     menu: Option<Menu>,
+    edit: Option<Edit>,
     tray: Option<Arc<nocta_shell::tray::Host>>,
     live: Live,
     levels: Levels,
@@ -204,6 +320,7 @@ fn spawn_sys(sys: Arc<Mutex<Sys>>, tray: Option<Arc<nocta_shell::tray::Host>>) {
         let bus = nocta_shell::mpris::connect();
         let mut power = None;
         let gpu = nocta_shell::gpu::Meter::spawn();
+        let bolt = nocta_shell::bolt::Watch::spawn();
         let mut last_cpu: Option<(u64, u64)> = None;
         loop {
             let cfg = Config::load();
@@ -232,11 +349,13 @@ fn spawn_sys(sys: Arc<Mutex<Sys>>, tray: Option<Arc<nocta_shell::tray::Host>>) {
                 s.media = bus.as_ref().and_then(nocta_shell::mpris::current);
             }
             if let Some(h) = tray.as_ref().filter(|_| used(Widget::Tray)) {
-                s.tray = h.read(bar::TRAY_PX);
+                let hidden = nocta_shell::tray::hidden();
+                (s.tray_hidden, s.tray) = h.read(bar::TRAY_PX).into_iter().partition(|t| hidden.contains(&t.id));
             }
+            let direct = bolt.devices(used(Widget::Devices));
             if used(Widget::Devices) {
                 power = power.or_else(devices::connect);
-                s.devices = power.as_ref().map(devices::read).unwrap_or_default();
+                s.devices = nocta_shell::bolt::merge(power.as_ref().map(devices::read).unwrap_or_default(), direct);
             }
             *sys.lock().unwrap() = s;
             std::thread::sleep(Duration::from_secs(2));
@@ -309,7 +428,7 @@ impl Panel {
             (false, true) => self.bars[i].strip = None,
             _ => {}
         }
-        let menu = self.menu.as_ref().is_some_and(|m| m.output == self.bars[i].output);
+        let menu = self.menu.as_ref().is_some_and(|m| m.output == self.bars[i].output) || self.editing(i);
         let m = bar::margin();
         let b = &mut self.bars[i];
         let open = b.isle.as_ref().is_some_and(|s| s.island.open.is_some());
@@ -391,9 +510,12 @@ impl Panel {
 
     fn update(&mut self) {
         let mt = cfg_mtime();
-        if mt != self.cfg_mtime {
+        // Beim Ziehen steht der Platz des Bausteins noch nicht fest
+        let dragging = self.edit.as_ref().is_some_and(|e| e.drag.is_some());
+        if mt != self.cfg_mtime && !dragging {
             self.cfg_mtime = mt;
             self.cfg = Config::load();
+            self.sync_edit();
         }
         let mt = mtime(island::Config::path());
         if mt != self.isle_mtime {
@@ -423,6 +545,10 @@ impl Panel {
     }
 
     fn slots(&self, i: usize) -> Vec<Slot> {
+        // Beim Bearbeiten sind die Bausteine unterwegs
+        if let Some(e) = self.edit.as_ref().filter(|e| e.output == self.bars[i].output && !e.slots.is_empty()) {
+            return e.slots.clone();
+        }
         let m = self.bars[i].shown.as_ref().map(|(m, _)| m.clone()).unwrap_or_default();
         bar::layout(self.bars[i].size.0 as i32, &self.cfg, &m)
     }
@@ -430,7 +556,9 @@ impl Panel {
     /// Hover-Ziel neu setzen (schnell an, weich aus)
     fn retarget_hover(&mut self, i: usize) {
         let mt = &nocta_design::tokens().motion;
-        let target = self.bars[i].pointer.and_then(|x| bar::hit(&self.slots(i), x)).map(|s| s.widget).filter(|w| *w != Widget::Title);
+        let editing = self.editing(i);
+        let hit = self.bars[i].pointer.and_then(|x| bar::hit(&self.slots(i), x));
+        let target = hit.filter(|s| editing || s.widget != Widget::Title).map(|s| s.place());
         let b = &mut self.bars[i];
         if let Some(w) = target {
             if !b.hover.iter().any(|(x, _)| *x == w) {
@@ -455,9 +583,15 @@ impl Panel {
         let Some((m, _)) = self.bars[i].shown.clone() else { return };
         let b = &mut self.bars[i];
         b.hover.retain(|(_, a)| !(a.done() && a.value() <= 0.001));
-        let hov: Vec<(Widget, f32)> = b.hover.iter().map(|(w, a)| (*w, a.value())).collect();
-        let animating = b.hover.iter().any(|(_, a)| !a.done());
-        let px = bar::render(w, h, &self.cfg, &m, &hov, self.ticker);
+        let hov: Vec<(Place, f32)> = b.hover.iter().map(|(w, a)| (*w, a.value())).collect();
+        let mut animating = b.hover.iter().any(|(_, a)| !a.done());
+        let px = if let Some(e) = self.edit.as_mut().filter(|e| e.output == b.output) {
+            e.glide(w, &m);
+            animating |= e.moving();
+            bar::draw(w, h, &e.slots, &m, &hov, self.ticker, Some(e.marks())).into_argb()
+        } else {
+            bar::render(w, h, &self.cfg, &m, &hov, self.ticker)
+        };
         let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else {
             eprintln!("nocta-panel: Puffer konnte nicht angelegt werden");
             return;
@@ -588,6 +722,9 @@ impl Panel {
     }
 
     fn open_isle(&mut self, i: usize, page: Page, keys: bool) {
+        if self.editing(i) {
+            return;
+        }
         let Some(s) = self.bars[i].isle.as_mut() else { return };
         s.island.open_page(page);
         s.auto_until = (!keys).then(|| Instant::now() + Duration::from_secs(12));
@@ -656,6 +793,8 @@ impl Panel {
         let key = self.isle_key(self.bars[i].isle.as_ref().and_then(|s| s.island.open));
         let screen = self.bars[i].size.0 as f32 + 2.0 * margin as f32;
         let off = self.bars[i].placed.0;
+        // Beim Bearbeiten greift der Zeiger durch sie hindurch in die Leiste
+        let editing = self.editing(i);
         let Some(s) = self.bars[i].isle.as_mut() else { return };
         s.key = key;
         let left = (x0 + slot / 2.0).round() as i32 - island::SURFACE_W / 2;
@@ -670,7 +809,7 @@ impl Panel {
             s.layer.set_margin(margin - off, 0, 0, left);
         }
         if let Ok(r) = Region::new(&self.compositor) {
-            for q in &d.input {
+            for q in d.input.iter().filter(|_| !editing) {
                 r.add(q.x.floor() as i32, q.y.floor() as i32, q.w.ceil() as i32 + 1, q.h.ceil() as i32 + 1);
             }
             sf.set_input_region(Some(r.wl_region()));
@@ -814,7 +953,7 @@ impl Panel {
             let _ = nocta_shell::ipc(&serde_json::json!({"cmd": "toggle", "name": name}));
         };
         match slot.widget {
-            Widget::Title | Widget::Island | Widget::Separator(_) => {}
+            Widget::Title | Widget::Island | Widget::Separator => {}
             Widget::Agenda => self.live.act(Hit::Calendar, Rect::default(), 0.0, Phase::Up),
             Widget::Devices => {
                 let list = self.sys.lock().unwrap().devices.clone();
@@ -828,8 +967,7 @@ impl Panel {
             Widget::Shot => self.screenshot(i),
             Widget::Wifi | Widget::Volume | Widget::Battery => toggle("nocta-control"),
             Widget::Cpu | Widget::Gpu => {
-                // Leistung in den Einstellungen
-                let _ = std::process::Command::new("nocta-settings").args(["--page", tr("Leistung")]).spawn();
+                nocta_shell::live::spawn("nocta-tasks", &[]);
             }
             Widget::Media => {
                 let name = self.sys.lock().unwrap().media.as_ref().map(|(n, _)| n.clone());
@@ -913,7 +1051,7 @@ impl Panel {
             h.context_menu(&it, sx, sy);
             return;
         }
-        let rows: Vec<(Row, Option<Act>)> = entries
+        let mut rows: Vec<(Row, Option<Act>)> = entries
             .into_iter()
             .map(|e| match e {
                 nocta_shell::tray::MenuEntry::Separator => (Row::Separator, None),
@@ -927,6 +1065,8 @@ impl Panel {
                 }
             })
             .collect();
+        rows.push((Row::Separator, None));
+        rows.push((Row::item(tr("Symbol ausblenden")), Some(Act::HideTray(it.clone(), true))));
         self.open_menu(i, x, it.title.clone(), rows);
     }
 
@@ -942,16 +1082,15 @@ impl Panel {
             }
         }
         let mut rows: Vec<(Row, Option<Act>)> = Vec::new();
-        let (title, add_to, add_at) = match slot {
+        let title = match slot {
             Some(s) => {
-                let w = s.widget;
-                let (sec, idx) = self.cfg.find(w).unwrap_or((s.section, 0));
-                let len = self.cfg.section(sec).len();
+                let at = s.place();
+                let (sec, idx) = at;
                 if idx > 0 {
-                    rows.push((Row::item(tr("Weiter nach links")), Some(Act::Shift(w, -1))));
+                    rows.push((Row::item(tr("Weiter nach links")), Some(Act::Move(at, sec, idx - 1))));
                 }
-                if idx + 1 < len {
-                    rows.push((Row::item(tr("Weiter nach rechts")), Some(Act::Shift(w, 1))));
+                if idx + 1 < self.cfg.section(sec).len() {
+                    rows.push((Row::item(tr("Weiter nach rechts")), Some(Act::Move(at, sec, idx + 1))));
                 }
                 for other in Section::ALL.into_iter().filter(|o| *o != sec) {
                     let label = match other {
@@ -959,28 +1098,25 @@ impl Panel {
                         Section::Center => tr("In die Mitte verschieben"),
                         Section::Right => tr("Nach rechts verschieben"),
                     };
-                    rows.push((Row::item(label), Some(Act::Move(w, other))));
+                    // Nach rechts: an den Anfang, sonst ans Ende
+                    let end = if other == Section::Right { 0 } else { usize::MAX };
+                    rows.push((Row::item(label), Some(Act::Move(at, other, end))));
                 }
-                rows.push((Row::danger(tr("Entfernen")), Some(Act::Remove(w))));
-                (w.name().to_string(), sec, idx + 1)
-            }
-            None => {
-                let sec = bar::section_at(self.bars[i].size.0 as i32, x);
-                (tr("Leiste anpassen").to_string(), sec, self.cfg.section(sec).len())
-            }
-        };
-        let hidden = self.cfg.hidden();
-        if !hidden.is_empty() {
-            if !rows.is_empty() {
+                rows.push((Row::danger(tr("Entfernen")), Some(Act::Remove(at))));
                 rows.push((Row::Separator, None));
+                s.widget.name()
             }
-            rows.push((Row::Heading(tf!("Hinzufügen ({})", "Add ({})", add_to.name())), None));
-            for w in hidden {
-                rows.push((Row::item(w.name()), Some(Act::Add(w, add_to, add_at))));
-            }
+            None => tr("Leiste"),
         }
-        rows.push((Row::Separator, None));
+        .to_string();
+        rows.push((Row::item(tr("Leiste anpassen")), Some(Act::Edit)));
         rows.push((Row::item(tr("Leiste einstellen …")), Some(Act::Settings)));
+        let gone = self.sys.lock().unwrap().tray_hidden.clone();
+        if !gone.is_empty() {
+            rows.push((Row::Separator, None));
+            rows.push((Row::Heading(tr("Ausgeblendete Symbole").into()), None));
+            rows.extend(gone.into_iter().map(|t| (Row::item(tf!("{} einblenden", "Show {}", t.title)), Some(Act::HideTray(t, false)))));
+        }
         let cx = slot.map_or(x, |s| (s.x0 + s.x1) as f64 / 2.0);
         self.open_menu(i, cx, title, rows);
     }
@@ -1037,6 +1173,7 @@ impl Panel {
     }
 
     fn run_act(&mut self, a: Act) {
+        let at = self.menu.as_ref().and_then(|m| self.bars.iter().position(|b| b.output == m.output));
         self.close_menu();
         let mut cfg = self.cfg.clone();
         match a {
@@ -1046,6 +1183,22 @@ impl Panel {
                 }
                 return;
             }
+            Act::HideTray(it, hide) => {
+                if let Err(e) = nocta_shell::tray::set_hidden(&it.id, hide) {
+                    eprintln!("nocta-panel: Symbol nicht gemerkt: {e}");
+                    return;
+                }
+                // Sofort zeigen, der Faden liest in ≤ 2 s nach
+                let mut s = self.sys.lock().unwrap();
+                let Sys { tray, tray_hidden, .. } = &mut *s;
+                let (from, to) = if hide { (tray, tray_hidden) } else { (tray_hidden, tray) };
+                if let Some(k) = from.iter().position(|t| t.id == it.id) {
+                    to.push(from.remove(k));
+                }
+                drop(s);
+                self.update();
+                return;
+            }
             Act::Power(p) => {
                 if !control::power(p) {
                     eprintln!("nocta-panel: Energieaktion {p:?} fehlgeschlagen");
@@ -1053,30 +1206,340 @@ impl Panel {
                 return;
             }
             Act::Settings => {
-                if let Err(e) = std::process::Command::new("nocta-settings").args(["--page", "Leiste"]).spawn() {
-                    eprintln!("nocta-panel: Einstellungen nicht startbar: {e}");
+                nocta_shell::live::settings("Leiste");
+                return;
+            }
+            Act::Edit => {
+                if let Some(i) = at {
+                    self.start_edit(i);
                 }
                 return;
             }
-            Act::Remove(w) => cfg.remove(w),
-            Act::Add(w, s, i) => cfg.place(w, s, i),
-            Act::Move(w, s) => {
-                // Nach links: ans Ende; nach rechts: an den Anfang; Mitte: ans Ende
-                let i = if s == Section::Right { 0 } else { usize::MAX };
-                cfg.place(w, s, i)
-            }
-            Act::Shift(w, d) => {
-                if let Some((s, i)) = cfg.find(w) {
-                    cfg.place(w, s, (i as i32 + d).max(0) as usize);
-                }
-            }
+            Act::Remove(at) => drop(cfg.take(at)),
+            Act::Move(from, to, i) => cfg.shift(from, to, i),
         }
+        self.apply(cfg);
+    }
+
+    /// Neue Belegung speichern und zeigen
+    fn apply(&mut self, cfg: Config) {
         if let Err(e) = cfg.save() {
             eprintln!("nocta-panel: Belegung nicht gespeichert: {e}");
         }
         self.cfg = cfg;
         self.cfg_mtime = cfg_mtime();
+        for b in &mut self.bars {
+            b.hover.clear(); // die Stellen haben sich verschoben
+        }
+        self.sync_edit();
         self.update();
+    }
+
+    // ---- Bearbeiten ------------------------------------------------------------------------
+
+    /// Wird diese Leiste gerade bearbeitet?
+    fn editing(&self, i: usize) -> bool {
+        self.edit.as_ref().is_some_and(|e| e.layer.is_some() && e.output == self.bars[i].output)
+    }
+
+    fn sync_edit(&mut self) {
+        if let Some(e) = &mut self.edit {
+            e.sync(&self.cfg);
+            e.panel.offers = self.cfg.offers();
+            e.panel.autohide = self.cfg.autohide;
+        }
+        self.draw_edit();
+    }
+
+    fn start_edit(&mut self, i: usize) {
+        if let Some(k) = self.edit.as_ref().and_then(|e| self.bars.iter().position(|b| b.output == e.output)) {
+            self.end_edit(k);
+            self.edit = None;
+        }
+        self.close_isle(i);
+        let old = self.slots(i);
+        let output = self.bars[i].output.clone();
+        let (m, sm) = (bar::margin(), nocta_design::tokens().spacing("sm") as i32);
+        let left = ((self.bars[i].size.0 as i32 - bar_edit::WIDTH) / 2).max(0);
+        let surface = self.compositor.create_surface(&self.qh);
+        let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Overlay, Some("nocta-panel-edit"), Some(&output));
+        layer.set_anchor(Anchor::TOP | Anchor::LEFT);
+        layer.set_exclusive_zone(-1);
+        layer.set_margin(m + bar::height() + sm, 0, 0, m + left);
+        layer.set_size(bar_edit::WIDTH as u32, bar_edit::height() as u32);
+        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        layer.commit();
+        let mt = &nocta_design::tokens().motion;
+        let mut e = Edit {
+            scale: self.output_state.info(&output).map_or(1, |o| o.scale_factor).clamp(1, 2),
+            output,
+            layer: Some(layer),
+            configured: false,
+            frame_pending: false,
+            left,
+            panel: bar_edit::Panel::default(),
+            on: Anim::new(0.0, 1.0, mt.normal, mt.ease_out),
+            cfg: Config { left: vec![], center: vec![], right: vec![], autohide: false },
+            keys: Default::default(),
+            next_key: 0,
+            xs: Default::default(),
+            slots: Vec::new(),
+            drag: None,
+            badge: None,
+            press: None,
+            pressed_at: (0.0, 0.0),
+        };
+        e.sync(&self.cfg);
+        // Die Bausteine rücken von da auseinander, wo sie gerade stehen
+        for s in &old {
+            e.xs.insert(e.keys[s.section as usize][s.index], Anim::still(s.x0));
+        }
+        self.edit = Some(e);
+        self.sync_edit();
+        self.settle(i);
+        self.draw_both(i);
+    }
+
+    /// Fertig: Tafel zu, Bausteine zurück an ihre Plätze
+    fn end_edit(&mut self, i: usize) {
+        let mt = &nocta_design::tokens().motion;
+        let Some(e) = &mut self.edit else { return };
+        e.layer = None;
+        e.drag = None;
+        e.press = None;
+        e.badge = None;
+        e.on.retarget(0.0, mt.normal, mt.ease_out);
+        self.bars[i].reveal.hold();
+        self.settle(i);
+        self.draw_both(i);
+    }
+
+    /// Leiste und die Insel, die darauf mitwandert
+    fn draw_both(&mut self, i: usize) {
+        self.draw(i);
+        self.draw_isle(i);
+    }
+
+    fn draw_edit(&mut self) {
+        let Some(e) = self.edit.as_mut() else { return };
+        let Some(layer) = e.layer.as_ref().filter(|_| e.configured && !e.frame_pending) else { return };
+        let c = e.panel.render(e.scale as f32);
+        let (w, h) = (c.pm.width() as i32, c.pm.height() as i32);
+        let px = c.into_argb();
+        let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
+        canvas[..px.len()].copy_from_slice(&px);
+        let s = layer.wl_surface();
+        s.set_buffer_scale(e.scale);
+        s.damage_buffer(0, 0, w, h);
+        if e.panel.fx.moving {
+            s.frame(&self.qh, s.clone());
+            e.frame_pending = true;
+        }
+        if buffer.attach_to(s).is_ok() {
+            layer.commit();
+        }
+    }
+
+    /// Zeiger über dem Vorrat
+    fn edit_pointer(&mut self, i: usize, ev: &PointerEvent) {
+        use bar_edit::Hit;
+        let Some(e) = self.edit.as_mut() else { return };
+        let (x, y) = ev.position;
+        let at = hit_at(&e.panel.hits, x as f32, y as f32).map(|h| h.1);
+        match ev.kind {
+            PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                e.panel.fx.hover = at.filter(|_| e.drag.is_none());
+                if let Some(Hit::Add(w)) = e.panel.fx.pressed {
+                    let far = (x - e.pressed_at.0).hypot(y - e.pressed_at.1) > DRAG;
+                    if e.drag.is_none() && far {
+                        let key = e.fresh();
+                        e.panel.full = false;
+                        e.drag = Some(Drag {
+                            widget: w,
+                            key,
+                            rest: e.cfg.clone(),
+                            keys: e.keys.clone(),
+                            home: None,
+                            at: None,
+                            x: 0.0,
+                            grab: 0.0,
+                        });
+                    }
+                    if e.drag.is_some() {
+                        // Zwischen Tafel und Leiste gehört er schon zur Leiste
+                        let over = y < 0.0;
+                        e.panel.carried = Some((w, x as f32, if over { -999.0 } else { y as f32 }));
+                        let bar_x = x + e.left as f64;
+                        return self.carry(i, bar_x, over);
+                    }
+                }
+            }
+            PointerEventKind::Leave { .. } => e.panel.fx.hover = None,
+            PointerEventKind::Press { button: BTN_LEFT, .. } => {
+                e.panel.fx.pressed = at;
+                e.pressed_at = ev.position;
+            }
+            PointerEventKind::Release { button: BTN_LEFT, .. } => {
+                let pressed = e.panel.fx.pressed.take();
+                if let Some((w, ..)) = e.panel.carried.take() {
+                    e.panel.pop(w);
+                    return self.drop_block(i);
+                }
+                match pressed.filter(|p| at == Some(*p)) {
+                    Some(Hit::Done) => return self.end_edit(i),
+                    Some(Hit::More) => {
+                        self.end_edit(i);
+                        nocta_shell::live::settings("Leiste");
+                        return;
+                    }
+                    Some(Hit::Hide(on)) => {
+                        let cfg = Config { autohide: on, ..self.cfg.clone() };
+                        return self.apply(cfg);
+                    }
+                    Some(Hit::Add(w)) => {
+                        // Ohne Ziehen: rechts an den Anfang, da verrutscht nur die Innenseite
+                        let mut cfg = self.cfg.clone();
+                        cfg.place(w, Section::Right, 0);
+                        e.panel.pop(w);
+                        let fits = self.fits(i, &cfg, 1);
+                        if let Some(e) = self.edit.as_mut() {
+                            e.panel.full = !fits;
+                        }
+                        if fits {
+                            return self.insert(cfg, (Section::Right, 0), None);
+                        }
+                    }
+                    None => {}
+                }
+            }
+            _ => return,
+        }
+        self.draw_edit();
+    }
+
+    /// Hat die Leiste Platz für `cfg` mit `added` Bausteinen mehr als jetzt?
+    fn fits(&self, i: usize, cfg: &Config, added: usize) -> bool {
+        let m = self.bars[i].shown.as_ref().map(|(m, _)| m.clone()).unwrap_or_default();
+        let w = self.bars[i].size.0 as i32;
+        added == 0 || bar::missing(w, cfg, &m) <= bar::missing(w, &self.cfg, &m)
+    }
+
+    /// Neuen Baustein übernehmen; die anderen behalten ihre Nummern und gleiten zur Seite
+    fn insert(&mut self, cfg: Config, (s, k): Place, key: Option<u32>) {
+        if let Some(e) = &mut self.edit {
+            let key = key.unwrap_or_else(|| e.fresh());
+            e.keys[s as usize].insert(k, key);
+            e.cfg = cfg.clone();
+        }
+        self.apply(cfg);
+        if let Some(i) = self.edit.as_ref().and_then(|e| self.bars.iter().position(|b| b.output == e.output)) {
+            self.draw_both(i);
+        }
+    }
+
+    /// Baustein hängt am Zeiger bei `x` auf der Leiste (`over`) oder daneben
+    fn carry(&mut self, i: usize, x: f64, over: bool) {
+        let w = self.bars[i].size.0 as i32;
+        let m = self.bars[i].shown.as_ref().map(|(m, _)| m.clone()).unwrap_or_default();
+        let Some(e) = self.edit.as_mut() else { return };
+        let Some(d) = e.drag.as_mut() else { return };
+        d.x = x;
+        d.at = over.then(|| bar::drop_at(w, &d.rest, &m, x as f32));
+        if d.home.is_none() {
+            // Aus dem Vorrat: mittig am Zeiger
+            let half = e.slots.iter().find(|s| Some(s.place()) == d.at && s.widget == d.widget).map_or(0.0, |s| s.x1 - s.x0) / 2.0;
+            d.grab = half as f64;
+            self.draw_edit();
+        }
+        self.draw_both(i);
+    }
+
+    /// Loslassen: hier bleibt er, neben der Leiste geht es zurück
+    fn drop_block(&mut self, i: usize) {
+        let Some(e) = self.edit.as_mut() else { return };
+        let Some(d) = e.drag.take() else { return };
+        if let Some((s, k)) = d.at {
+            let mut cfg = d.rest.clone();
+            cfg.section_mut(s).insert(k, d.widget);
+            let fits = self.fits(i, &cfg, usize::from(d.home.is_none()));
+            if let Some(e) = self.edit.as_mut() {
+                e.panel.full = !fits;
+                if fits {
+                    e.keys = d.keys;
+                }
+            }
+            if fits {
+                return self.insert(cfg, (s, k), Some(d.key));
+            }
+        }
+        self.draw_edit();
+        self.draw_both(i);
+    }
+
+    /// Zeiger auf der Leiste, während sie bearbeitet wird
+    fn edit_bar(&mut self, i: usize, ev: &PointerEvent) {
+        let (x, y) = ev.position;
+        let Some(e) = self.edit.as_mut() else { return };
+        let on_badge = e.slots.iter().find(|s| s.on_badge(x, y)).map(|s| s.place());
+        match ev.kind {
+            PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                if let Some((from, at, false)) = e.press {
+                    if e.drag.is_none() && (x - from.0).hypot(y - from.1) > DRAG {
+                        let grab = e.slots.iter().find(|s| s.place() == at).map_or(0.0, |s| from.0 - s.x0 as f64);
+                        let (mut rest, mut keys) = (e.cfg.clone(), e.keys.clone());
+                        if let Some(widget) = rest.take(at) {
+                            let key = keys[at.0 as usize].remove(at.1);
+                            e.drag = Some(Drag { widget, key, rest, keys, home: Some(at), at: Some(at), x, grab });
+                            e.badge = None;
+                            self.bars[i].hover.clear();
+                        }
+                    }
+                }
+                if self.edit.as_ref().is_some_and(|e| e.drag.is_some()) {
+                    return self.carry(i, x, y < bar::height() as f64 + REACH);
+                }
+                if let Some(e) = self.edit.as_mut() {
+                    e.badge = on_badge;
+                }
+                self.bars[i].pointer = Some(x);
+                self.retarget_hover(i);
+            }
+            PointerEventKind::Leave { .. } => {
+                e.badge = None;
+                self.bars[i].pointer = None;
+                self.retarget_hover(i);
+            }
+            PointerEventKind::Press { button: BTN_LEFT, .. } => {
+                let block = bar::hit(&e.slots, x).map(|s| s.place());
+                e.press = on_badge.map(|p| (ev.position, p, true)).or(block.map(|p| (ev.position, p, false)));
+            }
+            PointerEventKind::Release { button: BTN_LEFT, .. } => {
+                let press = e.press.take();
+                if e.drag.is_some() {
+                    return self.drop_block(i);
+                }
+                if let Some((_, at, true)) = press.filter(|p| on_badge == Some(p.1)) {
+                    let mut cfg = e.cfg.clone();
+                    if cfg.take(at).is_some() {
+                        e.keys[at.0 as usize].remove(at.1);
+                        e.cfg = cfg.clone();
+                        e.panel.full = false;
+                        e.badge = None;
+                        self.apply(cfg);
+                        self.draw_both(i);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Nach dem Ausgleiten ist der Modus ganz vorbei
+    fn finish_edit(&mut self, i: usize) {
+        let over = |e: &Edit| e.layer.is_none() && !e.moving() && e.output == self.bars[i].output;
+        if self.edit.as_ref().is_some_and(over) {
+            self.edit = None;
+        }
     }
 }
 
@@ -1148,6 +1611,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         cfg_mtime: cfg_mtime(),
         sys,
         menu: None,
+        edit: None,
         tray,
         live,
         levels: Levels::default(),
@@ -1196,6 +1660,13 @@ impl LayerShellHandler for Panel {
             self.close_menu();
             return;
         }
+        if self.edit.as_ref().is_some_and(|e| e.layer.as_ref() == Some(layer)) {
+            match self.edit.as_ref().and_then(|e| self.bars.iter().position(|b| b.output == e.output)) {
+                Some(i) => self.end_edit(i),
+                None => self.edit = None,
+            }
+            return;
+        }
         if let Some(b) = self.bars.iter_mut().find(|b| b.strip.as_ref() == Some(layer)) {
             b.strip = None;
             return;
@@ -1211,6 +1682,11 @@ impl LayerShellHandler for Panel {
         if let Some(m) = self.menu.as_mut().filter(|m| &m.layer == layer) {
             m.configured = true;
             self.draw_menu();
+            return;
+        }
+        if let Some(e) = self.edit.as_mut().filter(|e| e.layer.as_ref() == Some(layer)) {
+            e.configured = true;
+            self.draw_edit();
             return;
         }
         if let Some(i) = self.bars.iter().position(|b| b.isle.as_ref().is_some_and(|s| &s.layer == layer)) {
@@ -1253,6 +1729,11 @@ impl CompositorHandler for Panel {
             self.draw_menu();
             return;
         }
+        if let Some(e) = self.edit.as_mut().filter(|e| e.layer.as_ref().is_some_and(|l| l.wl_surface() == surface)) {
+            e.frame_pending = false;
+            self.draw_edit();
+            return;
+        }
         if let Some(i) = self.bars.iter().position(|b| b.isle.as_ref().is_some_and(|s| s.layer.wl_surface() == surface)) {
             if let Some(s) = self.bars[i].isle.as_mut() {
                 s.frame_pending = false;
@@ -1263,6 +1744,13 @@ impl CompositorHandler for Panel {
         if let Some(i) = self.bars.iter().position(|b| b.layer.wl_surface() == surface) {
             self.bars[i].frame_pending = false;
             self.settle(i);
+            if self.edit.as_ref().is_some_and(|e| e.output == self.bars[i].output) {
+                self.finish_edit(i);
+                if self.edit.as_ref().is_none_or(|e| e.moving() || e.drag.is_some()) {
+                    self.draw_both(i);
+                    return;
+                }
+            }
             // Den Lauftext treibt sein eigener Takt an
             if self.bars[i].hover.iter().any(|(_, a)| !a.done() || a.value() > 0.001) {
                 self.draw(i);
@@ -1282,6 +1770,7 @@ impl OutputHandler for Panel {
     }
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, output: wl_output::WlOutput) {
+        self.edit.take_if(|e| e.output == output);
         self.bars.retain(|b| b.output != output);
     }
 }
@@ -1359,6 +1848,13 @@ impl PointerHandler for Panel {
                 self.draw_menu();
                 continue;
             }
+            // Vorrat beim Bearbeiten
+            if let Some(e) = self.edit.as_ref().filter(|e| e.layer.as_ref().is_some_and(|l| l.wl_surface() == &ev.surface)) {
+                if let Some(i) = self.bars.iter().position(|b| b.output == e.output) {
+                    self.edit_pointer(i, ev);
+                }
+                continue;
+            }
             // Insel
             if let Some(i) = self.bars.iter().position(|b| b.isle.as_ref().is_some_and(|s| s.layer.wl_surface() == &ev.surface)) {
                 self.isle_pointer(i, ev);
@@ -1381,6 +1877,10 @@ impl PointerHandler for Panel {
                 PointerEventKind::Enter { .. } => self.over(i, true),
                 PointerEventKind::Leave { .. } => self.over(i, false),
                 _ => {}
+            }
+            if self.editing(i) {
+                self.edit_bar(i, ev);
+                continue;
             }
             match ev.kind {
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {

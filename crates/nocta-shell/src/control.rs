@@ -145,7 +145,9 @@ pub fn read_battery(root: &Path) -> Option<Battery> {
     v.sort();
     v.into_iter().find_map(|d| {
         let kind = std::fs::read_to_string(d.join("type")).ok()?;
-        if kind.trim() != "Battery" {
+        // Maus, Tastatur und Controller stehen hier auch; sie sind Geräte „Device“, kein eingebauter Akku
+        let device = std::fs::read_to_string(d.join("scope")).is_ok_and(|s| s.trim() == "Device");
+        if kind.trim() != "Battery" || device {
             return None;
         }
         let percent = read_num(&d.join("capacity"))? as u32;
@@ -239,8 +241,9 @@ impl Tile {
     /// Seite in den Einstellungen
     pub fn page(self) -> &'static str {
         match self {
-            Tile::Wifi => tr("Netzwerk"),
-            Tile::Bluetooth => tr("Bluetooth"),
+            // Kennung der Seite, sie bleibt in jeder Sprache deutsch
+            Tile::Wifi => "Netzwerk",
+            Tile::Bluetooth => "Bluetooth",
         }
     }
 }
@@ -936,6 +939,12 @@ mod tests {
         std::fs::write(bat.join("capacity"), "82\n").unwrap();
         std::fs::write(bat.join("status"), "Charging\n").unwrap();
         std::fs::write(ac.join("type"), "Mains\n").unwrap();
+        // Akku einer Maus: kein eingebauter, obwohl er in der Liste davor steht
+        let mouse = root.join("sys/class/power_supply/A_hidpp_battery_0");
+        std::fs::create_dir_all(&mouse).unwrap();
+        for (f, v) in [("type", "Battery"), ("scope", "Device"), ("capacity", "55")] {
+            std::fs::write(mouse.join(f), v).unwrap();
+        }
         assert_eq!(read_backlight(&root), Some(0.25));
         assert_eq!(read_battery(&root), Some(Battery { percent: 82, charging: true }));
         assert_eq!(read_backlight(Path::new("/gibts/nicht")), None);
