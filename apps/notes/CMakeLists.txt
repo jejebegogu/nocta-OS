@@ -5,7 +5,7 @@ set(CMAKE_AUTOMOC ON)
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release) # Tinte wird in Echtzeit gerechnet
 endif()
-set(PARTS ink.h ink.cpp model.h model.cpp render.h render.cpp pdf.h library.h library.cpp device.h sidebutton.h scratch.h
+set(PARTS ink.h ink.cpp shape.h shape.cpp model.h model.cpp render.h render.cpp pdf.h library.h library.cpp device.h sidebutton.h scratch.h
     canvas.h canvas.cpp input.cpp edit.cpp curl.h curl.cpp ruler.h ruler.cpp textbox.h textbox.cpp text.cpp palm.h glass.h glass.cpp
     calc.h calc.cpp recognize.h recognize.cpp formula.cpp dice.h dice.cpp math.cpp)
 if(ANDROID)

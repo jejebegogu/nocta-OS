@@ -10,5 +10,11 @@
   },
   "return": {
     "message": "Put the video back into its page (pressed by Nocta when you return)"
+  },
+  "back": {
+    "message": "Back to $1"
+  },
+  "saved": {
+    "message": "Saved"
   }
 }

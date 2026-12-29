@@ -204,18 +204,23 @@ bool Modeler::looksStraight() const {
     return off < qMax(2.0, chord * 0.12);
 }
 
-Points Modeler::line(QPointF a, QPointF b) const {
+double Modeler::evenRadius() const {
     double sum = 0;
     for (const Point &p : m_points) sum += p.r;
     double r = m_points.isEmpty() ? m_width / 2 : sum / m_points.size();
     if (m_pen == Highlighter || m_pen == Fineliner) r = m_width / 2;
     else r = qBound(m_width * 0.4, r, m_width * 0.65);
+    return r;
+}
+
+Points Modeler::line(QPointF a, QPointF b, bool joinA, bool joinB) const {
+    const double r = evenRadius();
     Points out;
     const double l = len(b - a);
     const int n = qBound(2, int(l / 0.5), 2000);
     const double tl = qMin(taperLength(), l / 3), from = m_pen == Gel ? 0.45 : 0.8;
     for (int i = 0; i <= n; i++) {
-        const double f = double(i) / n, edge = qMin(f, 1 - f) * l;
+        const double f = double(i) / n, edge = qMin(joinA ? 1 : f, joinB ? 1 : 1 - f) * l;
         const double k = tl > 0 ? from + (1 - from) * smooth(edge / tl) : 1;
         const QPointF p = a + (b - a) * f;
         out.append({float(p.x()), float(p.y()), float(r * k)});
