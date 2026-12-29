@@ -26,6 +26,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Nachweis: Tests in `stream_app.rs` und `audio.rs`; dazu im Container mit echtem PipeWire nachgestellte Ströme (Spotify über
   den Programmnamen, Spiel über `SteamAppId`). Echtes Spotify und Proton-Spiel am Haupt-PC noch nicht gesehen.
 
+### 2026-12-29 · Spielfenster rutschen nicht mehr unter die Titelleiste
+- The Last Caretaker saß am Haupt-PC 70 Pixel zu tief und war unten abgeschnitten. Ursache: Das Spiel war maximiert,
+  verlangte Bildschirmgröße und legte erst danach den Rahmen ab. Nocta erkannte das nicht als Vollbild. Jetzt zählt auch
+  der spätere Rahmenwechsel, und Maximieren verschiebt ein Vollbild nicht mehr.
+- Nachweis: `tests/x11_games.rs` spielt 19 Reihenfolgen durch, fünf davon schlugen vorher fehl. Am Haupt-PC noch ungesehen.
+
 ### 2026-12-28 · „Siehst du dieses Bild?“ nimmt jeden Klick an (D-112)
 - Meldung des Nutzers: Der Klick behielt das Bild nicht. Er zählte nur auf der Karte, obwohl dort „Klick behält es“ steht.
   Jetzt zählt er überall, und der Zeiger zieht mit auf den zweiten Bildschirm.
