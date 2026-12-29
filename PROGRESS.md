@@ -211,6 +211,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 - Nachweis: `window_preview_shows_activates_and_closes_windows` mit zwei echten Fenstern (Bildinhalt geprüft), dazu Bilder
   mit Dock unten und links. Auf dem echten PC noch ungesehen.
 
+### 2026-12-30 · Speichern-Fenster: neuer Ordner mit Namen
+- Meldung: Beim Speichern ließ sich kein Ordner anlegen. Das „+“ legte ungefragt „Neuer Ordner“ an und wechselte hinein. Jetzt
+  heißt der Knopf „Neuer Ordner“ und fragt nach dem Namen, auch per Rechtsklick und Strg+Umschalt+N; danach ist der Ordner das Ziel.
+- Meldungen beim Speichern (etwa ein ungültiger Name) waren unsichtbar und erscheinen jetzt über dem Fuß.
+- Nachweis: `test_dnd.py speichern_in_neuen_ordner` (headless). Auf dem echten PC noch ungesehen.
+
 ### 2026-12-29 · Dateien: Tabs (D-226)
 - Mehrere Ordner in einem Fenster, waagerecht über der Werkzeugleiste. Jeder Tab behält Ordner, Verlauf, Auswahl und Filter.
 - Nachweis: `test_dnd.py tabs_im_fenster` (headless). Auf dem echten PC noch ungesehen.
@@ -1606,3 +1612,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
   (Tests `unhandled_exception`, `report_takes_the_latest_windows_crashes`).
 - Neu: WM_MOUSEHOVER und WM_NCMOUSEHOVER (Test `own_title_bar`).
 - timeKillEvent mit TIME_KILL_SYNCHRONOUS wartet einen laufenden Aufruf ab; `sound_playback_and_loopback` scheiterte daran zufällig.
+
+### WhatsApp und Google Kalender in Umbra (2026-12-29)
+- Beide liefen noch in Firefox, dort flackerte in WhatsApp die Frage nach dauerhaftem Speicher (Ursache: D-223). Jetzt öffnet sie
+  Umbra. Nachweis: Flackern mit Firefox 140 nachgestellt; mit Chromium 159 headless und einer Testseite unter der Adresse von
+  WhatsApp 40 gleiche Bilder in Folge, Kennung passt zum Eintrag. Mit echter WhatsApp-Anmeldung noch unbestätigt.
+- PDFs aus den Web-Apps öffnen als Tab in Umbra, fremde Seiten bekommen „Zurück zu WhatsApp“, andere Downloads eine Mitteilung.
+  Nachweis: headless mit Chromium 159 und Testseite durchgeklickt (Download, neuer Tab, selbes Fenster, Rückweg). PDFs aus dem
+  Dateimanager öffnet ab Werk Umbra.

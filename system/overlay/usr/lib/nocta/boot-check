@@ -646,7 +646,7 @@ apps_check() {
             nocta-compositor ipc "$rt/ipc.sock" '{"cmd":"close_app","app_id":"gcr-prompter"}' >/dev/null 2>&1; sleep 1
             [ "$id" = obsidian ] && app_shot obsidian 14
         fi
-        pkill -u nocta -f "obsidian|firefox" 2>/dev/null; sleep 2
+        pkill -u nocta -f "obsidian|config/umbra" 2>/dev/null; sleep 2
     done
 }
 

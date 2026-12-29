@@ -328,8 +328,17 @@ QString Fs::freeName(const QString &dir, const QString &name, const QString &suf
 }
 
 QString Fs::makeFolder(const QString &dir) const {
-    const QString n = freeName(dir, nocta::tr("Neuer Ordner"), "");
-    return QDir(dir).mkdir(n) ? dir + "/" + n : QString();
+    return makeFolder(dir, freeFolderName(dir));
+}
+
+QString Fs::freeFolderName(const QString &dir) const { return freeName(dir, nocta::tr("Neuer Ordner"), ""); }
+
+bool Fs::exists(const QString &dir, const QString &name) const { return QFileInfo::exists(dir + "/" + name.trimmed()); }
+
+QString Fs::makeFolder(const QString &dir, const QString &name) const {
+    const QString n = name.trimmed();
+    if (n.isEmpty() || n == "." || n == ".." || n.contains('/')) return {};
+    return QDir(dir).mkdir(n) ? (dir == "/" ? QString() : dir) + "/" + n : QString();
 }
 
 QString Fs::rename(const QString &path, const QString &newName) const {
