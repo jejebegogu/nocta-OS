@@ -1,6 +1,7 @@
 #include "recognize.h"
 #include <QFile>
 #include <QHash>
+#include <QLineF>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -139,7 +140,26 @@ double fit(QChar c, const QRectF &b, double H, double mid) {
     if (QStringLiteral("+x*÷<>w").contains(c)) return h < 0.18 || std::max(w, h) < 0.25 ? -5 : 0;
     if (!wordOf(c).isEmpty()) return h < 0.3 || w < 0.45 || w > 2.3 || w < h * (c == 'N' || c == 'L' ? 0.4 : 0.8) ? -8 : 0;
     if (y < -0.27 && h < 0.8) return -4; // hochgestellt
+    if (y > 0.22 && h < 0.8 && QStringLiteral("1/()").contains(c)) return -4; // hängt unter der Zeile: eher ein Komma
     return h < 0.45 ? -7 : 0; // Ziffern, Klammern, /, d
+}
+
+// Kreuzt a den Strich b mitten drin? So sitzt der Stiel in der 4, ein Komma nie in einer Ziffer
+bool crosses(const Line &a, const Line &b) {
+    for (int i = 1; i < a.size(); i++)
+        for (int k = 1; k < b.size(); k++)
+            if (QLineF(a[i - 1], a[i]).intersects(QLineF(b[k - 1], b[k]), nullptr) == QLineF::BoundedIntersection) return true;
+    return false;
+}
+
+// Ein Komma darf lang und schräg sein. Das Netz sieht nur die Form und hält es dann für 1 oder /, die Lage verrät es:
+// Es beginnt um die Mitte der Ziffer daneben und reicht unter die Zeile.
+bool hangs(const Line &l, const QRectF &b, double H, double mid) {
+    if (l.size() < 2 || std::max(b.width(), b.height()) < H * 0.16 || b.height() > H * 0.85 || b.width() > std::max(b.height() * 0.8, H * 0.2)) return false;
+    if (b.center().y() < mid + H * 0.25 || b.top() < mid - H * 0.12 || b.bottom() < mid + H * 0.4) return false;
+    double all = 0;
+    for (int i = 1; i < l.size(); i++) all += std::hypot(l[i].x() - l[i - 1].x(), l[i].y() - l[i - 1].y());
+    return all < 1.45 * std::hypot(b.width(), b.height()) + H * 0.05;
 }
 
 // Was hintereinander keinen Sinn ergibt, war wohl anders gemeint: 110 statt //0, 634 statt (34
@@ -148,6 +168,7 @@ double follows(const QString &before, const QString &now) {
     if (before.isEmpty() || now.isEmpty()) return 0;
     const QChar a = before.back(), b = now[0];
     if (a.isLetter() && a != 'd' && a != 'w' && a != 'x') return b.isDigit() ? -3 : b == '(' || b.unicode() > 0xff || b == QChar(0xb2) || b == QChar(0xb9) || b == QChar(0xb3) ? 0 : -6;
+    if (a == ',' && !b.isDigit()) return -4;
     if (now.size() != 1) return 0;
     const bool open = ops.contains(a) || QStringLiteral("-(<").contains(a);
     if (open && (ops.contains(b) || QStringLiteral("=)").contains(b))) return -4;
@@ -233,6 +254,27 @@ QVector<Reading> read(const QVector<Input> &strokes, double H, int most) {
     const double mid = tall.isEmpty() ? 0 : tall[tall.size() / 2];
     std::sort(order.begin(), order.end(), [&](int a, int b) { return boxes[a].center().x() < boxes[b].center().x(); });
 
+    // Kommas nach ihrer Lage, gemessen an den nächsten Ziffern: Zeilen laufen gern schräg
+    QVector<bool> comma(n), touching(n); // zusammen mit dem Strich daneben sähe es wie eine 4 aus
+    for (int i = 0; i < n; i++) {
+        if (!strokes[i].fixed.isEmpty() || strokes[i].points.isEmpty()) continue;
+        QVector<std::pair<double, double>> close;
+        for (int k = 0; k < n; k++)
+            if (k != i && boxes[k].height() > H * 0.6) close << std::pair{std::abs(boxes[k].center().x() - boxes[i].center().x()), boxes[k].center().y()};
+        std::sort(close.begin(), close.end());
+        if (close.isEmpty() || close[0].first > H * 1.3) continue;
+        const double here = close.size() > 1 && close[1].first < H * 1.6 ? (close[0].second + close[1].second) / 2 : close[0].second;
+        if (!hangs(strokes[i].points, boxes[i], H, here)) continue;
+        comma[i] = true;
+        for (int k = 0; k < n && comma[i]; k++)
+            if (k != i && strokes[k].fixed.isEmpty() && boxes[k].intersects(boxes[i].adjusted(0, -1e-3, 0, 1e-3)) && crosses(strokes[i].points, strokes[k].points)) {
+                const bool plus = boxes[k].width() > boxes[k].height() * 2.5;
+                const bool four = !plus && classify({strokes[k].points, strokes[i].points})[4] > -1.5 && classify({strokes[k].points})[4] < -1;
+                if (plus || four) comma[i] = false;
+                touching[i] = four;
+            }
+    }
+
     // Bester Weg durch die Striche von links nach rechts, je Stelle mehrere Lesarten
     QVector<QVector<Reading>> at(n + 1);
     at[0] << Reading{};
@@ -255,6 +297,7 @@ QVector<Reading> read(const QVector<Input> &strokes, double H, int most) {
             // Ein kleiner Haken unten daneben ist ein Komma und kein Teil der Ziffer
             const auto small = [&](const QRectF &b) { return std::max(b.width(), b.height()) < H * 0.4 && b.center().y() > mid + H * 0.15; };
             if (k > 1 && gap > -H * 0.12 && (small(boxes[id]) || (k == 2 && small(box)))) apart -= 8;
+            if (k > 1 && (comma[id] || comma[order[i]])) apart -= 8;
             group << in.points;
             box = k == 1 ? boxes[id] : QRectF(QPointF(std::min(box.left(), boxes[id].left()), std::min(box.top(), boxes[id].top())),
                                               QPointF(std::max(box.right(), boxes[id].right()), std::max(box.bottom(), boxes[id].bottom())));
@@ -265,6 +308,10 @@ QVector<Reading> read(const QVector<Input> &strokes, double H, int most) {
             } else if (k == 1 && std::max(box.width(), box.height()) < H * 0.16) { // Punkt: auf der Zeile Komma, in der Mitte mal
                 const double y = (box.center().y() - mid) / H;
                 options << Symbol{QStringLiteral("."), box, ids, y > 0.2 ? -0.05 : -4} << Symbol{QStringLiteral("*"), box, ids, y > 0.2 ? -4 : -0.05};
+            } else if (k == 1 && comma[id]) {
+                options << Symbol{QStringLiteral(","), box, ids, -0.05};
+                const QVector<float> p = classify(group);
+                for (QChar c : QStringLiteral("1/")) options << Symbol{QString(c), box, ids, std::max(kNever, p[kClasses.indexOf(c)] - 6 + std::min(0., fit(c, box, H, mid)))};
             } else if (const bool wide = k > 1 && box.width() > H * 0.45; k <= 4 || wide) {
                 const QVector<float> p = classify(group);
                 QVector<int> best(p.size());
@@ -282,6 +329,7 @@ QVector<Reading> read(const QVector<Input> &strokes, double H, int most) {
                     const double s = std::max(kNever, p[best[c]] + (ch == ':' ? 0 : apart) + (ch == '?' ? -1 : fit(ch, box, H, mid)));
                     options << Symbol{QString(ch), box, ids, s};
                 }
+                if (k == 1 && touching[id]) options << Symbol{QStringLiteral(","), box, ids, -0.6};
             }
             // Nach sin und Co. kommt eine Klammer, auch wenn sie unten einen Bogen wie eine 6 hat
             double opening = kNever;

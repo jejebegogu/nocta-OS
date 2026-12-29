@@ -33,9 +33,9 @@ bool worthIt(const QString &t) {
 int one(int) { return 1; }
 QString eitherOf(const QStringList &v) { return v.size() == 2 ? NoteCanvas::tr("%1 oder %2").arg(v[0], v[1]) : v[0]; }
 // „x = 8“ oder „x = −3 oder 3“
-QString solution(const calc::Result &r) {
+QString solution(const calc::Result &r, bool comma) {
     QStringList v;
-    for (double x : r.values) v << calc::number(x, dice::comma()).replace('-', QChar(0x2212));
+    for (double x : r.values) v << calc::number(x, comma).replace('-', QChar(0x2212));
     return QStringLiteral("x = ") + eitherOf(v);
 }
 } // namespace
@@ -84,6 +84,16 @@ bool NoteCanvas::readMath(int page, const QRectF &sign, bool held, MathLine *out
             r = std::max(r, b.right());
             more = true;
         }
+    }
+    // Ein langes Komma hängt weit unter der Mitte: dazu, wenn es an einer Ziffer der Zeile beginnt
+    for (int i = 0; i < far.size(); i++) {
+        const QRectF b = far[i]->bounds();
+        if (b.height() > H * 0.85 || b.width() > H * 0.7 || b.center().y() < cy || b.center().y() > cy + H * 1.3) continue;
+        const bool hangs = std::any_of(line.cbegin(), line.cend(), [&](const ElementPtr &e) {
+            const QRectF a = e->bounds();
+            return a.height() > H * 0.6 && a.height() < H * 1.6 && b.left() < a.right() + H * 0.5 && b.right() > a.left() && b.center().y() > a.center().y() && b.top() < a.bottom() + H * 0.05 && b.bottom() < a.bottom() + H * 0.8;
+        });
+        if (hangs) line << far.takeAt(i--);
     }
     // Was über und unter einem Bruchstrich steht, gehört dazu. Ein Minus hat dort nichts so nah.
     const Elements base = line;
@@ -330,7 +340,7 @@ void NoteCanvas::trySolve() {
         const calc::Result r = calc::evaluate(m.text, one);
         if (!r.ok || !r.equation) continue;
         m_mathLine = m;
-        emit mathOffer(m.text, solution(r), QRectF(toScreen(m.box.topLeft() + pageOrigin(m_strokePage)), m.box.size() * m_zoom));
+        emit mathOffer(m.text, solution(r, commaFor(m.text)), QRectF(toScreen(m.box.topLeft() + pageOrigin(m_strokePage)), m.box.size() * m_zoom));
         return;
     }
 }
@@ -348,10 +358,15 @@ bool NoteCanvas::holdMath(QPointF p) {
     return true;
 }
 
+bool NoteCanvas::commaFor(const QString &line) const {
+    const char sign = calc::decimalSign(line);
+    return sign ? sign == ',' : m_decimalSign.isEmpty() ? dice::comma() : m_decimalSign == ",";
+}
+
 QVariantMap NoteCanvas::mathPreview(const QString &line) const {
     const calc::Result r = calc::evaluate(line, one);
     if (!r.ok) return {{"ok", false}, {"text", QString()}, {"error", r.error.isEmpty() ? tr("Das ist noch keine Rechnung") : r.error}};
-    const QString text = !r.dice.isEmpty() ? tr("Wird gewürfelt") : r.equation ? solution(r) : QStringLiteral("= ") + calc::number(r.values[0], dice::comma()).replace('-', QChar(0x2212));
+    const QString text = !r.dice.isEmpty() ? tr("Wird gewürfelt") : r.equation ? solution(r, commaFor(line)) : QStringLiteral("= ") + calc::number(r.values[0], commaFor(line)).replace('-', QChar(0x2212));
     return {{"ok", true}, {"text", text}, {"error", QString()}};
 }
 
@@ -377,8 +392,10 @@ void NoteCanvas::writeResult(const MathLine &m, const QString &line, bool replac
     if (m.model) { for (const ink::Point &p : m.model->pts) radius += p.r / m.model->pts.size(); }
     else radius = m_penWidth / 2;
     const double H = m.box.height();
+    const bool comma = commaFor(line);
+    if (const char sign = calc::decimalSign(line); sign && m_decimalSign != QChar(sign)) { m_decimalSign = QChar(sign); emit decimalSignChanged(); }
     QStringList v;
-    for (double x : r.values) v << calc::number(x, dice::comma());
+    for (double x : r.values) v << calc::number(x, comma);
     QString text = v[0];
     if (r.equation) text = QStringLiteral("x=") + text;
     const QVector<int> rolls = dice::rollsOf(r);

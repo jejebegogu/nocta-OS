@@ -33,6 +33,8 @@ bool hasUnknown(const QString &line);
 
 // Auf höchstens vier Nachkommastellen gerundet
 QString number(double v, bool comma);
+// Womit trennt die Zeile die Nachkommastellen? ',' oder '.', 0 wenn sie es nicht verrät
+char decimalSign(const QString &line);
 // Zum Anzeigen: echte Mal-, Minus- und Geteiltzeichen mit Abstand
 QString pretty(const QString &line);
 

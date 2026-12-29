@@ -260,6 +260,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
   KI-PE-078.
 - Nachweis: Tests `software_graphics`, `text_layout` und `office_start` in 64 und 32 Bit. Auf dem echten PC noch ungesehen.
 
+### 2026-12-29 · Penumbra: lange Kommas richtig lesen
+- „20261,34 − 1013,6 =“ ergab 2025965.1667, weil lange, schräge Kommas als 1 oder Bruchstrich gelesen wurden. Jetzt entscheidet
+  ihre Lage unter der Zeile.
+- Das Ergebnis steht mit Komma da, wenn die Rechnung eines hat, auch bei englischer Systemsprache.
+
 ### 2026-12-26 · Penumbra: Radierer per Stifttaste, Gleichungen mit x im Nenner
 - Untere Stifttaste kurz halten, loslassen, radieren bis zum Abheben. Antippen löst nichts aus.
 - Radierer nimmt nur das unter dem Kreis, den Teilstrich bis zur nächsten Kreuzung oder den ganzen Strich; Größe und Art auch in

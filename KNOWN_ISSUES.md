@@ -1212,6 +1212,8 @@ auf NVIDIA weiter die Meldung; das gilt auch für Azahar als AppImage (dort Vulk
 - Brüche, Wurzeln, Hochzahlen, sin, cos, tan, ln und log gehen, Winkel nur in Grad. Nicht: x unter einer Wurzel oder in
   sin(…), π, Logarithmus mit anderer Basis, das Ergebnis als Bruch.
 - Von 300 nachgestellten Gleichungen mit x wurden 295 richtig gelesen. Meist verlesen: ein steiler Schrägstrich als 1.
+- Von 1000 nachgestellten Rechnungen mit Kommazahlen wurden 961 richtig gelesen. Meist verlesen: ein Komma, das in der
+  nächsten Ziffer steckt.
 
 ## KI-NOTES-003 · Penumbra für Android: Grenzen der ersten Fassung (2026-12-29)
 - Mit echtem S Pen ungeprüft; der Emulator ahmt Schweben, Druck und Taste nur nach.

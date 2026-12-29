@@ -38,6 +38,7 @@ class NoteCanvas : public QQuickItem {
     Q_PROPERTY(QColor laserColor MEMBER m_laserColor NOTIFY toolChanged)
     Q_PROPERTY(int palmMode READ palmMode WRITE setPalmMode NOTIFY toolChanged)
     Q_PROPERTY(bool fingerDraw MEMBER m_fingerDraw NOTIFY toolChanged)
+    Q_PROPERTY(QString decimalSign MEMBER m_decimalSign NOTIFY decimalSignChanged) // zuletzt geschriebenes Komma: „,“, „.“ oder leer
     Q_PROPERTY(bool math MEMBER m_math NOTIFY toolChanged) // Rechnungen nach „=“ ausfüllen
     Q_PROPERTY(double soundVolume READ soundVolume WRITE setSoundVolume NOTIFY toolChanged)
     Q_PROPERTY(bool horizontal READ horizontal WRITE setHorizontal NOTIFY layoutChanged)
@@ -139,6 +140,7 @@ public:
     // Rechnen (math.cpp). mathCard meldet eine gehaltene Rechnung; mathWrite schreibt das Ergebnis dazu oder ersetzt sie
     Q_INVOKABLE QVariantMap mathPreview(const QString &line) const; // {ok, error, text}
     Q_INVOKABLE void mathWrite(const QString &line, bool replace);
+    bool commaFor(const QString &line) const; // Ergebnis mit Komma? Wie in der Zeile, sonst wie zuletzt, sonst wie das System
     Q_INVOKABLE void mathCorrect(); // falsch gelesen: Ergebnis zurück, Karte auf
 
     // Vokabelseiten: alle ausgefüllten Zeilen als Karten {id, page, front, back} (Rechtecke in mm)
@@ -216,6 +218,7 @@ signals:
     void editStarted();
     void message(const QString &text);
     void mathCard(const QString &line, const QRectF &box);
+    void decimalSignChanged();
     void mathDone(const QString &text, const QRectF &box);
     void mathOffer(const QString &line, const QString &text, const QRectF &box); // Gleichung gelöst, noch nicht hingeschrieben
     // obere Stifttaste
@@ -397,6 +400,7 @@ private:
     double m_penWidth = 0.5, m_stabilize = 0.45, m_pressureGain = 1, m_eraserSize = 4, m_laserSeconds = 1.5, m_sound = 0;
     bool m_straighten = true, m_eraserMarkerOnly = false, m_lassoRect = false, m_laserTrail = true;
     bool m_math = true;
+    QString m_decimalSign;
     QTimer m_mathWait, m_solveWait, m_rollTimer;
     MathLine m_mathLine;
     struct { PagePtr page; Elements before; ElementPtr now; int ticks = 0; } m_roll;

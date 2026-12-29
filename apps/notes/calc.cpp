@@ -322,6 +322,19 @@ QString number(double v, bool comma) {
     return comma ? s.replace('.', ',') : s;
 }
 
+char decimalSign(const QString &line) {
+    static const QRegularExpression numbers(QStringLiteral("\\d[\\d.,]*")), thousands(QStringLiteral("^[1-9]\\d{0,2}(\\.\\d{3})+$"));
+    char sign = 0;
+    for (auto it = numbers.globalMatch(line); it.hasNext();) {
+        const QString n = it.next().captured();
+        const qsizetype c = n.lastIndexOf(','), p = n.lastIndexOf('.');
+        if (c < 0 && p < 0) continue;
+        if (c > p || thousands.match(n).hasMatch()) return ','; // 1.250 schreibt nur, wer auch 1,5 schreibt
+        sign = '.';
+    }
+    return sign;
+}
+
 QString pretty(const QString &line) {
     QString s = line, out;
     const bool timesOnly = s.contains('=') && !s.endsWith('=');
