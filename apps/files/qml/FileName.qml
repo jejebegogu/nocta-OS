@@ -6,10 +6,11 @@ import Nocta.Design
 Text {
     property bool open: false
     property bool strong: false
-    horizontalAlignment: Text.AlignHCenter
+    property bool row: false             // Liste: eine Zeile, gekürzt in der Mitte, damit Datum und Endung stehen bleiben
+    horizontalAlignment: row ? Text.AlignLeft : Text.AlignHCenter
     textFormat: Text.PlainText
-    wrapMode: Text.WrapAnywhere; elide: open ? Text.ElideNone : Text.ElideRight
-    maximumLineCount: open ? 99 : 2
+    wrapMode: row ? Text.NoWrap : Text.WrapAnywhere; elide: row ? Text.ElideMiddle : open ? Text.ElideNone : Text.ElideRight
+    maximumLineCount: row ? 1 : open ? 99 : 2
     color: Theme.colorTextPrimary
     font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1; font.weight: strong ? Font.DemiBold : Font.Medium
 }

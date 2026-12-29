@@ -1,13 +1,13 @@
 #include "fileview.h"
 #include "fs.h"
 #include "i18n.h"
+#include "opened.h"
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QMimeDatabase>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -32,9 +32,9 @@ static void writeStore(const QJsonObject &all) {
 }
 
 // Steht neben den Ordnern in derselben Datei; Pfade beginnen mit „/“
-static const QString FoldersFirst = "folders-first";
+static const QString FoldersFirst = "folders-first", ListView = "list-view";
 
-static bool knownSort(const QString &k) { return k == "added" || k == "name" || k == "modified" || k == "size" || k == "type"; }
+static bool knownSort(const QString &k) { return k == "added" || k == "opened" || k == "name" || k == "modified" || k == "size" || k == "type"; }
 
 FileView::FileView(QObject *parent) : QSortFilterProxyModel(parent), m_order(QLocale(nocta::localeName().section('.', 0, 0))) {
     m_order.setCaseSensitivity(Qt::CaseInsensitive);
@@ -42,7 +42,10 @@ FileView::FileView(QObject *parent) : QSortFilterProxyModel(parent), m_order(QLo
     for (auto s : {&QAbstractItemModel::rowsInserted, &QAbstractItemModel::rowsRemoved}) connect(this, s, this, &FileView::countChanged);
     connect(this, &QAbstractItemModel::modelReset, this, &FileView::countChanged);
     sort(0); // Richtung steckt in lessThan, damit Ordner vorn bleiben können
-    m_foldersFirst = readStore()[FoldersFirst].toBool();
+    const QJsonObject all = readStore();
+    m_foldersFirst = all[FoldersFirst].toBool();
+    m_list = all[ListView].toBool();
+    connect(Opened::instance(), &Opened::changed, this, &FileView::rereadOpened);
 }
 
 void FileView::setFiles(QAbstractItemModel *m) {
@@ -85,6 +88,7 @@ void FileView::setDir(const QString &d) {
     m_dir = d;
     m_groups.clear();
     m_arrived.clear();
+    m_openedRead = false; // auch GTK-Programme öffnen Dateien
     const QJsonObject all = readStore();
     const QStringList s = all[d].toString().split(' ');
     const bool ok = knownSort(s.first());
@@ -101,7 +105,7 @@ void FileView::setDir(const QString &d) {
 
 void FileView::sortBy(const QString &key) {
     if (!knownSort(key)) return;
-    m_desc = key == m_key ? !m_desc : key == "added" || key == "modified" || key == "size";
+    m_desc = key == m_key ? !m_desc : key == "added" || key == "opened" || key == "modified" || key == "size";
     m_key = key;
     invalidate();
     emit sortChanged();
@@ -121,6 +125,50 @@ void FileView::setFoldersFirst(bool on) {
     if (on) all[FoldersFirst] = true;
     else all.remove(FoldersFirst);
     writeStore(all);
+}
+
+void FileView::setList(bool on) {
+    if (on == m_list) return;
+    m_list = on;
+    emit listChanged();
+    QJsonObject all = readStore();
+    if (on) all[ListView] = true;
+    else all.remove(ListView);
+    writeStore(all);
+}
+
+void FileView::rereadOpened() {
+    m_openedRead = false;
+    if (m_key == "opened") invalidate();
+    emit datesChanged();
+}
+
+qint64 FileView::openedAt(const QString &path) const {
+    if (!m_openedRead) { m_opened = Opened::all(); m_openedRead = true; }
+    return m_opened.value(path);
+}
+
+// „Heute, 14:05“, „Gestern, 9:30“, „27.12.2026, 9:30“
+QString FileView::shortDate(qint64 ms, const QDate &today) {
+    if (!ms) return QStringLiteral("–");
+    const QDateTime t = QDateTime::fromMSecsSinceEpoch(ms);
+    const QLocale l = nocta::german() ? QLocale(QLocale::German) : QLocale();
+    const QString clock = t.toString("HH:mm");
+    const qint64 days = t.date().daysTo(today);
+    if (days == 0) return QString(nocta::tr("Heute, %1")).arg(clock);
+    if (days == 1) return QString(nocta::tr("Gestern, %1")).arg(clock);
+    return (nocta::german() ? t.toString("dd.MM.yyyy") : l.toString(t.date(), "MMM d, yyyy")) + ", " + clock;
+}
+
+QString FileView::dateText(const QString &path, const QDateTime &changed) const {
+    const QString k = dateKey();
+    return shortDate(k == "opened" ? openedAt(path) : k == "added" ? arrivedAt(path, changed) : changed.toMSecsSinceEpoch(), QDate::currentDate());
+}
+
+QString FileView::label(const QString &key) {
+    for (const QVariant &v : sorts())
+        if (v.toMap()["id"] == key) return v.toMap()["label"].toString();
+    return QString();
 }
 
 qint64 FileView::arrived(const QString &path) {
@@ -154,7 +202,7 @@ void FileView::clearFilter() {
 }
 
 QVariantList FileView::sorts() {
-    return {QVariantMap{{"id", "added"}, {"label", nocta::tr("Neu im Ordner")}}, QVariantMap{{"id", "modified"}, {"label", nocta::tr("Geändert")}}, QVariantMap{{"id", "name"}, {"label", nocta::tr("Name")}},
+    return {QVariantMap{{"id", "added"}, {"label", nocta::tr("Neu im Ordner")}}, QVariantMap{{"id", "modified"}, {"label", nocta::tr("Geändert")}}, QVariantMap{{"id", "opened"}, {"label", nocta::tr("Geöffnet")}}, QVariantMap{{"id", "name"}, {"label", nocta::tr("Name")}},
             QVariantMap{{"id", "size"}, {"label", nocta::tr("Größe")}}, QVariantMap{{"id", "type"}, {"label", nocta::tr("Dateityp")}}};
 }
 
@@ -188,6 +236,7 @@ QVariantList FileView::endings() const {
 
 QString FileView::direction(const QString &key, bool desc) {
     if (key == "modified") return desc ? nocta::tr("Zuletzt geändert zuerst") : nocta::tr("Lange unverändert zuerst");
+    if (key == "opened") return desc ? nocta::tr("Zuletzt geöffnet zuerst") : nocta::tr("Lange nicht geöffnet zuerst");
     if (key == "added") return desc ? nocta::tr("Neueste zuerst") : nocta::tr("Älteste zuerst");
     if (key == "size") return desc ? nocta::tr("Größte zuerst") : nocta::tr("Kleinste zuerst");
     if (key == "type") return desc ? nocta::tr("Typ Z bis A") : nocta::tr("Typ A bis Z");
@@ -213,13 +262,7 @@ bool FileView::ageFits(const QString &age, const QDate &day, const QDate &today)
 
 QString FileView::group(const QString &path) {
     const QString k = Fs().kind(path);
-    if (k == "pdf" || k == "text" || k == "code") return "document";
-    if (k != "other") return k;
-    const QString m = QMimeDatabase().mimeTypeForFile(path, QMimeDatabase::MatchExtension).name();
-    for (const char *p : {"application/vnd.oasis.opendocument", "application/vnd.openxmlformats-officedocument", "application/vnd.ms-",
-                          "application/msword", "application/rtf", "application/epub"})
-        if (m.startsWith(p)) return "document";
-    return k;
+    return k == "pdf" || k == "text" || k == "code" ? QString("document") : k;
 }
 
 bool FileView::filterAcceptsRow(int row, const QModelIndex &) const {
@@ -250,6 +293,10 @@ bool FileView::lessThan(const QModelIndex &a, const QModelIndex &b) const {
     if (m_key == "added") {
         const qint64 x = arrivedAt(get(a, "filePath").toString(), get(a, "fileModified").toDateTime());
         const qint64 y = arrivedAt(get(b, "filePath").toString(), get(b, "fileModified").toDateTime());
+        c = x < y ? -1 : y < x ? 1 : 0;
+    } else if (m_key == "opened") {
+        const qint64 x = openedAt(get(a, "filePath").toString()), y = openedAt(get(b, "filePath").toString());
+        if (!x != !y) return x; // nie Geöffnetes steht in beiden Richtungen hinten
         c = x < y ? -1 : y < x ? 1 : 0;
     } else if (m_key == "modified") {
         const QDateTime x = get(a, "fileModified").toDateTime(), y = get(b, "fileModified").toDateTime();
