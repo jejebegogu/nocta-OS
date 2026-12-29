@@ -328,6 +328,8 @@ struct Ui {
     /// TrackMouseEvent(TME_LEAVE): je Thread das Fenster, das WM_MOUSELEAVE erwartet
     /// (true: im Nicht-Client-Bereich, WM_NCMOUSELEAVE)
     track_leave: HashMap<u32, (usize, bool)>,
+    /// TrackMouseEvent(TME_HOVER): je Thread das Fenster, das WM_MOUSEHOVER erwartet
+    track_hover: HashMap<u32, wndmisc::Hover>,
     /// Eigene Titelleisten: letzter Klick
     frame: frame::Track,
     /// Fenster, deren Größe der Compositor geändert hat (und ob auch ihren Zustand)
@@ -2192,6 +2194,9 @@ fn next_message(hwnd: usize, min: u32, max: u32, remove: bool) -> Option<Msg> {
                 return Some(m);
             }
         }
+        if let Some(m) = wndmisc::hover_due(u, me, remove).filter(|m| filter_ok(m, hwnd, min, max)) {
+            return Some(m);
+        }
         // 4. Zeitgeber: der am längsten fällige zuerst, sonst kämen langsame neben einem schnellen nie dran
         let now = Instant::now();
         let (time, pt) = (now_ms(), u.pointer);
@@ -2223,7 +2228,11 @@ fn wait_for_message() {
 /// Auf Nachrichten warten, höchstens `limit` lang (None = bis zur nächsten Nachricht/Zeitgeber)
 fn wait_for_message_for(limit: Option<Duration>) {
     let me = tid();
-    let timers = ui(|u| u.timers.iter().filter(|t| t.tid == me).map(|t| t.next.saturating_duration_since(Instant::now())).min());
+    let timers = ui(|u| {
+        let hover = u.track_hover.get(&me).map(|h| h.until);
+        let next = u.timers.iter().filter(|t| t.tid == me).map(|t| t.next).chain(hover).min();
+        next.map(|t| t.saturating_duration_since(Instant::now()))
+    });
     let timeout = match (timers, limit) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (a, b) => a.or(b),

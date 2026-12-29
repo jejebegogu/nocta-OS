@@ -156,6 +156,9 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   dem Zeiger an). Wird es rechts eng, weicht die Mitte nach links aus.
   „Automatisch verstecken“: Leiste und Insel gleiten zusammen nach oben weg und kommen, wenn der
   Zeiger den oberen Rand berührt; Fenster bekommen den Platz.
+  „Leiste anpassen“ (D-215, wie „Dock bearbeiten“): Jeder Baustein sitzt in einer blassen Kapsel mit × (Radius 6, unter
+  dem Zeiger `danger`), der gezogene hat einen Rand in `accent`, die anderen gleiten zur Seite (`normal`, `ease-out`).
+  Darunter eine Glastafel (712 px, `nocta-panel-edit`) mit dem Vorrat; Nachschub ploppt mit `ease-spring` auf.
 - **Insel** (`nocta-island`, D-090): fast schwarze Pille in der Leiste, dahinter ein Schein in den
   Farben des Covers. Laufende Dinge bekommen je eine eigene Pille, die sich wie ein Tropfen
   abschnürt: Timer und Pomodoro mit Kreis (beginnt oben, im Uhrzeigersinn) und Restzeit
@@ -187,6 +190,7 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   unter Einstellungen → Dock abschaltbar, dann erscheint nur der Name. Hover: Kante `accent`, Pille `state-hover`, ×
   auf `danger`. Minimierte in `text-secondary`.
   Die Vorschau bleibt 300 ms stehen, damit der Zeiger hinüberkommt.
+  Mit dem Startmenü (Super) klappt es aus, auch über einem Vollbild, und geht mit ihm wieder (D-213).
   Verschieben (D-119): Ab 8 px Zug hängt die Kachel angehoben am Zeiger, die anderen gleiten mit
   `motion.normal` beiseite. Platzhalter sind unsichtbar; beim Ziehen und Bearbeiten zeigen sie einen
   Umriss in `accent` auf `accent-subtle`, der dehnbare mit Doppelpfeil. „Dock bearbeiten“ öffnet

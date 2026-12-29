@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-28 · Super klappt das Dock aus (D-213)
+- Ein Tipp auf Super holt mit dem Startmenü auch das versteckte Dock, auch über ein Spiel im Vollbild. Hielt das Spiel die
+  Maus fest, ist sie so lange frei; vorher waren Menü und Dock dann nicht anklickbar.
+- Nachweis: `super_unfolds_the_dock_even_over_a_fullscreen_window`, `start_menu_frees_the_pointer_from_a_game`. Mit einem
+  echten Spiel am PC noch ungesehen.
+
 ### 2026-12-29 · Spielfenster rutschen nicht mehr unter die Titelleiste
 - The Last Caretaker saß am Haupt-PC 70 Pixel zu tief und war unten abgeschnitten. Ursache: Das Spiel war maximiert,
   verlangte Bildschirmgröße und legte erst danach den Rahmen ab. Nocta erkannte das nicht als Vollbild. Jetzt zählt auch
@@ -39,7 +45,20 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Nachweis: `thumbs_follow_the_shape_of_their_window_and_carry_a_pill`, `tiles_are_dragged_and_edited_right_in_the_dock`,
   `window_preview_shows_activates_and_closes_windows`, Bilder beider Arten (headless-gles). Auf dem echten PC noch ungesehen.
 
-### 2026-12-29 · GPU-Auslastung in der Leiste (D-213)
+### 2026-12-29 · Leiste direkt bearbeiten, Akkus am Bolt-Empfänger (D-215, D-216)
+- Rechtsklick auf die Leiste → „Leiste anpassen“: Bausteine in der Leiste greifen und ziehen, × entfernt, darunter der Vorrat
+  zum Hochziehen oder Anklicken. Jeder Baustein geht beliebig oft (nur die Insel einmal), der Vorrat füllt sich sichtbar nach.
+  Dieselben Regeln gelten auf der Seite „Leiste“ in den Einstellungen.
+- MX Master 4 und andere Geräte am Logi-Bolt-Empfänger stehen bei den Akkus verbundener Geräte. Mäuse zählen nicht mehr als
+  eingebauter Akku, die beiden Bausteine heißen jetzt „Eingebauter Akku“ und „Akkus verbundener Geräte“.
+- Symbole von Apps (z. B. Solaar) lassen sich per Rechtsklick ausblenden und im Leistenmenü zurückholen; die App läuft weiter.
+- Behoben: Klick auf CPU und RAM öffnete auf Englisch die Netzwerk-Einstellungen, jetzt den Task-Manager (GPU auch).
+  Denselben Fehler hatten WLAN und Bluetooth im Kontrollzentrum und zwei Knöpfe der Begrüßung.
+- Rechner: Die Fakultät rechnet auch mit Kommazahlen (π! ≈ 7,188, über die Gammafunktion).
+- Nachweis: Unit-Tests in `bar`, `bar_edit`, `bolt`, `tray`, `control` und `calc`; Ziehen, Entfernen, volle Leiste und das
+  Ausblenden mit einem nachgebauten Solaar im headless-Compositor bedient. Ein echter Bolt-Empfänger steht aus.
+
+### 2026-12-29 · GPU-Auslastung in der Leiste (D-214)
 - Neuer Baustein „GPU“, einmalig neben „CPU und RAM“ gesetzt, wo dieser schon steht; abschaltbar wie alle anderen.
 - Behoben: Ein in einen anderen Bereich gezogener Baustein verschwand beim nächsten Lesen der Belegung, und der
   Kalender-Lauftext ragte auf schmalen Bildschirmen in die Uhr.
@@ -116,7 +135,6 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   × oder Mausrad-Klick schließt es. Nebenbei behoben: Minimierte Fenster ließen sich vom Dock aus nicht schließen.
 - Nachweis: `window_preview_shows_activates_and_closes_windows` mit zwei echten Fenstern (Bildinhalt geprüft), dazu Bilder
   mit Dock unten und links. Auf dem echten PC noch ungesehen.
-
 
 ### 2026-12-27 · Dateien: Neuestes oben, Sortieren und Filtern (D-201)
 - Neues steht sofort ganz oben, auch Kopien mit altem Datum. Sortieren nach Datum, Name, Größe, Typ in beide Richtungen, je
@@ -255,6 +273,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   „Pausiert, du spielst“; im Rechtsklick-Menü lässt es sich abschalten.
 - Nachweis: Test mit nachgestelltem Spiel im headless-Compositor, Skript mit nachgestelltem `systemctl`, Widget-Test.
   Mit echter VM und echtem Spiel noch ungesehen.
+
+### 2026-12-29 · Hinweis auf Neustart nach Nocta-Updates, Bau-VM gibt Speicher zurück (D-217)
+- Kommt ein Nocta-Update in eine laufende Sitzung, auch über `apt`, erscheint eine Mitteilung. Vorher fehlten Neuerungen
+  ohne Erklärung, zuletzt die Spielpause der Bau-VM am Haupt-PC.
+- Nachweis: Test mit ersetztem Programm; `pc-bau-test.yml` misst den Speicher der VM und prüft die Spielpause mit echtem
+  systemd.
 
 ### 2026-12-26 · Desktop-Widget „Nocta-Bau“ (D-162)
 - Zeigt, ob die Bau-VM läuft, welche Änderung sie baut, Schritt und Dauer, danach das Ergebnis. Pausieren, Weitermachen
@@ -1465,3 +1489,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Schalter „WLAN bevorzugen“ unter Netzwerk, darunter steht, worüber das Internet gerade läuft (D-212). Nachweis: Test
   `wifi_can_go_before_the_cable`; mit echtem NetworkManager 1.46 und zwei virtuellen Kabeln wechselt die Metrik ohne Trennen;
   headless durchgeklickt. Mit echtem Kabel und WLAN zugleich noch unbestätigt.
+
+### OneNote: großes Fenster und Absturzberichte (2026-12-28)
+- Bei 3440×1440 verlor OneNote nach dem Öffnen die Verbindung zum Compositor. Zeichnet ein Programm schneller, als der Compositor
+  nachkommt, wuchs der gemeinsame Bildspeicher ohne Grenze, bis Wayland ihn bei 2 GiB ablehnte. Jetzt sind je Fläche höchstens
+  drei Bilder unterwegs, danach wartet nur das jüngste. Nachweis: echtes OneNote bleibt in dieser Größe offen.
+- Offen: Auf dem PC des Nutzers stürzt OneNote eine Sekunde nach dem Hauptfenster ab, mit anderer Ursache (KI-PE-096).
+- Dafür schreibt Nocta bei jedem Absturz eines Windows-Programms einen Bericht mit Aufrufkette, Registern und Zustand des
+  angesprochenen Speichers nach `~/.local/state/nocta/windows/`. Der Fehlerbericht der Einstellungen nimmt die drei jüngsten mit
+  (Tests `unhandled_exception`, `report_takes_the_latest_windows_crashes`).
+- Neu: WM_MOUSEHOVER und WM_NCMOUSEHOVER (Test `own_title_bar`).
+- timeKillEvent mit TIME_KILL_SYNCHRONOUS wartet einen laufenden Aufruf ab; `sound_playback_and_loopback` scheiterte daran zufällig.

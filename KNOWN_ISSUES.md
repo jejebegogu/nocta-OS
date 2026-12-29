@@ -217,6 +217,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016).
+- **KI-PE-096** · OneNote auf dem PC des Nutzers (seit 2026-12-28): Es öffnet sein Hauptfenster und stürzt etwa eine Sekunde später in
+  Mso20win32client.dll ab (Lesen aus nicht belegtem Speicher). In der Testumgebung, ohne Anmeldung, kommt das nicht vor. Den Hinweis
+  liefert der nächste Absturzbericht (`~/.local/state/nocta/windows/`). Bei 32-Bit-Programmen fehlt darin die Aufrufkette.
 - **KI-PE-094** · mlang (seit 2026-12-27): nur UTF-8, UTF-16, US-ASCII, Windows-1252 und ISO 8859-1. Das Raten der Codepage
   kennt nur diese und liest keine Angabe im HTML. Schriftsysteme (EnumScripts) und IMLangFontLink fehlen.
 - **KI-PE-093** · Text mit Verweisen (SysLink, seit 2026-12-27): `LWS_USEVISUALSTYLE`, `LWS_USECUSTOMTEXT` und `LIS_HOTTRACK` ändern
@@ -413,8 +416,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Tasten folgen der Belegung der Sitzung, ToUnicodeEx merkt sich aber keine Tottasten;
   GetKeyboardState kennt nur Umschalt/Strg/Alt; Paletten werden verwaltet, aber nicht auf Farben angewendet; GetObject
   meldet für Schriften den Ersatznamen (Segoe UI/Consolas). Keine eigene Z-Reihenfolge:
-  GetWindow/EnumWindows ordnen nach Erzeugung; TrackMouseEvent meldet kein WM_MOUSEHOVER und
-  nichts für den Nicht-Client-Bereich; SetCursorPos ist unter Wayland abgelehnt; WaitForInputIdle
+  GetWindow/EnumWindows ordnen nach Erzeugung; SetCursorPos ist unter Wayland abgelehnt; WaitForInputIdle
   wartet nicht; IsWindowUnicode folgt der Registrierung der Klasse (nicht späterem Unterklassen);
   DIB-Sections in anderen Formaten als 32 Bit werden bei jedem Zeichnen über einen Schattenpuffer
   abgeglichen (langsamer, Farbtabellen-Formate mit nächstliegender Farbe). Der echte
@@ -983,9 +985,12 @@ Treiber, Sprache/Tastatur im Rundgang (macht heute der Installer).
 - Zufall und Wiederholen (MPRIS `Shuffle`, `LoopStatus`) sind mit einem nachgebauten Player geprüft, nicht mit
   dem echten Spotify. Lehnt ein Player das Umschalten ab, springt die Taste nach 1,5 s zurück; meldet er die
   Eigenschaft gar nicht (die meisten Browser), fehlt sie.
-- GPU-Auslastung (D-213) ist mit nachgestellter NVML-Bibliothek und nachgestellten sysfs/proc-Dateien geprüft, nicht mit
+- GPU-Auslastung (D-214) ist mit nachgestellter NVML-Bibliothek und nachgestellten sysfs/proc-Dateien geprüft, nicht mit
   echten Karten. Bei Intel zählen nur Programme des angemeldeten Nutzers, deren fdinfo lesbar ist.
-- Akkustände verbundener Geräte kommen von UPower. Geräte, die dort nichts melden, fehlen.
+- Akkustände verbundener Geräte kommen von UPower, am Logi-Bolt-Empfänger von Nocta selbst (D-216). Letzteres ist nur mit
+  nachgestellten Antworten geprüft. Schläft die Maus beim Anmelden, erscheint sie nach der ersten Bewegung, spätestens
+  15 s danach. Geräte, die nirgends etwas melden, fehlen.
+- Leiste anpassen (D-215): kein Rückgängig, mit dem Finger ungetestet, die Insel gibt es nur einmal.
 - Google Kalender nur lesend, Abruf alle 10 Minuten. Wiederholungen werden im üblichen Umfang
   verstanden (täglich, wöchentlich, monatlich, jährlich); exotische Regeln fehlen.
 - Der Lauftext zeichnet die Leiste laufend neu und kostet dadurch etwas Strom. Er steht still,
@@ -1169,7 +1174,9 @@ Bereitschaft“ im Fehlerbericht (Einstellungen → System) soll es zeigen. Beim
 ## KI-AUDIO-003 · Knackender Ton unter Last: Wirkung am Haupt-PC offen (2026-12-27)
 Es knackte auch noch mit dem Update, das rtkit bringt (D-167). Dazu kommt ein größerer Tonpuffer (D-195). Im Container sind die
 Aussetzer damit fast weg, auch ohne Vorrang; mit echter Soundkarte und Spiel ist es ungeprüft, die Ursache nicht bewiesen. Knackt es weiter, zeigt der Abschnitt „Ton“ im Fehlerbericht,
-wer aussetzt (während es knackt erstellen). Beim Vorspulen knackt Azahar weiter. Wer in Azahar selbst OpenGL wählt, bekommt
+wer aussetzt (während es knackt erstellen). Am 28.12. knackte es mit dem größeren Puffer weiter, nach Eindruck des Nutzers nur bei
+Spotify. Weiterer Verdacht: Übersteuern, denn über 100 % verstärkt Nocta ohne Begrenzer (150 % sind +10,6 dB); der Bericht nennt
+deshalb jetzt die Lautstärken. Beim Vorspulen knackt Azahar weiter. Wer in Azahar selbst OpenGL wählt, bekommt
 auf NVIDIA weiter die Meldung; das gilt auch für Azahar als AppImage (dort Vulkan wählen).
 
 ## KI-NOTES-001 · Penumbra: erster Umfang (2026-12-26)

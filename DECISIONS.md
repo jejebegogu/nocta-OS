@@ -1781,6 +1781,17 @@ im Rechtsklick-Menü des Widgets „Nocta-Bau“ (`~/.config/nocta/bau-spielpaus
 **Alternativen:** VM einfrieren (verworfen: GitHub hielte den Auftrag für laufend und übernähme nicht). Weniger Kerne
 (verworfen: Speicher und Platte bleiben belegt).
 
+## D-217 · 2026-12-29 · angenommen · Nach einem Nocta-Update zum Neustart auffordern, Bau-VM leert ihren Cache
+**Kontext:** Die Spielpause (D-203) griff am Haupt-PC nicht: Das Update war per `apt` während der laufenden Sitzung
+installiert, Compositor und Dock liefen danach noch in der alten Fassung. Nocta sagte das nirgends. Außerdem belegte die
+Bau-VM 13 GB, obwohl sie nichts tat.
+**Entscheidung:** `nocta-update-check` erkennt, dass sein eigenes Programm ersetzt wurde (`/proc/self/exe` zeigt auf eine
+gelöschte Datei), und meldet einmal, dass ein Neustart fehlt. Das gilt für jeden Weg, auf dem das Paket kommt. Nach jedem
+Auftrag leert die VM ihren Dateicache; die freien Seiten gibt sie über `free-page-reporting` an den PC zurück.
+**Alternativen:** Compositor im Betrieb austauschen (verworfen: alle Fenster gingen zu). VM zwischen Aufträgen
+herunterfahren (verworfen: der Runner in ihr nimmt die Aufträge an).
+**Grenzen:** Während eines Baus belegt die VM weiter bis zur Hälfte des Arbeitsspeichers.
+
 ## D-151 · 2026-12-25 · angenommen · Der Bau-Helfer läuft in einer VM unter Nocta
 **Kontext:** Der PC des Nutzers startet Nocta neben Windows. Der Nutzer möchte den Bau-Helfer aus D-149
 lieber unter Nocta und in einer VM.
@@ -2484,7 +2495,17 @@ trennen. Neue Netze bekommen sie beim ersten Verbinden von der Leiste. Fällt ei
 **Alternativen:** Das andere Netz trennen (verworfen: dann fehlt der Ersatz); Vorgabe in `/etc/NetworkManager` (verworfen: braucht
 das Passwort).
 
-## D-213 · 2026-12-29 · angenommen · GPU-Auslastung in der Leiste, ohne die Karte zu wecken
+## D-213 · 2026-12-28 · angenommen · Super klappt das Dock mit dem Startmenü aus
+**Kontext:** War das Dock versteckt oder ein Spiel im Vollbild, brachte Super nur das Startmenü. Gewünscht ist beides.
+**Entscheidung:** `nocta-launcher` öffnet beim Start eine Verbindung zum Socket des Docks, nennt seinen Bildschirm und hält
+sie bis zum Programmende. So lange bleibt das Dock ausgeklappt; im Vollbild wechselt es dafür auf die Ebene `Overlay`
+und gleitet vom Rand herein. Hat der Bildschirm kein Dock, klappt das auf den anderen aus. Das Menü rechnet den Platz
+des ausgeklappten Docks von vornherein ein. Solange das Menü offen ist, hält kein Spiel den Mauszeiger fest.
+**Alternativen:** Compositor zeichnet im Vollbild das Dock mit (verworfen: brächte die Leiste und das Verstecken nicht
+unter einen Hut); Dock fragt per IPC ab (verworfen: bis zu 0,4 s zu spät).
+**Folgen:** Stürzt das Menü ab, fällt die Verbindung weg und das Dock geht von selbst.
+
+## D-214 · 2026-12-29 · angenommen · GPU-Auslastung in der Leiste, ohne die Karte zu wecken
 **Kontext:** Neben CPU und RAM fehlte die Grafikkarte. Das Messen darf sie im Leerlauf nicht wach halten und nichts bremsen.
 **Entscheidung:** `nocta-shell::gpu` misst alle 2 s in einem eigenen Faden, nur solange der Baustein belegt ist. NVIDIA über
 [NVML](https://docs.nvidia.com/deploy/nvml-api/), zur Laufzeit geladen; AMD über `gpu_busy_percent`; Intel über die Rechenzeit
@@ -2493,3 +2514,24 @@ ohne angefasst zu werden. Darf eine NVIDIA-Karte schlafen und tut sie nichts, wi
 Bei mehreren Karten zählt die stärkste (NVIDIA, dann AMD nach Speicher, dann Intel).
 **Alternativen:** `nvidia-smi` aufrufen (verworfen: jedes Mal ein neues Programm samt Treiberstart); bei Intel die Zähler des
 Kernels über perf (verworfen: braucht Sonderrechte) oder die RC6-Zeit (verworfen: zeigt „wach“, nicht „ausgelastet“).
+
+## D-215 · 2026-12-29 · angenommen · Leiste direkt bearbeiten, Bausteine beliebig oft
+**Kontext:** Die Leiste ließ sich nur über Menüs und die Einstellungen belegen, jeder Baustein nur einmal. Gewünscht: direkt
+greifen und ziehen, und auf Wunsch „die ganze Bar voller Datum“.
+**Entscheidung:** Rechtsklick → „Leiste anpassen“ macht die Bausteine wie im Dock greifbar, je mit einem ×; darunter liegt der
+Vorrat (`nocta-panel-edit`), der sich nach jedem Herausziehen wieder füllt. Bausteine haben keine Kennung mehr, sondern eine
+Stelle (Bereich und Nummer); nur die Insel bleibt einmalig, weil sie auf einer eigenen Fläche lebt. Beim Bearbeiten zeigt auch
+ein Baustein ohne Inhalt seinen Namen. Wird es eng, geben Fenstertitel und Lauftext nach; im Bearbeitungsmodus nimmt eine
+volle Leiste nichts mehr an, außerhalb fallen die innersten Bausteine des vollsten Bereichs weg, statt sich zu überdecken.
+**Alternativen:** Die Insel mehrfach (verworfen: zwei Flächen, eine Tastatur, ein Ton); Bausteine verkleinern, bis alles
+passt (verworfen: unlesbar).
+
+## D-216 · 2026-12-29 · angenommen · Akkus am Logi-Bolt-Empfänger selbst abfragen
+**Kontext:** Eine MX Master 4 am Bolt-Empfänger fehlte bei den Akkus: Der Kerneltreiber `hid-logitech-dj` kennt den Empfänger
+nicht, also weiß auch UPower nichts von ihr. Solaar zeigt den Stand, weil es selbst mit dem Empfänger spricht.
+**Entscheidung:** `nocta-shell::bolt` fragt über `/dev/hidraw*` mit HID++ 2.0 (`UNIFIED_BATTERY`, sonst `BATTERY_STATUS`)
+alle 2 Minuten, nur solange der Baustein belegt ist. Eigene Absenderkennung, damit sich Antworten nicht mit Solaar mischen;
+es wird nur gelesen. Ein schlafendes Gerät behält den letzten Stand. Was UPower schon kennt, erscheint nicht doppelt.
+Solaar bleibt für Tasten und Gesten nötig; sein Symbol lässt sich im Rechtsklick-Menü ausblenden, ohne es zu beenden.
+**Alternativen:** Ausgabe von `solaar show` lesen (verworfen: langsam, stört das laufende Solaar); auf den Kernel warten
+(verworfen: Zeitpunkt offen).

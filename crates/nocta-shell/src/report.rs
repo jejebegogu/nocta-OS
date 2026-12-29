@@ -85,6 +85,14 @@ fn session_lines(text: &str) -> Vec<String> {
     v
 }
 
+/// Absturzberichte der Windows-Schicht (nocta-pe, crash.rs), die jüngsten zuerst
+fn windows_crashes(dir: &Path) -> String {
+    let mut files = children(dir);
+    files.retain(|p| p.extension().is_some_and(|x| x == "txt"));
+    files.sort();
+    files.iter().rev().take(3).filter_map(|p| std::fs::read_to_string(p).ok()).collect::<Vec<_>>().join("\n")
+}
+
 fn kernel_lines(text: &str) -> Vec<String> {
     let mut v: Vec<String> = text
         .lines()
@@ -107,7 +115,25 @@ fn sound() -> String {
     let threads = run("ps", &["-eLo", "pid=,comm=,cls=,rtprio="]).unwrap_or_default();
     let mut out: String = threads.lines().filter(|l| l.contains("data-loop") || l.contains("pipewire")).map(|l| format!("{l}\n")).collect();
     out += &run("timeout", &["8", "pw-top", "-b", "-n", "3"]).map(|t| last_frame(&t)).unwrap_or_default();
-    out
+    // Gilt der eigene Puffer schon? Neue Vorgaben liest PipeWire erst beim nächsten Start
+    let settings = run("timeout", &["5", "pw-metadata", "-n", "settings"]).unwrap_or_default();
+    out += &settings.lines().filter(|l| l.contains("quantum") || l.contains("rate")).map(|l| format!("{l}\n")).collect::<String>();
+    let graph = crate::audio::parse_dump(&run("timeout", &["5", "pw-dump"]).unwrap_or_default());
+    out + &volume_lines(&graph, |id| crate::audio::volume(&id.to_string()).map(|v| (v.level, v.muted)))
+}
+
+/// Lautstärke je Gerät (`*` = Standard) und App. Über 100 % übersteuert laute Musik, und das klingt
+/// wie ein Aussetzer, ohne dass jemand seinen Einsatz verpasst. Die Skala ist kubisch.
+fn volume_lines(g: &crate::audio::Graph, level: impl Fn(u32) -> Option<(f32, bool)>) -> String {
+    let line = |n: &crate::audio::Node, kind: &str| {
+        let vol = level(n.id).map_or("?".into(), |(v, muted)| {
+            let db = if v > 0.0 { format!("{:+.1} dB", 60.0 * v.log10()) } else { "-inf dB".into() };
+            format!("{:.0} % ({db}){}", v * 100.0, if muted { " MUTED" } else { "" })
+        });
+        format!("{kind} {}: {vol}\n", n.label)
+    };
+    let sinks = g.sinks.iter().map(|n| line(n, if g.default_sink.as_ref() == Some(&n.name) { "sink *" } else { "sink" }));
+    sinks.chain(g.streams.iter().map(|n| line(n, "app"))).collect()
 }
 
 /// Letztes Bild von `pw-top -b`; jedes beginnt mit der Kopfzeile
@@ -546,6 +572,7 @@ pub fn create() -> Result<PathBuf, String> {
     let log = kernel.map_or_else(|| tr("nicht lesbar (Passwortabfrage abgebrochen?)").into(), |k| wifi_lines(&k, &names).join("\n"));
     section(tr("WLAN"), format!("{}\n\n{log}", wifi_state(&names).trim_end()));
     section(tr("Proton-Spiele (letzte 24 Stunden)"), games(&home()));
+    section(tr("Abgestürzte Windows-Programme"), windows_crashes(&state.join("windows")));
     let host = read("/etc/hostname");
     let text = anonymize(&t, &home().to_string_lossy(), host.trim());
     let path = crate::savedirs::dir("reports")?.join(tf!(
@@ -599,6 +626,18 @@ mod tests {
     }
 
     #[test]
+    fn report_takes_the_latest_windows_crashes() {
+        let d = std::env::temp_dir().join(format!("nocta-crash-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        for (n, t) in [("1-a.exe.txt", "eins"), ("2-a.exe.txt", "zwei"), ("3-a.exe.txt", "drei"), ("4-a.exe.txt", "vier"), ("5.tmp", "x")] {
+            std::fs::write(d.join(n), t).unwrap();
+        }
+        let s = windows_crashes(&d);
+        std::fs::remove_dir_all(&d).unwrap();
+        assert_eq!(s, "vier\ndrei\nzwei");
+    }
+
+    #[test]
     fn report_keeps_only_compositor_lines_without_colors() {
         let log = "\x1b[2m2026\x1b[0m \x1b[33m WARN\x1b[0m nocta_compositor::watchdog: RUCKLER x\nirgendeine App: geheimer Text\n";
         assert_eq!(session_lines(log), ["2026  WARN nocta_compositor::watchdog: RUCKLER x"]);
@@ -630,6 +669,20 @@ mod tests {
         assert!(v[1].ends_with("SSID 'NETZ'"), "{v:?}");
         assert!(v[2].ends_with("address=IP"), "{v:?}");
         assert!(v[3].ends_with("auto-activating NETZ1, via IP."), "{v:?}");
+    }
+
+    #[test]
+    fn report_shows_volumes_above_full() {
+        use crate::audio::{Graph, Node};
+        let n = |id, name: &str| Node { id, name: name.into(), label: name.into(), icon: String::new() };
+        let g = Graph {
+            sinks: vec![n(1, "hdmi"), n(2, "kabel")],
+            streams: vec![n(3, "Spotify"), n(4, "Spiel")],
+            default_sink: Some("kabel".into()),
+            ..Default::default()
+        };
+        let t = volume_lines(&g, |id| [None, Some((0.0, true)), Some((1.0, false)), Some((1.5, false)), None][id as usize]);
+        assert_eq!(t, "sink hdmi: 0 % (-inf dB) MUTED\nsink * kabel: 100 % (+0.0 dB)\napp Spotify: 150 % (+10.6 dB)\napp Spiel: ?\n");
     }
 
     #[test]
