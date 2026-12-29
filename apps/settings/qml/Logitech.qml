@@ -129,7 +129,7 @@ ColumnLayout {
             divider: false
             subtitle: qsTr("Öffnet Solaar: Tasten umleiten, Gesten und Regeln (z. B. andere Belegung in einer App).")
             Rectangle {
-                width: openLabel.implicitWidth + 28; height: 32; radius: 16
+                width: openLabel.implicitWidth + 32; height: 34; radius: 17
                 color: om.containsMouse ? Theme.colorAccentHover : Theme.colorAccent
                 Text { id: openLabel; anchors.centerIn: parent; text: qsTr("Solaar öffnen"); color: Theme.colorTextOnAccent; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
                 MouseArea { id: om; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ctl.launch("solaar") }

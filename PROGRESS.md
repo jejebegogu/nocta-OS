@@ -19,6 +19,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-29 · Einheitlichkeit, erster Schritt (Design-Thread)
+- Energie überall gleich: Sperren, Standby, Neu starten, Ausschalten mit denselben Zeichen in
+  Leistenmenü, Kontrollzentrum (Zeichen über dem Wort), Startmenü und Sperrbildschirm; dieselben
+  Wörter in Energie-Einstellungen und Systemklängen (vorher Neustart/Aus/Bereitschaft/Ruhemodus).
+  Shell-Menüs können Zeichen vor Einträgen zeigen (menu::Row::with_glyph).
+- Knöpfe mit Text sind überall Pillen mit 34 px Höhe (Einstellungen, Installer, Aufgaben waren
+  eckig oder 30–36 px), DESIGN.md angepasst. Headless geprüft (Leiste, Kontrollzentrum,
+  Startmenü, Einstellungen, Aufgaben); Sperrbildschirm nicht angesehen.
 ### 2026-12-29 · Fenstervorschau: durchsichtige Apps lesbar (D-188)
 - Bei Terminal und Einstellungen schien in der Vorschau alles Dahinterliegende durch. Hinter jedem Bild liegt jetzt ein
   dunkler Grund mit 90 % Deckkraft; deckende Fenster sehen aus wie vorher.
@@ -44,11 +52,15 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   der spätere Rahmenwechsel, und Maximieren verschiebt ein Vollbild nicht mehr.
 - Nachweis: `tests/x11_games.rs` spielt 19 Reihenfolgen durch, fünf davon schlugen vorher fehl. Am Haupt-PC noch ungesehen.
 
-### 2026-12-29 · Zuschauerfenster für die Bau-VM (D-218)
-- Klick auf das Widget „Nocta-Bau“: Auftrag, Schritt, laufende Ausgabe und beim Probestart das Bild des Test-Nocta. Das
-  Widget zeigt jetzt auch Tests von Zweigen.
-- Nachweis: `console-test`, `a_long_console_loses_only_its_start`; CI-Job `zuschauen` mit echtem Runner-Protokoll und QEMU;
-  headless durchgeklickt. Mit der echten VM am PC noch ungesehen.
+### 2026-12-28 · Alt+Tab gibt die Maus aus Spielen frei (KI-COMP-011)
+- Meldung des Nutzers (The Last Caretaker, mehrere Bildschirme): Nach Alt+Tab blieb die Maus im Spiel gefangen. Die Sperre
+  wurde zwar gelöst, die nächste Bewegung über dem Spiel schaltete sie aber gleich wieder ein. Jetzt hält nur noch das
+  Fenster mit dem Tastaturfokus die Maus, und auch der offene Umschalter macht sie frei.
+- Blendet das verlassene Spiel den Zeiger aus, zeigt Nocta seinen Pfeil. Rohe Bewegung bekommt es dann nicht mehr. Beim
+  Zurückwechseln mit Alt+Tab springt die Maus dorthin, wo sie im Spiel war, und wird wieder gefangen.
+- Nachweis: `alt_tab_frees_the_pointer_and_coming_back_catches_it_again` und der erweiterte Test
+  `proton_style_fullscreen_is_recognized` (Xwayland, eingesperrt wie von Wine und Mausblick), beide ohne die Änderung rot.
+  Mit einem echten Spiel am PC noch ungesehen.
 
 ### 2026-12-28 · „Siehst du dieses Bild?“ nimmt jeden Klick an (D-112)
 - Meldung des Nutzers: Der Klick behielt das Bild nicht. Er zählte nur auf der Karte, obwohl dort „Klick behält es“ steht.
@@ -88,6 +100,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Nachweis: jedes Programm von Hand installiert, benutzt, neu gestartet, entfernt; 7-Zip auch über die Oberfläche. Tests
   `app_center_parts`, `app_center_window` (64/32 Bit), `crates/nocta-winget/tests/verified.rs`, `test_winget`. Auf dem echten PC
   noch ungesehen.
+### 2026-12-29 · Zuschauerfenster für die Bau-VM (D-218)
+- Klick auf das Widget „Nocta-Bau“: Auftrag, Schritt, laufende Ausgabe und beim Probestart das Bild des Test-Nocta. Das
+  Widget zeigt jetzt auch Tests von Zweigen.
+- Nachweis: `console-test`, `a_long_console_loses_only_its_start`; CI-Job `zuschauen` mit echtem Runner-Protokoll und QEMU;
+  headless durchgeklickt. Mit der echten VM am PC noch ungesehen.
+
 ### 2026-12-27 · Aufnahmen auch als WebP (D-202)
 - Viertes Format in der Aufnahmeleiste und in den Einstellungen, mit vollen Farben, sonst wie GIF.
 - Nachweis: `webp_keeps_colours_timing_and_form`, `noisy_webp_frames_are_lossy_but_close`, `tests/system/test_save_folders.sh`,

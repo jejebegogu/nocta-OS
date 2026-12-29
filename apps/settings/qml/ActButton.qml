@@ -8,7 +8,7 @@ Rectangle {
     property bool primary: false
     property bool danger: false
     signal clicked()
-    implicitWidth: t.implicitWidth + 2 * Theme.spacingLg; implicitHeight: 30; radius: Theme.radiusMd
+    implicitWidth: t.implicitWidth + 2 * Theme.spacingLg; implicitHeight: 34; radius: height / 2 // Pille wie alle Knöpfe (DESIGN.md)
     opacity: enabled ? 1 : 0.45
     color: primary ? (m.containsMouse ? Theme.colorAccentHover : Theme.colorAccent)
          : (m.pressed ? Theme.colorStatePressed : m.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.07))

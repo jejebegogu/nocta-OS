@@ -4,9 +4,11 @@
 //! bekommt trotzdem jede Bewegung.
 
 use crate::state::Nocta;
-use smithay::input::pointer::{PointerHandle, RelativeMotionEvent};
+use smithay::desktop::{find_popup_root_surface, Window};
+use smithay::input::pointer::{CursorImageStatus, PointerHandle, RelativeMotionEvent};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point};
+use smithay::wayland::compositor::get_parent;
 use smithay::wayland::pointer_constraints::{with_pointer_constraint, PointerConstraint, PointerConstraintsHandler};
 use smithay::wayland::seat::WaylandFocus;
 
@@ -55,12 +57,20 @@ impl Nocta {
         target: Point<f64, Logical>,
     ) -> Motion {
         let pointer = self.seat.get_pointer().unwrap();
-        let under = self.surface_under(self.pointer_location);
-        pointer.relative_motion(self, under, &RelativeMotionEvent { delta, delta_unaccel, utime });
+        // Ein verlassenes Spiel soll nicht mitdrehen, während die Maus von ihm wegwandert
+        if !self.pointer_left_game() {
+            let under = self.surface_under(self.pointer_location);
+            pointer.relative_motion(self, under, &RelativeMotionEvent { delta, delta_unaccel, utime });
+        }
 
         let Some((surface, origin)) = focus_surface(self, &pointer) else {
             return Motion::Free;
         };
+        // Egal auf welchem Weg der Fokus gewechselt hat: ohne ihn hält niemand die Maus
+        if !self.may_hold_pointer(&surface) {
+            self.release_constraint(&surface);
+            return Motion::Free;
+        }
         let verdict = with_pointer_constraint(&surface, &pointer, |c| {
             let c = c.filter(|c| c.is_active())?;
             match &*c {
@@ -84,14 +94,13 @@ impl Nocta {
     /// Nach jeder Zeigerbewegung: eine wartende Einschränkung der Fläche unter dem Zeiger
     /// einschalten (das Protokoll verlangt, dass sie erst greift, wenn der Zeiger drin ist).
     pub fn maybe_activate_constraint(&mut self) {
-        // Die Nachfrage zum hängenden Spiel, Startmenü und Dock müssen mit der Maus erreichbar sein
-        if self.hang_showing() || self.start_menu_open() {
-            return;
-        }
         let pointer = self.seat.get_pointer().unwrap();
         let Some((surface, origin)) = focus_surface(self, &pointer) else {
             return;
         };
+        if !self.may_hold_pointer(&surface) {
+            return;
+        }
         let pos = self.pointer_location;
         let region_ok = with_pointer_constraint(&surface, &pointer, |c| {
             let c = c?;
@@ -107,6 +116,7 @@ impl Nocta {
                         c.activate();
                     }
                 });
+                self.pointer_freed = None;
             }
         }
     }
@@ -115,13 +125,82 @@ impl Nocta {
     /// Alt+Tab, Super-Taste): sonst bliebe die Maus im Spiel gefangen.
     pub fn release_constraint(&mut self, surface: &WlSurface) {
         let pointer = self.seat.get_pointer().unwrap();
-        with_pointer_constraint(surface, &pointer, |c| {
-            if let Some(c) = c {
-                if c.is_active() {
-                    c.deactivate();
-                }
+        let was_active = with_pointer_constraint(surface, &pointer, |c| match c {
+            Some(c) if c.is_active() => {
+                c.deactivate();
+                true
             }
+            _ => false,
         });
+        if was_active {
+            self.pointer_freed = Some((surface.clone(), self.pointer_location));
+            self.needs_redraw = true;
+        }
+    }
+
+    /// Darf diese Fläche die Maus halten? Nur mit Tastaturfokus: Sonst finge die nächste Bewegung
+    /// über einem Spiel, das man mit Alt+Tab verlassen hat, die Maus gleich wieder ein. Umschalter,
+    /// Startmenü samt Dock und die Nachfrage zum hängenden Spiel brauchen sie ebenfalls frei.
+    fn may_hold_pointer(&self, surface: &WlSurface) -> bool {
+        if self.hang_showing() || self.start_menu_open() || self.switcher.is_some() {
+            return false;
+        }
+        let (Some(w), Some(focused)) = (self.window_of_tree(surface), self.focused_window()) else { return false };
+        // Menüs und Einblendungen von X11-Programmen bekommen nie selbst den Fokus
+        w == focused || (w.x11_surface().is_some_and(|x| x.is_override_redirect()) && focused.x11_surface().is_some())
+    }
+
+    /// Fenster, zu dem eine Fläche gehört, auch über Unterflächen und Popups
+    fn window_of_tree(&self, surface: &WlSurface) -> Option<Window> {
+        let mut root = surface.clone();
+        while let Some(p) = get_parent(&root) {
+            root = p;
+        }
+        self.window_for_surface(&root).or_else(|| {
+            let popup = self.popups.find_popup(&root)?;
+            self.window_for_surface(&find_popup_root_surface(&popup).ok()?)
+        })
+    }
+
+    /// Steht der Zeiger noch über dem Spiel, dem er gerade abgenommen wurde?
+    fn pointer_left_game(&self) -> bool {
+        let Some((freed, _)) = &self.pointer_freed else { return false };
+        self.seat.get_pointer().and_then(|p| p.current_focus()).as_ref() == Some(freed) && !self.may_hold_pointer(freed)
+    }
+
+    /// Spiele blenden den Zeiger aus. Ist die Maus frei, muss man sie trotzdem sehen.
+    pub fn freed_wants_arrow(&self) -> bool {
+        matches!(self.cursor_status, CursorImageStatus::Hidden) && self.pointer_left_game()
+    }
+
+    /// Alt+Tab geht auf: Maus frei, damit man auch in den Umschalter klicken kann.
+    pub fn free_pointer_for_switcher(&mut self) {
+        // Ein Spiel, das die Maus diesmal gar nicht hält, bekommt sie beim Zurückwechseln nicht geschenkt
+        if self.freed_window().is_some_and(|w| self.focused_window() == Some(w)) {
+            self.pointer_freed = None;
+        }
+        if let Some(focus) = self.seat.get_pointer().and_then(|p| p.current_focus()) {
+            self.release_constraint(&focus);
+        }
+    }
+
+    /// Der Umschalter ist zu: Zeigerfokus an das, was jetzt unter der Maus liegt. Geht es zurück in
+    /// das Spiel, das sie hielt, springt sie dorthin, wo sie war; sonst bliebe sie auf dem anderen
+    /// Bildschirm und das Spiel könnte sie nicht wieder fangen.
+    pub fn settle_pointer_after_switch(&mut self) {
+        let mut pos = self.pointer_location;
+        if let (Some(game), Some((_, back))) = (self.freed_window(), self.pointer_freed.clone()) {
+            let over = |p| self.surface_under(p).and_then(|(s, _)| self.window_of_tree(&s)).as_ref() == Some(&game);
+            if self.focused_window().as_ref() == Some(&game) && !over(pos) && over(back) {
+                pos = back;
+            }
+        }
+        let time = self.start_time.elapsed().as_millis() as u32;
+        self.pointer_moved(pos, time);
+    }
+
+    fn freed_window(&self) -> Option<Window> {
+        self.window_of_tree(&self.pointer_freed.as_ref()?.0)
     }
 }
 
