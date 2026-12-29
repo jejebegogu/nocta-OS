@@ -6,7 +6,7 @@ set(PENUMBRA_VERSION "0.1" CACHE STRING "Angezeigte Version")
 set(PENUMBRA_BUILD "1" CACHE STRING "Fortlaufende Nummer; Android nimmt nur größere als Update an")
 set(PENUMBRA_FONTS "" CACHE STRING "Schriftdateien (Inter, JetBrains Mono)")
 
-qt_add_executable(penumbra MANUAL_FINALIZATION main.cpp ${PARTS} device_android.cpp pdf_android.cpp sidebutton.h scratch_android.cpp ../shared/motion.h)
+qt_add_executable(penumbra MANUAL_FINALIZATION main.cpp ${PARTS} device_android.cpp pdf_android.cpp scratch_android.cpp ../shared/motion.h)
 target_include_directories(penumbra PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../shared)
 file(GLOB QML_FILES RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS qml/*.qml qml/*.js)
 qt_add_resources(penumbra "qml" PREFIX "/" FILES ${QML_FILES})

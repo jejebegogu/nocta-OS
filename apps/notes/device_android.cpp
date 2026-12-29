@@ -7,6 +7,7 @@
 #include <QPointingDevice>
 #include <QTimer>
 #include <QWindow>
+#include <qpa/qplatformwindow.h>
 #include <qpa/qwindowsysteminterface.h>
 
 namespace {

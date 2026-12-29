@@ -13,6 +13,7 @@
 #include <QGuiApplication>
 #include <QQuickWindow>
 #include <QSignalSpy>
+#include "sidebutton.h"
 #include <QTabletEvent>
 #include <QTemporaryDir>
 #include <QTest>
@@ -383,6 +384,18 @@ private slots:
         QCOMPARE(spy[0][0].toBool(), true);
         QCOMPARE(spy[1][0].toBool(), false);
         QCOMPARE(items().size(), 0);
+    }
+
+    void onePenButtonDoesBoth() { // S Pen: antippen oder halten
+        SideButton b;
+        QVERIFY(!b.update(true, false, 1000));
+        QVERIFY(b.update(false, false, 1100));
+        QVERIFY(!b.update(false, false, 1110));
+        b.update(true, false, 2000); // gehalten: Radierer, kein Antippen
+        QVERIFY(!b.update(false, false, 2000 + SideButton::kTapMs));
+        b.update(true, false, 3000); // gleich aufgesetzt: radiert
+        b.update(true, true, 3050);
+        QVERIFY(!b.update(false, false, 3100));
     }
 
     // ---- Bilder
