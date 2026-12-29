@@ -19,6 +19,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-29 · Nala im Terminal (D-221)
+- `nala` gehört ab Werk dazu, neben `apt`. Installierte Systeme bekommen es mit dem nächsten Nocta-Update.
+- Geprüft mit nala 0.16.0 unter Ubuntu 24.04: Installieren, Rückgängig machen, und die apt-Haken laufen einmal davor und danach (daran hängt snapper).
+  Der Boot-Test prüft `nala=ok`. Am Haupt-PC noch ungesehen.
+
 ### 2026-12-29 · Gleich hohe Bildschirme und scharfer Zoom (D-215)
 - Meldung des Nutzers: Ein Bildschirm wirkt höher, obwohl beide gleich hoch sind, und der Zoom macht alles unscharf.
 - Die Maus wechselt auf derselben echten Höhe den Bildschirm und läuft nicht mehr ins Leere. Die Einstellungen zeichnen
