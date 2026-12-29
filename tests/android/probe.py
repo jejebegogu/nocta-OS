@@ -245,7 +245,9 @@ try:
     # und aus der Dateien-App, während Penumbra zu ist
     sh(f"am force-stop {PKG}; am start -W -a android.intent.action.VIEW_DOWNLOADS", check=False)
     time.sleep(5)
-    s.press("Probe.pdf", 100, 200, 9)
+    s.press("Probe.pdf", 100, 200, 4)
+    s.press("Penumbra", 200, 715, 3)
+    s.press("Just once", 325, 835, 9)
     shot("handy-9-pdf-von-aussen")
     expect(books() == 2, "PDF aus der Dateien-App geöffnet")
     start()

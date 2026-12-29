@@ -256,6 +256,7 @@ private:
     QPair<int, int> visiblePages() const;
     void layoutPages();
     void clampView();
+    double startY(int page) const;
     QPair<double, double> restX() const;      // wie weit die Seite seitlich ohne Nachdruck geht
     void newPan() { m_pull = 0; m_home = false; }
     void panBy(QPointF px, bool sideways);    // `sideways`: gewollt zur Seite, darf über den Rand hinaus
