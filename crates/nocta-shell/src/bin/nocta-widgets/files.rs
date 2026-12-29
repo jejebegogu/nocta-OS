@@ -9,6 +9,7 @@ use nocta_shell::canvas::{Canvas, Rect};
 use nocta_shell::deskfiles::{self, Area, Cell, Entry, Places, CELL, GNOME, ICON, KDE_CUT, PLAIN, PORTAL, URIS};
 use nocta_shell::live;
 use nocta_shell::menu::Row;
+use nocta_shell::pages::Glyph;
 use nocta_shell::text::Weight;
 use nocta_shell::widgets::Note;
 use smithay_client_toolkit::compositor::Region;
@@ -843,22 +844,25 @@ impl App {
         let one = chosen.len() == 1;
         let title = if one { first.label.clone() } else { tf!("{} Objekte", "{} items", chosen.len()) };
         let picture = one && deskfiles::kind(first) == "image";
-        let mut rows = vec![(Row::item(tr("Öffnen")), FileAct::Open)];
+        let mut rows = vec![(Row::item(tr("Öffnen")).with_glyph(Glyph::Open), FileAct::Open)];
         if one && !first.folder && first.app.is_none() {
-            rows.push((Row::item(tr("Öffnen mit …")), FileAct::OpenWith));
+            rows.push((Row::item(tr("Öffnen mit …")).with_glyph(Glyph::Open), FileAct::OpenWith));
         }
         if picture {
-            rows.push((Row::item(tr("Als Hintergrund festlegen")), FileAct::Wallpaper));
+            rows.push((Row::item(tr("Als Hintergrund festlegen")).with_glyph(Glyph::Image), FileAct::Wallpaper));
         }
-        rows.extend([(Row::item(tr("Kopieren")), FileAct::Copy), (Row::item(tr("Ausschneiden")), FileAct::Cut)]);
+        rows.extend([
+            (Row::item(tr("Kopieren")).with_glyph(Glyph::Copy), FileAct::Copy),
+            (Row::item(tr("Ausschneiden")).with_glyph(Glyph::Scissors), FileAct::Cut),
+        ]);
         if one {
-            rows.push((Row::item(tr("Umbenennen")), FileAct::Rename));
+            rows.push((Row::item(tr("Umbenennen")).with_glyph(Glyph::Pencil), FileAct::Rename));
         }
         let mut rows: Vec<_> = rows.into_iter().map(|(r, a)| (r, Some(Act::File(a)))).collect();
         rows.push((Row::Separator, None));
-        rows.push((Row::danger(tr("In den Papierkorb")), Some(Act::File(FileAct::Trash))));
+        rows.push((Row::danger(tr("In den Papierkorb")).with_glyph(Glyph::Trash), Some(Act::File(FileAct::Trash))));
         rows.push((Row::Separator, None));
-        rows.push((Row::item(tr("Eigenschaften")), Some(Act::File(FileAct::Properties))));
+        rows.push((Row::item(tr("Eigenschaften")).with_glyph(Glyph::Info), Some(Act::File(FileAct::Properties))));
         // Der Titel steht in einer Zeile fester Breite
         let c = Canvas::new(1.0, 1.0, 1.0);
         let title = c.ellipsize(&title, 13.0, Weight::SemiBold, nocta_shell::menu::WIDTH as f32 - 36.0);
@@ -870,13 +874,13 @@ impl App {
         let mut v = Vec::new();
         if self.files.dir.is_some() {
             if self.files.places.show {
-                v.push((Row::item(tr("Neuer Ordner")), Some(Act::File(FileAct::NewFolder))));
+                v.push((Row::item(tr("Neuer Ordner")).with_glyph(Glyph::FolderPlus), Some(Act::File(FileAct::NewFolder))));
                 if self.files_can_paste() {
-                    v.push((Row::item(tr("Einfügen")), Some(Act::File(FileAct::Paste))));
+                    v.push((Row::item(tr("Einfügen")).with_glyph(Glyph::Paste), Some(Act::File(FileAct::Paste))));
                 }
             }
             let label = if self.files.places.show { tr("Dateien ausblenden") } else { tr("Dateien anzeigen") };
-            v.push((Row::item(label), Some(Act::File(FileAct::Toggle))));
+            v.push((Row::item(label).with_glyph(Glyph::Eye), Some(Act::File(FileAct::Toggle))));
             v.push((Row::Separator, None));
         }
         v

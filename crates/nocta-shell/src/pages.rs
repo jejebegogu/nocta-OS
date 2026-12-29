@@ -6,6 +6,7 @@ use crate::calc;
 use crate::canvas::{fade, mix, rgb, smooth, Fx, Rect, Ui};
 use crate::levels::BANDS;
 use crate::live::Live;
+use crate::player::Repeat;
 use crate::text::Weight::{self, Light, Medium, SemiBold};
 use crate::timers::{clock_text, now_ms, Phase, PLANS, ROUNDS};
 use crate::weather::{degrees, describe, Sky};
@@ -27,6 +28,10 @@ pub enum Hit {
     Seek,
     Volume,
     Mute,
+    /// Zufallswiedergabe an und aus
+    Shuffle,
+    /// Wiederholen: aus, alles, nur dieser Titel
+    Repeat,
     Minutes(u16),
     Fewer,
     More,
@@ -168,6 +173,18 @@ pub enum Glyph {
     Moon,
     Restart,
     Power,
+    /// Menüs von Dock, Desktop, Widgets und Leiste
+    Pin,
+    Pencil,
+    Gear,
+    Open,
+    Image,
+    Scissors,
+    Trash,
+    Info,
+    FolderPlus,
+    Paste,
+    Eye,
 }
 
 type C = crate::canvas::Canvas;
@@ -317,6 +334,77 @@ pub fn glyph(c: &mut C, g: Glyph, x: f32, y: f32, s: f32, col: Color) {
             c.arc(x, y + 0.6 * s, 6.0 * s, 0.11, 0.89, w, col);
             l(c, &[(0.0, -7.0), (0.0, -0.8)]);
         }
+        Glyph::Pin => {
+            // Reißzwecke schräg: Kopf, Teller, Nadel
+            l(c, &[(-1.0, -6.5), (5.5, 0.0)]);
+            l(c, &[(0.5, -5.0), (-2.5, -0.5), (2.5, 4.5), (4.0, 1.5)]);
+            l(c, &[(-2.5, -0.5), (-0.5, -2.5)]);
+            l(c, &[(-0.5, 2.0), (-5.5, 7.0)]);
+        }
+        Glyph::Pencil => {
+            l(c, &[(-5.5, 5.5), (-5.0, 2.5), (3.0, -5.5), (5.5, -3.0), (-2.5, 5.0), (-5.5, 5.5)]);
+            l(c, &[(1.0, -3.5), (3.5, -1.0)]);
+        }
+        Glyph::Gear => {
+            c.arc(x, y, 2.3 * s, 0.0, 1.0, w, col);
+            c.arc(x, y, 5.0 * s, 0.0, 1.0, w, col);
+            for i in 0..8 {
+                let (sn, cs) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+                l(c, &[(cs * 5.6, sn * 5.6), (cs * 7.0, sn * 7.0)]);
+            }
+        }
+        Glyph::Open => {
+            l(c, &[(-1.0, -5.5), (-5.5, -5.5), (-5.5, 5.5), (5.5, 5.5), (5.5, 1.0)]);
+            l(c, &[(0.5, -6.0), (6.0, -6.0), (6.0, -0.5)]);
+            l(c, &[(6.0, -6.0), (-0.5, 0.5)]);
+        }
+        Glyph::Image => {
+            c.outline(Rect::new(x - 6.5 * s, y - 5.5 * s, 13.0 * s, 11.0 * s), 2.0 * s, w, col);
+            l(c, &[(-4.5, 3.5), (-1.0, -0.5), (1.5, 2.0), (3.0, 0.5), (5.0, 2.5)]);
+            c.circle(x + 2.5 * s, y - 2.5 * s, 1.1 * s, col);
+        }
+        Glyph::Scissors => {
+            c.arc(x - 3.5 * s, y + 4.0 * s, 2.2 * s, 0.0, 1.0, w, col);
+            c.arc(x + 3.5 * s, y + 4.0 * s, 2.2 * s, 0.0, 1.0, w, col);
+            l(c, &[(-2.2, 2.3), (4.0, -6.5)]);
+            l(c, &[(2.2, 2.3), (-4.0, -6.5)]);
+        }
+        Glyph::Trash => {
+            l(c, &[(-6.0, -4.0), (6.0, -4.0)]);
+            l(c, &[(-2.0, -4.0), (-2.0, -6.0), (2.0, -6.0), (2.0, -4.0)]);
+            l(c, &[(-4.5, -4.0), (-3.8, 6.0), (3.8, 6.0), (4.5, -4.0)]);
+            l(c, &[(-1.2, -1.0), (-1.2, 3.5)]);
+            l(c, &[(1.2, -1.0), (1.2, 3.5)]);
+        }
+        Glyph::Info => {
+            c.arc(x, y, 6.5 * s, 0.0, 1.0, w, col);
+            l(c, &[(0.0, -0.5), (0.0, 3.5)]);
+            c.circle(x, y - 3.3 * s, 1.0 * s, col);
+        }
+        Glyph::FolderPlus => {
+            l(c, &[(-6.5, 5.5), (-6.5, -5.0), (-2.5, -5.0), (-1.0, -3.0), (6.5, -3.0), (6.5, 5.5), (-6.5, 5.5)]);
+            l(c, &[(-2.5, 1.5), (2.5, 1.5)]);
+            l(c, &[(0.0, -1.0), (0.0, 4.0)]);
+        }
+        Glyph::Paste => {
+            c.outline(Rect::new(x - 5.0 * s, y - 5.5 * s, 10.0 * s, 12.0 * s), 2.0 * s, w, col);
+            c.outline(Rect::new(x - 2.5 * s, y - 7.0 * s, 5.0 * s, 3.0 * s), 1.0 * s, w, col);
+            l(c, &[(-2.5, 0.5), (2.5, 0.5)]);
+            l(c, &[(-2.5, 3.0), (1.0, 3.0)]);
+        }
+        Glyph::Eye => {
+            let n = 16;
+            let top: Vec<(f32, f32)> = (0..=n)
+                .map(|i| {
+                    let t = i as f32 / n as f32 * 2.0 - 1.0;
+                    (t * 7.0, -(1.0 - t * t) * 4.5)
+                })
+                .collect();
+            let bottom: Vec<(f32, f32)> = top.iter().map(|q| (q.0, -q.1)).collect();
+            l(c, &top);
+            l(c, &bottom);
+            c.arc(x, y, 2.2 * s, 0.0, 1.0, w, col);
+        }
         Glyph::Check => l(c, &[(-5.0, 0.5), (-1.5, 4.0), (5.0, -3.5)]),
         Glyph::Close => {
             l(c, &[(-4.0, -4.0), (4.0, 4.0)]);
@@ -334,6 +422,41 @@ pub fn play_shape(c: &mut C, x: f32, y: f32, s: f32, p: f32, col: Color) {
     for half in [left, right] {
         c.solid(&half.map(|(a, b)| m(a, b)), 1.2 * s, col);
     }
+}
+
+/// Zufall: zwei Wege, die sich kreuzen
+fn shuffle_shape(c: &mut C, x: f32, y: f32, s: f32, col: Color) {
+    for d in [1.0, -1.0] {
+        let path: Vec<(f32, f32)> = (0..=12)
+            .map(|i| {
+                let t = i as f32 / 12.0;
+                let bend = t * t * (3.0 - 2.0 * t);
+                (x + (-7.0 + 13.6 * t) * s, y + d * (4.0 - 8.0 * bend) * s)
+            })
+            .collect();
+        c.line(&path, 1.6 * s, col);
+        let p = |a: f32, b: f32| (x + a * s, y + (b - 4.0 * d) * s);
+        c.line(&[p(4.6, -2.3), p(7.0, 0.0), p(4.6, 2.3)], 1.6 * s, col);
+    }
+}
+
+/// Wiederholen: Schleife aus zwei Pfeilen, um `turn` Umdrehungen gedreht, `one` blendet die 1 ein
+fn repeat_shape(c: &mut C, x: f32, y: f32, s: f32, turn: f32, one: f32, col: Color) {
+    for half in [0.0, 0.5] {
+        let (sn, cs) = ((turn + half) * std::f32::consts::TAU).sin_cos();
+        let p = |(a, b): (f32, f32)| (x + (a * cs - b * sn) * s, y + (a * sn + b * cs) * s);
+        let mut path = vec![(-7.2, 0.4), (-7.2, -2.2)];
+        path.extend((1..=6).map(|i| {
+            let (sn, cs) = (i as f32 / 6.0 * std::f32::consts::FRAC_PI_2).sin_cos();
+            (-4.0 - 3.2 * cs, -2.2 - 3.2 * sn)
+        }));
+        path.push((6.6, -5.4));
+        c.line(&path.into_iter().map(p).collect::<Vec<_>>(), 1.6 * s, col);
+        c.line(&[p((4.4, -7.8)), p((6.9, -5.4)), p((4.4, -3.0))], 1.6 * s, col);
+    }
+    // Eigene Striche statt Schrift: So klein sitzt die Ziffer sonst nicht mittig zwischen den Pfeilen
+    let p = |a: f32, b: f32| (x + a * s, y + b * s);
+    c.line(&[p(-1.3, -1.3), p(0.5, -2.3), p(0.5, 2.3)], 1.4 * s, fade(col, one));
 }
 
 /// Tanzende Balken; `v` sind echte Pegel, still liegen sie als Punkte
@@ -554,6 +677,27 @@ fn media(ui: &mut Ui<Hit>, r: Rect, live: &Live, f: &Frame) {
     ] {
         let z = if ok { ui.round(cx + dx, cy, 16.0, h, None).0 } else { 1.0 };
         glyph(ui.c, g, cx + dx, cy, 1.1 * z, off(ok));
+    }
+
+    // Zufall und Wiederholen außen; was an ist, leuchtet in der Coverfarbe und hat einen Punkt
+    let dx = (r.w / 2.0 - 30.0).min(138.0);
+    let lit = |ui: &mut Ui<Hit>, x: f32, h: Hit, on: f32| {
+        let z = ui.round(x, cy, 14.0, h, None).0;
+        ui.c.circle(x, cy + 13.0, 1.5 * on, fade(a, on));
+        (z, mix(dim(), a, on))
+    };
+    if let Some(on) = t.shuffle {
+        let on = ui.fx.glide("shuffle", on as u8 as f32, m.normal, m.ease_out);
+        let (z, col) = lit(ui, cx - dx, Hit::Shuffle, on);
+        shuffle_shape(ui.c, cx - dx, cy, z, col);
+    }
+    if let Some(rep) = t.repeat {
+        let on = ui.fx.glide("repeat", (rep != Repeat::Off) as u8 as f32, m.normal, m.ease_out);
+        let one = ui.fx.glide("repeat-one", (rep == Repeat::One) as u8 as f32, m.normal, m.ease_out);
+        // Jeder Wechsel dreht die Schleife eine halbe Runde weiter, beim Ausschalten zurück
+        let turn = ui.fx.glide("repeat-turn", rep as u8 as f32 / 2.0, m.slow, m.ease_standard);
+        let (z, col) = lit(ui, cx + dx, Hit::Repeat, on);
+        repeat_shape(ui.c, cx + dx, cy, z, turn, one, col);
     }
 
     // Lautstärke der App
@@ -1293,9 +1437,10 @@ mod tests {
         assert_eq!(paint(Page::Agenda, &live).0.iter().map(|h| h.1).collect::<Vec<_>>(), [Hit::Setup]);
         let mut t = player::sample("a", "b", true, None);
         (t.can_seek, t.volume, t.can_next) = (false, None, false);
+        (t.shuffle, t.repeat) = (None, None);
         live = Live::new(player::Handle::fixed(Some(t)));
         let hits: Vec<_> = paint(Page::Media, &live).0.into_iter().map(|h| h.1).collect();
-        assert!(!hits.iter().any(|h| matches!(h, Hit::Volume | Hit::Next | Hit::Forward)), "{hits:?}");
+        assert!(!hits.iter().any(|h| matches!(h, Hit::Volume | Hit::Next | Hit::Forward | Hit::Shuffle | Hit::Repeat)), "{hits:?}");
     }
 
     #[test]

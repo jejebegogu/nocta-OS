@@ -376,7 +376,7 @@ Window {
         MouseArea { anchors.fill: parent }
         Rectangle {
             anchors.centerIn: parent
-            width: 400; height: col.implicitHeight + 2 * Theme.spacingLg; radius: Theme.radiusXl
+            width: 400; height: col.implicitHeight + 2 * Theme.spacingLg; radius: Theme.radiusLg
             color: Theme.colorSurfaceRaised; border.width: 1; border.color: Theme.colorEdgeLight
             Column {
                 id: col

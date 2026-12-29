@@ -18,7 +18,7 @@ use nocta_shell::island;
 use nocta_shell::levels::Levels;
 use nocta_shell::live::{Live, Phase};
 use nocta_shell::menu::{self, Row};
-use nocta_shell::pages::{self, Frame, Hit};
+use nocta_shell::pages::{self, Frame, Glyph, Hit};
 use nocta_shell::player;
 use nocta_shell::widgets::{self, Item, Kind, Layout, Note};
 use smithay_client_toolkit::reexports::calloop::channel;
@@ -437,9 +437,9 @@ impl App {
                 let (item, output) = (w.item.clone(), w.output.clone());
                 let at = (w.at.0 + pos.0 as i32, w.at.1 + pos.1 as i32);
                 let mut rows = vec![
-                    (Row::danger(tr("Entfernen")), Some(Act::Remove(item.id))),
+                    (Row::danger(tr("Entfernen")).with_glyph(Glyph::Trash), Some(Act::Remove(item.id))),
                     (Row::Separator, None),
-                    (Row::item(tr("Widgets einstellen …")), Some(Act::Settings)),
+                    (Row::item(tr("Widgets einstellen …")).with_glyph(Glyph::Gear), Some(Act::Settings)),
                 ];
                 if item.kind == Kind::Build {
                     let on = build_vm::game_pause();
@@ -466,9 +466,9 @@ impl App {
 
     fn desk_menu(&mut self, output: wl_output::WlOutput, at: (i32, i32)) {
         let mut rows = self.files_desk_rows();
-        rows.push((Row::item(tr("Widget hinzufügen …")), Some(Act::Widgets)));
-        rows.push((Row::item(tr("Widgets einstellen …")), Some(Act::Settings)));
-        rows.push((Row::item(tr("Hintergrund ändern …")), Some(Act::Wallpaper)));
+        rows.push((Row::item(tr("Widget hinzufügen …")).with_glyph(Glyph::Plus), Some(Act::Widgets)));
+        rows.push((Row::item(tr("Widgets einstellen …")).with_glyph(Glyph::Gear), Some(Act::Settings)));
+        rows.push((Row::item(tr("Hintergrund ändern …")).with_glyph(Glyph::Image), Some(Act::Wallpaper)));
         self.open_menu(output, at, tr("Desktop").into(), rows);
     }
 

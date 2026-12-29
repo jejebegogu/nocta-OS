@@ -38,6 +38,37 @@ enum Target {
     Mpris,
 }
 
+/// Wiederholen wie in Spotify (MPRIS `LoopStatus`)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Repeat {
+    Off,
+    /// Album oder Playlist von vorn
+    All,
+    /// Nur dieser Titel
+    One,
+}
+
+impl Repeat {
+    /// Reihenfolge der Taste: aus, alles, nur dieser Titel
+    pub fn next(self) -> Repeat {
+        match self {
+            Repeat::Off => Repeat::All,
+            Repeat::All => Repeat::One,
+            Repeat::One => Repeat::Off,
+        }
+    }
+    fn mpris(self) -> &'static str {
+        match self {
+            Repeat::Off => "None",
+            Repeat::All => "Playlist",
+            Repeat::One => "Track",
+        }
+    }
+    fn from_mpris(s: &str) -> Option<Repeat> {
+        [Repeat::Off, Repeat::All, Repeat::One].into_iter().find(|r| r.mpris() == s)
+    }
+}
+
 #[derive(Clone)]
 pub struct Track {
     /// Busname des Players
@@ -55,6 +86,9 @@ pub struct Track {
     pub can_seek: bool,
     pub can_next: bool,
     pub can_prev: bool,
+    /// Zufallswiedergabe; `None`: Der Player kennt sie nicht (etwa Browser)
+    pub shuffle: Option<bool>,
+    pub repeat: Option<Repeat>,
     track_id: Option<String>,
     art: String,
     pub cover: Option<Arc<Cover>>,
@@ -89,6 +123,8 @@ pub enum Cmd {
     SeekBy(i64),
     Volume(f32),
     Mute,
+    Shuffle(bool),
+    Repeat(Repeat),
 }
 
 /// Zugriff auf den Faden
@@ -124,6 +160,8 @@ impl Handle {
                         v.muted = !v.muted;
                     }
                 }
+                Cmd::Shuffle(on) => t.shuffle = t.shuffle.map(|_| *on),
+                Cmd::Repeat(r) => t.repeat = t.repeat.map(|_| *r),
                 Cmd::Next | Cmd::Previous => {}
             }
         }
@@ -146,6 +184,7 @@ pub fn spawn(wake: impl Fn() + Send + 'static) -> Handle {
         let mut covers = Covers::default();
         let mut last: Option<String> = None;
         let mut volume: Option<(String, Option<Volume>, Instant)> = None;
+        let mut wish: Option<Wish> = None;
         loop {
             if bus.is_none() {
                 bus = mpris::connect();
@@ -159,12 +198,17 @@ pub fn spawn(wake: impl Fn() + Send + 'static) -> Handle {
                     volume = Some((t.bus.clone(), v, Instant::now()));
                 }
                 t.volume = volume.as_ref().and_then(|(_, v, _)| v.clone());
+                if wish.as_ref().is_some_and(|w| !w.hold(&mut t)) {
+                    wish = None;
+                }
                 t
             });
             last = track.as_ref().map(|t| t.bus.clone());
             let changed = {
                 let mut s = shared.lock().unwrap();
-                let sig = |t: &Option<Track>| t.as_ref().map(|t| (t.key(), t.playing, t.length, t.cover.is_some(), t.volume.clone()));
+                let sig = |t: &Option<Track>| {
+                    t.as_ref().map(|t| (t.key(), t.playing, t.length, t.cover.is_some(), t.volume.clone(), t.shuffle, t.repeat))
+                };
                 let changed = sig(&s) != sig(&track);
                 *s = track;
                 changed
@@ -192,6 +236,9 @@ pub fn spawn(wake: impl Fn() + Send + 'static) -> Handle {
                         for cmd in &cmds {
                             run(c, &t, cmd);
                         }
+                        if cmds.iter().any(|c| matches!(c, Cmd::Shuffle(_) | Cmd::Repeat(_))) {
+                            wish = Some(Wish { bus: t.bus.clone(), shuffle: t.shuffle, repeat: t.repeat, until: Instant::now() + WISH });
+                        }
                         if let Some((_, v, at)) = volume.as_mut() {
                             *v = t.volume.clone();
                             *at = Instant::now();
@@ -204,6 +251,29 @@ pub fn spawn(wake: impl Fn() + Send + 'static) -> Handle {
         }
     });
     Handle { state, tx }
+}
+
+/// So lange darf ein Player brauchen, bis er Zufall oder Wiederholen übernommen meldet
+const WISH: Duration = Duration::from_millis(1500);
+
+/// Gerade gewünschter Modus: Bis der Player ihn meldet, bleibt die Anzeige dabei, statt zurückzuspringen.
+/// Lehnt er ab, zeigt sie danach wieder, was wirklich gilt.
+struct Wish {
+    bus: String,
+    shuffle: Option<bool>,
+    repeat: Option<Repeat>,
+    until: Instant,
+}
+
+impl Wish {
+    /// Wunsch auf `t` anwenden; `false`, wenn er erfüllt oder abgelaufen ist
+    fn hold(&self, t: &mut Track) -> bool {
+        if t.bus != self.bus || Instant::now() > self.until || (t.shuffle, t.repeat) == (self.shuffle, self.repeat) {
+            return false;
+        }
+        (t.shuffle, t.repeat) = (self.shuffle, self.repeat);
+        true
+    }
 }
 
 fn text(m: &HashMap<String, OwnedValue>, k: &str) -> Option<String> {
@@ -268,6 +338,8 @@ fn read(c: &zbus::blocking::Connection, last: Option<&str>) -> Option<Track> {
             can_seek: flag(&p, "CanSeek"),
             can_next: flag(&p, "CanGoNext"),
             can_prev: flag(&p, "CanGoPrevious"),
+            shuffle: p.get("Shuffle").and_then(|v| bool::try_from(v).ok()),
+            repeat: text(&p, "LoopStatus").and_then(|s| Repeat::from_mpris(&s)),
             track_id,
             art,
             cover: None,
@@ -298,13 +370,15 @@ fn run(c: &zbus::blocking::Connection, t: &Track, cmd: &Cmd) {
                 let _ = c.call_method(Some(t.bus.as_str()), PATH, Some(PLAYER), "SetPosition", &(id, ms * 1000));
             }
         }
+        Cmd::Shuffle(on) => set_property(c, &t.bus, "Shuffle", (*on).into()),
+        Cmd::Repeat(r) => set_property(c, &t.bus, "LoopStatus", r.mpris().into()),
         Cmd::Volume(l) => match t.volume.as_ref().map(|v| (&v.target, v.max)) {
             Some((Target::Streams(ids), max)) => {
                 for id in ids {
                     crate::audio::set_volume(&id.to_string(), l.clamp(0.0, max));
                 }
             }
-            Some((Target::Mpris, max)) => set_mpris_volume(c, &t.bus, l.clamp(0.0, max) as f64),
+            Some((Target::Mpris, max)) => set_property(c, &t.bus, "Volume", (l.clamp(0.0, max) as f64).into()),
             None => {}
         },
         Cmd::Mute => match t.volume.as_ref() {
@@ -313,15 +387,15 @@ fn run(c: &zbus::blocking::Connection, t: &Track, cmd: &Cmd) {
                     crate::audio::set_mute(&id.to_string(), Some(*muted)); // Anzeige ist schon umgesprungen
                 }
             }
-            Some(v) => set_mpris_volume(c, &t.bus, if v.muted { 0.0 } else { v.level.max(0.3) as f64 }),
+            Some(v) => set_property(c, &t.bus, "Volume", (if v.muted { 0.0 } else { v.level.max(0.3) as f64 }).into()),
             None => {}
         },
     }
 }
 
-fn set_mpris_volume(c: &zbus::blocking::Connection, bus: &str, level: f64) {
-    let v = zbus::zvariant::Value::from(level);
-    let _ = c.call_method(Some(bus), PATH, Some("org.freedesktop.DBus.Properties"), "Set", &(PLAYER, "Volume", v));
+/// Eigenschaft des Players setzen
+fn set_property(c: &zbus::blocking::Connection, bus: &str, name: &str, value: zbus::zvariant::Value<'_>) {
+    let _ = c.call_method(Some(bus), PATH, Some("org.freedesktop.DBus.Properties"), "Set", &(PLAYER, name, value));
 }
 
 /// Gehört der Strom `label`/`icon` zum Player `app`/`bus`?
@@ -524,6 +598,8 @@ pub fn sample(title: &str, artist: &str, playing: bool, cover: Option<Pixmap>) -
         can_seek: true,
         can_next: true,
         can_prev: true,
+        shuffle: Some(false),
+        repeat: Some(Repeat::Off),
         track_id: None,
         art: String::new(),
         cover,
@@ -534,6 +610,24 @@ pub fn sample(title: &str, artist: &str, playing: bool, cover: Option<Pixmap>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeat_cycles_and_a_wish_holds_until_the_player_agrees() {
+        assert_eq!(Repeat::Off.next().next().next(), Repeat::Off);
+        for r in [Repeat::Off, Repeat::All, Repeat::One] {
+            assert_eq!(Repeat::from_mpris(r.mpris()), Some(r));
+        }
+        assert_eq!(Repeat::from_mpris("Unsinn"), None);
+        let mut t = sample("a", "b", true, None);
+        let mut w = Wish { bus: t.bus.clone(), shuffle: Some(true), repeat: Some(Repeat::Off), until: Instant::now() + WISH };
+        assert!(w.hold(&mut t));
+        assert_eq!(t.shuffle, Some(true));
+        assert!(!w.hold(&mut t), "gemeldet, also erledigt");
+        t.shuffle = Some(false);
+        w.until = Instant::now() - WISH;
+        assert!(!w.hold(&mut t));
+        assert_eq!(t.shuffle, Some(false), "abgelehnt: Es gilt, was der Player sagt");
+    }
 
     fn solid(c: [u8; 4], w: u32, h: u32) -> Pixmap {
         let mut p = Pixmap::new(w, h).unwrap();

@@ -1551,12 +1551,13 @@ impl Dock {
         let own = e.map(dock::menu_items).unwrap_or_default();
         let mut rows: Vec<(menu::Row, Option<dock::MenuAction>)> = Vec::new();
         for (a, l) in own {
-            rows.push((if a == dock::MenuAction::Quit { menu::Row::danger(l) } else { menu::Row::item(l) }, Some(a)));
+            let row = if a == dock::MenuAction::Quit { menu::Row::danger(l) } else { menu::Row::item(l) };
+            rows.push((row.with_glyph(a.glyph()), Some(a)));
         }
         if !rows.is_empty() {
             rows.push((menu::Row::Separator, None));
         }
-        rows.extend(dock::menu_common(&v.look).into_iter().map(|(a, l)| (menu::Row::item(l), Some(a))));
+        rows.extend(dock::menu_common(&v.look).into_iter().map(|(a, l)| (menu::Row::item(l).with_glyph(a.glyph()), Some(a))));
         let (rows, acts): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
         let title = e.map_or("Dock".to_string(), |e| e.label.clone());
         let key = e.map(|e| e.key.clone());
