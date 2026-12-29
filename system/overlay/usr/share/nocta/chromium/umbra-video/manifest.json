@@ -2,13 +2,17 @@
   "manifest_version": 3,
   "default_locale": "en",
   "name": "__MSG_name__",
-  "version": "1.0",
+  "version": "1.1",
   "description": "__MSG_description__",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtNTUTtc/e2d6i/wfL4FL5Ah8YqoM8VCibIaCsjZkgMiP59/9V7Z0oAZdJziNKOPNDIvTC7nzWc76hMA5CstSltqhfLkbXa9aZXYoZGIJIMWe3L8a//VPrAShWAh62Qa3uH1ItcTieYQJcEwuRie56XOl+bnLY9aksKgGq/XjeVJbfityPdxP+p/jKb9eO9ms24iLqBvv8xuuA+YNYw1hjP8vmdVQWGZNYPDmvTs6nu/ecryQ9F5aX4QW52AStxmz1xM3yQoaAtpk8E/Xps1BYb7XS9+MJ+VO/hy5vDZiKjdAuadW1W/4EtffYIPZyQm8vgytK0oSQI4y0oLmtN2F3wIDAQAB",
   "permissions": [
     "scripting",
     "storage",
-    "nativeMessaging"
+    "nativeMessaging",
+    "tabs",
+    "downloads",
+    "downloads.ui",
+    "notifications"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -61,5 +65,8 @@
       ],
       "run_at": "document_start"
     }
-  ]
+  ],
+  "icons": {
+    "128": "mond128.png"
+  }
 }

@@ -3,7 +3,7 @@
 application/gzip=lxqt-archiver.desktop
 application/mxf=mpv.desktop
 application/ogg=mpv.desktop
-application/pdf=firefox-esr.desktop
+application/pdf=umbra.desktop
 application/sdp=mpv.desktop
 application/smil=mpv.desktop
 application/streamingmedia=mpv.desktop
