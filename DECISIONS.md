@@ -2519,3 +2519,19 @@ des ausgeklappten Docks von vornherein ein. Solange das Menü offen ist, hält k
 **Alternativen:** Compositor zeichnet im Vollbild das Dock mit (verworfen: brächte die Leiste und das Verstecken nicht
 unter einen Hut); Dock fragt per IPC ab (verworfen: bis zu 0,4 s zu spät).
 **Folgen:** Stürzt das Menü ab, fällt die Verbindung weg und das Dock geht von selbst.
+
+## D-219 · 2026-12-29 · angenommen · Begrenzer vor dem Ausgabegerät
+**Kontext:** Am Haupt-PC knackte Spotify neben einem Spiel weiter (alles auf 100 %, Gesamt 40 %, Klinke am Mainboard); allein
+war es sauber, unter Windows und an der PS5 auch zusammen. PipeWire addiert die Programme ohne Begrenzer. Was über Vollausschlag
+geht, wird beim Umwandeln für die Karte abgeschnitten, und die Gesamtlautstärke regelt die Karte erst danach.
+**Messung** (VM mit nachgebauter HDA-Karte, PipeWire 1.4.7, WirePlumber 0.5.10, laute Musik und Spielton je 100 %, 12 s): Musik
+allein 0 abgeschnittene Stellen, beide zusammen 722 (Gesamt 40 %) und 613 (100 %), mit Begrenzer 8 und 7 Berührungen der
+Obergrenze. Musik allein klingt mit Begrenzer gleich laut wie ohne.
+**Entscheidung:** `pipewire.conf.d/60-nocta-begrenzer.conf` lädt den Fast Lookahead Limiter aus `swh-plugins` (Grenze -0,3 dB)
+als smarten Filter; WirePlumber hängt ihn vor das jeweilige Standardgerät. Fehlt das Plugin, startet PipeWire ohne ihn. In
+Mixer und Geräteliste taucht er nicht auf. Er hat zwei Kanäle. Hat das Standardgerät mehr, schaltet `nocta-begrenzer.lua` (WirePlumber) ihn ab, sonst wieder an; geprüft
+mit einem nachgebauten 5.1-Gerät beim laufenden Umschalten.
+**Alternativen:** Derselbe Begrenzer als `audioconvert.filter-graph` im Gerät (verworfen: PipeWire 1.4 verliert dabei die
+Software-Lautstärke, der Ton wird doppelt leiser, und Mono-Geräte lassen PipeWire abstürzen); Programme pauschal leiser mischen
+(verworfen: alles würde leiser).
+**Folgen:** Surround-Geräte bleiben ohne Begrenzer. Ob das Knacken am Haupt-PC daher kam, ist offen. KI-AUDIO-003.
