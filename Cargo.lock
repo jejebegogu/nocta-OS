@@ -2065,6 +2065,7 @@ dependencies = [
  "gif",
  "image-webp",
  "jpeg-encoder",
+ "libloading",
  "nocta-design",
  "nocta-i18n",
  "nocta-text",

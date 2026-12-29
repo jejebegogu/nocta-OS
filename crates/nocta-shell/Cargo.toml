@@ -27,3 +27,5 @@ chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
 num-bigint = "0.4"
 num-traits = "0.2"
 qrcodegen = "1"
+# NVML (libnvidia-ml.so.1) erst zur Laufzeit laden, gibt es nur mit NVIDIA-Treiber
+libloading = "0.8"

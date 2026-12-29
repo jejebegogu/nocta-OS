@@ -81,6 +81,31 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Nachweis: `thumbs_follow_the_shape_of_their_window_and_carry_a_pill`, `tiles_are_dragged_and_edited_right_in_the_dock`,
   `window_preview_shows_activates_and_closes_windows`, Bilder beider Arten (headless-gles). Auf dem echten PC noch ungesehen.
 
+### 2026-12-29 · Leiste direkt bearbeiten, Akkus am Bolt-Empfänger (D-215, D-216)
+- Rechtsklick auf die Leiste → „Leiste anpassen“: Bausteine in der Leiste greifen und ziehen, × entfernt, darunter der Vorrat
+  zum Hochziehen oder Anklicken. Jeder Baustein geht beliebig oft (nur die Insel einmal), der Vorrat füllt sich sichtbar nach.
+  Dieselben Regeln gelten auf der Seite „Leiste“ in den Einstellungen.
+- MX Master 4 und andere Geräte am Logi-Bolt-Empfänger stehen bei den Akkus verbundener Geräte. Mäuse zählen nicht mehr als
+  eingebauter Akku, die beiden Bausteine heißen jetzt „Eingebauter Akku“ und „Akkus verbundener Geräte“.
+- Symbole von Apps (z. B. Solaar) lassen sich per Rechtsklick ausblenden und im Leistenmenü zurückholen; die App läuft weiter.
+- Behoben: Klick auf CPU und RAM öffnete auf Englisch die Netzwerk-Einstellungen, jetzt den Task-Manager (GPU auch).
+  Denselben Fehler hatten WLAN und Bluetooth im Kontrollzentrum und zwei Knöpfe der Begrüßung.
+- Rechner: Die Fakultät rechnet auch mit Kommazahlen (π! ≈ 7,188, über die Gammafunktion).
+- Nachweis: Unit-Tests in `bar`, `bar_edit`, `bolt`, `tray`, `control` und `calc`; Ziehen, Entfernen, volle Leiste und das
+  Ausblenden mit einem nachgebauten Solaar im headless-Compositor bedient. Ein echter Bolt-Empfänger steht aus.
+
+### 2026-12-29 · GPU-Auslastung in der Leiste (D-220)
+- Neuer Baustein „GPU“, einmalig neben „CPU und RAM“ gesetzt, wo dieser schon steht; abschaltbar wie alle anderen.
+- Behoben: Ein in einen anderen Bereich gezogener Baustein verschwand beim nächsten Lesen der Belegung, und der
+  Kalender-Lauftext ragte auf schmalen Bildschirmen in die Uhr.
+- Nachweis: Unit-Tests in `nocta-shell::gpu` und `bar`, headless-Sitzung mit nachgestellter NVIDIA-Karte.
+
+### 2026-12-28 · Insel: Zufall und Wiederholen
+- Musikseite in Insel und Desktop-Widget schaltet Zufall und Wiederholen (aus, alles, nur dieser Titel) um. Was
+  an ist, leuchtet in der Coverfarbe mit Punkt darunter.
+- Nachweis: Unit-Tests in `nocta-shell::player` und `pages`, Bedienung im headless-Compositor mit einem nachgebauten
+  Player, der verzögert antwortet, und einem, der ablehnt. Echtes Spotify offen.
+
 ### 2026-12-27 · Fenstervorschau schlanker und abschaltbar (D-188)
 - Vom Haupt-PC (21:9): dicke leere Balken um das Bild. Die Karte folgt jetzt dem Seitenverhältnis des Fensters, Rand
   rundum 6 px, runde Bildecken. Neuer Schalter „Fenstervorschau“ unter Einstellungen → Dock → Verhalten, ab Werk an.

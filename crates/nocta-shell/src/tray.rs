@@ -24,11 +24,36 @@ pub struct Item {
     pub service: String,
     /// Objektpfad des Items
     pub path: String,
+    /// Feste Kennung der App (z. B. „indicator-solaar“), sonst der Titel
+    pub id: String,
     pub title: String,
     /// Symbol als RGBA (vormultipliziert, `size`×`size`), falls lesbar
     pub icon: Option<Vec<u8>>,
     /// Objektpfad des DBusMenu, falls vorhanden
     pub menu: Option<String>,
+}
+
+/// Ausgeblendete Symbole: eine Kennung je Zeile in `~/.config/nocta/tray-hidden`. Die Apps laufen weiter.
+pub fn hidden() -> Vec<String> {
+    let text = hidden_path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    text.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()
+}
+
+pub fn set_hidden(id: &str, hide: bool) -> std::io::Result<()> {
+    let Some(p) = hidden_path() else { return Ok(()) };
+    let mut v = hidden();
+    v.retain(|x| x != id);
+    if hide {
+        v.push(id.trim().to_string());
+    }
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    std::fs::write(p, v.iter().map(|x| format!("{x}\n")).collect::<String>())
+}
+
+fn hidden_path() -> Option<std::path::PathBuf> {
+    crate::bar::Config::path().map(|p| p.with_file_name("tray-hidden"))
 }
 
 /// Menüeintrag aus dem DBusMenu einer App
@@ -193,6 +218,7 @@ impl Host {
             if s("Status") == "Passive" {
                 continue;
             }
+            let id = Some(s("Id")).filter(|i| !i.is_empty()).unwrap_or_else(|| s("Title"));
             let title = Some(s("Title")).filter(|t| !t.is_empty()).unwrap_or_else(|| s("Id"));
             let pixmaps = props
                 .get("IconPixmap")
@@ -206,7 +232,7 @@ impl Host {
                 .and_then(|v| zbus::zvariant::OwnedObjectPath::try_from(v).ok())
                 .map(|p| p.to_string())
                 .filter(|p| p != "/");
-            out.push(Item { service, path, title, icon, menu });
+            out.push(Item { service, path, id, title, icon, menu });
         }
         if let Some(l) = &self.own {
             l.lock().unwrap().retain(|x| !gone.contains(x));
