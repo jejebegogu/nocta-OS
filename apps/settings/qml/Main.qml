@@ -38,7 +38,7 @@ Window {
         { name: "Eingabe & Geräte", glyph: "keyboard", groups: ["Eingabe", "Geräte"] },
         { name: "Leistung", glyph: "chip", groups: ["Leistung", "Protokolle"] },
         { name: "Wiederherstellung", glyph: "history" },
-        { name: "Boot-Manager", glyph: "power" },
+        { name: "Boot-Manager", glyph: "boot" },
         { name: "Leiste", section: true, glyph: "panel" },
         { name: "Dock", glyph: "dock" },
         { name: "Widgets", glyph: "widgets" },
@@ -48,7 +48,7 @@ Window {
         { name: "Terminal", glyph: "terminal" },
         { name: "Hintergrund", section: true, glyph: "image" },
         { name: "Animationen", glyph: "video" },
-        { name: "Tastenkürzel", glyph: "keyboard" },
+        { name: "Tastenkürzel", glyph: "shortcut" },
         { name: "Über dieses System", section: true, glyph: "info" }
     ]
     // Schalter von nocta-sysconf, die eine eigene Seite schon bedient (Bluetooth.qml)

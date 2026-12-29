@@ -22,7 +22,7 @@ use nocta_shell::island::{self, Island};
 use nocta_shell::levels::Levels;
 use nocta_shell::live::{Live, Phase};
 use nocta_shell::menu::{self, Row};
-use nocta_shell::pages::{Hit, Page};
+use nocta_shell::pages::{Glyph, Hit, Page};
 use nocta_shell::player::{self, Cmd};
 use nocta_shell::reveal::{self, Reveal};
 use nocta_shell::sheet::{ui_of, Sheet, Sheets, Zoomed};
@@ -940,10 +940,10 @@ impl Panel {
                 let (sec, idx) = self.cfg.find(w).unwrap_or((s.section, 0));
                 let len = self.cfg.section(sec).len();
                 if idx > 0 {
-                    rows.push((Row::item(tr("Weiter nach links")), Some(Act::Shift(w, -1))));
+                    rows.push((Row::item(tr("Weiter nach links")).with_glyph(Glyph::Left), Some(Act::Shift(w, -1))));
                 }
                 if idx + 1 < len {
-                    rows.push((Row::item(tr("Weiter nach rechts")), Some(Act::Shift(w, 1))));
+                    rows.push((Row::item(tr("Weiter nach rechts")).with_glyph(Glyph::Right), Some(Act::Shift(w, 1))));
                 }
                 for other in Section::ALL.into_iter().filter(|o| *o != sec) {
                     let label = match other {
@@ -951,9 +951,14 @@ impl Panel {
                         Section::Center => tr("In die Mitte verschieben"),
                         Section::Right => tr("Nach rechts verschieben"),
                     };
-                    rows.push((Row::item(label), Some(Act::Move(w, other))));
+                    let g = match other {
+                        Section::Left => Glyph::Left,
+                        Section::Center => Glyph::Minus,
+                        Section::Right => Glyph::Right,
+                    };
+                    rows.push((Row::item(label).with_glyph(g), Some(Act::Move(w, other))));
                 }
-                rows.push((Row::danger(tr("Entfernen")), Some(Act::Remove(w))));
+                rows.push((Row::danger(tr("Entfernen")).with_glyph(Glyph::Trash), Some(Act::Remove(w))));
                 (w.name().to_string(), sec, idx + 1)
             }
             None => {
@@ -972,7 +977,7 @@ impl Panel {
             }
         }
         rows.push((Row::Separator, None));
-        rows.push((Row::item(tr("Leiste einstellen …")), Some(Act::Settings)));
+        rows.push((Row::item(tr("Leiste einstellen …")).with_glyph(Glyph::Gear), Some(Act::Settings)));
         let cx = slot.map_or(x, |s| (s.x0 + s.x1) as f64 / 2.0);
         self.open_menu(i, cx, title, rows);
     }

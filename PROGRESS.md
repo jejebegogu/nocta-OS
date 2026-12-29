@@ -29,6 +29,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
   `window_gets_the_zoom_of_its_screen_and_stays_there`; headless mit 3440×1440 und 1920×1080 bei 75 und 125 %
   angesehen und bedient. Auf echter Hardware nicht geprüft.
 
+### 2026-12-29 · Einheitlichkeit: Zeichen in allen Shell-Menüs (Design-Thread)
+- Dock-, Desktop-, Datei-, Widget- und Leistenmenü zeigen Zeichen vor den Einträgen (neue Glyphen
+  in pages.rs: Pin, Stift, Zahnrad, Öffnen, Bild, Schere, Papierkorb, Info, Ordner+, Einfügen,
+  Auge). Dock-Menü heißt „Dock einstellen …“ wie „Leiste/Widgets einstellen …“. Dialoge in
+  Aufgaben und Dateiauswahl mit Radius lg wie die anderen Dialoge. Headless angesehen.
 ### 2026-12-29 · Einheitlichkeit, erster Schritt (Design-Thread)
 - Energie überall gleich: Sperren, Standby, Neu starten, Ausschalten mit denselben Zeichen in
   Leistenmenü, Kontrollzentrum (Zeichen über dem Wort), Startmenü und Sperrbildschirm; dieselben

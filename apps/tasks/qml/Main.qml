@@ -215,7 +215,7 @@ Window {
         Rectangle {
             scale: win.confirm ? 1 : 0.94
             Behavior on scale { NumberAnimation { duration: win.confirm ? Theme.durationOpen : Theme.durationClose; easing.type: Easing.BezierSpline; easing.bezierCurve: win.confirm ? Theme.easeSpring : Theme.easeAccelerate } }
-            anchors.centerIn: parent; width: 380; height: dc.implicitHeight + 40; radius: Theme.radiusXl
+            anchors.centerIn: parent; width: 380; height: dc.implicitHeight + 40; radius: Theme.radiusLg
             color: "#F21E2B35"; border.width: 1; border.color: Theme.colorEdgeLight
             Rectangle { z: -1; anchors.fill: parent; anchors.margins: -6; anchors.topMargin: 4; radius: parent.radius + 6; color: Qt.rgba(0, 0, 0, 0.3) }
             ColumnLayout {

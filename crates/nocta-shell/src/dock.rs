@@ -849,6 +849,21 @@ pub enum MenuAction {
     Settings,
 }
 
+impl MenuAction {
+    /// Zeichen vor dem Menüpunkt
+    pub fn glyph(self) -> crate::pages::Glyph {
+        use crate::pages::Glyph;
+        match self {
+            MenuAction::Pin | MenuAction::Unpin => Glyph::Pin,
+            MenuAction::NewWindow => Glyph::Plus,
+            MenuAction::Quit => Glyph::Close,
+            MenuAction::Hide(_) => Glyph::Eye,
+            MenuAction::Edit => Glyph::Pencil,
+            MenuAction::Settings => Glyph::Gear,
+        }
+    }
+}
+
 /// Menüpunkte für einen Eintrag
 pub fn menu_items(e: &Entry) -> Vec<(MenuAction, &'static str)> {
     let mut v = Vec::new();
@@ -874,7 +889,7 @@ pub fn menu_common(look: &Look) -> Vec<(MenuAction, &'static str)> {
     } else {
         (MenuAction::Hide(false), tr("Immer zeigen"))
     };
-    vec![(MenuAction::Edit, tr("Dock bearbeiten")), hide, (MenuAction::Settings, tr("Alle Einstellungen …"))]
+    vec![(MenuAction::Edit, tr("Dock bearbeiten")), hide, (MenuAction::Settings, tr("Dock einstellen …"))]
 }
 
 #[cfg(test)]
