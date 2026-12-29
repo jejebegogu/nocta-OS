@@ -46,6 +46,10 @@ private slots:
         const QString d = tmp.path();
         QCOMPARE(fs.makeFolder(d), d + "/Neuer Ordner");
         QCOMPARE(fs.makeFolder(d), d + "/Neuer Ordner 2");
+        QCOMPARE(fs.freeFolderName(d), QString("Neuer Ordner 3"));
+        QCOMPARE(fs.makeFolder(d, " Charaktere "), d + "/Charaktere"); QVERIFY(QFileInfo(d + "/Charaktere").isDir());
+        QCOMPARE(fs.makeFolder(d, "Charaktere"), QString()); QVERIFY(fs.exists(d, "Charaktere"));
+        for (const char *bad : {"", " ", ".", "..", "a/b"}) QCOMPARE(fs.makeFolder(d, bad), QString());
     }
     void renameRejectsClashAndSlash() {
         const QString d = tmp.path();
