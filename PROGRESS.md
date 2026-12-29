@@ -1596,3 +1596,6 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 - Beide liefen noch in Firefox, dort flackerte in WhatsApp die Frage nach dauerhaftem Speicher (Ursache: D-223). Jetzt öffnet sie
   Umbra. Nachweis: Flackern mit Firefox 140 nachgestellt; mit Chromium 159 headless und einer Testseite unter der Adresse von
   WhatsApp 40 gleiche Bilder in Folge, Kennung passt zum Eintrag. Mit echter WhatsApp-Anmeldung noch unbestätigt.
+- PDFs aus den Web-Apps öffnen als Tab in Umbra, fremde Seiten bekommen „Zurück zu WhatsApp“, andere Downloads eine Mitteilung.
+  Nachweis: headless mit Chromium 159 und Testseite durchgeklickt (Download, neuer Tab, selbes Fenster, Rückweg). PDFs aus dem
+  Dateimanager öffnet ab Werk Umbra.

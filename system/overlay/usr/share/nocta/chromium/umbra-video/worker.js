@@ -1,5 +1,6 @@
 // Umbra-Video (D-198): Verlässt man Umbra, springt das laufende Video als kleines Fenster heraus; kommt man
 // zurück, geht es wieder in seine Seite. Beim Tabwechsel macht Chromium das selbst.
+importScripts("apps.js");
 
 // Beide Tasten drückt Nocta, wenn Umbra minimiert oder verdeckt wird und wenn es wieder da ist. Ohne Tastendruck
 // erlaubt Chromium keiner Erweiterung, ein Video herauszuholen.

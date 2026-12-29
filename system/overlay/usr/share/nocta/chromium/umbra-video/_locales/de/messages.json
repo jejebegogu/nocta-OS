@@ -10,5 +10,11 @@
   },
   "return": {
     "message": "Video in die Seite zurückholen (drückt Nocta beim Zurückkommen)"
+  },
+  "back": {
+    "message": "Zurück zu $1"
+  },
+  "saved": {
+    "message": "Gespeichert"
   }
 }
