@@ -113,7 +113,7 @@ ColumnLayout {
         }
         NRow {
             title: qsTr("Körnung")
-            subtitle: qsTr("Feines Rauschen im Glas des Browsers. Wie stark, stellst du unter Anzeige → Glas ein.")
+            subtitle: qsTr("Feines Rauschen im Glas des Browsers. Wie stark, stellst du unter Aussehen → Farben & Glas ein.")
             divider: false
             NSwitch { checked: !!page.look && page.look.browser_grain; onToggled: ctl.set("browser_grain", checked ? "on" : "off") }
         }

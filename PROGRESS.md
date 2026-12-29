@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-29 · Einstellungen: Seite „Aussehen“ (D-229)
+- Hintergrund, Farben & Glas, Mauszeiger und Animationen liegen als Reiter auf einer Seite. Die Suche nennt Seite und Reiter, und die
+  Seitenleiste scrollt nach einem Sprung zum gewählten Eintrag.
+- Nachweis: headless auf Deutsch und Englisch durchgeklickt (alle Reiter, Knopf bei „Eingabe & Geräte“, Suche nach „grain“, „glove“,
+  „appearance“, „wallpaper“), dazu `--page` mit alten und neuen Namen. Auf echter Hardware nicht gesehen.
+
 ### 2026-12-29 · Festplatte bei der Installation verschlüsseln (D-222)
 - Schalter „Festplatte verschlüsseln“ auf der Kontoseite des Installers, ganze Platte oder neben Windows. Beim Start fragt Nocta
   nach dem Festplatten-Passwort, mit der gewählten Tastaturbelegung. Im Live-System gilt die gewählte Tastatur jetzt sofort.
@@ -27,7 +33,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
   des Abbilds installiert den Laptop-Fall verschlüsselt (`freeluks`, `freeboot`). Auf echter Hardware nicht geprüft.
 
 ### 2026-12-29 · Jeder Mauszeiger einzeln wählbar (D-230)
-- Einstellungen, Gruppe „Mauszeiger“ → „Einzelne Zeiger“: für jede der 14 Rollen ein beliebiges Bild aus Nocta, Themes oder
+- Einstellungen → Aussehen → Mauszeiger → „Einzelne Zeiger“: für jede der 14 Rollen ein beliebiges Bild aus Nocta, Themes oder
   Windows-Zeigerpaketen (ZIP, CUR, ANI, alle Fassungen), auch animiert und quer gemischt. Zurücksetzen einzeln und gesamt.
 - Nachweis: Unit- und Headless-Tests des Compositors; mit einem echten Paket (12 Fassungen zu 21 Zeigern) headless durchgeklickt:
   eingefügt, Hand als Link und Text, animierter Wartezeiger, Paket entfernt. Auf echter Hardware nicht geprüft.

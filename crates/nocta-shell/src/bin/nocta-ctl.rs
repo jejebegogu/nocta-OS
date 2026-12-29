@@ -744,7 +744,7 @@ fn main() {
                 .status()
                 .is_ok_and(|s| s.success())
         }
-        // Körnung des Glases in Prozent (Einstellungen → Anzeige)
+        // Körnung des Glases in Prozent (Einstellungen → Aussehen)
         ["set", "grain", v] => v
             .parse::<f32>()
             .is_ok_and(|p| nocta_design::look::save(&Look { grain: (p / 100.0).clamp(0.0, 1.0), ..nocta_design::look::look() }).is_ok()),
