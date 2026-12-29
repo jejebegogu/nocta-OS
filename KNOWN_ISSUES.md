@@ -1164,7 +1164,9 @@ Bereitschaft“ im Fehlerbericht (Einstellungen → System) soll es zeigen. Beim
 ## KI-AUDIO-003 · Knackender Ton unter Last: Wirkung am Haupt-PC offen (2026-12-27)
 Es knackte auch noch mit dem Update, das rtkit bringt (D-167). Dazu kommt ein größerer Tonpuffer (D-195). Im Container sind die
 Aussetzer damit fast weg, auch ohne Vorrang; mit echter Soundkarte und Spiel ist es ungeprüft, die Ursache nicht bewiesen. Knackt es weiter, zeigt der Abschnitt „Ton“ im Fehlerbericht,
-wer aussetzt (während es knackt erstellen). Beim Vorspulen knackt Azahar weiter. Wer in Azahar selbst OpenGL wählt, bekommt
+wer aussetzt (während es knackt erstellen). Am 28.12. knackte es mit dem größeren Puffer weiter, nach Eindruck des Nutzers nur bei
+Spotify. Weiterer Verdacht: Übersteuern, denn über 100 % verstärkt Nocta ohne Begrenzer (150 % sind +10,6 dB); der Bericht nennt
+deshalb jetzt die Lautstärken. Beim Vorspulen knackt Azahar weiter. Wer in Azahar selbst OpenGL wählt, bekommt
 auf NVIDIA weiter die Meldung; das gilt auch für Azahar als AppImage (dort Vulkan wählen).
 
 ## KI-NOTES-001 · Penumbra: erster Umfang (2026-12-26)
