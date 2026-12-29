@@ -45,6 +45,10 @@ Window {
         selected = s; selCount = ps.length
         if (!s[anchorPath]) anchorPath = ps.length ? ps[0] : ""
     }
+    // Neuer Ordner: Knopf, Rechtsklick und Strg+Umschalt+N. Danach ist er offen und damit das Ziel
+    readonly property bool makes: saving || folders
+    function newFolder() { if (makes && confirmPath === "") { viewPanel.close(); menu.visible = false; folderCard.open(dir) } }
+    function focusBack() { if (saving) nameField.forceActiveFocus(); else grid.forceActiveFocus() }
     function say(t) { message = t; msgTimer.restart() }
     Timer { id: msgTimer; interval: 3000; onTriggered: win.message = "" }
 
@@ -69,9 +73,10 @@ Window {
         }
     }
 
-    Shortcut { sequence: "Escape"; onActivated: viewPanel.visible ? viewPanel.close() : win.confirmPath !== "" ? win.confirmPath = "" : pick.cancel() }
+    Shortcut { sequence: "Escape"; onActivated: menu.visible ? menu.visible = false : folderCard.visible ? folderCard.close() : viewPanel.visible ? viewPanel.close() : win.confirmPath !== "" ? win.confirmPath = "" : pick.cancel() }
     Shortcut { sequence: "Alt+Left"; onActivated: win.goBack() }
     Shortcut { sequence: "Alt+Up"; onActivated: win.go(fs.parentOf(win.dir)) }
+    Shortcut { sequence: "Ctrl+Shift+N"; onActivated: win.newFolder() }
     Shortcut { sequence: "Ctrl+L"; onActivated: search.forceActiveFocus() }
     onClosing: pick.cancel()
 
@@ -197,7 +202,7 @@ Window {
                         }
                     }
                     Rectangle {
-                        Layout.preferredWidth: 180; Layout.preferredHeight: 30; radius: 15
+                        Layout.preferredWidth: win.makes ? 150 : 180; Layout.preferredHeight: 30; radius: 15
                         color: Theme.colorSurfaceSunken; opacity: 0.9
                         border.width: search.activeFocus ? 1.5 : 1; border.color: search.activeFocus ? Theme.colorFocusRing : Theme.colorBorder
                         MouseArea { anchors.fill: parent; cursorShape: Qt.IBeamCursor; onClicked: search.forceActiveFocus() }
@@ -215,13 +220,14 @@ Window {
                     ListButton { view: model }
                     ViewButton { id: viewButton; view: model; wide: win.width > 860; onClicked: viewPanel.open(viewButton) }
                     Rectangle {
-                        visible: win.saving || win.folders
-                        width: 30; height: 30; radius: Theme.radiusMd
+                        visible: win.makes
+                        readonly property bool wide: win.width > 800
+                        implicitWidth: wide ? nt.implicitWidth + 40 : 30; implicitHeight: 30; radius: Theme.radiusMd
                         color: nm.containsMouse ? Theme.colorStateHover : "transparent"
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Neuer Ordner")
-                        NGlyph { anchors.centerIn: parent; width: 18; height: 18; name: "plus"; color: Theme.colorTextPrimary }
-                        MouseArea { id: nm; anchors.fill: parent; hoverEnabled: true
-                            onClicked: { const p = fs.makeFolder(win.dir); if (p) win.go(p); else win.say(qsTr("Ordner konnte nicht angelegt werden")) } }
+                        NGlyph { x: 6; anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18; name: "plus"; color: Theme.colorTextPrimary }
+                        Text { id: nt; visible: parent.wide; x: 28; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Neuer Ordner"); color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption + 1; font.weight: Font.Medium }
+                        MouseArea { id: nm; anchors.fill: parent; hoverEnabled: true; onClicked: win.newFolder() }
                     }
                 }
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.colorDivider }
@@ -256,9 +262,13 @@ Window {
                 SelectionBand { // Klick ins Leere hebt die Auswahl auf, Ziehen markiert mehrere (wenn die App das will)
                     id: band
                     view: grid; files: model; selection: win.selected; marking: pick.multiple
+                    acceptedButtons: win.makes ? Qt.LeftButton | Qt.RightButton : Qt.LeftButton
+                    // Finger: lange drücken = Rechtsklick (D-101)
+                    onPressAndHold: (m) => { if (finger && win.makes) menu.openAt(mapToItem(win.contentItem, m.x, m.y)) }
                     onPicked: (s) => win.setSelection(s)
                     onDoubleClicked: (m) => { const i = rowAt(m); if (i >= 0) grid.activate(i) }
-                    onClicked: (m) => { const i = dragged ? -1 : rowAt(m); if (i >= 0) { grid.choose(i, m.modifiers); return }
+                    onClicked: (m) => { if (m.button === Qt.RightButton) { menu.openAt(mapToItem(win.contentItem, m.x, m.y)); return }
+                        const i = dragged ? -1 : rowAt(m); if (i >= 0) { grid.choose(i, m.modifiers); return }
                         if (dragged || (pick.multiple && m.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) return; win.clearSel(); grid.currentIndex = -1 }
                 }
                 Connections { target: win; function onDirChanged() { band.cancel(); win.clearSel() } }
@@ -329,6 +339,13 @@ Window {
                     text: model.filtered && model.total ? qsTr("Der Filter verbirgt alles in diesem Ordner") : win.folders ? qsTr("Keine Unterordner") : qsTr("Keine passenden Dateien")
                     color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
                 }
+                Rectangle { // Beim Speichern steht im Fuß das Namensfeld, Meldungen erscheinen deshalb hier
+                    visible: win.saving && win.message !== ""
+                    anchors { bottom: parent.bottom; bottomMargin: 8; horizontalCenter: parent.horizontalCenter }
+                    width: note.implicitWidth + 32; height: 32; radius: 16
+                    color: "#F21E2B35"; border.width: 1; border.color: Theme.colorEdgeLight
+                    Text { id: note; anchors.centerIn: parent; text: win.message; color: Theme.colorWarning; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
+                }
             }
 
             // Fuß: Name (Speichern), Dateityp, Abbrechen, Öffnen/Speichern
@@ -393,6 +410,24 @@ Window {
     }
 
     ViewPanel { id: viewPanel; view: model; types: false; z: 10; onClosed: grid.forceActiveFocus() }
+    FolderCard { id: folderCard; z: 10; onClosed: win.focusBack(); onMade: (p) => { win.go(p); win.focusBack() } }
+
+    // Rechtsklick
+    MouseArea { anchors.fill: parent; z: 11; visible: menu.visible; acceptedButtons: Qt.AllButtons; onPressed: menu.visible = false }
+    Rectangle {
+        id: menu
+        visible: false; z: 12
+        width: 220; height: 44; radius: Theme.radiusLg
+        color: "#E61E2B35"; border.width: 1; border.color: Theme.colorEdgeLight
+        function openAt(p) { x = Math.min(p.x, win.width - width - 8); y = Math.min(p.y, win.height - height - 8); visible = true }
+        Rectangle {
+            x: 6; y: 6; width: parent.width - 12; height: 32; radius: Theme.radiusSm
+            color: mm.containsMouse ? Theme.colorStateHover : "transparent"
+            Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Neuer Ordner"); color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
+            Text { anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter } text: qsTr("Strg+⇧+N"); color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
+            MouseArea { id: mm; anchors.fill: parent; hoverEnabled: true; onClicked: win.newFolder() }
+        }
+    }
 
     // Vorhandene Datei ersetzen?
     Rectangle {

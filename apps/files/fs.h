@@ -36,6 +36,10 @@ public:
     Q_INVOKABLE static QString nameOf(const QString &path);
     // Neuer Ordner „Neuer Ordner“, „Neuer Ordner 2“ …; liefert den Pfad oder ""
     Q_INVOKABLE QString makeFolder(const QString &dir) const;
+    // Mit eigenem Namen (Speichern-Fenster): "" bei belegtem oder ungültigem Namen
+    Q_INVOKABLE QString makeFolder(const QString &dir, const QString &name) const;
+    Q_INVOKABLE QString freeFolderName(const QString &dir) const; // Vorschlag „Neuer Ordner 2“
+    Q_INVOKABLE bool exists(const QString &dir, const QString &name) const;
     // Umbenennen im selben Ordner; liefert den neuen Pfad oder "" (Name belegt/ungültig)
     Q_INVOKABLE QString rename(const QString &path, const QString &newName) const;
     Q_INVOKABLE bool trash(const QStringList &paths) const;

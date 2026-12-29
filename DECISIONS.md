@@ -614,7 +614,7 @@ gestreckt. Einrasten in Hälften, Dritteln und Vierteln rechnet ohnehin anteilig
 nichts, weil kein Programm dafür installiert war. Jedes verbreitete System bringt das mit.
 **Entscheidung:** Kleine, schnelle Debian-Programme ohne Desktopumgebung im Schlepptau:
 qimgv (Bilder), mpv (Videos und Musik), FeatherPad (Text), LXQt Archiver (Archive), galculator
-(Rechner); PDF und Webseiten öffnet Firefox, Ordner der Nocta-Dateimanager. Die Zuordnung steht
+(Rechner); Webseiten öffnet Firefox (PDF seit D-223 Umbra), Ordner der Nocta-Dateimanager. Die Zuordnung steht
 systemweit in `/etc/xdg/mimeapps.list`, eigene Wahl in `~/.config/mimeapps.list` geht vor.
 Der Boot-Test prüft für neun Dateiarten, dass das Standardprogramm installiert ist
 (`openwith=ok`).
@@ -707,6 +707,7 @@ Claude, ChatGPT), GitHub-Profil des Herstellers (ArtCraft). Nocta-eigene Einträ
 Starter und Alt+Tab das Symbol zeigen. Ohne Internet bleibt das eigene Symbol bzw. die
 Buchstabenkachel. Die Sitzung lädt 20 s nach dem Start nach, das App-Center beim Öffnen. Mitteilungen kommen über Firefox, wenn man sie auf der Seite
 erlaubt.
+**Nachtrag 2026-12-29:** WhatsApp läuft in Umbra statt in Firefox (D-223).
 **Folgen:** KI-APPS-003.
 
 ## D-058 · 2026-12-24 · angenommen · Schlüsselbund und KVM für Desktop-Apps
@@ -2663,3 +2664,22 @@ Updates laufen weiter über PackageKit und apt.
 **Alternativen:** `Depends` (verworfen: wer Nala entfernt, verlöre nocta-desktop); `apt` per Alias auf Nala umbiegen (verworfen:
 Anleitungen und Skripte erwarten apts Verhalten); apt ersetzen (nicht möglich, Nala baut darauf auf).
 **Folgen:** Nalas Verlauf (`nala history`) kennt nur, was über Nala lief.
+
+## D-223 · 2026-12-29 · angenommen · Web-Apps laufen in Umbra statt in Firefox
+**Kontext:** In WhatsApp flackerte Firefox' Frage nach dauerhaftem Speicher ohne Ende. Firefox hängt solche Fragen an die
+Adressleiste. `nocta-webapp` hatte sie per userChrome.css ausgeblendet, deshalb schloss Firefox die Frage und öffnete sie sofort
+neu. Nachgestellt mit Firefox 140 ESR in Nocta (über 700 Mal in 14 s) und genauso unter X11 ohne Nocta; mit sichtbarer Leiste
+bleibt die Frage stehen. Der Compositor ist also nicht beteiligt, normale Firefox-Fenster sind nicht betroffen. Firefox
+stammte aus der Zeit vor Umbra (D-057 vor D-145).
+**Entscheidung:** `nocta-webapp` startet `umbra --app=<Adresse>` für WhatsApp und Google Kalender. Chromium hat dafür einen
+eigenen Fenstermodus ohne Leisten. Profil ist das von Umbra: Anmeldungen und Erweiterungen gelten mit, Links öffnen in Umbra.
+Die App-Kennung bildet Chromium selbst (`chrome-web.whatsapp.com__-Default`), sie steht als StartupWMClass im Desktop-Eintrag.
+**PDFs, Links, Zurück:** Firefox öffnete ein PDF aus WhatsApp in einem neuen Tab, den ohne Tableiste niemand sieht; WhatsApp
+wirkte ersetzt. Die Erweiterung Umbra-Video (`apps.js`) übernimmt, was dem Fenster ohne Leisten fehlt: geladene PDFs gehen als
+Tab in Umbra auf, andere Dateien meldet eine Mitteilung, und auf fremden Seiten steht oben links „Zurück zu WhatsApp“. Chromiums
+eigene Download-Anzeige säße ohne Leiste halb neben dem Fenster, sie bleibt aus, solange eine App vorn ist. PDFs öffnet ab Werk
+Umbra statt Firefox (mimeapps.list); der Standardbrowser bleibt, wie er ist.
+**Alternativen:** Speicherfrage in Firefox per Einstellung erlauben (verworfen: jede andere Frage, z. B. nach Mitteilungen,
+flackert weiter); eigenes Chromium-Profil je Web-App (verworfen: neue Anmeldung bei Google, Links landen im falschen Profil).
+**Folgen:** Wer in den alten Firefox-Fenstern angemeldet war, meldet sich einmal neu an. Die alten Profile bleiben unter
+`~/.local/share/nocta/webapps` liegen. KI-APPS-003.

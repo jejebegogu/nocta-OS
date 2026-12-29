@@ -607,6 +607,39 @@ def picker(s, multiple):
 
 
 @test
+def speichern_in_neuen_ordner(s):
+    """Neuer Ordner im Speichern-Fenster per Knopf und Rechtsklick: Name eingeben, danach ist er das Ziel"""
+    p = subprocess.Popen([opts.files, "--pick", json.dumps({"mode": "save", "title": "Sichern", "folder": str(s.home), "name": "blatt.pdf"})],
+                         env=s.env, stdout=subprocess.PIPE, text=True)
+    s.procs.append(p)
+    w = s.place("Sichern", 40, 120)
+    time.sleep(0.5)
+    click(s, (w["x"] + w["width"] - 50, w["y"] + 26))
+    time.sleep(0.4)
+    s.shot("neuer-ordner-karte")
+    for k in "ac":
+        s.key(k)
+    s.key("enter")
+    s.until(lambda: (s.home / "ac").is_dir(), bool, "Ordner per Knopf")
+    time.sleep(0.5)
+    at = (w["x"] + 600, w["y"] + 350)
+    s.move(*at, button="press", which="right")
+    s.move(*at, button="release", which="right")
+    time.sleep(0.4)
+    s.shot("neuer-ordner-menue")
+    click(s, (at[0] + 60, at[1] + 22))
+    time.sleep(0.4)
+    s.key("v")
+    s.key("enter")
+    s.until(lambda: (s.home / "ac/v").is_dir(), bool, "Ordner per Rechtsklick, im eben angelegten")
+    time.sleep(0.5)
+    s.shot("neuer-ordner-offen")
+    s.key("enter")  # der Dateiname hat wieder den Fokus
+    got = json.loads(p.communicate(timeout=10)[0])["paths"]
+    assert got == [str(s.home / "ac/v/blatt.pdf")], got
+
+
+@test
 def dateiauswahl_strg_und_umschalt(s):
     tile, result = picker(s, True)
     click(s, tile(1))
