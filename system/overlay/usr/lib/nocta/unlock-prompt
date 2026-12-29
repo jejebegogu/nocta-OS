@@ -31,6 +31,7 @@ draw() {
     [ -n "$NOCTA_KEYS" ] && line 6 '0;37' "$KEYS: $NOCTA_KEYS"
     line 4 '0;37' "$ASK: "
 }
+loadkeys -q /etc/nocta-unlock.kmap < $CON > /dev/null 2>&1
 measure
 draw > $CON 2>/dev/null
 # Der Grafiktreiber lädt oft erst jetzt und ändert die Größe: dann neu zeichnen

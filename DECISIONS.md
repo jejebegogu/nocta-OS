@@ -2601,7 +2601,7 @@ vor allem für den Laptop.
 - *Unverschlüsselt bleiben* ESP und Boot-Partition mit Kernel und initrd. Boot-Manager, systemd-boot, `esp-sync`, Startmenü und
   Windows merken deshalb nichts davon, Starteinträge und fstab sind dieselben.
 - *Passwortfrage:* `/usr/lib/nocta/unlock-prompt` als keyscript auf der Textkonsole, in den Farben von Nocta. Es zeigt die
-  Tastaturbelegung an und fragt beliebig oft. Der Hook `nocta-unlock` und `KEYMAP=y` bringen Sprache und Belegung ins initramfs.
+  Tastaturbelegung an und fragt beliebig oft. Der Hook `nocta-unlock` bringt Sprache und Belegung ins initramfs.
 - *Nur Zeichen, die jede Konsole kann* (ASCII), mindestens 8. Belegungen ohne lateinische Buchstaben lehnt der Installer ab.
 - *Tastatur im Installer:* Im Live-System gilt die gewählte Belegung jetzt sofort. Vorher blieb es bei der deutschen, und ein
   dort getipptes Passwort hätte mit einer anderen Belegung nie gepasst.

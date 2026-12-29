@@ -843,8 +843,6 @@ pub fn run(plan: &Plan, r: &mut Runner) -> Result<(), String> {
     )?;
     if let Some((name, uuid)) = &luks {
         r.write(&format!("{TARGET}/etc/crypttab"), &crypttab(name, uuid))?;
-        // Belegung der Tastatur ins initramfs: Sonst gälte bei der Passwortfrage die amerikanische
-        r.write(&format!("{TARGET}/etc/initramfs-tools/conf.d/nocta-keymap"), "# Festplatten-Passwort beim Start (D-222)\nKEYMAP=y\n")?;
         progress("configure", 82, tr("Richte die Passwortabfrage beim Start ein"));
         r.chroot(&["update-initramfs", "-u", "-k", "all"], None)?;
         check_initramfs(uuid, r)?;
@@ -912,11 +910,18 @@ fn check_initramfs(luks_uuid: &str, r: &mut Runner) -> Result<(), String> {
     let kver = latest_kernel(&format!("{TARGET}/boot")).ok_or(tr("Kein Kernel in /boot gefunden"))?;
     let img = format!("/boot/initrd.img-{kver}");
     let list = r.chroot(&["lsinitramfs", &img], None)?;
-    let missing: Vec<&str> =
-        ["cryptroot/crypttab", "sbin/cryptsetup", "unlock-prompt", "etc/nocta-unlock.conf", "dm-crypt.ko", "etc/console-setup/cached"]
-            .into_iter()
-            .filter(|f| !list.contains(f))
-            .collect();
+    let missing: Vec<&str> = [
+        "cryptroot/crypttab",
+        "sbin/cryptsetup",
+        "unlock-prompt",
+        "etc/nocta-unlock.conf",
+        "dm-crypt.ko",
+        "etc/nocta-unlock.kmap",
+        "bin/loadkeys",
+    ]
+    .into_iter()
+    .filter(|f| !list.contains(f))
+    .collect();
     let tab = r.chroot(
         &[
             "sh",

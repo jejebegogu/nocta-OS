@@ -1,6 +1,6 @@
 #!/bin/sh
 # Verschlüsselte Platte (D-222): Sprache und Tastaturbelegung für /usr/lib/nocta/unlock-prompt ins initramfs.
-# Das Skript selbst nimmt der Hook cryptroot aus /etc/crypttab mit, die Belegung kommt mit KEYMAP=y.
+# Das Skript selbst nimmt der Hook cryptroot aus /etc/crypttab mit.
 PREREQ=""
 case "$1" in prereqs) echo "$PREREQ"; exit 0 ;; esac
 . /usr/share/initramfs-tools/hook-functions
@@ -10,6 +10,14 @@ case "$(sed -n 's/^LANG="\{0,1\}\([^"]*\).*/\1/p' /etc/default/locale 2>/dev/nul
 keys=$(sed -n 's/^XKBLAYOUT="\{0,1\}\([a-z]*\).*/\1/p' /etc/default/keyboard 2>/dev/null | tr 'a-z' 'A-Z')
 mkdir -p "$DESTDIR/etc"
 printf 'NOCTA_LANG=%s\nNOCTA_KEYS=%s\n' "$lang" "$keys" > "$DESTDIR/etc/nocta-unlock.conf"
+# Belegung aus /etc/default/keyboard als Datei für loadkeys. Scheitert das, bleibt das bisherige initramfs, denn mit
+# falscher Belegung passt das Passwort nie. (KEYMAP=y genügt nicht: Es lädt je nach Fassung anders.)
+map="$DESTDIR/etc/nocta-unlock.kmap" # setupcon schreibt gzip, ausgepackt braucht loadkeys kein weiteres Programm
+if ! setupcon --save-keyboard "$map.gz" 2>/dev/null || ! gzip -df "$map.gz" || ! [ -s "$map" ]; then
+    echo "nocta-unlock: Tastaturbelegung für das Festplatten-Passwort nicht erzeugt" >&2
+    exit 1
+fi
+copy_exec /usr/bin/loadkeys /bin/loadkeys
 # Zeichnen der Abfrage mittig; busybox hat stty nicht in jeder Fassung
 [ -x /usr/bin/stty ] && copy_exec /usr/bin/stty /bin/stty
 exit 0
