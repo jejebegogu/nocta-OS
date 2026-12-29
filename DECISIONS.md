@@ -1161,6 +1161,37 @@ einen geheimen Schlüssel im offenen Quelltext).
 **Folgen:** Nur lesen, Termine erscheinen nach dem nächsten Abruf (alle 10 Minuten); wie schnell
 Google Änderungen in die iCal-Datei schreibt, bestimmt Google.
 
+## D-220 · 2026-12-29 · angenommen · GPU-Auslastung in der Leiste, ohne die Karte zu wecken
+**Kontext:** Neben CPU und RAM fehlte die Grafikkarte. Das Messen darf sie im Leerlauf nicht wach halten und nichts bremsen.
+**Entscheidung:** `nocta-shell::gpu` misst alle 2 s in einem eigenen Faden, nur solange der Baustein belegt ist. NVIDIA über
+[NVML](https://docs.nvidia.com/deploy/nvml-api/), zur Laufzeit geladen; AMD über `gpu_busy_percent`; Intel über die Rechenzeit
+in [fdinfo](https://docs.kernel.org/gpu/drm-usage-stats.html). Schläft die Karte laut `power/runtime_status`, zählt sie als 0 %,
+ohne angefasst zu werden. Darf eine NVIDIA-Karte schlafen und tut sie nichts, wird NVML geschlossen und 30 s nicht gefragt.
+Bei mehreren Karten zählt die stärkste (NVIDIA, dann AMD nach Speicher, dann Intel).
+**Alternativen:** `nvidia-smi` aufrufen (verworfen: jedes Mal ein neues Programm samt Treiberstart); bei Intel die Zähler des
+Kernels über perf (verworfen: braucht Sonderrechte) oder die RC6-Zeit (verworfen: zeigt „wach“, nicht „ausgelastet“).
+
+## D-215 · 2026-12-29 · angenommen · Leiste direkt bearbeiten, Bausteine beliebig oft
+**Kontext:** Die Leiste ließ sich nur über Menüs und die Einstellungen belegen, jeder Baustein nur einmal. Gewünscht: direkt
+greifen und ziehen, und auf Wunsch „die ganze Bar voller Datum“.
+**Entscheidung:** Rechtsklick → „Leiste anpassen“ macht die Bausteine wie im Dock greifbar, je mit einem ×; darunter liegt der
+Vorrat (`nocta-panel-edit`), der sich nach jedem Herausziehen wieder füllt. Bausteine haben keine Kennung mehr, sondern eine
+Stelle (Bereich und Nummer); nur die Insel bleibt einmalig, weil sie auf einer eigenen Fläche lebt. Beim Bearbeiten zeigt auch
+ein Baustein ohne Inhalt seinen Namen. Wird es eng, geben Fenstertitel und Lauftext nach; im Bearbeitungsmodus nimmt eine
+volle Leiste nichts mehr an, außerhalb fallen die innersten Bausteine des vollsten Bereichs weg, statt sich zu überdecken.
+**Alternativen:** Die Insel mehrfach (verworfen: zwei Flächen, eine Tastatur, ein Ton); Bausteine verkleinern, bis alles
+passt (verworfen: unlesbar).
+
+## D-216 · 2026-12-29 · angenommen · Akkus am Logi-Bolt-Empfänger selbst abfragen
+**Kontext:** Eine MX Master 4 am Bolt-Empfänger fehlte bei den Akkus: Der Kerneltreiber `hid-logitech-dj` kennt den Empfänger
+nicht, also weiß auch UPower nichts von ihr. Solaar zeigt den Stand, weil es selbst mit dem Empfänger spricht.
+**Entscheidung:** `nocta-shell::bolt` fragt über `/dev/hidraw*` mit HID++ 2.0 (`UNIFIED_BATTERY`, sonst `BATTERY_STATUS`)
+alle 2 Minuten, nur solange der Baustein belegt ist. Eigene Absenderkennung, damit sich Antworten nicht mit Solaar mischen;
+es wird nur gelesen. Ein schlafendes Gerät behält den letzten Stand. Was UPower schon kennt, erscheint nicht doppelt.
+Solaar bleibt für Tasten und Gesten nötig; sein Symbol lässt sich im Rechtsklick-Menü ausblenden, ohne es zu beenden.
+**Alternativen:** Ausgabe von `solaar show` lesen (verworfen: langsam, stört das laufende Solaar); auf den Kernel warten
+(verworfen: Zeitpunkt offen).
+
 ## D-093 · 2026-12-24 · angenommen · X11-Fenster: Nocta-Rahmen, wenn sie keinen eigenen haben
 **Kontext:** Electron-Apps über Xwayland (Claude im VM-Lauf) wünschen Fensterdekoration vom
 Fenstermanager, bekamen aber keine: kein Schließen-Knopf, keine Titelleiste, und neue Fenster
@@ -1770,6 +1801,18 @@ kommt ohnehin gemeinsam ins nächste. Tests von `main` laufen bei GitHub, sonst 
 **Alternativen:** Zwei Runner zugleich (verworfen: doppelte Last auf dem PC des Nutzers). Grundlage fortschreiben statt
 kopieren (verworfen: ein schlechtes Paket verdirbt alle folgenden Tests).
 **Grenzen:** Neue Debian-Pakete im Abbild prüft der kurze Weg erst mit der nächsten vollen Grundlage.
+
+## D-218 · 2026-12-29 · angenommen · Zuschauerfenster für die Bau-VM
+**Kontext:** Der Nutzer möchte der Bau-VM „wie im Zoo durchs Fenster“ zusehen. Sie hat keinen Bildschirm; ein Bild gibt es
+nur beim Boot-Test, wenn darin das Test-Nocta läuft.
+**Entscheidung:** Klick auf das Widget öffnet `nocta-build-view`. In der VM liest `zuschauen.py` während des Laufs das
+Protokoll des Runners (`_diag/pages`, Geheimnisse dort schon ersetzt) und holt alle zwei Sekunden über den QEMU-Monitor ein
+Bild des Test-Nocta. Beides geht wie die Meldungen aus D-162 über die serielle Konsole nach `konsole.log`. Der Weg führt
+nur hinaus, Eingaben sind nicht möglich. Vorhandene VMs brauchen keine neue Einrichtung. Auch Tests von Zweigen melden
+sich jetzt. Ausgabe höchstens 40 Zeilen je Sekunde, Bilder nur bei Änderung und höchstens ein Zehntel der Zeit. Über 64 MB
+gibt das Widget den Anfang der Datei frei.
+**Alternativen:** VNC mit Portweiterleitung (verworfen: Zugang in die VM, für jeden lokalen Prozess offen); Schritte
+durch `tee` leiten (verworfen: greift in den Bau ein).
 
 ## D-203 · 2026-12-27 · angenommen · Beim Spielen fährt die Bau-VM herunter
 **Kontext:** Der Bau läuft nur mit Leerlauf-Rechenzeit, nimmt einem Spiel aber trotzdem Cache, Arbeitsspeicher und

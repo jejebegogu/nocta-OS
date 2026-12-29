@@ -253,7 +253,11 @@ impl Value {
 
     fn factorial(&self) -> Option<Value> {
         // 170! ist die letzte, die noch in den Zahlenbereich passt
-        let n = self.int.as_ref()?.to_u32().filter(|n| *n <= 170)?;
+        let Some(i) = &self.int else {
+            let v = gamma(self.f + 1.0);
+            return (self.f < 171.0 && v.is_finite()).then(|| Value::real(v));
+        };
+        let n = i.to_u32().filter(|n| *n <= 170)?;
         Some(Value::whole((1..=n).fold(BigInt::one(), |a, b| a * b)))
     }
 
@@ -265,6 +269,31 @@ impl Value {
     pub fn short(&self) -> String {
         format!("{:.8e}", self.f).replace('.', ",").replace('-', "−")
     }
+}
+
+/// Γ(x) nach Lanczos (g = 7, neun Glieder), auf etwa 14 Stellen genau
+fn gamma(x: f64) -> f64 {
+    const C: [f64; 9] = [
+        0.999_999_999_999_809_9,
+        676.520_368_121_885_1,
+        -1_259.139_216_722_402_8,
+        771.323_428_777_653_1,
+        -176.615_029_162_140_6,
+        12.507_343_278_686_905,
+        -0.138_571_095_265_720_12,
+        9.984_369_578_019_572e-6,
+        1.505_632_735_149_311_6e-7,
+    ];
+    use std::f64::consts::PI;
+    if x < 0.5 {
+        return PI / ((PI * x).sin() * gamma(1.0 - x));
+    }
+    let x = x - 1.0;
+    let a = C.iter().enumerate().skip(1).fold(C[0], |a, (i, c)| a + c / (x + i as f64));
+    let t = x + 7.5;
+    // Die Potenz geteilt, sonst läuft sie kurz vor 170! über
+    let p = t.powf((x + 0.5) / 2.0);
+    (2.0 * PI).sqrt() * p * (-t).exp() * p * a
 }
 
 /// Ausdruck ausrechnen; `None` bei Tippfehler, Division durch null oder zu großen Zahlen
@@ -435,6 +464,21 @@ mod tests {
     }
 
     #[test]
+    fn factorial_of_fractions_uses_gamma() {
+        let near = |s: &str, want: f64| {
+            let v = eval(s, true).unwrap_or_else(|| panic!("{s}")).f;
+            assert!((v / want - 1.0).abs() < 1e-12, "{s} = {v}");
+        };
+        near("π!", 7.188_082_728_976_031);
+        near("0,5!", std::f64::consts::PI.sqrt() / 2.0);
+        near("(−0,5)!", std::f64::consts::PI.sqrt());
+        near("(−1,5)!", -2.0 * std::f64::consts::PI.sqrt());
+        near("170,5!", 9.483_367_566_824_795e307);
+        assert_eq!(eval("20!", true).unwrap().text(), "2432902008176640000", "ganze Zahlen bleiben genau");
+        assert!(eval("(−3)!", true).is_none() && eval("171!", true).is_none() && eval("171,5!", true).is_none());
+    }
+
+    #[test]
     fn precedence_decimals_and_percent() {
         assert_eq!(typed("2+3*4=").expr, "14");
         assert_eq!(typed("(2+3)*4=").expr, "20");
@@ -522,7 +566,7 @@ mod tests {
         ] {
             assert_eq!(math(s), v, "{s}");
         }
-        for s in ["√(−1)", "tan(90)", "ln(0)", "1÷ln(0)", "2,5!", "(−3)!", "√", "sin(", "foo(1)", "²"] {
+        for s in ["√(−1)", "tan(90)", "ln(0)", "1÷ln(0)", "(−3)!", "√", "sin(", "foo(1)", "²"] {
             assert_eq!(math(s), "–", "{s}");
         }
         assert_eq!(eval("sin(π÷2)", true).unwrap().text(), "1");

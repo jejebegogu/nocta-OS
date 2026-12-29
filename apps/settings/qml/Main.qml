@@ -19,7 +19,7 @@ Window {
     Timer {
         running: startPage !== ""; interval: 1
         onTriggered: {
-            const i = win.pages.findIndex(p => p.name === startPage); if (i >= 0) win.page = i
+            const i = win.pages.findIndex(p => p.name === startPage || qsTr(p.name) === startPage); if (i >= 0) win.page = i
             if (startFind !== "") { jumpTimer.target = qsTr(startFind); jumpTimer.tries = 0; jumpTimer.restart() }
         }
     }

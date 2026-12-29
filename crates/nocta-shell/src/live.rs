@@ -232,6 +232,16 @@ impl Live {
             Hit::Back => self.player.send(Cmd::SeekBy(-10_000)),
             Hit::Forward => self.player.send(Cmd::SeekBy(10_000)),
             Hit::Mute => self.player.send(Cmd::Mute),
+            Hit::Shuffle => {
+                if let Some(on) = self.player.get().and_then(|t| t.shuffle) {
+                    self.player.send(Cmd::Shuffle(!on));
+                }
+            }
+            Hit::Repeat => {
+                if let Some(r) = self.player.get().and_then(|t| t.repeat) {
+                    self.player.send(Cmd::Repeat(r.next()));
+                }
+            }
             Hit::Minutes(m) => self.timers.minutes = m as i64,
             Hit::Fewer => self.timers.step_minutes(false),
             Hit::More => self.timers.step_minutes(true),
@@ -295,8 +305,12 @@ impl Live {
                     self.build.lock().unwrap().vm = if on { Vm::Starting } else { Vm::Stopping };
                 }
             }
-            Hit::BuildLog => {
-                spawn("xdg-open", &[&build_vm::url(self.build().job.as_ref())]);
+            Hit::BuildView => {
+                // Schon offen: das Fenster holen statt eines zweiten
+                let open = crate::ipc(&serde_json::json!({"cmd": "activate_app", "app_id": "nocta-build-view"}));
+                if !open.is_some_and(|v| v["ok"] == true) {
+                    spawn("nocta-build-view", &[]);
+                }
             }
             Hit::Seek | Hit::Volume | Hit::Tab(_) | Hit::Open(_) | Hit::Text => {}
         }

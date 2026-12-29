@@ -257,10 +257,10 @@ fn main() {
                 cfg = next;
             }
             let ids = |s: Section| cfg.section(s).iter().map(|w| w.id()).collect::<Vec<_>>();
-            let placed = Section::ALL.into_iter().flat_map(|s| cfg.section(s).clone()).filter(|w| matches!(w, Widget::Separator(_)));
-            let extra = cfg.hidden().into_iter().filter(|w| matches!(w, Widget::Separator(_)));
+            // Einmaliges (die Insel) fehlt im Vorrat, solange es auf der Leiste liegt
+            let offers = cfg.offers();
             let widgets: Vec<_> =
-                Widget::ALL.into_iter().chain(placed).chain(extra).map(|w| json!({"id": w.id(), "name": w.name()})).collect();
+                Widget::ALL.into_iter().map(|w| json!({"id": w.id(), "name": w.name(), "offer": offers.contains(&w)})).collect();
             println!(
                 "{}",
                 json!({"ok": true, "left": ids(Section::Left), "center": ids(Section::Center), "right": ids(Section::Right), "widgets": widgets, "autohide": cfg.autohide})

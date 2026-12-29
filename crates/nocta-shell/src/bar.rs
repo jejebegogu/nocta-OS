@@ -32,6 +32,8 @@ pub enum Widget {
     Volume,
     Battery,
     Cpu,
+    /// Auslastung der Grafikkarte (`gpu.rs`)
+    Gpu,
     Media,
     Power,
     Tray,
@@ -43,17 +45,11 @@ pub enum Widget {
     Agenda,
     /// Bildschirmfoto mit Finger oder Stift, nur im umgeklappten Laptop (D-177)
     Shot,
-    /// Trennstrich. Jeder trägt eine Nummer, damit mehrere nebeneinander bestehen können.
-    Separator(u8),
+    Separator,
 }
 
-/// So viele Trennstriche passen in die Leiste
-pub const SEPARATORS: u8 = 8;
-const SEP_IDS: [&str; SEPARATORS as usize] = ["sep1", "sep2", "sep3", "sep4", "sep5", "sep6", "sep7", "sep8"];
-
 impl Widget {
-    /// Alle Bausteine außer den Trennstrichen
-    pub const ALL: [Widget; 14] = [
+    pub const ALL: [Widget; 16] = [
         Widget::Title,
         Widget::Island,
         Widget::Clock,
@@ -66,8 +62,10 @@ impl Widget {
         Widget::Agenda,
         Widget::Shot,
         Widget::Cpu,
+        Widget::Gpu,
         Widget::Media,
         Widget::Power,
+        Widget::Separator,
     ];
 
     pub fn id(self) -> &'static str {
@@ -79,6 +77,7 @@ impl Widget {
             Widget::Volume => "volume",
             Widget::Battery => "battery",
             Widget::Cpu => "cpu",
+            Widget::Gpu => "gpu",
             Widget::Media => "media",
             Widget::Power => "power",
             Widget::Tray => "tray",
@@ -86,7 +85,7 @@ impl Widget {
             Widget::Devices => "devices",
             Widget::Agenda => "agenda",
             Widget::Shot => "shot",
-            Widget::Separator(n) => SEP_IDS[(n.clamp(1, SEPARATORS) - 1) as usize],
+            Widget::Separator => "sep",
         }
     }
 
@@ -98,29 +97,36 @@ impl Widget {
             Widget::Date => tr("Datum"),
             Widget::Wifi => tr("WLAN"),
             Widget::Volume => tr("Lautstärke"),
-            Widget::Battery => tr("Akku"),
+            Widget::Battery => tr("Eingebauter Akku"),
             Widget::Cpu => tr("CPU und RAM"),
+            Widget::Gpu => tr("GPU"),
             Widget::Media => tr("Medien"),
             Widget::Power => tr("Ein/Aus"),
             Widget::Tray => tr("Statussymbole"),
             Widget::Island => tr("Insel"),
-            Widget::Devices => tr("Geräte-Akkus"),
+            Widget::Devices => tr("Akkus verbundener Geräte"),
             Widget::Agenda => tr("Kalender-Lauftext"),
             Widget::Shot => tr("Bildschirmfoto"),
-            Widget::Separator(_) => tr("Trennstrich"),
+            Widget::Separator => tr("Trennstrich"),
         }
     }
 
     pub fn from_id(s: &str) -> Option<Widget> {
-        let sep = SEP_IDS.iter().position(|x| *x == s).map(|i| Widget::Separator(i as u8 + 1));
-        sep.or_else(|| Widget::ALL.into_iter().find(|w| w.id() == s))
+        // Früher trugen Trennstriche eine Nummer („sep1“ bis „sep8“)
+        let s = if s.starts_with("sep") { "sep" } else { s };
+        Widget::ALL.into_iter().find(|w| w.id() == s)
     }
 }
 
 impl Widget {
     /// Bekommt beim Überfahren die Hover-Pille
     pub fn clickable(self) -> bool {
-        !matches!(self, Widget::Title | Widget::Island | Widget::Separator(_))
+        !matches!(self, Widget::Title | Widget::Island | Widget::Separator)
+    }
+
+    /// Nur einmal je Leiste möglich: Die Insel lebt auf einer eigenen Fläche. Alle anderen gibt es beliebig oft.
+    pub fn unique(self) -> bool {
+        self == Widget::Island
     }
 }
 
@@ -149,6 +155,9 @@ impl Section {
     }
 }
 
+/// Bereich und Nummer darin
+pub type Place = (Section, usize);
+
 /// Belegung der drei Bereiche (Reihenfolge von links nach rechts)
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
@@ -171,7 +180,7 @@ impl Default for Config {
                 Widget::Volume,
                 Widget::Devices,
                 Widget::Battery,
-                Widget::Separator(1),
+                Widget::Separator,
                 Widget::Date,
             ],
             autohide: false,
@@ -187,7 +196,7 @@ impl Config {
             Section::Right => &self.right,
         }
     }
-    fn section_mut(&mut self, s: Section) -> &mut Vec<Widget> {
+    pub fn section_mut(&mut self, s: Section) -> &mut Vec<Widget> {
         match s {
             Section::Left => &mut self.left,
             Section::Center => &mut self.center,
@@ -197,30 +206,48 @@ impl Config {
     pub fn find(&self, w: Widget) -> Option<(Section, usize)> {
         Section::ALL.into_iter().find_map(|s| self.section(s).iter().position(|x| *x == w).map(|i| (s, i)))
     }
+    /// Alle Vorkommen entfernen
     pub fn remove(&mut self, w: Widget) {
         for s in Section::ALL {
             self.section_mut(s).retain(|x| *x != w);
         }
     }
-    /// Baustein an Stelle `index` (begrenzt) in `section` setzen; vorher von überall entfernen
+    /// Baustein an Stelle `index` (begrenzt) in `section` dazusetzen; einen einmaligen vorher wegnehmen
     pub fn place(&mut self, w: Widget, section: Section, index: usize) {
-        self.remove(w);
+        if w.unique() {
+            self.remove(w);
+        }
         let v = self.section_mut(section);
         v.insert(index.min(v.len()), w);
     }
-    /// Nicht belegte Bausteine, dazu immer ein weiterer Trennstrich (solange Nummern frei sind)
-    pub fn hidden(&self) -> Vec<Widget> {
-        let sep = (1..=SEPARATORS).map(Widget::Separator).find(|w| self.find(*w).is_none());
-        Widget::ALL.into_iter().filter(|w| self.find(*w).is_none()).chain(sep).collect()
+    /// Baustein an einer Stelle herausnehmen
+    pub fn take(&mut self, (s, i): Place) -> Option<Widget> {
+        (i < self.section(s).len()).then(|| self.section_mut(s).remove(i))
+    }
+    /// Baustein von `from` an die Stelle `index` in `to`, gezählt ohne ihn selbst
+    pub fn shift(&mut self, from: Place, to: Section, index: usize) {
+        if let Some(w) = self.take(from) {
+            self.place(w, to, index);
+        }
+    }
+    /// Was sich dazulegen lässt: alles, nur Einmaliges nicht doppelt
+    pub fn offers(&self) -> Vec<Widget> {
+        Widget::ALL.into_iter().filter(|w| !w.unique() || self.find(*w).is_none()).collect()
     }
 
     /// `left=title` / `center=clock` / `right=wifi,volume,battery,date`; Unbekanntes wird übergangen.
     /// Fehlt eine Zeile ganz, gilt dort der Standard (ältere Dateien bleiben gültig). Dateien ohne
     /// `v=2` stammen aus der Zeit vor Insel und Geräte-Akkus, solche mit `v=2` aus der vor dem
-    /// Bildschirmfoto: Sie bekommen das Fehlende einmal dazu.
+    /// Bildschirmfoto, solche mit `v=3` aus der vor der GPU: Sie bekommen das Fehlende einmal dazu.
     pub fn parse(s: &str) -> Config {
         let mut c = Config::default();
         let version = s.lines().find_map(|l| l.trim().strip_prefix("v=")?.parse::<u32>().ok()).unwrap_or(1);
+        // Erst leeren, sonst gilt ein nach links gezogener Baustein als rechts (Standard) schon vergeben
+        for sec in Section::ALL {
+            if s.lines().any(|l| l.split_once('=').is_some_and(|(k, _)| k.trim() == sec.id())) {
+                c.section_mut(sec).clear();
+            }
+        }
         for line in s.lines() {
             let Some((k, v)) = line.split_once('=') else { continue };
             if k.trim() == "autohide" {
@@ -228,9 +255,8 @@ impl Config {
             }
             let Some(sec) = Section::ALL.into_iter().find(|x| x.id() == k.trim()) else { continue };
             let list: Vec<Widget> = v.split(',').filter_map(|x| Widget::from_id(x.trim())).collect();
-            *c.section_mut(sec) = Vec::new();
             for w in list {
-                if c.find(w).is_none() {
+                if !w.unique() || c.find(w).is_none() {
                     c.section_mut(sec).push(w);
                 }
             }
@@ -245,11 +271,15 @@ impl Config {
         if version < 3 && c.find(Widget::Shot).is_none() {
             c.place(Widget::Shot, Section::Right, 0);
         }
+        // Wer CPU und RAM zeigt, will die GPU daneben
+        if let Some((s, i)) = c.find(Widget::Cpu).filter(|_| version < 4 && c.find(Widget::Gpu).is_none()) {
+            c.place(Widget::Gpu, s, i + 1);
+        }
         c
     }
 
     pub fn format(&self) -> String {
-        let head = std::iter::once(format!("v=3\nautohide={}\n", if self.autohide { "on" } else { "off" }));
+        let head = std::iter::once(format!("v=4\nautohide={}\n", if self.autohide { "on" } else { "off" }));
         head.chain(
             Section::ALL
                 .into_iter()
@@ -306,6 +336,8 @@ pub struct Model {
     pub volume: Option<Volume>,
     pub battery: Option<Battery>,
     pub load: Option<Load>,
+    /// Auslastung der Grafikkarte in Prozent
+    pub gpu: Option<u32>,
     pub media: Option<Media>,
     /// Statussymbole fremder Apps: RGBA (vormultipliziert) in TRAY_PX×TRAY_PX
     pub tray: Vec<Vec<u8>>,
@@ -326,6 +358,8 @@ pub struct Ticker {
 
 /// Breite des Lauftexts, Lücke bis zur Wiederholung und Tempo in px je Sekunde
 const TICKER_W: f32 = 230.0;
+/// Schmaler wird er nicht, auch wenn links kaum Platz ist
+const TICKER_MIN: f32 = 70.0;
 const TICKER_GAP: f32 = 56.0;
 pub const TICKER_SPEED: f32 = 30.0;
 
@@ -387,9 +421,30 @@ pub fn parse_mem(s: &str) -> Option<(u64, u64)> {
 pub struct Slot {
     pub widget: Widget,
     pub section: Section,
+    /// Nummer im Bereich (`Config::section`)
+    pub index: usize,
     pub x0: f32,
     pub x1: f32,
+    /// Beim Bearbeiten: hat gerade nichts zu zeigen, nur sein Name steht da
+    pub ghost: bool,
 }
+
+impl Slot {
+    pub fn place(&self) -> Place {
+        (self.section, self.index)
+    }
+    /// Mitte des × beim Bearbeiten
+    pub fn badge(&self) -> (f32, f32) {
+        (self.x1 + BADGE - 1.0, BADGE + 1.0)
+    }
+    pub fn on_badge(&self, x: f64, y: f64) -> bool {
+        let (bx, by) = self.badge();
+        (x as f32 - bx).hypot(y as f32 - by) <= BADGE + 2.0
+    }
+}
+
+/// Halbmesser des ×
+const BADGE: f32 = 6.0;
 
 const TITLE_MAX: f32 = 420.0;
 const MEDIA_MAX: f32 = 240.0;
@@ -428,6 +483,7 @@ fn natural(w: Widget, m: &Model) -> f32 {
             m.battery.as_ref().map_or(0.0, |b| 24.0 + gap / 2.0 + text::measure(&tf!("{} %", "{}%", b.percent), size, Weight::Medium))
         }
         Widget::Cpu => m.load.as_ref().map_or(0.0, |l| text::measure(&load_text(l), size, Weight::Medium)),
+        Widget::Gpu => m.gpu.map_or(0.0, |g| text::measure(&gpu_text(g), size, Weight::Medium)),
         Widget::Media => {
             m.media.as_ref().map_or(0.0, |md| (16.0 + gap + text::measure(&media_label(md), size, Weight::Medium)).min(MEDIA_MAX))
         }
@@ -447,7 +503,7 @@ fn natural(w: Widget, m: &Model) -> f32 {
         Widget::Agenda => m.agenda.as_ref().map_or(0.0, |a| 22.0 + text::measure(&a.text, size, Weight::Medium).min(TICKER_W)),
         Widget::Shot if m.folded => 20.0,
         Widget::Shot => 0.0,
-        Widget::Separator(_) => 2.0,
+        Widget::Separator => 2.0,
     }
 }
 
@@ -463,10 +519,17 @@ fn load_text(l: &Load) -> String {
     tf!("CPU {} %  RAM {} %", "CPU {}%  RAM {}%", l.cpu, pct.round() as u32)
 }
 
+fn gpu_text(percent: u32) -> String {
+    tf!("GPU {} %", "GPU {}%", percent)
+}
+
+/// Ein Baustein vor dem Anordnen: was, Nummer im Bereich, Breite, nur Name
+type Part = (Widget, usize, f32, bool);
+
 /// Trennstriche ohne Nachbarn fallen weg (am Rand oder doppelt, weil ein Baustein gerade leer ist)
-fn tidy(v: Vec<(Widget, f32)>) -> Vec<(Widget, f32)> {
-    let sep = |w: &(Widget, f32)| matches!(w.0, Widget::Separator(_));
-    let mut out: Vec<(Widget, f32)> = Vec::new();
+fn tidy(v: Vec<Part>) -> Vec<Part> {
+    let sep = |w: &Part| w.0 == Widget::Separator;
+    let mut out: Vec<Part> = Vec::new();
     for x in v {
         if !(sep(&x) && out.last().is_none_or(sep)) {
             out.push(x);
@@ -478,37 +541,118 @@ fn tidy(v: Vec<(Widget, f32)>) -> Vec<(Widget, f32)> {
     out
 }
 
-/// Bausteine anordnen. Mitte bleibt mittig; links und rechts wachsen vom Rand nach innen.
-/// Der Fenstertitel wird gekürzt, bevor er in einen anderen Bereich ragt.
+/// Bausteine anordnen. Die Mitte bleibt mittig, solange Platz ist; links und rechts wachsen vom Rand nach innen.
+/// Wird es eng, geben Fenstertitel und Lauftext nach, dann fallen die innersten Bausteine des vollsten Bereichs weg.
 pub fn layout(w: i32, cfg: &Config, m: &Model) -> Vec<Slot> {
+    arrange(w, cfg, m, false)
+}
+
+/// Anordnung beim Bearbeiten: Auch was gerade nichts zu zeigen hat, ist mit seinem Namen da
+pub fn edit_layout(w: i32, cfg: &Config, m: &Model) -> Vec<Slot> {
+    arrange(w, cfg, m, true)
+}
+
+fn arrange(w: i32, cfg: &Config, m: &Model, edit: bool) -> Vec<Slot> {
     let t = tokens();
     let pad = t.spacing("lg") as f32;
-    let gap = t.spacing("md") as f32 + 4.0;
+    let gap = t.spacing("md") as f32 + if edit { 14.0 } else { 4.0 };
     let wf = w as f32;
-    let widths =
-        |list: &[Widget]| -> Vec<(Widget, f32)> { tidy(list.iter().map(|x| (*x, natural(*x, m))).filter(|(_, n)| *n > 0.0).collect()) };
-    let row = |v: &[(Widget, f32)]| v.iter().map(|(_, n)| n).sum::<f32>() + gap * (v.len().saturating_sub(1)) as f32;
-    let (l, c, r) = (widths(&cfg.left), widths(&cfg.center), widths(&cfg.right));
+    let parts = |s: Section| -> Vec<Part> {
+        let all = cfg.section(s).iter().enumerate().map(|(i, x)| match natural(*x, m) {
+            n if n <= 0.0 && edit => (*x, i, text::measure(x.name(), body(), Weight::Medium), true),
+            n => (*x, i, n, false),
+        });
+        let v: Vec<Part> = all.filter(|p| p.2 > 0.0).collect();
+        if edit {
+            v
+        } else {
+            tidy(v)
+        }
+    };
+    // So schmal darf ein Baustein links werden
+    let least = |p: &Part| match p.0 {
+        // Beim Bearbeiten bleibt genug zum Greifen
+        Widget::Title if edit => p.2.min(30.0),
+        Widget::Title => 0.0,
+        Widget::Agenda if !p.3 => p.2.min(TICKER_MIN),
+        _ => p.2,
+    };
+    let gaps = |v: &[Part]| gap * v.len().saturating_sub(1) as f32;
+    let row = |v: &[Part]| v.iter().map(|p| p.2).sum::<f32>() + gaps(v);
+    let (mut l, mut c, mut r) = (parts(Section::Left), parts(Section::Center), parts(Section::Right));
+    loop {
+        let (lw, cw, rw) = (l.iter().map(least).sum::<f32>() + gaps(&l), row(&c), row(&r));
+        let between = |v: &[Part], g: f32| if v.is_empty() { 0.0 } else { g };
+        if lw + between(&l, 2.0 * gap) + cw + between(&c, gap) + rw <= wf - 2.0 * pad {
+            break;
+        }
+        // Die Insel bleibt: Sie hat ihre eigene Fläche und soll nicht springen
+        let spare = c.iter().rposition(|p| p.0 != Widget::Island);
+        if lw >= cw.max(rw) && !l.is_empty() {
+            l.pop();
+        } else if let Some(k) = spare.filter(|_| cw >= rw) {
+            c.remove(k);
+        } else if !r.is_empty() {
+            r.remove(0);
+        } else if l.pop().is_none() {
+            break;
+        }
+    }
+    let lmin = l.iter().map(least).sum::<f32>() + gaps(&l);
     let cw = row(&c);
-    // Mittig, bis es rechts eng wird: Dann weicht die Mitte nach links aus (mehrere Pillen der Insel)
+    // Mittig, bis es eng wird: Dann weicht die Mitte nach links aus (mehrere Pillen der Insel) oder nach rechts
     let right = wf - pad - row(&r);
-    let cx0 = if r.is_empty() { (wf - cw) / 2.0 } else { ((wf - cw) / 2.0).min(right - gap - cw).max(pad) };
+    let cx0 = if r.is_empty() { (wf - cw) / 2.0 } else { ((wf - cw) / 2.0).min(right - gap - cw) };
+    let cx0 = cx0.max(pad + if l.is_empty() { 0.0 } else { lmin + 2.0 * gap });
     let mut out = Vec::new();
-    let put = |v: &[(Widget, f32)], sec: Section, mut x: f32, out: &mut Vec<Slot>| {
-        for (wd, n) in v {
-            out.push(Slot { widget: *wd, section: sec, x0: x, x1: x + n });
+    let put = |v: &[Part], section: Section, mut x: f32, out: &mut Vec<Slot>| {
+        for (widget, index, n, ghost) in v {
+            out.push(Slot { widget: *widget, section, index: *index, x0: x, x1: x + n, ghost: *ghost });
             x += n + gap;
         }
     };
     put(&c, Section::Center, cx0, &mut out);
-    put(&r, Section::Right, wf - pad - row(&r), &mut out);
+    put(&r, Section::Right, right, &mut out);
     // Links: Titel schrumpft, damit er vor der Mitte (bzw. vor rechts, wenn die Mitte leer ist) endet
-    let limit = if c.is_empty() { wf - pad - row(&r) - gap } else { cx0 - gap * 2.0 };
-    let fixed: f32 = l.iter().filter(|(x, _)| *x != Widget::Title).map(|(_, n)| n).sum::<f32>() + gap * l.len().saturating_sub(1) as f32;
-    let room = (limit - pad - fixed).max(0.0);
-    let l: Vec<(Widget, f32)> = l.into_iter().map(|(x, n)| if x == Widget::Title { (x, n.min(room)) } else { (x, n) }).collect();
+    let limit = if c.is_empty() { right - gap } else { cx0 - gap * 2.0 };
+    let fixed: f32 = l.iter().filter(|p| p.0 != Widget::Title).map(|p| p.2).sum::<f32>() + gaps(&l);
+    // Mehrere Titel teilen sich den Platz
+    let titles = l.iter().filter(|p| p.0 == Widget::Title).count().max(1) as f32;
+    let room = ((limit - pad - fixed) / titles).max(0.0);
+    // Reicht das nicht, gibt der Lauftext nach; er läuft auch durch ein schmales Fenster
+    let tickers = l.iter().filter(|p| p.0 == Widget::Agenda && !p.3).count().max(1) as f32;
+    let over = ((fixed - (limit - pad)) / tickers).max(0.0);
+    for p in &mut l {
+        p.2 = match p.0 {
+            Widget::Title => p.2.min(room.max(least(p))),
+            Widget::Agenda if !p.3 => (p.2 - over).max(least(p)),
+            _ => p.2,
+        };
+    }
     put(&l, Section::Left, pad, &mut out);
     out
+}
+
+/// Wohin ein Baustein kommt, den der Zeiger bei `x` loslässt. `cfg` ist die Belegung ohne ihn.
+pub fn drop_at(w: i32, cfg: &Config, m: &Model, x: f32) -> Place {
+    let slots = edit_layout(w, cfg, m);
+    let pad = tokens().spacing("lg") as f32;
+    let mut spots: Vec<(f32, Place)> = Vec::new();
+    for sec in Section::ALL {
+        let own: Vec<&Slot> = slots.iter().filter(|s| s.section == sec).collect();
+        match (own.first(), own.last()) {
+            (Some(first), Some(last)) => {
+                spots.push((first.x0, first.place()));
+                spots.extend(own.windows(2).map(|p| ((p[0].x1 + p[1].x0) / 2.0, p[1].place())));
+                spots.push((last.x1, (sec, last.index + 1)));
+            }
+            _ => {
+                let at = [pad, w as f32 / 2.0, w as f32 - pad][sec as usize];
+                spots.push((at, (sec, 0)));
+            }
+        }
+    }
+    spots.into_iter().min_by(|a, b| (a.0 - x).abs().total_cmp(&(b.0 - x).abs())).map_or((Section::Right, 0), |s| s.1)
 }
 
 /// Baustein unter x
@@ -688,15 +832,49 @@ fn glyph_play(cv: &mut Canvas, x: f32, cy: f32, playing: bool, c: Color) {
 /// transparent, damit das Compositor-Glas sichtbar ist. `hover`: (Baustein, 0..1) für die
 /// Hover-Pille (wächst aus der Mitte, DESIGN.md „kleine Bedienelemente zoomen“). `seconds`: Zeit
 /// für den Lauftext. `zoom`: Gerätepixel je Punkt.
-pub fn render((w, h): (i32, i32), zoom: f32, cfg: &Config, m: &Model, hover: &[(Widget, f32)], seconds: f32) -> Canvas {
+pub fn render((w, h): (i32, i32), zoom: f32, cfg: &Config, m: &Model, hover: &[(Place, f32)], seconds: f32) -> Canvas {
+    draw((w, h), zoom, &layout(w, cfg, m), m, hover, seconds, None)
+}
+
+/// Zustand beim Bearbeiten
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Marks {
+    /// × unter dem Zeiger
+    pub badge: Option<Place>,
+    /// Baustein, der am Zeiger hängt
+    pub lifted: Option<Place>,
+    /// Wie weit der Bearbeitungsmodus schon da ist (0…1)
+    pub k: f32,
+}
+
+/// Wie [`render`], mit fertiger Anordnung (`slots`, beim Bearbeiten gleiten sie)
+pub fn draw(
+    (w, h): (i32, i32),
+    zoom: f32,
+    slots: &[Slot],
+    m: &Model,
+    hover: &[(Place, f32)],
+    seconds: f32,
+    marks: Option<Marks>,
+) -> Canvas {
     let t = tokens();
     let mut cv = Canvas::new(w.max(1) as f32, h.max(1) as f32, zoom);
     let cy = h as f32 / 2.0;
     let size = body();
-    let slots = layout(w, cfg, m);
-    for s in &slots {
-        let k = hover.iter().find(|(x, _)| *x == s.widget).map_or(0.0, |(_, k)| *k);
-        if k > 0.001 && s.widget.clickable() {
+    // Der gezogene Baustein liegt über den anderen
+    let lifted = marks.and_then(|k| k.lifted);
+    let (over, under): (Vec<&Slot>, Vec<&Slot>) = slots.iter().partition(|s| Some(s.place()) == lifted);
+    for s in under.into_iter().chain(over) {
+        let k = hover.iter().find(|(x, _)| *x == s.place()).map_or(0.0, |(_, k)| *k);
+        if let Some(e) = marks {
+            let up = Some(s.place()) == lifted;
+            let r = Rect::new(s.x0 - 7.0, 3.0, s.x1 - s.x0 + 14.0, h as f32 - 6.0);
+            let fill = if up { t.color("surface-sunken") } else { crate::canvas::fade(t.color("text-primary"), (0.07 + 0.07 * k) * e.k) };
+            cv.rrect(r, r.h / 2.0, fill);
+            if up {
+                cv.outline(r, r.h / 2.0, 1.0, t.color("accent"));
+            }
+        } else if k > 0.001 && s.widget.clickable() {
             let px = t.spacing("sm") as f32;
             let (pw, ph) = ((s.x1 - s.x0 + 2.0 * px) * (0.8 + 0.2 * k), (h as f32 - 6.0) * (0.8 + 0.2 * k));
             let mx = (s.x0 + s.x1) / 2.0;
@@ -707,6 +885,10 @@ pub fn render((w, h): (i32, i32), zoom: f32, cfg: &Config, m: &Model, hover: &[(
         let x = s.x0;
         let primary = t.color("text-primary");
         let secondary = t.color("text-secondary");
+        if s.ghost {
+            cv.text(s.widget.name(), size, Weight::Medium, x, cy, t.color("text-tertiary"));
+            continue;
+        }
         match s.widget {
             Widget::Title => {
                 let lx = x + 14.0;
@@ -751,6 +933,9 @@ pub fn render((w, h): (i32, i32), zoom: f32, cfg: &Config, m: &Model, hover: &[(
                 let l = m.load.as_ref().unwrap();
                 cv.text(&load_text(l), size, Weight::Medium, x, cy, secondary);
             }
+            Widget::Gpu => {
+                cv.text(&gpu_text(m.gpu.unwrap()), size, Weight::Medium, x, cy, secondary);
+            }
             Widget::Media => {
                 let md = m.media.as_ref().unwrap();
                 glyph_play(&mut cv, x, cy, md.playing, primary);
@@ -777,7 +962,7 @@ pub fn render((w, h): (i32, i32), zoom: f32, cfg: &Config, m: &Model, hover: &[(
                 }
             }
             Widget::Shot => glyph_shot(&mut cv, x + 10.0, cy, primary),
-            Widget::Separator(_) => glyph_separator(&mut cv, x + 1.0, cy, 18.0),
+            Widget::Separator => glyph_separator(&mut cv, x + 1.0, cy, 18.0),
             Widget::Power => glyph_power(&mut cv, x + 8.0, cy, primary),
             Widget::Tray => {
                 let mut ix = x;
@@ -793,7 +978,59 @@ pub fn render((w, h): (i32, i32), zoom: f32, cfg: &Config, m: &Model, hover: &[(
             }
         }
     }
+    // Die × liegen über allem, am gezogenen Baustein stört eines nur
+    if let Some(e) = marks {
+        for s in slots.iter().filter(|s| Some(s.place()) != lifted) {
+            let (x, y) = s.badge();
+            let on = e.badge == Some(s.place());
+            let (bg, ink) = if on { ("danger", "text-on-danger") } else { ("surface-sunken", "text-primary") };
+            let (rad, a) = (if on { BADGE + 1.0 } else { BADGE } * e.k, 2.2 * e.k);
+            cv.circle(x, y, rad, t.color(bg));
+            cv.line(&[(x - a, y - a), (x + a, y + a)], 1.3, t.color(ink));
+            cv.line(&[(x - a, y + a), (x + a, y - a)], 1.3, t.color(ink));
+        }
+    }
     cv
+}
+
+/// Beispiel eines Bausteins für den Vorrat beim Bearbeiten, in Gerätepixeln
+pub fn preview(w: Widget, zoom: f32) -> tiny_skia::Pixmap {
+    let (time, date) = clock(&chrono::Local::now());
+    let icon = |s: &str| crate::icons::fallback(s, TRAY_PX).data().to_vec();
+    let m = Model {
+        title: tr("Fenstertitel").into(),
+        time,
+        date,
+        wifi: Some(Wifi { enabled: true, ssid: Some("Nocta".into()), wired: false, wifi_device: true, portal: false }),
+        volume: Some(Volume { level: 0.6, muted: false }),
+        battery: Some(Battery { percent: 80, charging: false }),
+        load: Some(Load { cpu: 12, mem_used_kb: 4, mem_total_kb: 10 }),
+        gpu: Some(30),
+        media: Some(Media { title: tr("Musik").into(), artist: String::new(), playing: true }),
+        tray: vec![icon("A"), icon("B")],
+        island: 64.0,
+        devices: vec![Device { name: String::new(), kind: crate::devices::Kind::Mouse, percent: 65, charging: false }],
+        agenda: Some(Ticker { text: tr("Termine").into(), scroll: false }),
+        folded: true,
+    };
+    let n = natural(w, &m).ceil();
+    let slot = Slot { widget: w, section: Section::Left, index: 0, x0: 1.0, x1: 1.0 + n, ghost: false };
+    let h = height();
+    let mut cv = draw((n as i32 + 2, h), zoom, &[slot], &m, &[], 0.0, None);
+    if w == Widget::Island {
+        // Die echte Insel hat eine eigene Fläche, hier steht ihr Umriss
+        let r = Rect::new(1.0, 4.0, n, h as f32 - 8.0);
+        cv.rrect(r, r.h / 2.0, tokens().color("surface-sunken"));
+        for (i, l) in [5.0f32, 9.0, 6.0, 11.0, 7.0].into_iter().enumerate() {
+            cv.rrect(Rect::new(r.cx() - 9.0 + i as f32 * 4.0, r.cy() - l / 2.0, 2.0, l), 1.0, tokens().color("accent"));
+        }
+    }
+    cv.pm
+}
+
+/// Passt die Belegung beim Bearbeiten ganz in die Leiste, oder fiele etwas weg?
+pub fn missing(w: i32, cfg: &Config, m: &Model) -> usize {
+    Section::ALL.iter().map(|s| cfg.section(*s).len()).sum::<usize>() - edit_layout(w, cfg, m).len()
 }
 
 fn paint_dot(cv: &mut Canvas, x: f32, y: f32, r: f32) {
@@ -874,16 +1111,22 @@ mod tests {
         let d = Config::default();
         assert_eq!(Config::parse(&d.format()), d);
         assert!(d.find(Widget::Wifi).is_some() && d.find(Widget::Battery).is_some() && d.find(Widget::Volume).is_some());
-        let c = Config::parse("v=2\nleft=title,cpu\nright=power,unbekannt,power\n");
-        assert_eq!(c.left, vec![Widget::Title, Widget::Cpu]);
+        let c = Config::parse("v=2\nleft=title,cpu,wifi\nright=power,unbekannt,power\n");
+        assert_eq!(c.left, vec![Widget::Title, Widget::Cpu, Widget::Gpu, Widget::Wifi]);
+        let mut g = Config::parse(&c.format());
+        g.remove(Widget::Gpu);
+        assert_eq!(Config::parse(&g.format()), g, "einmal entfernt bleibt entfernt");
+        assert!(Config::parse("v=3\nleft=title\n").find(Widget::Gpu).is_none(), "ohne CPU auch keine GPU");
         assert_eq!(c.center, vec![Widget::Clock, Widget::Island], "fehlende Zeile: Standard");
-        assert_eq!(c.right, vec![Widget::Shot, Widget::Power], "Unbekanntes und Doppeltes fallen weg");
+        assert_eq!(c.right, vec![Widget::Shot, Widget::Power, Widget::Power], "Unbekanntes fällt weg, Doppeltes bleibt");
         let mut c = Config::default();
-        c.place(Widget::Wifi, Section::Left, 0);
+        let wifi = c.find(Widget::Wifi).unwrap();
+        c.shift(wifi, Section::Left, 0);
         assert_eq!(c.left[0], Widget::Wifi);
         assert!(!c.right.contains(&Widget::Wifi));
+        assert_eq!(Config::parse(&c.format()), c, "umgezogene Bausteine bleiben, wo sie sind");
         c.remove(Widget::Date);
-        assert!(c.hidden().contains(&Widget::Date));
+        assert!(c.find(Widget::Date).is_none());
         assert_eq!(Config::parse("left=\n").left, Vec::<Widget>::new(), "leerer Bereich bleibt leer");
     }
 
@@ -907,20 +1150,86 @@ mod tests {
     }
 
     #[test]
+    fn ticker_gives_way_before_it_reaches_the_clock() {
+        let cfg = Config { left: vec![Widget::Title, Widget::Cpu, Widget::Gpu, Widget::Agenda], ..Config::default() };
+        let m = Model {
+            time: "15:04".into(),
+            load: Some(Load { cpu: 100, mem_used_kb: 1, mem_total_kb: 1 }),
+            gpu: Some(100),
+            agenda: Some(Ticker { text: "18:30 Weihnachtsessen bei Oma".into(), scroll: true }),
+            ..Model::default()
+        };
+        let at = |w: i32, x: Widget| layout(w, &cfg, &m).into_iter().find(|s| s.widget == x).unwrap();
+        assert!(at(960, Widget::Agenda).x1 < at(960, Widget::Clock).x0);
+        assert!(at(960, Widget::Agenda).x1 - at(960, Widget::Agenda).x0 >= TICKER_MIN);
+        assert!(at(1900, Widget::Agenda).x1 - at(1900, Widget::Agenda).x0 > 200.0, "mit Platz in voller Breite");
+    }
+
+    #[test]
     fn separators_can_repeat_and_never_dangle() {
         let mut c = Config { left: vec![], center: vec![], right: vec![Widget::Date], autohide: false };
         for _ in 0..3 {
-            let next = *c.hidden().last().unwrap();
-            assert!(matches!(next, Widget::Separator(_)));
-            c.place(next, Section::Right, usize::MAX);
+            c.place(Widget::Separator, Section::Right, usize::MAX);
         }
-        assert_eq!(c.right[1..], [Widget::Separator(1), Widget::Separator(2), Widget::Separator(3)]);
+        assert_eq!(c.right[1..], [Widget::Separator; 3]);
+        assert_eq!(Config::parse("v=4\nright=sep1,date,sep8\n").right, [Widget::Separator, Widget::Date, Widget::Separator], "alte Namen");
         assert_eq!(Config::parse(&c.format()), c);
         let m = Model { time: "15:04".into(), date: "Do. 17. Dez.".into(), ..Model::default() };
         assert_eq!(layout(900, &c, &m).len(), 1, "am Rand und doppelt: unsichtbar");
         c.place(Widget::Clock, Section::Right, 2);
         let v: Vec<Widget> = layout(900, &c, &m).iter().map(|s| s.widget).collect();
-        assert_eq!(v, [Widget::Date, Widget::Separator(1), Widget::Clock]);
+        assert_eq!(v, [Widget::Date, Widget::Separator, Widget::Clock]);
+    }
+
+    fn small() -> Model {
+        Model { title: "Dateien".into(), time: "15:04".into(), date: "Do. 17. Dez.".into(), island: 40.0, ..Model::default() }
+    }
+
+    #[test]
+    fn date_moves_from_the_right_to_the_center() {
+        let mut c = Config::default();
+        let date = c.find(Widget::Date).unwrap();
+        assert_eq!(date.0, Section::Right);
+        c.shift(date, Section::Center, 1);
+        assert_eq!(c.center, [Widget::Clock, Widget::Date, Widget::Island]);
+        let back = Config::parse(&c.format());
+        assert_eq!(back, c, "auch nach dem Neuladen");
+        let shown: Vec<Widget> = layout(1900, &back, &small()).iter().filter(|s| s.section == Section::Center).map(|s| s.widget).collect();
+        assert_eq!(shown, [Widget::Clock, Widget::Date, Widget::Island]);
+    }
+
+    #[test]
+    fn blocks_can_repeat_and_never_overlap() {
+        let mut c = Config { left: vec![Widget::Title], center: vec![Widget::Island], right: vec![], autohide: false };
+        for n in 0..60 {
+            c.place(Widget::Date, Section::ALL[n % 3], 1);
+            c.place(Widget::Island, Section::Center, 0);
+            assert_eq!(Config::parse(&c.format()), c);
+            for v in [layout(1200, &c, &small()), edit_layout(1200, &c, &small())] {
+                let mut v: Vec<Slot> = v;
+                v.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+                assert!(v.iter().all(|s| s.x0 >= 0.0 && s.x1 <= 1200.0), "{n}: {v:?}");
+                assert!(v.windows(2).all(|p| p[0].x1 <= p[1].x0), "{n}: {v:?}");
+                assert!(v.iter().any(|s| s.widget == Widget::Island), "die Insel bleibt");
+            }
+        }
+        assert_eq!(c.center.iter().filter(|w| **w == Widget::Island).count(), 1);
+        assert!(c.offers().contains(&Widget::Date) && !c.offers().contains(&Widget::Island));
+        assert!(missing(1200, &c, &small()) > 0 && missing(1200, &Config::default(), &small()) == 0);
+    }
+
+    #[test]
+    fn drops_land_where_the_pointer_is() {
+        let c = Config { left: vec![Widget::Title], center: vec![], right: vec![Widget::Date, Widget::Battery], autohide: false };
+        let m = small();
+        assert_eq!(drop_at(1200, &c, &m, 0.0), (Section::Left, 0));
+        assert_eq!(drop_at(1200, &c, &m, 600.0), (Section::Center, 0));
+        assert_eq!(drop_at(1200, &c, &m, 1199.0), (Section::Right, 2));
+        let s = edit_layout(1200, &c, &m);
+        let [date, battery] = [Widget::Date, Widget::Battery].map(|w| *s.iter().find(|s| s.widget == w).unwrap());
+        assert!(battery.ghost && !date.ghost, "ohne Akku steht nur der Name da");
+        assert_eq!(drop_at(1200, &c, &m, (date.x1 + battery.x0) / 2.0), (Section::Right, 1));
+        assert!(layout(1200, &c, &m).iter().all(|s| s.widget != Widget::Battery));
     }
 
     #[test]
@@ -978,6 +1287,7 @@ mod tests {
             volume: Some(Volume { level: 0.5, muted: false }),
             battery: Some(Battery { percent: 64, charging: false }),
             load: Some(Load { cpu: 12, mem_used_kb: 4_000_000, mem_total_kb: 16_000_000 }),
+            gpu: Some(37),
             media: Some(Media { title: "Nachtlied".into(), artist: "Lagune".into(), playing: true }),
             tray: vec![[200u8, 40, 40, 255].repeat((TRAY_PX * TRAY_PX) as usize); 2],
             island: 0.0,
@@ -992,13 +1302,14 @@ mod tests {
         };
         let cfg = Config {
             autohide: false,
-            left: vec![Widget::Title, Widget::Media, Widget::Separator(2), Widget::Agenda],
+            left: vec![Widget::Title, Widget::Media, Widget::Separator, Widget::Agenda],
             center: vec![Widget::Clock],
             right: vec![
                 Widget::Devices,
                 Widget::Shot,
                 Widget::Tray,
                 Widget::Cpu,
+                Widget::Gpu,
                 Widget::Wifi,
                 Widget::Volume,
                 Widget::Battery,
@@ -1007,7 +1318,7 @@ mod tests {
             ],
         };
         let (w, h) = (1900, 30);
-        let img = render((w, h), 1.0, &cfg, &m, &[(Widget::Volume, 1.0)], 3.0).into_argb();
+        let img = render((w, h), 1.0, &cfg, &m, &[((Section::Right, 6), 1.0)], 3.0).into_argb();
         if let Some(p) = std::env::var_os("NOCTA_DUMP_BAR") {
             let f = std::fs::File::create(p).unwrap();
             let mut e = png::Encoder::new(f, w as u32, h as u32);
@@ -1019,7 +1330,7 @@ mod tests {
             e.write_header().unwrap().write_image_data(&rgba).unwrap();
         }
         let slots = layout(w, &cfg, &m);
-        assert_eq!(slots.len(), 14);
+        assert_eq!(slots.len(), 15);
         let tray = slots.iter().find(|s| s.widget == Widget::Tray).unwrap();
         assert_eq!(tray_index(tray, 2, tray.x0 as f64 + 3.0), Some(0));
         assert_eq!(tray_index(tray, 2, tray.x1 as f64 - 3.0), Some(1));

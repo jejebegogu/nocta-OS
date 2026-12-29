@@ -21,6 +21,11 @@ COMMON=("${ACCEL[@]}" -m 2048 -smp 2 -snapshot
     -drive file="$IMG",format=raw,if=virtio)
 if [[ "$MODE" == "--test" ]]; then
     LOG="$(mktemp)"
+    # Zuschauerfenster am PC des Nutzers (D-218): packaging/pc-bau/zuschauen.py holt dort Bild und Konsole ab.
+    # Bei GitHub gibt es den Ordner nicht, dann bleibt der Monitor aus.
+    BESUCH="${RUNNER_TEMP:-/nirgends}/nocta-besuch" MONITOR=(-monitor none)
+    zeigen() { if [[ -d "$BESUCH" ]]; then ln -sfn "$1" "$BESUCH/konsole"; fi; }
+    if [[ -d "$BESUCH" ]]; then MONITOR=(-monitor "unix:$BESUCH/monitor,server=on,wait=off"); fi
     # Transferplatte für das Bildschirmfoto (nicht im Snapshot, damit der Inhalt bleibt)
     XFER="$(mktemp)"
     # Leere Zielplatte für den Installationstest (dünn belegt, Seriennummer noctatarget)
@@ -65,8 +70,9 @@ if [[ "$MODE" == "--test" ]]; then
         -drive file="$XFER",format=raw,if=none,id=xfer,snapshot=off -device virtio-blk-pci,drive=xfer,serial=noctaxfer \
         -device qemu-xhci,id=xhci -drive file="$STICK",format=raw,if=none,id=stick -device usb-storage,bus=xhci.0,drive=stick,removable=on \
         "${PLATTEN[@]}" \
-        -serial file:"$LOG" -monitor none &
+        -serial file:"$LOG" "${MONITOR[@]}" &
     PID=$!
+    zeigen "$LOG"
     while kill -0 "$PID" 2>/dev/null; do
         if grep -q 'NOCTA-BOOT-OK' "$LOG"; then
             grep 'NOCTA-DRM-LOG' "$LOG" || true
@@ -103,8 +109,9 @@ if [[ "$MODE" == "--test" ]]; then
                 LOG2="$(mktemp)"; VARS2="$(mktemp)"; cp "$OVMF_VARS_TMPL" "$VARS2"
                 timeout "${NOCTA_INSTALL_BOOT_TIMEOUT:-600}" qemu-system-x86_64 "${ACCEL[@]}" -m 2048 -smp 2 -snapshot \
                     -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" -drive if=pflash,format=raw,file="$VARS2" \
-                    -drive file="$TARGET",format=raw,if=virtio -display none -vga none -serial file:"$LOG2" -monitor none &
+                    -drive file="$TARGET",format=raw,if=virtio -display none -vga none -serial file:"$LOG2" "${MONITOR[@]}" &
                 P2=$!
+                zeigen "$LOG2"
                 ok2=""
                 while kill -0 "$P2" 2>/dev/null; do
                     if grep -q 'nocta-inst login:' "$LOG2"; then ok2=1; break; fi
@@ -131,8 +138,9 @@ if [[ "$MODE" == "--test" ]]; then
                 LOG3="$(mktemp)"
                 timeout "${NOCTA_INSTALL_BOOT_TIMEOUT:-600}" qemu-system-x86_64 "${ACCEL[@]}" -m 2048 -smp 2 -snapshot \
                     -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" -drive if=pflash,format=raw,file="$VARS" \
-                    -drive file="$disk",format=raw,if=virtio -display none -vga none -device virtio-gpu-pci -serial file:"$LOG3" -monitor none &
+                    -drive file="$disk",format=raw,if=virtio -display none -vga none -device virtio-gpu-pci -serial file:"$LOG3" "${MONITOR[@]}" &
                 P3=$!
+                zeigen "$LOG3"
                 ok3=""
                 while kill -0 "$P3" 2>/dev/null; do
                     if grep -q "nocta-$name login:" "$LOG3"; then ok3=1; break; fi

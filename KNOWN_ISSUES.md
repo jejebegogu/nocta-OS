@@ -988,7 +988,15 @@ Treiber, Sprache/Tastatur im Rundgang (macht heute der Installer).
 - Geprüft mit mpv, erfundenen Terminen, Wetterdaten aus einer Datei und einem Ersatz für UPower.
   Nicht geprüft: Spotify, YouTube im Browser, ein echter Google-Kalender, die Abfrage bei
   Open-Meteo über das Netz, Akkus echter Geräte, mehrere Bildschirme, echte Hardware.
-- Akkustände verbundener Geräte kommen von UPower. Geräte, die dort nichts melden, fehlen.
+- Zufall und Wiederholen (MPRIS `Shuffle`, `LoopStatus`) sind mit einem nachgebauten Player geprüft, nicht mit
+  dem echten Spotify. Lehnt ein Player das Umschalten ab, springt die Taste nach 1,5 s zurück; meldet er die
+  Eigenschaft gar nicht (die meisten Browser), fehlt sie.
+- GPU-Auslastung (D-220) ist mit nachgestellter NVML-Bibliothek und nachgestellten sysfs/proc-Dateien geprüft, nicht mit
+  echten Karten. Bei Intel zählen nur Programme des angemeldeten Nutzers, deren fdinfo lesbar ist.
+- Akkustände verbundener Geräte kommen von UPower, am Logi-Bolt-Empfänger von Nocta selbst (D-216). Letzteres ist nur mit
+  nachgestellten Antworten geprüft. Schläft die Maus beim Anmelden, erscheint sie nach der ersten Bewegung, spätestens
+  15 s danach. Geräte, die nirgends etwas melden, fehlen.
+- Leiste anpassen (D-215): kein Rückgängig, mit dem Finger ungetestet, die Insel gibt es nur einmal.
 - Google Kalender nur lesend, Abruf alle 10 Minuten. Wiederholungen werden im üblichen Umfang
   verstanden (täglich, wöchentlich, monatlich, jährlich); exotische Regeln fehlen.
 - Der Lauftext zeichnet die Leiste laufend neu und kostet dadurch etwas Strom. Er steht still,
