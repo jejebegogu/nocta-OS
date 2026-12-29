@@ -193,6 +193,8 @@ struct View {
     reveal: Reveal,
     /// „Fenster über dem Dock“: gerade nach vorn geholt
     raised: bool,
+    /// Beim Startmenü über ein Vollbild gelegt
+    over_full: bool,
     layer_now: Layer,
     /// Ein Fenster liegt an der Stelle des Docks
     covered: bool,
@@ -240,6 +242,10 @@ struct Dock {
     /// Die obere Leiste hält Platz frei (sie versteckt sich nicht)
     bar_reserves: bool,
     primary: String,
+    /// Bildschirme, auf denen ein Vollbild das Dock verdrängt
+    full: Vec<String>,
+    /// Bildschirme mit offenem Startmenü, je Verbindung
+    starts: Vec<(u64, String)>,
     wins: Vec<Win>,
     icons: HashMap<(String, u32), Pixmap>,
     /// Wiedergabe, Timer, Wetter, Auslastung; erst da, wenn ein Widget sie braucht
@@ -335,6 +341,7 @@ impl Dock {
             if let Some(p) = v["primary"].as_str() {
                 self.primary = p.into();
             }
+            self.full = v["fullscreen_on"].as_array().into_iter().flatten().filter_map(|n| Some(n.as_str()?.to_string())).collect();
             let n = |w: &serde_json::Value, k: &str| w[k].as_i64().unwrap_or(0) as i32;
             self.wins = v["windows"]
                 .as_array()
@@ -457,6 +464,7 @@ impl Dock {
             sent_icons: None,
             reveal,
             raised: false,
+            over_full: false,
             layer_now: Layer::Top,
             covered: false,
         });
@@ -582,6 +590,11 @@ impl Dock {
         }
     }
 
+    /// Klappt dieses Dock gerade zum Startmenü aus? Hat der Bildschirm des Menüs kein Dock, alle anderen.
+    fn starting(&self, v: &View) -> bool {
+        self.starts.iter().any(|(_, s)| *s == v.name || !self.views.iter().any(|o| o.name == *s))
+    }
+
     /// Entscheiden, ob das Dock gerade zu sehen ist, und es dorthin gleiten lassen
     fn settle(&mut self, i: usize) {
         let v = &self.views[i];
@@ -591,12 +604,30 @@ impl Dock {
         let busy = self.editing(v) || self.dragging(v).is_some();
         let menu =
             busy || self.menu.as_ref().is_some_and(|m| m.screen == v.name) || self.preview.as_ref().is_some_and(|p| p.screen == v.name);
+        let (start, full) = (self.starting(v), self.full.contains(&v.name));
         let v = &mut self.views[i];
         v.covered = covered;
-        let held = menu || v.reveal.held();
+        let held = start || menu || v.reveal.held();
+        if !full {
+            v.over_full = false;
+        } else if start && !v.over_full {
+            // Im Vollbild ist das Dock gar nicht zu sehen: vom Rand her davor schieben
+            v.over_full = true;
+            v.reveal.slide = Anim::still(1.0);
+        }
+        if v.over_full {
+            v.reveal.show(held);
+            if v.reveal.hidden() && v.reveal.slide.done() {
+                v.over_full = false;
+                if v.look.hide == Hide::Never {
+                    v.reveal.slide = Anim::still(0.0);
+                }
+            }
+        }
         let layer = match (v.look.hide, v.look.windows) {
+            _ if v.over_full => Layer::Overlay,
             (Hide::Never, Windows::Over) => {
-                if !v.raised && covered && (busy || v.reveal.summoned()) {
+                if !v.raised && covered && (busy || start || v.reveal.summoned()) {
                     // Liegt hinter einem Fenster: vom Rand her davor schieben
                     v.raised = true;
                     v.reveal.slide = Anim::still(1.0);
@@ -1748,6 +1779,31 @@ impl Dock {
     }
 }
 
+/// Auf Startmenüs warten (`nocta_shell::unfold_dock`): meldet je Verbindung den Bildschirm und, wenn
+/// sie endet, `None`
+fn listen(tx: channel::Sender<(u64, Option<String>)>) {
+    use std::io::{BufRead, BufReader, Read};
+    let Some(path) = nocta_shell::dock_socket() else { return };
+    let _ = std::fs::remove_file(&path);
+    let l = match std::os::unix::net::UnixListener::bind(&path) {
+        Ok(l) => l,
+        Err(e) => return eprintln!("nocta-dock: Socket fürs Startmenü nicht verfügbar: {e}"),
+    };
+    std::thread::spawn(move || {
+        for (id, c) in (0..).zip(l.incoming().flatten()) {
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                let mut c = BufReader::new(c.take(256));
+                let mut line = String::new();
+                if c.read_line(&mut line).is_ok_and(|n| n > 0) && tx.send((id, Some(line.trim().into()))).is_ok() {
+                    let _ = c.read_line(&mut String::new()); // kehrt zurück, wenn das Menü zu ist
+                    let _ = tx.send((id, None));
+                }
+            });
+        }
+    });
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Einstellungen → Animationen: Bereich „Dock, Leiste, Starter und Kontrollzentrum“
     nocta_design::motion::set_area("shell");
@@ -1783,6 +1839,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         settings_seen: settings_mtime(),
         bar_reserves: true,
         primary: String::new(),
+        full: Vec::new(),
+        starts: Vec::new(),
         wins: Vec::new(),
         icons: HashMap::new(),
         live: None,
@@ -1816,6 +1874,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         })
         .map_err(|e| format!("Nachrichten: {e}"))?;
+    let (menus, opened) = channel::channel();
+    listen(menus);
+    event_loop
+        .handle()
+        .insert_source(opened, |ev, _, d: &mut Dock| {
+            if let channel::Event::Msg((id, screen)) = ev {
+                d.starts.retain(|s| s.0 != id);
+                d.starts.extend(screen.map(|s| (id, s)));
+                d.refresh();
+            }
+        })
+        .map_err(|e| format!("Startmenü: {e}"))?;
     loop {
         event_loop.dispatch(Duration::from_millis(1000), &mut d)?;
     }

@@ -56,6 +56,10 @@ pub unsafe fn free(p: *mut u8) {
     }
     let base = p.sub(HDR);
     let n = (base as *const usize).read();
+    // So große Blöcke gibt der Allokator sofort ans System zurück
+    if n >= 128 << 10 {
+        crate::crash::freed(base as usize, n + HDR, "HeapFree");
+    }
     if checking() {
         let magic = (base as *const usize).add(1).read();
         if magic != MAGIC_LIVE {

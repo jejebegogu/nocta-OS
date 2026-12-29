@@ -217,6 +217,9 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   unter Linux nur 8 Bit breit (KI-PE-001 d). Handles auf Dateien, Pipes, Sockets, Dateiabbildungen und
   Prozesse, Events, Mutexe und Semaphoren lassen sich seit 2026-12-24 vererben und zwischen Prozessen
   verdoppeln (D-069, D-074), Threads und Zeitgeber nicht (KI-PE-016).
+- **KI-PE-096** · OneNote auf dem PC des Nutzers (seit 2026-12-28): Es öffnet sein Hauptfenster und stürzt etwa eine Sekunde später in
+  Mso20win32client.dll ab (Lesen aus nicht belegtem Speicher). In der Testumgebung, ohne Anmeldung, kommt das nicht vor. Den Hinweis
+  liefert der nächste Absturzbericht (`~/.local/state/nocta/windows/`). Bei 32-Bit-Programmen fehlt darin die Aufrufkette.
 - **KI-PE-094** · mlang (seit 2026-12-27): nur UTF-8, UTF-16, US-ASCII, Windows-1252 und ISO 8859-1. Das Raten der Codepage
   kennt nur diese und liest keine Angabe im HTML. Schriftsysteme (EnumScripts) und IMLangFontLink fehlen.
 - **KI-PE-093** · Text mit Verweisen (SysLink, seit 2026-12-27): `LWS_USEVISUALSTYLE`, `LWS_USECUSTOMTEXT` und `LIS_HOTTRACK` ändern
@@ -413,8 +416,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   Tasten folgen der Belegung der Sitzung, ToUnicodeEx merkt sich aber keine Tottasten;
   GetKeyboardState kennt nur Umschalt/Strg/Alt; Paletten werden verwaltet, aber nicht auf Farben angewendet; GetObject
   meldet für Schriften den Ersatznamen (Segoe UI/Consolas). Keine eigene Z-Reihenfolge:
-  GetWindow/EnumWindows ordnen nach Erzeugung; TrackMouseEvent meldet kein WM_MOUSEHOVER und
-  nichts für den Nicht-Client-Bereich; SetCursorPos ist unter Wayland abgelehnt; WaitForInputIdle
+  GetWindow/EnumWindows ordnen nach Erzeugung; SetCursorPos ist unter Wayland abgelehnt; WaitForInputIdle
   wartet nicht; IsWindowUnicode folgt der Registrierung der Klasse (nicht späterem Unterklassen);
   DIB-Sections in anderen Formaten als 32 Bit werden bei jedem Zeichnen über einen Schattenpuffer
   abgeglichen (langsamer, Farbtabellen-Formate mit nächstliegender Farbe). Der echte
@@ -1167,7 +1169,7 @@ Aussetzer damit fast weg, auch ohne Vorrang; mit echter Soundkarte und Spiel ist
 wer aussetzt (während es knackt erstellen). Am 28.12. knackte es mit dem größeren Puffer weiter, nach Eindruck des Nutzers nur bei
 Spotify. Weiterer Verdacht: Übersteuern, denn über 100 % verstärkt Nocta ohne Begrenzer (150 % sind +10,6 dB); der Bericht nennt
 deshalb jetzt die Lautstärken. Laut Bildschirmfoto stand nichts über 100 %, aber Spiel und Spotify zusammen übersteuern
-auch so; dagegen hilft der Begrenzer (D-213), Wirkung am Haupt-PC offen. Vor Surround-Geräten bleibt er weg. Beim Vorspulen knackt Azahar weiter. Wer in Azahar selbst OpenGL wählt, bekommt
+auch so; dagegen hilft der Begrenzer (D-219), Wirkung am Haupt-PC offen. Vor Surround-Geräten bleibt er weg. Beim Vorspulen knackt Azahar weiter. Wer in Azahar selbst OpenGL wählt, bekommt
 auf NVIDIA weiter die Meldung; das gilt auch für Azahar als AppImage (dort Vulkan wählen).
 
 ## KI-NOTES-001 · Penumbra: erster Umfang (2026-12-26)

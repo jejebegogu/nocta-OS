@@ -329,7 +329,7 @@ Treiber voraussetzen, gelten als nicht unterstützt.
   SetParent, Get/SetWindowPlacement, RedrawWindow, GetUpdateRect, SendNotifyMessageA/W,
   ReplyMessage (FALSE), GetMessageExtraInfo, SetCursorPos (abgelehnt, Wayland), GetCursor,
   WaitForInputIdle (kehrt sofort zurück), WindowFromPoint, ChildWindowFromPoint, TrackMouseEvent
-  (TME_LEAVE/CANCEL/QUERY), RegisterClipboardFormatA/W; DPI-Funktionen (GetSystemMetricsForDpi,
+  (TME_LEAVE/HOVER/CANCEL/QUERY), RegisterClipboardFormatA/W; DPI-Funktionen (GetSystemMetricsForDpi,
   AdjustWindowRectExForDpi, SystemParametersInfoForDpi …). comctl32: _TrackMouseEvent, flache
   Bildlaufleisten (InitializeFlatSB, FlatSB_* wie die normalen Leisten, wie ab comctl32 v6).
   uxtheme (Designs aus, echtes BufferedPaint), dwmapi (Komposition aus), shcore (96 dpi), imm32
@@ -1335,7 +1335,7 @@ ISCC ein Setup gebaut (inkl. Symbol-, Versions- und Manifest-Ressourcen), dieses
   -Close, -PrepareHeader, -UnprepareHeader, -Write, -Pause, -Restart, -Reset, -BreakLoop, -GetPosition,
   -SetVolume, -GetVolume, -GetID, -GetNumDevs, -GetDevCapsA/W, -GetErrorTextA/W; waveInGetNumDevs, waveInOpen,
   midiOutGetNumDevs, midiInGetNumDevs, mixerGetNumDevs, auxGetNumDevs (alle: kein Gerät); timeSetEvent,
-  timeKillEvent, timeGetDevCaps. Grenzen: KI-PE-042, KI-PE-056.
+  timeKillEvent (mit TIME_KILL_SYNCHRONOUS), timeGetDevCaps. Grenzen: KI-PE-042, KI-PE-056.
 - **GDI+ mit Abbildungen, Bereichen und Mustern (2026-12-26, Test `gdiplus_shapes`, 64/32 Bit):** **gdiplus:**
   GdipAddPathBeziers, GdipAddPathCurve3, GdipAddPathEllipse, GdipAddPathEllipseI, GdipAddPathLine2, GdipAddPathPath,
   GdipAddPathPie, GdipAddPathPolygon, GdipAddPathRectangles, GdipBeginContainer, GdipBeginContainer2,

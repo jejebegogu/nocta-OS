@@ -602,6 +602,7 @@ pub(super) unsafe extern "win64" fn VirtualFree(addr: usize, size: usize, free_t
             return FALSE;
         }
         // Erst austragen: nach munmap kann ein anderer Thread die Adresse sofort neu bekommen
+        crate::crash::freed(addr, len, "VirtualFree");
         mem::untrack(addr, len);
         // low_map vergibt ganze 64-KiB-Blöcke
         let mapped = if crate::wow::active() { mem::align_up(len, mem::GRANULARITY) } else { len };

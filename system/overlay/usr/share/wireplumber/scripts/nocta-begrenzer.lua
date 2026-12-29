@@ -1,4 +1,4 @@
--- Begrenzer gegen Übersteuern (D-213) nur vor Stereo-Geräten: Er hat zwei Kanäle und würde Surround auf Stereo mischen.
+-- Begrenzer gegen Übersteuern (D-219) nur vor Stereo-Geräten: Er hat zwei Kanäle und würde Surround auf Stereo mischen.
 -- Hat das Standardgerät mehr Kanäle, schaltet dieses Skript ihn ab, sonst wieder an.
 
 SimpleEventHook {
