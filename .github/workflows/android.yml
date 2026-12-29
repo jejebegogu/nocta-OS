@@ -90,3 +90,22 @@ jobs:
         with:
           name: bilder
           path: bilder
+  # Entwurf eines Releases (nur für Mitarbeitende des Repos sichtbar): APK und Bilder zum Abholen,
+  # Signieren und Ansehen. Ersetzt jedes Mal den vorigen.
+  ablegen:
+    needs: probieren
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: a }
+      - run: |
+          (cd a && zip -qr ../bilder.zip bilder 2>/dev/null) || true
+          name="Penumbra für Android (Entwurf, $GITHUB_REF_NAME)"
+          gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.draft and .name == \"$name\") | .id" | xargs -r -I{} gh api -X DELETE "repos/$GH_REPO/releases/{}"
+          gh release create "penumbra-entwurf-$GITHUB_RUN_ID" --draft --title "$name" --notes "Unsigniert, aus Lauf $GITHUB_RUN_ID, Stand $GITHUB_SHA." $(ls a/penumbra-arm64_v8a/*.apk bilder.zip 2>/dev/null)
