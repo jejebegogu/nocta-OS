@@ -5,6 +5,7 @@
 //! bei allen Programmen, die kein `wl_touch` kennen. Dabei gilt:
 //! - Tippen = Klick, langes Drücken (`motion.hold`) = Rechtsklick
 //! - senkrecht wischen in Listen der Shell und im Terminal = Bildlauf, sonst Ziehen
+//! - vom unteren Rand hochwischen und halten öffnet das Dia-Karussell (carousel.rs, D-231)
 //! - weitere Finger zählen nur für Apps mit echtem Touch (Zoomen macht die App selbst)
 //!
 //! Touch gehört zum eingebauten Bildschirm und folgt dessen Drehung. Während der Bedienung mit
@@ -29,6 +30,15 @@ const BTN_RIGHT: u32 = 0x111;
 const SLOP: f64 = 12.0;
 /// So nah am Rand gilt ein Finger als „am Rand“ (Streifen von verstecktem Dock/Leiste sind 2 px)
 const EDGE: f64 = 8.0;
+/// Streifen am unteren Rand, in dem das Hochwischen beginnt
+const RISE_EDGE: f64 = 20.0;
+/// So lange darf ein Finger dort ruhen, bevor er doch ein gewöhnlicher Finger ist
+const RISE_WAIT: Duration = Duration::from_millis(200);
+/// So weit hochwischen (Anteil der Bildschirmhöhe), damit Halten zählt
+const RISE_MIN: f64 = 0.11;
+/// Halten: so lange nicht weiter als `RISE_REST` bewegt
+const RISE_HOLD: Duration = Duration::from_millis(170);
+const RISE_REST: f64 = 9.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Phase {
@@ -59,8 +69,27 @@ enum Finger {
     Native,
     /// Taste der Bildschirmtastatur
     Osk,
+    /// Hochwischen vom unteren Rand
+    Rise,
+    /// Bedient das offene Karussell
+    Carousel,
     /// Zählt nicht (weiterer Finger neben der Mausübersetzung, Handballen neben dem Stift)
     Ignored,
+}
+
+/// Finger, der am unteren Rand aufgesetzt hat
+struct Rise {
+    slot: TouchSlot,
+    start: Point<f64, Logical>,
+    /// Bildschirm samt Höhe
+    output: Output,
+    height: f64,
+    /// Zieht schon hoch, das Karussell folgt
+    pulling: bool,
+    last: Point<f64, Logical>,
+    /// Hier ruht der Finger seit
+    rest: (Point<f64, Logical>, std::time::Instant),
+    id: u64,
 }
 
 #[derive(Default)]
@@ -73,9 +102,15 @@ pub struct TouchState {
     pub direct: bool,
     fingers: HashMap<TouchSlot, (Finger, Point<f64, Logical>)>,
     emulated: Option<Emulated>,
+    rise: Option<Rise>,
     /// Kreise unter den Fingern
     pub dots: crate::touch_fx::Dots,
     next_id: u64,
+}
+
+/// Zeiten der Geste laufen in der Zeitlupe (NOCTA_ANIM_SLOW) mit
+fn slowed(d: Duration) -> Duration {
+    d.mul_f32(nocta_design::motion::slowdown())
 }
 
 impl TouchState {
@@ -131,6 +166,7 @@ impl Nocta {
     /// Bedient der Compositor diese Stelle selbst (Umschalter, Super+P-Karte, Videoqualität)?
     pub fn compositor_ui_at(&self, pos: Point<f64, Logical>) -> bool {
         self.switcher.is_some()
+            || self.carousel_active()
             || self.projection_picking()
             || self.projection_asking()
             || self.hang_hit(pos)
@@ -242,6 +278,139 @@ impl Nocta {
             self.touch.fingers.insert(slot, (Finger::Ignored, pos));
             return;
         }
+        if self.carousel.is_some() {
+            // Ein Finger bedient, die anderen zählen nicht; während es zugeht, keiner
+            let busy = self.touch.fingers.values().any(|(f, _)| matches!(f, Finger::Rise | Finger::Carousel));
+            let finger = if busy || !self.carousel_active() {
+                Finger::Ignored
+            } else {
+                self.carousel_down(pos, false);
+                Finger::Carousel
+            };
+            self.touch.fingers.insert(slot, (finger, pos));
+            return;
+        }
+        if self.rise_begin(slot, pos) {
+            return;
+        }
+        self.touch_press(slot, pos, time);
+    }
+
+    /// Setzt der Finger am unteren Rand auf? Dann erst abwarten, ob er hochwischt. Tut er es nicht,
+    /// bekommt die Stelle ihre Berührung nachgereicht (`rise_let_go`)
+    fn rise_begin(&mut self, slot: TouchSlot, pos: Point<f64, Logical>) -> bool {
+        if self.touch.others_down() || self.is_locked() || self.is_frozen() || self.projection_picking() || self.projection_asking() {
+            return false;
+        }
+        let Some(output) = self.space.output_under(pos).next().cloned() else { return false };
+        let Some(geo) = self.space.output_geometry(&output) else { return false };
+        if pos.y < (geo.loc.y + geo.size.h) as f64 - RISE_EDGE {
+            return false;
+        }
+        self.touch.next_id += 1;
+        let id = self.touch.next_id;
+        let now = std::time::Instant::now();
+        let height = geo.size.h as f64;
+        self.touch.rise = Some(Rise { slot, start: pos, output, height, pulling: false, last: pos, rest: (pos, now), id });
+        self.touch.fingers.insert(slot, (Finger::Rise, pos));
+        let tick = Duration::from_millis(30);
+        let r = self.loop_handle.insert_source(Timer::from_duration(tick), move |_, _, state: &mut Nocta| match state.rise_tick(id) {
+            true => TimeoutAction::ToDuration(tick),
+            false => TimeoutAction::Drop,
+        });
+        if let Err(e) = r {
+            tracing::warn!("Zeitgeber fürs Hochwischen: {e}");
+        }
+        true
+    }
+
+    /// Ruht der Finger? `false`, sobald nichts mehr zu entscheiden ist
+    fn rise_tick(&mut self, id: u64) -> bool {
+        let Some(r) = self.touch.rise.as_ref().filter(|r| r.id == id) else { return false };
+        let rested = r.rest.1.elapsed();
+        let (slot, last) = (r.slot, r.last);
+        if !r.pulling {
+            if rested >= slowed(RISE_WAIT) {
+                let time = self.start_time.elapsed().as_millis() as u32;
+                self.rise_let_go(time);
+                return false;
+            }
+        } else if rested >= slowed(RISE_HOLD) && r.start.y - last.y >= RISE_MIN * r.height {
+            self.touch.rise = None;
+            self.carousel_open();
+            // Derselbe Finger darf gleich weiterdrehen
+            self.carousel_down(last, true);
+            self.touch.fingers.insert(slot, (Finger::Carousel, last));
+            return false;
+        }
+        true
+    }
+
+    /// Doch kein Hochwischen: Berührung an der ursprünglichen Stelle nachreichen
+    fn rise_let_go(&mut self, time: u32) {
+        let Some(r) = self.touch.rise.take() else { return };
+        self.touch.fingers.remove(&r.slot);
+        self.touch_press(r.slot, r.start, time);
+        if r.last != r.start {
+            self.touch_follow(r.slot, r.last, time);
+        }
+        self.touch_frame();
+    }
+
+    fn rise_motion(&mut self, pos: Point<f64, Logical>, time: u32) {
+        let Some(r) = self.touch.rise.as_mut() else { return };
+        r.last = pos;
+        if (pos.x - r.rest.0.x).hypot(pos.y - r.rest.0.y) > RISE_REST {
+            r.rest = (pos, std::time::Instant::now());
+        }
+        let d = pos - r.start;
+        if !r.pulling {
+            if d.x.hypot(d.y) < SLOP {
+                return;
+            }
+            let output = r.output.clone();
+            if -d.y <= d.x.abs() || !self.carousel_begin(&output) {
+                return self.rise_let_go(time);
+            }
+        }
+        let Some(r) = self.touch.rise.as_mut() else { return };
+        r.pulling = true;
+        // Erst direkt, dann immer zäher: Ganz auf geht es erst beim Halten
+        let p = 0.7 * (1.0 - (-(-d.y).max(0.0) / (0.32 * r.height)).exp());
+        self.carousel_pull(p);
+    }
+
+    fn rise_up(&mut self, time: u32) {
+        // Hält das Zeichnen gerade auf, kann das Loslassen vor dem Zeitgeber ankommen
+        if let Some(id) = self.touch.rise.as_ref().filter(|r| r.pulling).map(|r| r.id) {
+            self.rise_tick(id);
+        }
+        let Some(r) = self.touch.rise.as_ref() else {
+            self.touch.fingers.retain(|_, (f, _)| !matches!(f, Finger::Carousel));
+            return self.carousel_up(false);
+        };
+        let (slot, start) = (r.slot, r.start);
+        if !r.pulling {
+            // Angetippt
+            self.rise_let_go(time);
+            return self.touch_up(slot, time);
+        }
+        self.touch.rise = None;
+        self.touch.fingers.remove(&slot);
+        self.carousel_cancel();
+        // Kurz hochgewischt, während Dock oder Leiste versteckt sind: Das holt sie weiterhin heraus
+        if let Some(p) = self.hidden_edge_at(Point::from((start.x, start.y.max(self.bottom_of(start) - EDGE)))) {
+            self.pointer_moved(p, time);
+        }
+    }
+
+    fn bottom_of(&self, pos: Point<f64, Logical>) -> f64 {
+        let geo = self.space.output_under(pos).next().and_then(|o| self.space.output_geometry(o));
+        geo.map_or(pos.y, |g| (g.loc.y + g.size.h - 1) as f64)
+    }
+
+    /// Finger setzt auf (nach allem, was Rand und Karussell für sich beanspruchen)
+    fn touch_press(&mut self, slot: TouchSlot, pos: Point<f64, Logical>, time: u32) {
         if self.osk_down(Some(slot), pos, time) {
             self.touch.fingers.insert(slot, (Finger::Osk, pos));
             return;
@@ -303,9 +472,17 @@ impl Nocta {
         if self.touch.dots.moved(slot, pos) {
             self.needs_redraw = true;
         }
+        self.touch_follow(slot, pos, time);
+    }
+
+    fn touch_follow(&mut self, slot: TouchSlot, pos: Point<f64, Logical>, time: u32) {
         if let Some((finger, last)) = self.touch.fingers.get_mut(&slot) {
             *last = pos;
-            if matches!(finger, Finger::Osk) {
+            if matches!(finger, Finger::Rise) {
+                self.rise_motion(pos, time);
+            } else if matches!(finger, Finger::Carousel) {
+                self.carousel_move(pos);
+            } else if matches!(finger, Finger::Osk) {
                 self.osk_motion(Some(slot), pos);
             } else if matches!(finger, Finger::Native) {
                 self.pointer_location = pos;
@@ -348,6 +525,9 @@ impl Nocta {
         if self.touch.dots.up(slot) {
             self.needs_redraw = true;
         }
+        if self.touch.rise.as_ref().is_some_and(|r| r.slot == slot) {
+            return self.rise_up(time);
+        }
         if let Some((finger, pos)) = self.touch.fingers.remove(&slot) {
             match finger {
                 Finger::Native => {
@@ -357,7 +537,8 @@ impl Nocta {
                     self.osk_tapped(pos);
                 }
                 Finger::Osk => self.osk_up(Some(slot), time),
-                Finger::Ignored => {}
+                Finger::Carousel => self.carousel_up(false),
+                Finger::Ignored | Finger::Rise => {}
             }
             return;
         }
@@ -398,6 +579,12 @@ impl Nocta {
         self.osk_let_go();
         self.needs_redraw = true;
         let fingers = std::mem::take(&mut self.touch.fingers);
+        if self.touch.rise.take().is_some_and(|r| r.pulling) {
+            self.carousel_cancel();
+        }
+        if fingers.values().any(|(f, _)| matches!(f, Finger::Carousel)) {
+            self.carousel_up(true);
+        }
         self.cancel_native(&fingers, time);
         for (slot, (f, _)) in fingers {
             if matches!(f, Finger::Osk) {

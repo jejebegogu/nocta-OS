@@ -160,6 +160,9 @@ impl Nocta {
 
     /// Alt+Tab (dir = 1) bzw. Alt+Umschalt+Tab (dir = -1).
     pub fn switch_step(&mut self, dir: i32) {
+        if self.carousel.is_some() {
+            return self.carousel_step(dir);
+        }
         if self.switcher.is_none() {
             self.switch_open(false);
         }
@@ -182,6 +185,9 @@ impl Nocta {
 
     /// Alt losgelassen: Auswahl fokussieren (minimierte zurückholen).
     pub fn switch_commit(&mut self) {
+        if self.carousel.is_some() {
+            return self.carousel_commit();
+        }
         self.switch_prune();
         let Some(sw) = self.switcher.take() else { return };
         let item = &sw.list[sw.sel];
@@ -200,6 +206,9 @@ impl Nocta {
 
     /// Escape: abbrechen, das Fenster vom Anfang wieder nach vorn.
     pub fn switch_cancel(&mut self) {
+        if self.carousel.is_some() {
+            return self.carousel_cancel();
+        }
         let Some(sw) = self.switcher.take() else { return };
         if let Some(w) = sw.list.first().filter(|i| !i.minimized).map(|i| i.windows[0].clone()) {
             if self.space.elements().any(|e| e == &w) {

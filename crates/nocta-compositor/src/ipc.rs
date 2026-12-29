@@ -286,6 +286,21 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             }),
             None => json!({"ok": true, "active": false}),
         },
+        // Dia-Karussell (carousel.rs): lesen; "action": "open" oder "close"
+        Some("carousel") => {
+            match req.get("action").and_then(Value::as_str) {
+                Some("open") => {
+                    if let Some(o) = state.builtin_output() {
+                        if state.carousel_begin(&o) {
+                            state.carousel_open();
+                        }
+                    }
+                }
+                Some("close") => state.carousel_cancel(),
+                _ => {}
+            }
+            state.carousel_state()
+        }
         Some("layers") => {
             let mut list = Vec::new();
             for o in state.space.outputs() {

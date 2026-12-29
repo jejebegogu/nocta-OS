@@ -255,8 +255,10 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for St {
 }
 impl Dispatch<xdg_toplevel::XdgToplevel, ()> for St {
     fn event(st: &mut Self, _: &xdg_toplevel::XdgToplevel, ev: xdg_toplevel::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
-        if let xdg_toplevel::Event::Configure { width, height, .. } = ev {
-            st.size = (width, height);
+        match ev {
+            xdg_toplevel::Event::Configure { width, height, .. } => st.size = (width, height),
+            xdg_toplevel::Event::Close => st.log.push("close".into()),
+            _ => {}
         }
     }
 }
@@ -990,4 +992,155 @@ fn keyboard_lock_closes_by_tap_and_opens_by_holding() {
     let _l = App::lock(&c);
     tap(&c, 600.0, 200.0);
     wait_osk(&c, true);
+}
+
+fn carousel(c: &Compositor, what: &str, cond: impl Fn(&Value) -> bool) -> Value {
+    wait_ipc(c, json!({"cmd": "carousel"}), what, cond)
+}
+fn slide<'a>(v: &'a Value, title: &str) -> &'a Value {
+    v["slides"].as_array().unwrap().iter().find(|s| s["title"] == title).unwrap_or_else(|| panic!("{title} fehlt: {v}"))
+}
+fn front(v: &Value) -> String {
+    let s = v["slides"].as_array().unwrap().iter().find(|s| s["front"] == true);
+    s.map(|s| s["title"].as_str().unwrap().to_string()).unwrap_or_default()
+}
+fn focused(c: &Compositor, title: &str) {
+    wait_ipc(c, json!({"cmd": "windows"}), &format!("{title} hat den Fokus"), |v| {
+        v["windows"].as_array().unwrap().iter().any(|w| w["title"] == title && w["focused"] == true)
+    });
+}
+/// Vom unteren Rand hochwischen, halten, loslassen
+fn swipe_and_hold(c: &Compositor) -> Value {
+    finger(c, 0, "down", 600.0, 795.0);
+    for i in 1..=8 {
+        finger(c, 0, "move", 600.0, 795.0 - i as f64 * 25.0);
+    }
+    carousel(c, "geöffnet", |v| v["open"] == true);
+    finger(c, 0, "up", 600.0, 595.0);
+    carousel(c, "steht", |v| v["moving"] == false)
+}
+
+/// Hochwischen und halten zeigt die Fenster als Dias (D-231): seitlich drehen, antippen öffnet
+#[test]
+fn swipe_up_and_hold_opens_the_carousel() {
+    let c = start("carousel");
+    let _a = App::open(&c, "A", "test", (500, 400), PLAIN);
+    let mut b = App::open(&c, "B", "test", (500, 400), Wants { touch: true, ..PLAIN });
+    let _d = App::open(&c, "D", "test", (500, 400), PLAIN);
+    focused(&c, "D");
+    b.take();
+    let v = swipe_and_hold(&c);
+    assert_eq!(front(&v), "D", "{v}");
+    assert_eq!((slide(&v, "B")["slot"].as_f64(), slide(&v, "A")["slot"].as_f64()), (Some(1.0), Some(-1.0)), "{v}");
+    assert!(v["slots"].as_u64().unwrap() > 20, "Teller ist voll: {v}");
+    // Nach links ziehen holt das rechte Dia nach vorn
+    finger(&c, 0, "down", 600.0, 700.0);
+    for i in 1..=6 {
+        finger(&c, 0, "move", 600.0 - i as f64 * 20.0, 700.0);
+    }
+    std::thread::sleep(Duration::from_millis(120));
+    finger(&c, 0, "up", 480.0, 700.0);
+    let v = carousel(&c, "gedreht", |v| v["moving"] == false);
+    assert_eq!(front(&v), "B", "{v}");
+    // Das vordere antippen öffnet es
+    tap(&c, 600.0, 300.0);
+    carousel(&c, "zu", |v| v["active"] == false);
+    focused(&c, "B");
+    assert!(b.take().iter().all(|l| !l.starts_with("down")), "Bedienung des Karussells erreicht keine App");
+    // Ein Dia an der Seite öffnet sich genauso
+    let v = swipe_and_hold(&c);
+    let s = slide(&v, "D");
+    let at = |i: usize| s["bounds"][i].as_f64().unwrap();
+    let x = if s["slot"].as_f64().unwrap() > 0.0 { at(2) - 12.0 } else { at(0) + 12.0 };
+    tap(&c, x, at(3) - 60.0);
+    carousel(&c, "zu", |v| v["active"] == false);
+    focused(&c, "D");
+    // Daneben tippen: alles bleibt, wie es war
+    swipe_and_hold(&c);
+    tap(&c, 30.0, 60.0);
+    carousel(&c, "zu", |v| v["active"] == false);
+    focused(&c, "D");
+}
+
+/// Dia hochschieben schließt das Fenster; fragt es erst nach, kommt das Dia zurück
+#[test]
+fn pushing_a_slide_up_closes_its_window() {
+    let c = start("carousel-close");
+    let _a = App::open(&c, "A", "test", (500, 400), PLAIN);
+    let mut b = App::open(&c, "B", "test", (500, 400), PLAIN);
+    let push = |way: f64| {
+        finger(&c, 0, "down", 600.0, 350.0);
+        for i in 1..=5 {
+            finger(&c, 0, "move", 600.0, 350.0 - way * i as f64 / 5.0);
+        }
+        std::thread::sleep(Duration::from_millis(120));
+        finger(&c, 0, "up", 600.0, 350.0 - way);
+    };
+    assert_eq!(front(&swipe_and_hold(&c)), "B");
+    // Nur ein Stück: nichts passiert
+    push(40.0);
+    carousel(&c, "zurück", |v| v["moving"] == false);
+    assert!(!b.take().contains(&"close".to_string()));
+    // Weit: Das Fenster wird gebeten, reagiert aber nicht
+    push(250.0);
+    b.until("close", |s| s.log.contains(&"close".to_string()));
+    let v = carousel(&c, "Dia wieder da", |v| v["moving"] == false);
+    assert_eq!(front(&v), "B", "{v}");
+    // Jetzt geht es wirklich zu: Das andere rückt nach
+    push(250.0);
+    drop(b);
+    let v = carousel(&c, "B weg", |v| v["moving"] == false && v["slides"].as_array().unwrap().len() == 1);
+    assert_eq!((front(&v).as_str(), v["turn"].as_f64()), ("A", Some(0.0)), "{v}");
+}
+
+/// Der untere Rand gehört weiter den Apps, solange niemand hochwischt und hält
+#[test]
+fn bottom_edge_still_belongs_to_apps() {
+    let c = start_env("carousel-edge", &[("NOCTA_ANIM_SLOW", Path::new("5"))]);
+    let mut a = App::open(&c, "A", "test", (1000, 700), Wants { touch: true, ..PLAIN });
+    a.st.toplevel.as_ref().unwrap().set_fullscreen(None);
+    a.until("Vollbild", |s| s.size == (1200, 800));
+    a.draw((1200, 800));
+    // Touch bietet der Seat erst nach der ersten Berührung an
+    tap(&c, 300.0, 300.0);
+    a.until("Touch", |s| s.has_touch);
+    a.take();
+    // Antippen kommt an derselben Stelle an
+    tap(&c, 300.0, 790.0);
+    let log = a.take();
+    assert!(log.contains(&"down0 300,790".to_string()) && log.contains(&"up0".to_string()), "{log:?}");
+    // Seitlich wischen auch, von Anfang an
+    finger(&c, 0, "down", 300.0, 790.0);
+    finger(&c, 0, "move", 340.0, 788.0);
+    finger(&c, 0, "up", 340.0, 788.0);
+    let log = a.take();
+    assert!(log.contains(&"down0 300,790".to_string()) && log.contains(&"move0 340,788".to_string()), "{log:?}");
+    // Liegen lassen: nach kurzem Warten ein gewöhnlicher Finger
+    finger(&c, 0, "down", 300.0, 790.0);
+    a.until("down", |s| s.log.iter().any(|l| l == "down0 300,790"));
+    finger(&c, 0, "up", 300.0, 790.0);
+    a.take();
+    // Hochwischen von weiter oben ist Sache der App
+    finger(&c, 0, "down", 300.0, 700.0);
+    finger(&c, 0, "move", 300.0, 400.0);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(ipc(&c, json!({"cmd": "carousel"}))["active"], false);
+    finger(&c, 0, "up", 300.0, 400.0);
+}
+
+/// Hochgewischt, aber nicht gehalten: Es geht wieder zu
+#[test]
+fn quick_swipe_does_not_open_the_carousel() {
+    let c = start("carousel-quick");
+    let _a = App::open(&c, "A", "test", (500, 400), PLAIN);
+    finger(&c, 0, "down", 600.0, 795.0);
+    finger(&c, 0, "move", 600.0, 745.0);
+    let v = ipc(&c, json!({"cmd": "carousel"}));
+    assert_eq!((v["active"].as_bool(), v["open"].as_bool()), (Some(true), Some(false)), "folgt dem Finger: {v}");
+    // Unterhalb der Mindesthöhe zählt auch Halten nicht
+    std::thread::sleep(Duration::from_millis(400));
+    finger(&c, 0, "up", 600.0, 745.0);
+    let v = carousel(&c, "zu", |v| v["active"] == false || v["open"] == true);
+    assert_eq!(v["active"], false);
+    focused(&c, "A");
 }

@@ -11,7 +11,7 @@ use smithay::backend::renderer::{Bind, Frame, Offscreen, Renderer};
 use smithay::utils::{Buffer as BufferCoord, Rectangle, Size, Transform};
 
 /// Gemeinsamer Kopf: smithay ersetzt `//_DEFINES_` und erwartet `tex`, `alpha`, `v_coords`.
-const HEAD: &str = r#"#version 100
+pub(crate) const HEAD: &str = r#"#version 100
 //_DEFINES_
 #if defined(EXTERNAL)
 #extension GL_OES_EGL_image_external : require

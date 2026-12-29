@@ -142,7 +142,7 @@ impl Nocta {
     /// über einem Spiel, das man mit Alt+Tab verlassen hat, die Maus gleich wieder ein. Umschalter,
     /// Startmenü samt Dock und die Nachfrage zum hängenden Spiel brauchen sie ebenfalls frei.
     fn may_hold_pointer(&self, surface: &WlSurface) -> bool {
-        if self.hang_showing() || self.start_menu_open() || self.switcher.is_some() {
+        if self.hang_showing() || self.start_menu_open() || self.switcher.is_some() || self.carousel.is_some() {
             return false;
         }
         let (Some(w), Some(focused)) = (self.window_of_tree(surface), self.focused_window()) else { return false };
