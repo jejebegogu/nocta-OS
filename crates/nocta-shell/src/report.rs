@@ -197,7 +197,7 @@ pub fn graphics_line(stats: &Value) -> String {
 }
 
 /// Steam-Bibliotheken des Nutzers (auch auf anderen Platten, laut libraryfolders.vdf)
-fn steam_libraries(home: &Path) -> Vec<PathBuf> {
+pub(crate) fn steam_libraries(home: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = Vec::new();
     for root in [".local/share/Steam", ".steam/steam", ".steam/debian-installation", ".var/app/com.valvesoftware.Steam/.local/share/Steam"]
     {
@@ -674,7 +674,7 @@ mod tests {
     #[test]
     fn report_shows_volumes_above_full() {
         use crate::audio::{Graph, Node};
-        let n = |id, name: &str| Node { id, name: name.into(), label: name.into(), icon: String::new() };
+        let n = |id, name: &str| Node { id, name: name.into(), label: name.into(), icon: String::new(), origin: Default::default() };
         let g = Graph {
             sinks: vec![n(1, "hdmi"), n(2, "kabel")],
             streams: vec![n(3, "Spotify"), n(4, "Spiel")],
