@@ -89,6 +89,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Strg+C kopiert bei Auswahl, sonst bricht es ab; Strg+V fügt ein. `..` bis 17 Punkte, `ll` und `la` sind vorbelegt.
 - Nachweis: Tests in nocta-design, nocta-shell (mit echter fish und bash) und nocta-terminal; im Headless-Compositor
   durchgeklickt, samt geänderter Taste und neuem Alias in einem neuen Tab. Auf dem echten PC noch nicht gesehen.
+- 2026-12-28: Alias-Datei mit vollem Pfad verlinkt, Pfad kopierbar, Knopf öffnet sie mit nano im Terminal;
+  im Headless-Compositor durchgeklickt. Dabei behoben: In einem frisch geöffneten Terminal-Fenster ging Einfügen nicht,
+  bis man das Fenster einmal gewechselt hatte.
 
 ### 2026-12-26 · Schloss für die Bildschirmtastatur (D-187)
 - Schalter neben dem Tastaturknopf: Antippen sperrt, eine Sekunde halten entsperrt, ein Ring zeigt den Fortschritt.

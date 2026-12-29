@@ -340,7 +340,8 @@ pub fn state_json() -> String {
     let mut out = json!({"ok": true, "tabs_open": p.tabs_open, "font": p.font, "keys": keys});
     match files().and_then(|f| Ok((list(&f)?, f))) {
         Ok((aliases, f)) => {
-            out["alias_file"] = json!(short(&f.main));
+            // Voller Pfad, damit der kopierte Speicherort überall gilt, auch wo ~ nichts heißt
+            out["alias_file"] = json!(f.main);
             out["aliases"] = json!(aliases);
         }
         Err(e) => out["alias_error"] = json!(e),
