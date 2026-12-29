@@ -204,8 +204,10 @@ login_check() {
         # Tonpuffer aus der eigenen Voreinstellung (D-195). Aus der Konfiguration gelesen, denn in
         # einer VM hebt PipeWire den laufenden Wert selbst auf 1024 (vm.overrides).
         a_q=$(runuser -u nocta -- env HOME=/home/nocta pw-config merge context.properties 2>/dev/null | sed -n 's/^ *"default.clock.min-quantum": *\([0-9]*\).*/\1/p' | tail -n1)
-        log "NOCTA-DRM-LOG: ton: $a_rt puffer=$a_q"
-        echo "$a_rt" | grep -q 'data-loop[^ ]* [0-9]' && [ "$a_q" = 512 ] && msg="$msg ton=ok"
+        # Begrenzer gegen Übersteuern (D-213)
+        a_l=$(runuser -u nocta -- env XDG_RUNTIME_DIR="/run/user/$a_uid" timeout 5 pw-dump 2>/dev/null | grep -c '"node.name": "nocta_limiter')
+        log "NOCTA-DRM-LOG: ton: $a_rt puffer=$a_q begrenzer=$a_l"
+        echo "$a_rt" | grep -q 'data-loop[^ ]* [0-9]' && [ "$a_q" = 512 ] && [ "$a_l" = 2 ] && msg="$msg ton=ok"
         # polkit-Agent läuft in der Sitzung des Benutzers (D-022)
         pgrep -u nocta -f nocta-polkit-agent >/dev/null && msg="$msg polkitagent=ok" \
             || log "NOCTA-DRM-LOG: polkit-agent läuft nicht: $(grep -i polkit /home/nocta/.local/state/nocta/session.log | tail -n 3 | tr '\n' ' ')"

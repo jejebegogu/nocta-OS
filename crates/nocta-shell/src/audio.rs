@@ -7,6 +7,9 @@
 
 use serde_json::{json, Value};
 
+/// Eigener Begrenzer vor dem Ausgabegerät (D-213): kein Gerät und keine App, gehört in keine Liste
+const LIMITER: &str = "nocta_limiter";
+
 /// Obergrenze für Verstärkung über 100 % (1,5 = 150 %).
 pub const MAX_VOLUME: f32 = 1.5;
 
@@ -67,6 +70,9 @@ pub fn parse_dump(text: &str) -> Graph {
         let p = &o["info"]["props"];
         let Some(id) = o["id"].as_u64() else { continue };
         let name = s(&p["node.name"]);
+        if name.starts_with(LIMITER) {
+            continue;
+        }
         let desc =
             [&p["node.description"], &p["node.nick"], &p["node.name"]].into_iter().map(s).find(|x| !x.is_empty()).unwrap_or_default();
         match p["media.class"].as_str() {
@@ -170,6 +176,19 @@ mod tests {
         let g = parse_dump(&format!("{}\n{}\n{}\n", node(1, "a"), node(2, "b"), node(1, "c")));
         let got: Vec<_> = g.streams.iter().map(|s| (s.id, s.label.as_str())).collect();
         assert_eq!(got, [(1, "c"), (2, "b")]);
+    }
+
+    #[test]
+    fn own_limiter_is_not_listed() {
+        let n = |id: u32, name: &str, class: &str| json!({"id": id, "type": "PipeWire:Interface:Node", "info": {"props": {"node.name": name, "media.class": class}}});
+        let l = json!([
+            n(1, "nocta_limiter", "Audio/Sink"),
+            n(2, "nocta_limiter_out", "Stream/Output/Audio"),
+            n(3, "alsa_output.x", "Audio/Sink")
+        ]);
+        let g = parse_dump(&l.to_string());
+        assert_eq!((g.sinks.len(), g.streams.len()), (1, 0));
+        assert_eq!(g.sinks[0].name, "alsa_output.x");
     }
 
     #[test]
