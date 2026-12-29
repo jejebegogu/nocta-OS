@@ -25,6 +25,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Nachweis: `super_unfolds_the_dock_even_over_a_fullscreen_window`, `start_menu_frees_the_pointer_from_a_game`. Mit einem
   echten Spiel am PC noch ungesehen.
 
+### 2026-12-29 · Spielfenster rutschen nicht mehr unter die Titelleiste
+- The Last Caretaker saß am Haupt-PC 70 Pixel zu tief und war unten abgeschnitten. Ursache: Das Spiel war maximiert,
+  verlangte Bildschirmgröße und legte erst danach den Rahmen ab. Nocta erkannte das nicht als Vollbild. Jetzt zählt auch
+  der spätere Rahmenwechsel, und Maximieren verschiebt ein Vollbild nicht mehr.
+- Nachweis: `tests/x11_games.rs` spielt 19 Reihenfolgen durch, fünf davon schlugen vorher fehl. Am Haupt-PC noch ungesehen.
+
 ### 2026-12-28 · „Siehst du dieses Bild?“ nimmt jeden Klick an (D-112)
 - Meldung des Nutzers: Der Klick behielt das Bild nicht. Er zählte nur auf der Karte, obwohl dort „Klick behält es“ steht.
   Jetzt zählt er überall, und der Zeiger zieht mit auf den zweiten Bildschirm.
@@ -104,7 +110,6 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
   × oder Mausrad-Klick schließt es. Nebenbei behoben: Minimierte Fenster ließen sich vom Dock aus nicht schließen.
 - Nachweis: `window_preview_shows_activates_and_closes_windows` mit zwei echten Fenstern (Bildinhalt geprüft), dazu Bilder
   mit Dock unten und links. Auf dem echten PC noch ungesehen.
-
 
 ### 2026-12-27 · Dateien: Neuestes oben, Sortieren und Filtern (D-201)
 - Neues steht sofort ganz oben, auch Kopien mit altem Datum. Sortieren nach Datum, Name, Größe, Typ in beide Richtungen, je
