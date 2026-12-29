@@ -85,6 +85,14 @@ fn session_lines(text: &str) -> Vec<String> {
     v
 }
 
+/// Absturzberichte der Windows-Schicht (nocta-pe, crash.rs), die jüngsten zuerst
+fn windows_crashes(dir: &Path) -> String {
+    let mut files = children(dir);
+    files.retain(|p| p.extension().is_some_and(|x| x == "txt"));
+    files.sort();
+    files.iter().rev().take(3).filter_map(|p| std::fs::read_to_string(p).ok()).collect::<Vec<_>>().join("\n")
+}
+
 fn kernel_lines(text: &str) -> Vec<String> {
     let mut v: Vec<String> = text
         .lines()
@@ -564,6 +572,7 @@ pub fn create() -> Result<PathBuf, String> {
     let log = kernel.map_or_else(|| tr("nicht lesbar (Passwortabfrage abgebrochen?)").into(), |k| wifi_lines(&k, &names).join("\n"));
     section(tr("WLAN"), format!("{}\n\n{log}", wifi_state(&names).trim_end()));
     section(tr("Proton-Spiele (letzte 24 Stunden)"), games(&home()));
+    section(tr("Abgestürzte Windows-Programme"), windows_crashes(&state.join("windows")));
     let host = read("/etc/hostname");
     let text = anonymize(&t, &home().to_string_lossy(), host.trim());
     let path = crate::savedirs::dir("reports")?.join(tf!(
@@ -614,6 +623,18 @@ mod tests {
         assert!(g.contains("Thread RenderThread 0\n  ntdll 0x1 + 2") && g.contains("Thread Worker 7\n  d3d12core"), "{g}");
         assert!(!g.contains("Worker 8"), "{g}");
         assert!(!g.contains("7656") && !g.contains("Hallo"), "{g}");
+    }
+
+    #[test]
+    fn report_takes_the_latest_windows_crashes() {
+        let d = std::env::temp_dir().join(format!("nocta-crash-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        for (n, t) in [("1-a.exe.txt", "eins"), ("2-a.exe.txt", "zwei"), ("3-a.exe.txt", "drei"), ("4-a.exe.txt", "vier"), ("5.tmp", "x")] {
+            std::fs::write(d.join(n), t).unwrap();
+        }
+        let s = windows_crashes(&d);
+        std::fs::remove_dir_all(&d).unwrap();
+        assert_eq!(s, "vier\ndrei\nzwei");
     }
 
     #[test]
