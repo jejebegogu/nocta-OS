@@ -19,6 +19,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-29 · Einheitlichkeit: Zeichen in allen Shell-Menüs (Design-Thread)
+- Dock-, Desktop-, Datei-, Widget- und Leistenmenü zeigen Zeichen vor den Einträgen (neue Glyphen
+  in pages.rs: Pin, Stift, Zahnrad, Öffnen, Bild, Schere, Papierkorb, Info, Ordner+, Einfügen,
+  Auge). Dock-Menü heißt „Dock einstellen …“ wie „Leiste/Widgets einstellen …“. Dialoge in
+  Aufgaben und Dateiauswahl mit Radius lg wie die anderen Dialoge. Headless angesehen.
 ### 2026-12-29 · Einheitlichkeit, erster Schritt (Design-Thread)
 - Energie überall gleich: Sperren, Standby, Neu starten, Ausschalten mit denselben Zeichen in
   Leistenmenü, Kontrollzentrum (Zeichen über dem Wort), Startmenü und Sperrbildschirm; dieselben
