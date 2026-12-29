@@ -211,6 +211,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 - Nachweis: `window_preview_shows_activates_and_closes_windows` mit zwei echten Fenstern (Bildinhalt geprüft), dazu Bilder
   mit Dock unten und links. Auf dem echten PC noch ungesehen.
 
+### 2026-12-30 · Speichern-Fenster: neuer Ordner mit Namen
+- Meldung: Beim Speichern ließ sich kein Ordner anlegen. Das „+“ legte ungefragt „Neuer Ordner“ an und wechselte hinein. Jetzt
+  heißt der Knopf „Neuer Ordner“ und fragt nach dem Namen, auch per Rechtsklick und Strg+Umschalt+N; danach ist der Ordner das Ziel.
+- Meldungen beim Speichern (etwa ein ungültiger Name) waren unsichtbar und erscheinen jetzt über dem Fuß.
+- Nachweis: `test_dnd.py speichern_in_neuen_ordner` (headless). Auf dem echten PC noch ungesehen.
+
 ### 2026-12-29 · Dateien: Tabs (D-226)
 - Mehrere Ordner in einem Fenster, waagerecht über der Werkzeugleiste. Jeder Tab behält Ordner, Verlauf, Auswahl und Filter.
 - Nachweis: `test_dnd.py tabs_im_fenster` (headless). Auf dem echten PC noch ungesehen.
