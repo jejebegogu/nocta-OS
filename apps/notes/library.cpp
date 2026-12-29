@@ -64,7 +64,7 @@ Library::Library(QObject *parent) : QObject(parent) {
     if (m_root.isEmpty()) m_root = docs + "/" + (nocta::german() ? "Notizen" : "Notes");
     QDir().mkpath(m_root);
     if (!Device::android()) return;
-    for (const char *d : {"/eingang", "/export"}) QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + d).removeRecursively();
+    QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/export").removeRecursively();
     connect(Device::instance(), &Device::picked, this, [this](const QString &tag, const QString &path) {
         if (path.isEmpty()) emit failed(nocta::tr("Die Datei lässt sich nicht lesen."));
         else emit picked(tag, {path});

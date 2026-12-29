@@ -235,7 +235,8 @@ try:
     # PDF herein über die Dateiauswahl
     pdf("/tmp/Probe.pdf")
     adb("push", "/tmp/Probe.pdf", "/sdcard/Download/Probe.pdf")
-    books = lambda: sh(f"find {ROOT} -name 'Probe*.nocta-notiz'", check=False).count("nocta-notiz")
+    # Erst mit dem PDF darin ist es gelungen, ein leeres Notizbuch entsteht auch so
+    books = lambda: sh(f"find {ROOT}/files/ -path '*Probe*.nocta-notiz/*' -name '*.pdf'", check=False).count(".pdf")
     start()
     s.press("Import", 313, 65, 8)
     shot("handy-8-auswahl")

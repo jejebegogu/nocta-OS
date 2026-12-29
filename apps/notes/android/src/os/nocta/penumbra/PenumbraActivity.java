@@ -56,7 +56,15 @@ public class PenumbraActivity extends QtActivity {
         root.setOnApplyWindowInsetsListener((v, w) -> { report(w); return v.onApplyWindowInsets(w); });
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { if (v.getRootWindowInsets() != null) report(v.getRootWindowInsets()); });
         fastScreen();
-        if (state == null) take(getIntent());
+        if (state != null) return;
+        // Reste vom letzten Mal, bevor Neues ankommt: main() läuft erst später und nähme es sonst mit weg
+        final File[] old = new File(getCacheDir(), "eingang").listFiles();
+        if (old != null) for (File d : old) {
+            final File[] in = d.listFiles();
+            if (in != null) for (File f : in) f.delete();
+            d.delete();
+        }
+        take(getIntent());
     }
 
     // Stift so flüssig wie möglich: höchste Bildrate, die der Bildschirm bei dieser Auflösung kann
