@@ -31,6 +31,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 - Geprüft mit nala 0.16.0 unter Ubuntu 24.04: Installieren, Rückgängig machen, und die apt-Haken laufen einmal davor und danach (daran hängt snapper).
   Der Boot-Test prüft `nala=ok`. Am Haupt-PC noch ungesehen.
 
+### 2026-12-29 · Penumbra als Android-App (D-228)
+- Wunsch des Nutzers: Penumbra als APK für Tablet und Handy mit S Pen. Gleicher Quelltext wie am Laptop, eigene Teile nur
+  für Stift, Ränder, Dateiauswahl, PDF und Schreibgeräusch. Auf schmalen Bildschirmen rückt die Kopfzeile zusammen.
+- Die eine Taste am S Pen: antippen öffnet das Waffenrad, halten radiert.
+- Nachweis: `tests/android/probe.py` im Emulator (Android 15) mit nachgemachtem Stift: Schreiben mit Druck, Handballen
+  verschiebt das Blatt nicht, Radierer, Waffenrad, Speichern, PDF hinaus und herein; `notes-test` am Rechner.
+  Echter S Pen, Ton, Zwei-Finger-Zoom und HEIC-Fotos ungeprüft (KI-NOTES-003).
+
 ### 2026-12-29 · Gleich hohe Bildschirme und scharfer Zoom (D-215)
 - Meldung des Nutzers: Ein Bildschirm wirkt höher, obwohl beide gleich hoch sind, und der Zoom macht alles unscharf.
 - Die Maus wechselt auf derselben echten Höhe den Bildschirm und läuft nicht mehr ins Leere. Die Einstellungen zeichnen

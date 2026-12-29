@@ -28,7 +28,18 @@ Item {
         closed()
     }
     function insert(file, asPages, page) { const err = canvas.insertFile(file, asPages, page || 0); if (err) app.say(err); else if (!asPages) app.choose("image") }
-    readonly property bool covered: colors.visible || paper.visible || settings.visible || adding.visible || exporting.visible || fonts.visible || vocab.visible
+    function goBack() {
+        if (canvas.busy) return // Hand am Rand beim Schreiben
+        const s = [colors, paper, settings, adding, more, exporting, fonts, pipette, vocab].find(x => x.visible)
+        if (s) s.close()
+        else if (sums.card.visible) sums.close()
+        else if (wheel.visible) wheel.close()
+        else if (canvas.editing) canvas.finishEdit()
+        else if (canvas.selected) canvas.clearSelection()
+        else if (strip.shown) strip.shown = false
+        else leave()
+    }
+    readonly property bool covered: more.visible || colors.visible || paper.visible || settings.visible || adding.visible || exporting.visible || fonts.visible || vocab.visible
 
     Shortcut { sequence: "Ctrl+Z"; enabled: e.visible && !e.covered; onActivated: canvas.undo() }
     Shortcut { sequences: ["Ctrl+Shift+Z", "Ctrl+Y"]; enabled: e.visible && !e.covered; onActivated: canvas.redo() }
@@ -52,7 +63,7 @@ Item {
         Row {
             x: 6; anchors.verticalCenter: parent.verticalCenter
             IconButton { icon: "back"; tip: qsTr("Zu den Notizbüchern"); onClicked: e.leave() }
-            IconButton { icon: "pages"; tip: qsTr("Seitenübersicht"); checked: strip.shown; visible: !canvas.infinite; onClicked: strip.shown = !strip.shown }
+            IconButton { icon: "pages"; tip: qsTr("Seitenübersicht"); checked: strip.shown; visible: !canvas.infinite && !e.app.narrow; onClicked: strip.shown = !strip.shown }
             IconButton { icon: "undo"; tip: qsTr("Rückgängig"); enabled: canvas.canUndo; onClicked: canvas.undo() }
             IconButton { icon: "redo"; tip: qsTr("Wiederholen"); enabled: canvas.canRedo; onClicked: canvas.redo() }
         }
@@ -63,12 +74,13 @@ Item {
         Row {
             anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
             TextButton { visible: canvas.pageKind === "vocab"; icon: "cards"; label: qsTr("Üben"); main: true; anchors.verticalCenter: parent.verticalCenter; onClicked: vocab.open() }
-            IconButton { icon: "wheel"; tip: qsTr("Waffenrad"); onClicked: wheel.open(canvas.width / 2, canvas.height / 2) }
-            IconButton { icon: canvas.horizontal ? "scroll" : "flip"; visible: !canvas.infinite; tip: canvas.horizontal ? qsTr("Nach unten scrollen") : qsTr("Seiten umblättern"); onClicked: canvas.horizontal = !canvas.horizontal }
+            IconButton { icon: "wheel"; tip: qsTr("Waffenrad"); visible: !e.app.narrow; onClicked: wheel.open(canvas.width / 2, canvas.height / 2) }
+            IconButton { icon: canvas.horizontal ? "scroll" : "flip"; visible: !canvas.infinite && !e.app.narrow; tip: canvas.horizontal ? qsTr("Nach unten scrollen") : qsTr("Seiten umblättern"); onClicked: canvas.horizontal = !canvas.horizontal }
             IconButton { icon: "plus"; tip: qsTr("Einfügen"); onClicked: adding.open() }
-            IconButton { icon: "paper"; tip: qsTr("Papier"); onClicked: paper.start(canvas.currentPage) }
-            IconButton { icon: "export"; tip: qsTr("Exportieren"); onClicked: exporting.open() }
-            IconButton { icon: "gear"; tip: qsTr("Einstellungen"); onClicked: settings.open() }
+            IconButton { icon: "paper"; tip: qsTr("Papier"); visible: !e.app.narrow; onClicked: paper.start(canvas.currentPage) }
+            IconButton { icon: "export"; tip: qsTr("Exportieren"); visible: !e.app.narrow; onClicked: exporting.open() }
+            IconButton { icon: "gear"; tip: qsTr("Einstellungen"); visible: !e.app.narrow; onClicked: settings.open() }
+            IconButton { icon: "more"; tip: qsTr("Mehr"); visible: e.app.narrow; onClicked: more.open() } // schmal: der Rest als Liste
         }
     }
     NoteCanvas {
@@ -92,7 +104,7 @@ Item {
             if (!open || editing || selected || e.covered || !k.text || k.text < " " || k.text === "\u007f" || (k.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) return
             e.app.choose("text"); typeText(k.text); k.accepted = true
         }
-        covers: [colors, paper, settings, adding, exporting, fonts, vocab, pipette, sums.card, sums.pill, typing, strip, frame.tools, addPill, scroll, panel, panel.penbar.menu]
+        covers: [colors, paper, settings, adding, more, exporting, fonts, vocab, pipette, sums.card, sums.pill, typing, strip, frame.tools, addPill, scroll, panel, panel.penbar.menu]
         onMessage: (t) => e.app.say(t)
         onMathCard: (line, box) => sums.show(line, box)
         onMathDone: (text, box) => sums.said(text, box)
@@ -205,8 +217,8 @@ Item {
             width: parent.width; height: 58; radius: Theme.radiusMd; color: am.containsMouse ? Theme.colorStateHover : Qt.rgba(1, 1, 1, 0.04)
             Behavior on color { ColorAnimation { duration: Theme.durationHover } }
             Icon { x: 16; anchors.verticalCenter: parent.verticalCenter; name: parent.icon; width: 24; height: 24; color: Theme.colorAccent }
-            Column { x: 56; width: parent.width - 66; anchors.verticalCenter: parent.verticalCenter; spacing: 2; Label { width: parent.width; text: parent.parent.label } Label { width: parent.width; dim: true; text: parent.parent.sub } }
-            MouseArea { id: am; anchors.fill: parent; hoverEnabled: true; onClicked: { adding.close(); parent.hit() } }
+            Column { x: 56; width: parent.width - 66; anchors.verticalCenter: parent.verticalCenter; spacing: 2; Label { width: parent.width; text: parent.parent.label } Label { width: parent.width; dim: true; visible: text !== ""; text: parent.parent.sub } }
+            MouseArea { id: am; anchors.fill: parent; hoverEnabled: true; onClicked: { adding.close(); more.close(); parent.hit() } }
         }
         Entry { icon: "image"; label: qsTr("Bild oder PDF"); sub: qsTr("Auf das Blatt oder als eigene Seiten"); onHit: library.pick("insert", "open", qsTr("Bild oder PDF einfügen"), e.app.globs) }
         Entry { icon: "paste"; label: qsTr("Aus der Zwischenablage"); sub: qsTr("Bild oder kopierte Tinte"); enabled: canvas.canPaste; opacity: enabled ? 1 : 0.4; onHit: { canvas.paste(); if (canvas.selected) e.app.choose("image") } }
@@ -214,6 +226,16 @@ Item {
         Entry { visible: !canvas.infinite; icon: "cards"; label: qsTr("Vokabelseite"); sub: qsTr("Links das Wort, rechts die Übersetzung, dann üben"); onHit: canvas.addPage(canvas.currentPage, Object.assign({}, canvas.pageStyle(canvas.currentPage), { kind: "vocab", spacing: 14 })) }
         Entry { icon: "ruler"; label: qsTr("Lineal"); sub: qsTr("Mit einem Finger schieben, mit zweien drehen"); onHit: canvas.ruler = 1 }
         Entry { icon: "geo"; label: qsTr("Geodreieck"); sub: qsTr("Striche an der Kante werden gerade"); onHit: canvas.ruler = 2 }
+    }
+    Sheet {
+        id: more
+        title: e.path ? library.title(e.path) : ""; cardWidth: 420
+        Entry { visible: !canvas.infinite; icon: "pages"; label: qsTr("Seitenübersicht"); onHit: strip.shown = !strip.shown }
+        Entry { icon: "wheel"; label: qsTr("Waffenrad"); onHit: wheel.open(canvas.width / 2, canvas.height / 2) }
+        Entry { visible: !canvas.infinite; icon: canvas.horizontal ? "scroll" : "flip"; label: canvas.horizontal ? qsTr("Nach unten scrollen") : qsTr("Seiten umblättern"); onHit: canvas.horizontal = !canvas.horizontal }
+        Entry { icon: "paper"; label: qsTr("Papier"); onHit: paper.start(canvas.currentPage) }
+        Entry { icon: "export"; label: qsTr("Exportieren"); onHit: exporting.open() }
+        Entry { icon: "gear"; label: qsTr("Einstellungen"); onHit: settings.open() }
     }
     Sheet {
         id: exporting

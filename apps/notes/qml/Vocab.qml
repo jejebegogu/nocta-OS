@@ -64,6 +64,7 @@ Rectangle {
     Keys.onEscapePressed: close()
     Keys.onSpacePressed: flip()
     Keys.onPressed: (e) => { if (e.key === Qt.Key_1 || e.key === Qt.Key_Left) sort("wrong"); else if (e.key === Qt.Key_2 || e.key === Qt.Key_Down) sort("later"); else if (e.key === Qt.Key_3 || e.key === Qt.Key_Right) sort("done"); else return; e.accepted = true }
+    Rectangle { visible: device.android; anchors.fill: parent; anchors.margins: -400; color: Theme.colorSurfaceSunken }
     MouseArea { anchors.fill: parent; hoverEnabled: true; onWheel: (w) => w.accepted = true }
 
     component Face: Rectangle {
@@ -111,11 +112,11 @@ Rectangle {
             anchors.centerIn: parent; spacing: 6
             Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("%1 von %2 geschafft").arg(v.done.length).arg(v.total); color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeTitle; font.weight: Font.DemiBold }
             Rectangle {
-                width: 260; height: 6; radius: 3; color: Theme.colorSurfaceSunken
+                width: Math.min(260, v.width - 150); height: 6; radius: 3; color: Theme.colorSurfaceSunken
                 Rectangle { height: 6; radius: 3; color: Theme.colorAccent; width: v.total ? parent.width * v.done.length / v.total : 0; Behavior on width { NumberAnimation { duration: Theme.durationSlow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } } }
             }
         }
-        Label { anchors { right: parent.right; rightMargin: 22; verticalCenter: parent.verticalCenter } dim: true; text: v.deck === "later" ? qsTr("Extrastapel: noch %1").arg(v.later.length) : qsTr("Noch %1 im Stapel").arg(v.main.length) }
+        Label { anchors { right: parent.right; rightMargin: 22; verticalCenter: parent.verticalCenter } visible: v.width > 600; dim: true; text: v.deck === "later" ? qsTr("Extrastapel: noch %1").arg(v.later.length) : qsTr("Noch %1 im Stapel").arg(v.main.length) }
     }
     Item {
         id: stage

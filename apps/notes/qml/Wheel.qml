@@ -15,14 +15,14 @@ Item {
     property bool moved: false
     readonly property var slots: app.cfg.wheel
     readonly property int count: slots.length
-    readonly property real outer: 186
-    readonly property real inner: 62
+    readonly property real outer: Math.min(186, (Math.min(width, height) - 28) / 2)
+    readonly property real inner: outer / 3
     signal picked(var slot)
     anchors.fill: parent
     visible: false
 
     function open(x, y, assign) {
-        const m = outer + 26
+        const m = outer + (outer < 186 ? 10 : 26)
         cx = Math.max(m, Math.min(width - m, x)); cy = Math.max(m, Math.min(height - m, y))
         assigning = !!assign; hot = -1; openedAt = Date.now(); from = Qt.point(x, y); moved = false; visible = true; show.restart()
     }

@@ -1,4 +1,5 @@
 #include "canvas.h"
+#include "device.h"
 #include "curl.h"
 #include "i18n.h"
 #include <QClipboard>
@@ -280,6 +281,9 @@ void NoteCanvas::scrollToFraction(double f) {
     viewMoved();
 }
 
+// Am Laptop schwebt die Leiste über dem oberen Rand, herunterziehen geht. Am Handy verdeckt sie zu viel davon.
+double NoteCanvas::startY(int i) const { return m_tops[i] - (12 + (Device::android() ? m_top : 0)) / m_zoom; }
+
 void NoteCanvas::goToPage(int i, bool animate) {
     if (!m_book) return;
     i = qBound(0, i, pageCount() - 1);
@@ -296,7 +300,7 @@ void NoteCanvas::goToPage(int i, bool animate) {
         m_off = r.center() - QPointF(width(), height()) / 2 / m_zoom;
         viewMoved();
     } else {
-        m_off.setY(m_tops[i] - 12 / m_zoom); // die Leiste schwebt über dem oberen Rand, herunterziehen geht
+        m_off.setY(startY(i));
         viewMoved();
         setCurrent(i); // letzte Seite kann höher stehen als oben
     }
@@ -397,6 +401,7 @@ void NoteCanvas::geometryChange(const QRectF &n, const QRectF &o) {
 void NoteCanvas::setInsets(const QRectF &r) {
     if (r == insets()) return;
     const bool fits = m_book && !infinite() && std::abs(m_zoom - fitZoom()) < 0.02;
+    const bool top = Device::android() && m_book && !m_horizontal && !infinite() && std::abs(m_off.y() - startY(m_current)) < 0.5;
     m_left = r.x();
     m_top = r.y();
     m_right = r.width();
@@ -405,6 +410,7 @@ void NoteCanvas::setInsets(const QRectF &r) {
     if (!m_book || width() <= 0) return;
     liveClear();
     if (fits) m_zoom = fitZoom();
+    if (top) m_off.setY(startY(m_current));
     viewMoved();
     settle();
 }

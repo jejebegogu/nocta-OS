@@ -1506,5 +1506,10 @@
 "Größe von Text, Fenstern, Leiste und Dock": "Size of text, windows, bar and dock",
 "Leiste und Dock": "Bar and dock",
 "Nur die Größe von Leiste, Insel und Dock. Programme bleiben, wie sie sind.": "Only the size of the bar, island and dock. Apps stay as they are.",
-"  (wie Hauptbildschirm)": "  (like the main display)"
+"  (wie Hauptbildschirm)": "  (like the main display)",
+"Die Datei lässt sich nicht lesen.": "The file can't be read.",
+"Die Datei lässt sich dort nicht speichern.": "The file can't be saved there.",
+"„%1“ endgültig löschen? Das lässt sich nicht rückgängig machen.": "Delete “%1” for good? This can't be undone.",
+"Stifttaste antippen": "Tap the pen button",
+"Ganz kurz gehalten macht sie den Stift zum Radierer, bis du ihn abhebst.": "Held for a moment, it turns the pen into an eraser until you lift it."
 }

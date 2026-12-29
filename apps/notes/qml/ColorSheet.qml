@@ -63,7 +63,7 @@ Sheet {
             onTextEdited: { const t = text.trim().replace(/^#?/, "#"); if (/^#([0-9a-f]{6}|[0-9a-f]{3})$/i.test(t)) s.set(t) }
             onCommitted: text = Qt.binding(() => s.hex(s.color))
         }
-        Label { dim: true; text: qsTr("Hex-Wert eintippen oder unten wählen"); anchors.verticalCenter: parent.verticalCenter }
+        Label { visible: s.width > 440; dim: true; text: qsTr("Hex-Wert eintippen oder unten wählen"); anchors.verticalCenter: parent.verticalCenter }
     }
     component Swatches: Flow {
         property var list: []

@@ -1,5 +1,6 @@
 // NoteCanvas: Eingabe von Stift, Finger, Maus und Touchpad
 #include "canvas.h"
+#include "device.h"
 #include "ruler.h"
 #include <QCursor>
 #include <QGuiApplication>
@@ -82,6 +83,8 @@ bool NoteCanvas::eventFilter(QObject *o, QEvent *e) {
         // Taste und Spitze zugleich: erst den Strich beenden
         if (side && m_down && m_pen) pointerUp(ms);
         m_buttons = side;
+        // Eine Taste für beides: war es doch nur angetippt, gilt das Halten nicht
+        if (Device::android() && side) { m_eraserHold.stop(); m_eraserKept = m_eraserTip = false; }
         emit penButton(side != 0, p);
     }
     if (m_penToOverlay) {
@@ -153,7 +156,9 @@ void NoteCanvas::showPointer(QPointF p, bool shown) {
 void NoteCanvas::pointerShape() {
     const Qt::CursorShape s = penShown() || m_tool == "eraser" ? Qt::BlankCursor : m_tool == "hand" ? Qt::OpenHandCursor
         : m_tool == "image" ? Qt::ArrowCursor : m_tool == "text" ? Qt::IBeamCursor : Qt::CrossCursor;
-    if (cursor().shape() != s) setCursor(s);
+    if (cursor().shape() == s) return;
+    setCursor(s);
+    Device::instance()->hidePointer(s == Qt::BlankCursor);
 }
 
 bool NoteCanvas::erasing() const { return m_eraserTip || m_eraserKept || (m_down ? m_action == Action::Erase : m_tool == "eraser"); }

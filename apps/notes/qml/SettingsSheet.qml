@@ -10,11 +10,13 @@ Sheet {
         property string title
         property string sub: ""
         default property alias control: slot.data
-        width: parent.width; height: Math.max(44, t.implicitHeight + 14)
-        Column { id: t; anchors { left: parent.left; right: slot.left; rightMargin: 14; verticalCenter: parent.verticalCenter } spacing: 2
-            Label { width: parent.width; text: parent.parent.title }
-            Label { width: parent.width; dim: true; visible: text !== ""; text: parent.parent.sub; wrapMode: Text.Wrap } }
-        Item { id: slot; width: childrenRect.width; height: childrenRect.height; anchors { right: parent.right; verticalCenter: parent.verticalCenter } }
+        id: line
+        readonly property bool stacked: width < 480 && slot.width > 90 // Handy: Regler unter den Text
+        width: parent.width; height: stacked ? t.implicitHeight + slot.height + 24 : Math.max(44, t.implicitHeight + 14)
+        Column { id: t; y: line.stacked ? 6 : (line.height - height) / 2; width: line.stacked ? line.width : line.width - slot.width - 14; spacing: 2
+            Label { width: parent.width; text: line.title }
+            Label { width: parent.width; dim: true; visible: text !== ""; text: line.sub; wrapMode: Text.Wrap } }
+        Item { id: slot; width: childrenRect.width; height: childrenRect.height; x: line.stacked ? 0 : line.width - width; y: line.stacked ? t.implicitHeight + 14 : (line.height - height) / 2 }
     }
     component Head: Label { font.weight: Font.DemiBold; color: Theme.colorAccent; topPadding: 6 }
 
@@ -35,7 +37,7 @@ Sheet {
         NSwitch { checked: s.app.cfg.math; onToggled: s.app.set({ math: checked }) } }
     Line { title: qsTr("Schreibgeräusch"); sub: qsTr("Ändert sich mit Tempo und Druck. Ganz links ist es aus.")
         NSlider { width: 220; value: s.app.cfg.sound; onMoved: s.app.set({ sound: value < 0.02 ? 0 : value }) } }
-    Line { title: qsTr("Obere Stifttaste"); sub: qsTr("Die untere Taste ganz kurz halten: Der Stift radiert, bis du ihn abhebst.")
+    Line { title: device.android ? qsTr("Stifttaste antippen") : qsTr("Obere Stifttaste"); sub: device.android ? qsTr("Ganz kurz gehalten macht sie den Stift zum Radierer, bis du ihn abhebst.") : qsTr("Die untere Taste ganz kurz halten: Der Stift radiert, bis du ihn abhebst.")
         Chips { width: 300; model: [{ value: "wheel", label: qsTr("Waffenrad") }, { value: "lasso", label: qsTr("Lasso") }, { value: "undo", label: qsTr("Rückgängig") }, { value: "swap", label: qsTr("Letztes Werkzeug") }]; current: s.app.cfg.button; onPicked: (v) => s.app.set({ button: v }) } }
 
     Head { text: qsTr("Radierer") }
@@ -45,7 +47,7 @@ Sheet {
                 onMoved: s.app.setPart("eraser", { size: Math.round((0.5 + value * value * 19.5) * 10) / 10 }) }
             Label { width: 56; horizontalAlignment: Text.AlignRight; anchors.verticalCenter: parent.verticalCenter; text: Number(s.app.cfg.eraser.size).toLocaleString(Qt.locale(), "f", 1) + " mm" } } }
     Line { title: qsTr("Was er wegnimmt"); sub: ({ exact: qsTr("Nur was unter dem Kreis liegt."), part: qsTr("Das Stück bis zur nächsten Kreuzung."), whole: qsTr("Jeden Strich, den er berührt.") })[s.app.cfg.eraser.mode]
-        Chips { width: line + 1; model: s.app.eraserModes; current: s.app.cfg.eraser.mode; onPicked: (v) => s.app.setPart("eraser", { mode: v }) } }
+        Chips { width: Math.min(line + 1, s.width - 64); model: s.app.eraserModes; current: s.app.cfg.eraser.mode; onPicked: (v) => s.app.setPart("eraser", { mode: v }) } }
 
     Head { text: qsTr("Waffenrad") }
     Line { title: qsTr("Plätze"); sub: qsTr("Belegen: Stift wählen, dann das Rad-Symbol in der Zeile darunter antippen.")

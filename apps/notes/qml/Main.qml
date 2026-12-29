@@ -104,16 +104,31 @@ Window {
             else if (tag === "import") win.importBook(paths[0])
             else if (tag === "export") editor.runExport(paths[0])
         }
+        function onFailed(error) { win.say(error) }
         function onExportDone(error, target) { win.say(error ? qsTr("Export fehlgeschlagen: ") + error : qsTr("Gespeichert: ") + target.split("/").pop()) }
     }
     Component.onCompleted: {
         if (!startFile) return
         if (startFile.endsWith(".nocta-notiz")) openBook(startFile); else importBook(startFile)
     }
-    onClosing: { if (keep.running) library.saveSettings(cfg); if (editor.path) editor.leave() }
+    onClosing: (c) => {
+        if (device.android) { c.accepted = false; return goBack() }
+        if (keep.running) library.saveSettings(cfg); if (editor.path) editor.leave()
+    }
 
-    LibraryView { id: view; anchors.fill: parent; app: win; onOpenBook: (p) => win.openBook(p) }
-    Editor { id: editor; anchors.fill: parent; app: win; visible: false; onClosed: { visible = false; view.visible = true; view.reload(); enter.restart() } }
+    Backdrop { visible: device.android; anchors.fill: parent } // am Laptop scheint hier das Glas des Compositors durch
+    // Was frei bleibt neben Statusleiste, Kamera, Gestenleiste und Tastatur
+    Item { id: stage; anchors { fill: parent; leftMargin: device.left; topMargin: device.top; rightMargin: device.right; bottomMargin: Math.max(device.bottom, device.keyboard) } }
+    readonly property bool narrow: stage.width < 600 // Handy hochkant
+    // Zurück-Geste: erst Offenes schließen, dann eine Ebene hoch, am Ende geht die App nur in den Hintergrund
+    function goBack() { if (editor.visible) editor.goBack(); else if (!view.goBack()) device.toBack() }
+    Connections {
+        target: Qt.application
+        enabled: device.android // danach darf Android die App jederzeit beenden
+        function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive) return; if (editor.path) editor.canvas.saveNow(); library.saveSettings(win.cfg) }
+    }
+    LibraryView { id: view; anchors.fill: stage; app: win; onOpenBook: (p) => win.openBook(p) }
+    Editor { id: editor; anchors.fill: stage; app: win; visible: false; onClosed: { visible = false; view.visible = true; view.reload(); enter.restart() } }
     ParallelAnimation {
         id: enter
         NumberAnimation { target: editor.visible ? editor : view; property: "opacity"; from: 0; to: 1; duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut }
@@ -136,7 +151,7 @@ Window {
         ]
     }
     Rectangle { // Meldung und Exportfortschritt
-        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 24 }
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 24 + device.bottom }
         z: 300; readonly property bool exporting: library.exportProgress >= 0
         width: Math.min(parent.width - 40, tt.implicitWidth + (exporting ? 84 : 36)); height: 42; radius: 21; color: "#F41E2B35"; border.width: 1; border.color: Theme.colorEdgeLight
         opacity: win.toast || exporting ? 1 : 0; visible: opacity > 0

@@ -5,14 +5,19 @@ set(CMAKE_AUTOMOC ON)
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release) # Tinte wird in Echtzeit gerechnet
 endif()
+set(PARTS ink.h ink.cpp model.h model.cpp render.h render.cpp pdf.h library.h library.cpp device.h sidebutton.h scratch.h
+    canvas.h canvas.cpp input.cpp edit.cpp curl.h curl.cpp ruler.h ruler.cpp textbox.h textbox.cpp text.cpp palm.h glass.h glass.cpp
+    calc.h calc.cpp recognize.h recognize.cpp formula.cpp dice.h dice.cpp math.cpp)
+if(ANDROID)
+    include(android/android.cmake) # APK: eigenes Ziel, siehe android/README.md
+    return()
+endif()
 find_package(Qt6 6.4 REQUIRED COMPONENTS Gui Qml Quick Test)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(POPPLER REQUIRED IMPORTED_TARGET poppler-qt6)
 pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
 set(NOCTA_QML_DIR "${CMAKE_INSTALL_PREFIX}/lib/nocta/qml" CACHE PATH "Installationsort von Nocta.Design")
-set(PARTS ink.h ink.cpp model.h model.cpp render.h render.cpp library.h library.cpp scratch.h scratch.cpp
-    canvas.h canvas.cpp input.cpp edit.cpp curl.h curl.cpp ruler.h ruler.cpp textbox.h textbox.cpp text.cpp palm.h glass.h glass.cpp
-    calc.h calc.cpp recognize.h recognize.cpp formula.cpp dice.h dice.cpp math.cpp)
+list(APPEND PARTS scratch.cpp)
 set(LIBS Qt6::Gui Qt6::Qml Qt6::Quick PkgConfig::POPPLER PkgConfig::PIPEWIRE)
 qt_add_executable(nocta-notes main.cpp ${PARTS} ../shared/motion.h)
 target_include_directories(nocta-notes PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../shared)

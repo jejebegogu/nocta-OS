@@ -1,0 +1,122 @@
+name: Penumbra für Android
+# Baut die APK (unsigniert) und probiert sie im Emulator mit einem nachgemachten Stift.
+# Der Signierschlüssel liegt nicht hier: Das Repo ist öffentlich (apps/notes/android/README.md).
+on:
+  push:
+    paths: ["apps/notes/**", "tests/android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  QT_VERSION: 6.10.3
+  NDK_VERSION: 27.2.12479018
+jobs:
+  bauen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64_v8a, x86_64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # die Zahl der Commits ist die fortlaufende Nummer
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Gradle aus dem Zwischenspeicher # Maven drosselt sonst ab und zu
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ env.QT_VERSION }}-1
+      - name: Qt aus dem Zwischenspeicher
+        id: qt
+        uses: actions/cache@v4
+        with:
+          path: ~/qt
+          key: qt-${{ env.QT_VERSION }}-${{ matrix.abi }}-2
+      - name: Qt laden
+        if: steps.qt.outputs.cache-hit != 'true'
+        run: |
+          pipx install aqtinstall
+          aqt install-qt linux desktop "$QT_VERSION" linux_gcc_64 -O ~/qt
+          aqt install-qt all_os android "$QT_VERSION" android_${{ matrix.abi }} -m qtimageformats -O ~/qt
+      - name: Android-Werkzeuge und Schriften
+        run: |
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" "platforms;android-36" "build-tools;36.0.0" >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build fonts-inter fonts-jetbrains-mono
+      - name: Bauen
+        run: |
+          f=/usr/share/fonts
+          fonts=$(find $f \( -name 'Inter-Regular.otf' -o -name 'Inter-Italic.otf' -o -name 'Inter-Medium.otf' -o -name 'Inter-SemiBold.otf' -o -name 'Inter-Bold.otf' -o -name 'JetBrainsMono-Regular.ttf' \) | sort | paste -sd';')
+          [ "$(tr ';' '\n' <<<"$fonts" | wc -l)" = 6 ]
+          ~/qt/$QT_VERSION/android_${{ matrix.abi }}/bin/qt-cmake -S apps/notes -B build-apk -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DQT_HOST_PATH="$HOME/qt/$QT_VERSION/gcc_64" -DANDROID_SDK_ROOT="$ANDROID_HOME" -DANDROID_NDK_ROOT="$ANDROID_HOME/ndk/$NDK_VERSION" \
+            -DPENUMBRA_FONTS="$fonts" -DPENUMBRA_BUILD="$(git rev-list --count HEAD)"
+          cmake --build build-apk --target apk
+          find build-apk -name '*.apk' -exec ls -l {} +
+          cp "$(find build-apk -name '*release-unsigned.apk' | head -1)" penumbra-${{ matrix.abi }}-unsigniert.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: penumbra-${{ matrix.abi }}
+          path: penumbra-*.apk
+  probieren:
+    needs: bauen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        gpu: [lavapipe] # swiftshader_indirect zeichnet nur jedes zweite Dreieck
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: penumbra-x86_64 }
+      - name: Mit einem Wegwerfschlüssel signieren
+        run: |
+          keytool -genkeypair -keystore probe.jks -storepass probeprobe -alias probe -keyalg RSA -validity 30 -dname CN=Probe
+          "$(ls -d "$ANDROID_HOME"/build-tools/*/ | tail -1)apksigner" sign --ks probe.jks --ks-pass pass:probeprobe --out penumbra.apk penumbra-x86_64-unsigniert.apk
+      - name: KVM freigeben
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Im Emulator schreiben, radieren, Handballen auflegen
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_tablet
+          disable-animations: true
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: python3 tests/android/probe.py penumbra.apk bilder
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bilder-${{ matrix.gpu }}
+          path: bilder
+  # Entwurf eines Releases (nur für Mitarbeitende des Repos sichtbar): APK und Bilder zum Abholen,
+  # Signieren und Ansehen. Ersetzt jedes Mal den vorigen.
+  ablegen:
+    needs: probieren
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: a }
+      - run: |
+          (cd a && zip -qr ../bilder.zip bilder-* 2>/dev/null) || true
+          name="Penumbra für Android (Entwurf, $GITHUB_REF_NAME)"
+          gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.draft and .name == \"$name\") | .id" | xargs -r -I{} gh api -X DELETE "repos/$GH_REPO/releases/{}"
+          gh release create "penumbra-entwurf-$GITHUB_RUN_ID" --draft --title "$name" --notes "Unsigniert, aus Lauf $GITHUB_RUN_ID, Stand $GITHUB_SHA." $(ls a/penumbra-arm64_v8a/*.apk bilder.zip 2>/dev/null)
