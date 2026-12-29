@@ -20,7 +20,7 @@ ColumnLayout {
     // Hinweise zu Bausteinen, die nur mit passender Hardware oder Wiedergabe erscheinen
     readonly property var notes: ({
         wifi: qsTr("nur mit NetworkManager"), battery: qsTr("nur mit Akku"), volume: qsTr("nur mit PipeWire"),
-        media: qsTr("nur während etwas spielt"), cpu: qsTr("Auslastung alle 2 s"), tray: qsTr("Symbole von Apps wie Steam oder Discord"),
+        media: qsTr("nur während etwas spielt"), cpu: qsTr("Auslastung alle 2 s"), gpu: qsTr("Auslastung alle 2 s"), tray: qsTr("Symbole von Apps wie Steam oder Discord"),
         island: qsTr("Musik, Timer, Rechner, Wetter"), devices: qsTr("nur mit verbundenen Geräten"), agenda: qsTr("Termine von heute"),
         shot: qsTr("nur im umgeklappten Laptop")
     })

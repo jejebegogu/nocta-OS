@@ -32,6 +32,8 @@ pub enum Widget {
     Volume,
     Battery,
     Cpu,
+    /// Auslastung der Grafikkarte (`gpu.rs`)
+    Gpu,
     Media,
     Power,
     Tray,
@@ -53,7 +55,7 @@ const SEP_IDS: [&str; SEPARATORS as usize] = ["sep1", "sep2", "sep3", "sep4", "s
 
 impl Widget {
     /// Alle Bausteine außer den Trennstrichen
-    pub const ALL: [Widget; 14] = [
+    pub const ALL: [Widget; 15] = [
         Widget::Title,
         Widget::Island,
         Widget::Clock,
@@ -66,6 +68,7 @@ impl Widget {
         Widget::Agenda,
         Widget::Shot,
         Widget::Cpu,
+        Widget::Gpu,
         Widget::Media,
         Widget::Power,
     ];
@@ -79,6 +82,7 @@ impl Widget {
             Widget::Volume => "volume",
             Widget::Battery => "battery",
             Widget::Cpu => "cpu",
+            Widget::Gpu => "gpu",
             Widget::Media => "media",
             Widget::Power => "power",
             Widget::Tray => "tray",
@@ -100,6 +104,7 @@ impl Widget {
             Widget::Volume => tr("Lautstärke"),
             Widget::Battery => tr("Akku"),
             Widget::Cpu => tr("CPU und RAM"),
+            Widget::Gpu => tr("GPU"),
             Widget::Media => tr("Medien"),
             Widget::Power => tr("Ein/Aus"),
             Widget::Tray => tr("Statussymbole"),
@@ -217,10 +222,16 @@ impl Config {
     /// `left=title` / `center=clock` / `right=wifi,volume,battery,date`; Unbekanntes wird übergangen.
     /// Fehlt eine Zeile ganz, gilt dort der Standard (ältere Dateien bleiben gültig). Dateien ohne
     /// `v=2` stammen aus der Zeit vor Insel und Geräte-Akkus, solche mit `v=2` aus der vor dem
-    /// Bildschirmfoto: Sie bekommen das Fehlende einmal dazu.
+    /// Bildschirmfoto, solche mit `v=3` aus der vor der GPU: Sie bekommen das Fehlende einmal dazu.
     pub fn parse(s: &str) -> Config {
         let mut c = Config::default();
         let version = s.lines().find_map(|l| l.trim().strip_prefix("v=")?.parse::<u32>().ok()).unwrap_or(1);
+        // Erst leeren, sonst gilt ein nach links gezogener Baustein als rechts (Standard) schon vergeben
+        for sec in Section::ALL {
+            if s.lines().any(|l| l.split_once('=').is_some_and(|(k, _)| k.trim() == sec.id())) {
+                c.section_mut(sec).clear();
+            }
+        }
         for line in s.lines() {
             let Some((k, v)) = line.split_once('=') else { continue };
             if k.trim() == "autohide" {
@@ -228,7 +239,6 @@ impl Config {
             }
             let Some(sec) = Section::ALL.into_iter().find(|x| x.id() == k.trim()) else { continue };
             let list: Vec<Widget> = v.split(',').filter_map(|x| Widget::from_id(x.trim())).collect();
-            *c.section_mut(sec) = Vec::new();
             for w in list {
                 if c.find(w).is_none() {
                     c.section_mut(sec).push(w);
@@ -245,11 +255,15 @@ impl Config {
         if version < 3 && c.find(Widget::Shot).is_none() {
             c.place(Widget::Shot, Section::Right, 0);
         }
+        // Wer CPU und RAM zeigt, will die GPU daneben
+        if let Some((s, i)) = c.find(Widget::Cpu).filter(|_| version < 4 && c.find(Widget::Gpu).is_none()) {
+            c.place(Widget::Gpu, s, i + 1);
+        }
         c
     }
 
     pub fn format(&self) -> String {
-        let head = std::iter::once(format!("v=3\nautohide={}\n", if self.autohide { "on" } else { "off" }));
+        let head = std::iter::once(format!("v=4\nautohide={}\n", if self.autohide { "on" } else { "off" }));
         head.chain(
             Section::ALL
                 .into_iter()
@@ -306,6 +320,8 @@ pub struct Model {
     pub volume: Option<Volume>,
     pub battery: Option<Battery>,
     pub load: Option<Load>,
+    /// Auslastung der Grafikkarte in Prozent
+    pub gpu: Option<u32>,
     pub media: Option<Media>,
     /// Statussymbole fremder Apps: RGBA (vormultipliziert) in TRAY_PX×TRAY_PX
     pub tray: Vec<Vec<u8>>,
@@ -326,6 +342,8 @@ pub struct Ticker {
 
 /// Breite des Lauftexts, Lücke bis zur Wiederholung und Tempo in px je Sekunde
 const TICKER_W: f32 = 230.0;
+/// Schmaler wird er nicht, auch wenn links kaum Platz ist
+const TICKER_MIN: f32 = 70.0;
 const TICKER_GAP: f32 = 56.0;
 pub const TICKER_SPEED: f32 = 30.0;
 
@@ -428,6 +446,7 @@ fn natural(w: Widget, m: &Model) -> f32 {
             m.battery.as_ref().map_or(0.0, |b| 24.0 + gap / 2.0 + text::measure(&tf!("{} %", "{}%", b.percent), size, Weight::Medium))
         }
         Widget::Cpu => m.load.as_ref().map_or(0.0, |l| text::measure(&load_text(l), size, Weight::Medium)),
+        Widget::Gpu => m.gpu.map_or(0.0, |g| text::measure(&gpu_text(g), size, Weight::Medium)),
         Widget::Media => {
             m.media.as_ref().map_or(0.0, |md| (16.0 + gap + text::measure(&media_label(md), size, Weight::Medium)).min(MEDIA_MAX))
         }
@@ -461,6 +480,10 @@ fn device_width(d: &Device) -> f32 {
 fn load_text(l: &Load) -> String {
     let pct = if l.mem_total_kb > 0 { l.mem_used_kb as f64 / l.mem_total_kb as f64 * 100.0 } else { 0.0 };
     tf!("CPU {} %  RAM {} %", "CPU {}%  RAM {}%", l.cpu, pct.round() as u32)
+}
+
+fn gpu_text(percent: u32) -> String {
+    tf!("GPU {} %", "GPU {}%", percent)
 }
 
 /// Trennstriche ohne Nachbarn fallen weg (am Rand oder doppelt, weil ein Baustein gerade leer ist)
@@ -506,7 +529,16 @@ pub fn layout(w: i32, cfg: &Config, m: &Model) -> Vec<Slot> {
     let limit = if c.is_empty() { wf - pad - row(&r) - gap } else { cx0 - gap * 2.0 };
     let fixed: f32 = l.iter().filter(|(x, _)| *x != Widget::Title).map(|(_, n)| n).sum::<f32>() + gap * l.len().saturating_sub(1) as f32;
     let room = (limit - pad - fixed).max(0.0);
-    let l: Vec<(Widget, f32)> = l.into_iter().map(|(x, n)| if x == Widget::Title { (x, n.min(room)) } else { (x, n) }).collect();
+    // Reicht das nicht, gibt der Lauftext nach; er läuft auch durch ein schmales Fenster
+    let over = (fixed - (limit - pad)).max(0.0);
+    let l: Vec<(Widget, f32)> = l
+        .into_iter()
+        .map(|(x, n)| match x {
+            Widget::Title => (x, n.min(room)),
+            Widget::Agenda => (x, (n - over).max(n.min(TICKER_MIN))),
+            _ => (x, n),
+        })
+        .collect();
     put(&l, Section::Left, pad, &mut out);
     out
 }
@@ -761,6 +793,9 @@ pub fn render(w: i32, h: i32, cfg: &Config, m: &Model, hover: &[(Widget, f32)], 
                 let l = m.load.as_ref().unwrap();
                 text::draw(&mut cv.pm, &load_text(l), size, Weight::Medium, x, cy, secondary);
             }
+            Widget::Gpu => {
+                text::draw(&mut cv.pm, &gpu_text(m.gpu.unwrap()), size, Weight::Medium, x, cy, secondary);
+            }
             Widget::Media => {
                 let md = m.media.as_ref().unwrap();
                 glyph_play(&mut cv.pm, x, cy, md.playing, primary);
@@ -896,14 +931,19 @@ mod tests {
         let d = Config::default();
         assert_eq!(Config::parse(&d.format()), d);
         assert!(d.find(Widget::Wifi).is_some() && d.find(Widget::Battery).is_some() && d.find(Widget::Volume).is_some());
-        let c = Config::parse("v=2\nleft=title,cpu\nright=power,unbekannt,power\n");
-        assert_eq!(c.left, vec![Widget::Title, Widget::Cpu]);
+        let c = Config::parse("v=2\nleft=title,cpu,wifi\nright=power,unbekannt,power\n");
+        assert_eq!(c.left, vec![Widget::Title, Widget::Cpu, Widget::Gpu, Widget::Wifi]);
+        let mut g = Config::parse(&c.format());
+        g.remove(Widget::Gpu);
+        assert_eq!(Config::parse(&g.format()), g, "einmal entfernt bleibt entfernt");
+        assert!(Config::parse("v=3\nleft=title\n").find(Widget::Gpu).is_none(), "ohne CPU auch keine GPU");
         assert_eq!(c.center, vec![Widget::Clock, Widget::Island], "fehlende Zeile: Standard");
         assert_eq!(c.right, vec![Widget::Shot, Widget::Power], "Unbekanntes und Doppeltes fallen weg");
         let mut c = Config::default();
         c.place(Widget::Wifi, Section::Left, 0);
         assert_eq!(c.left[0], Widget::Wifi);
         assert!(!c.right.contains(&Widget::Wifi));
+        assert_eq!(Config::parse(&c.format()), c, "umgezogene Bausteine bleiben, wo sie sind");
         c.remove(Widget::Date);
         assert!(c.hidden().contains(&Widget::Date));
         assert_eq!(Config::parse("left=\n").left, Vec::<Widget>::new(), "leerer Bereich bleibt leer");
@@ -926,6 +966,22 @@ mod tests {
         let shown =
             |folded| layout(900, &Config::default(), &Model { folded, ..Model::default() }).iter().any(|s| s.widget == Widget::Shot);
         assert!(shown(true) && !shown(false));
+    }
+
+    #[test]
+    fn ticker_gives_way_before_it_reaches_the_clock() {
+        let cfg = Config { left: vec![Widget::Title, Widget::Cpu, Widget::Gpu, Widget::Agenda], ..Config::default() };
+        let m = Model {
+            time: "15:04".into(),
+            load: Some(Load { cpu: 100, mem_used_kb: 1, mem_total_kb: 1 }),
+            gpu: Some(100),
+            agenda: Some(Ticker { text: "18:30 Weihnachtsessen bei Oma".into(), scroll: true }),
+            ..Model::default()
+        };
+        let at = |w: i32, x: Widget| layout(w, &cfg, &m).into_iter().find(|s| s.widget == x).unwrap();
+        assert!(at(960, Widget::Agenda).x1 < at(960, Widget::Clock).x0);
+        assert!(at(960, Widget::Agenda).x1 - at(960, Widget::Agenda).x0 >= TICKER_MIN);
+        assert!(at(1900, Widget::Agenda).x1 - at(1900, Widget::Agenda).x0 > 200.0, "mit Platz in voller Breite");
     }
 
     #[test]
@@ -1000,6 +1056,7 @@ mod tests {
             volume: Some(Volume { level: 0.5, muted: false }),
             battery: Some(Battery { percent: 64, charging: false }),
             load: Some(Load { cpu: 12, mem_used_kb: 4_000_000, mem_total_kb: 16_000_000 }),
+            gpu: Some(37),
             media: Some(Media { title: "Nachtlied".into(), artist: "Lagune".into(), playing: true }),
             tray: vec![[200u8, 40, 40, 255].repeat((TRAY_PX * TRAY_PX) as usize); 2],
             island: 0.0,
@@ -1021,6 +1078,7 @@ mod tests {
                 Widget::Shot,
                 Widget::Tray,
                 Widget::Cpu,
+                Widget::Gpu,
                 Widget::Wifi,
                 Widget::Volume,
                 Widget::Battery,
@@ -1041,7 +1099,7 @@ mod tests {
             e.write_header().unwrap().write_image_data(&rgba).unwrap();
         }
         let slots = layout(w, &cfg, &m);
-        assert_eq!(slots.len(), 14);
+        assert_eq!(slots.len(), 15);
         let tray = slots.iter().find(|s| s.widget == Widget::Tray).unwrap();
         assert_eq!(tray_index(tray, 2, tray.x0 as f64 + 3.0), Some(0));
         assert_eq!(tray_index(tray, 2, tray.x1 as f64 - 3.0), Some(1));

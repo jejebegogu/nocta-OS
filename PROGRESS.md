@@ -33,6 +33,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-27.
 - Nachweis: `thumbs_follow_the_shape_of_their_window_and_carry_a_pill`, `tiles_are_dragged_and_edited_right_in_the_dock`,
   `window_preview_shows_activates_and_closes_windows`, Bilder beider Arten (headless-gles). Auf dem echten PC noch ungesehen.
 
+### 2026-12-29 · GPU-Auslastung in der Leiste (D-213)
+- Neuer Baustein „GPU“, einmalig neben „CPU und RAM“ gesetzt, wo dieser schon steht; abschaltbar wie alle anderen.
+- Behoben: Ein in einen anderen Bereich gezogener Baustein verschwand beim nächsten Lesen der Belegung, und der
+  Kalender-Lauftext ragte auf schmalen Bildschirmen in die Uhr.
+- Nachweis: Unit-Tests in `nocta-shell::gpu` und `bar`, headless-Sitzung mit nachgestellter NVIDIA-Karte.
+
 ### 2026-12-28 · Insel: Zufall und Wiederholen
 - Musikseite in Insel und Desktop-Widget schaltet Zufall und Wiederholen (aus, alles, nur dieser Titel) um. Was
   an ist, leuchtet in der Coverfarbe mit Punkt darunter.

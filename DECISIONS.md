@@ -2483,3 +2483,13 @@ trennen. Neue Netze bekommen sie beim ersten Verbinden von der Leiste. Fällt ei
 (D-148) kein Internet, nimmt NetworkManager den anderen. Laufende Übertragungen können beim Umschalten abbrechen.
 **Alternativen:** Das andere Netz trennen (verworfen: dann fehlt der Ersatz); Vorgabe in `/etc/NetworkManager` (verworfen: braucht
 das Passwort).
+
+## D-213 · 2026-12-29 · angenommen · GPU-Auslastung in der Leiste, ohne die Karte zu wecken
+**Kontext:** Neben CPU und RAM fehlte die Grafikkarte. Das Messen darf sie im Leerlauf nicht wach halten und nichts bremsen.
+**Entscheidung:** `nocta-shell::gpu` misst alle 2 s in einem eigenen Faden, nur solange der Baustein belegt ist. NVIDIA über
+[NVML](https://docs.nvidia.com/deploy/nvml-api/), zur Laufzeit geladen; AMD über `gpu_busy_percent`; Intel über die Rechenzeit
+in [fdinfo](https://docs.kernel.org/gpu/drm-usage-stats.html). Schläft die Karte laut `power/runtime_status`, zählt sie als 0 %,
+ohne angefasst zu werden. Darf eine NVIDIA-Karte schlafen und tut sie nichts, wird NVML geschlossen und 30 s nicht gefragt.
+Bei mehreren Karten zählt die stärkste (NVIDIA, dann AMD nach Speicher, dann Intel).
+**Alternativen:** `nvidia-smi` aufrufen (verworfen: jedes Mal ein neues Programm samt Treiberstart); bei Intel die Zähler des
+Kernels über perf (verworfen: braucht Sonderrechte) oder die RC6-Zeit (verworfen: zeigt „wach“, nicht „ausgelastet“).

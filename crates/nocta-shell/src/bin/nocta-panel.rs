@@ -137,6 +137,7 @@ struct Sys {
     volume: Option<control::Volume>,
     battery: Option<control::Battery>,
     load: Option<Load>,
+    gpu: Option<u32>,
     media: Option<(String, Media)>,
     tray: Vec<nocta_shell::tray::Item>,
     devices: Vec<devices::Device>,
@@ -202,6 +203,7 @@ fn spawn_sys(sys: Arc<Mutex<Sys>>, tray: Option<Arc<nocta_shell::tray::Host>>) {
     std::thread::spawn(move || {
         let bus = nocta_shell::mpris::connect();
         let mut power = None;
+        let gpu = nocta_shell::gpu::Meter::spawn();
         let mut last_cpu: Option<(u64, u64)> = None;
         loop {
             let cfg = Config::load();
@@ -225,6 +227,7 @@ fn spawn_sys(sys: Arc<Mutex<Sys>>, tray: Option<Arc<nocta_shell::tray::Host>>) {
                     s.load = Some(Load { cpu, mem_used_kb: used, mem_total_kb: total });
                 }
             }
+            s.gpu = gpu.percent(used(Widget::Gpu));
             if used(Widget::Media) {
                 s.media = bus.as_ref().and_then(nocta_shell::mpris::current);
             }
@@ -254,6 +257,7 @@ impl Panel {
             volume: s.volume,
             battery: s.battery,
             load: s.load,
+            gpu: s.gpu,
             media: s.media.map(|(_, m)| m),
             tray: s.tray.iter().map(|t| t.icon.clone().unwrap_or_else(|| tray_fallback(&t.title))).collect(),
             island: 0.0,
@@ -823,7 +827,7 @@ impl Panel {
             Widget::Clock | Widget::Date => toggle("nocta-notifications"),
             Widget::Shot => self.screenshot(i),
             Widget::Wifi | Widget::Volume | Widget::Battery => toggle("nocta-control"),
-            Widget::Cpu => {
+            Widget::Cpu | Widget::Gpu => {
                 // Leistung in den Einstellungen
                 let _ = std::process::Command::new("nocta-settings").args(["--page", tr("Leistung")]).spawn();
             }

@@ -983,6 +983,8 @@ Treiber, Sprache/Tastatur im Rundgang (macht heute der Installer).
 - Zufall und Wiederholen (MPRIS `Shuffle`, `LoopStatus`) sind mit einem nachgebauten Player geprüft, nicht mit
   dem echten Spotify. Lehnt ein Player das Umschalten ab, springt die Taste nach 1,5 s zurück; meldet er die
   Eigenschaft gar nicht (die meisten Browser), fehlt sie.
+- GPU-Auslastung (D-213) ist mit nachgestellter NVML-Bibliothek und nachgestellten sysfs/proc-Dateien geprüft, nicht mit
+  echten Karten. Bei Intel zählen nur Programme des angemeldeten Nutzers, deren fdinfo lesbar ist.
 - Akkustände verbundener Geräte kommen von UPower. Geräte, die dort nichts melden, fehlen.
 - Google Kalender nur lesend, Abruf alle 10 Minuten. Wiederholungen werden im üblichen Umfang
   verstanden (täglich, wöchentlich, monatlich, jährlich); exotische Regeln fehlen.
