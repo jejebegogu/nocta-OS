@@ -6,6 +6,7 @@
 #include "library.h"
 #include "recognize.h"
 #include "textbox.h"
+#include <QScopeGuard>
 #include <QImage>
 #include <QPainter>
 #include <QPointingDevice>
@@ -796,6 +797,42 @@ private slots:
              + dice::written("24", {48, 80}, 7, 0.3) + QVector<ink::Points>{drawn({{47, 89}, {60, 89}})} + dice::written("x", {51, 89.5}, 7, 0.3));
         QTRY_COMPARE_WITH_TIMEOUT(offer.size(), 2, 4000);
         QCOMPARE(offer[1][0].toString(), QStringLiteral("324/12=24/x"));
+    }
+    void longCommas() { // lang, schräg und halb unter der Zeile. Das Ergebnis übernimmt das Komma, auch wenn das System Punkte nimmt
+        const QByteArray lang = qgetenv("NOCTA_LANG");
+        const auto back = qScopeGuard([&] { qputenv("NOCTA_LANG", lang); });
+        qputenv("NOCTA_LANG", "en");
+        m_c->openNotebook(book({{"kind", "blank"}}));
+        const double z = m_c->pxPerMm();
+        const auto draw = [&](const QString &text, double y) {
+            const QPointF page(450 - 105 * z, 12);
+            QVector<ink::Points> v;
+            double x = 20;
+            for (const QString &part : text.split(',')) {
+                if (part != text.section(',', 0, 0)) { v << drawn({{x + 2.6, y + 4.3}, {x + 0.4, y + 9.8}}); x += 3.4; }
+                v += dice::written(part, {x, y}, 8, 0.3);
+                x += dice::writtenWidth(part, 8);
+            }
+            for (const ink::Points &s : v) {
+                near(true);
+                tablet(QEvent::TabletPress, page + s[0].pos() * z, Qt::LeftButton, Qt::LeftButton);
+                for (const ink::Point &p : s) tablet(QEvent::TabletMove, page + p.pos() * z, Qt::NoButton, Qt::LeftButton);
+                tablet(QEvent::TabletRelease, page + s.last().pos() * z, Qt::LeftButton, Qt::NoButton);
+                near(false);
+            }
+        };
+        QSignalSpy done(m_c, &NoteCanvas::mathDone);
+        draw("20261,34-1013,6=", 30);
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 4000);
+        QCOMPARE(done[0][0].toString(), QStringLiteral("20261,34 − 1013,6 = 19247,74"));
+        draw("20261,34x0,05=", 60);
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 2, 4000);
+        QCOMPARE(done[1][0].toString(), QStringLiteral("20261,34 × 0,05 = 1013,067"));
+        QCOMPARE(m_c->mathPreview("10/4")["text"].toString(), QStringLiteral("= 2,5")); // ohne Komma: wie zuletzt
+        QCOMPARE(calc::decimalSign("24.111:2"), ',');
+        QCOMPARE(calc::decimalSign("1.5+2"), '.');
+        QCOMPARE(calc::decimalSign("15+2"), 0);
+        m_c->setProperty("decimalSign", QString());
     }
     void lenientBrackets() {
         m_c->openNotebook(book({{"kind", "blank"}}));

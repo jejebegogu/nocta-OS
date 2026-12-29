@@ -2225,6 +2225,9 @@ Prüfsumme und Kette zu einer vertrauten Wurzel ist nichts gültig. KI-PE-037, K
 - **Gleichungen:** bis x², x darf im Nenner stehen. Steht etwa eine Sekunde nach dem letzten Strich eine lösbare Gleichung da,
   zeigt das Schild die Lösung; hingeschrieben wird sie erst auf Antippen, denn es könnte noch eine Ziffer folgen. Halten auf dem
   „=“ öffnet weiter die Karte.
+- **Kommas** erkennt die Lage, nicht das Netz: Ein langes, schräges Komma sieht für sich aus wie 1 oder /. Es beginnt um die
+  Mitte der Ziffer daneben und reicht unter die Zeile. Das Ergebnis steht mit Komma oder Punkt da wie in der Rechnung, sonst
+  wie zuletzt geschrieben; die Systemsprache zählt nur, solange noch nichts davon bekannt ist.
 - **Brüche, Wurzeln, Hochzahlen** (`formula.cpp`): Bruchstrich und Wurzel erkennt die Form des Strichs, nicht das Netz. Was
   darüber, darunter oder hochgestellt steht, wird für sich gelesen und kommt als ein Zeichen in die Zeile zurück. sin, cos,
   tan, ln und log lernt das Netz als ganze Wörter, einzelne Buchstaben gäben Verwechslungen (s und 5, l und 1). Winkel in
