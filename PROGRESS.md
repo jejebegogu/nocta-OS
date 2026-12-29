@@ -19,6 +19,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-29 · Festplatte bei der Installation verschlüsseln (D-222)
+- Schalter „Festplatte verschlüsseln“ auf der Kontoseite des Installers, ganze Platte oder neben Windows. Beim Start fragt Nocta
+  nach dem Festplatten-Passwort, mit der gewählten Tastaturbelegung. Im Live-System gilt die gewählte Tastatur jetzt sofort.
+- Nachweis: Tests in `nocta-install`; Oberfläche headless angesehen; in einer VM mit Ubuntu-Unterbau verschlüsselt installiert,
+  davon gestartet, falsches und richtiges Passwort über Tasten eingegeben (y, z, - und ? auf deutscher Belegung). Der Boot-Test
+  des Abbilds installiert den Laptop-Fall verschlüsselt (`freeluks`, `freeboot`). Auf echter Hardware nicht geprüft.
+
 ### 2026-12-29 · Gleich hohe Bildschirme und scharfer Zoom (D-215)
 - Meldung des Nutzers: Ein Bildschirm wirkt höher, obwohl beide gleich hoch sind, und der Zoom macht alles unscharf.
 - Die Maus wechselt auf derselben echten Höhe den Bildschirm und läuft nicht mehr ins Leere. Die Einstellungen zeichnen

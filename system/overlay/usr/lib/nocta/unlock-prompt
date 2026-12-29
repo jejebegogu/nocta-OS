@@ -11,25 +11,41 @@ else
     ASK="Disk password" WRONG="That was wrong. Try again." OPEN="Unlocking ..." KEYS="Keyboard"
 fi
 e=$(printf '\033')
-rows=25 cols=80
-if size=$(stty size < $CON 2>/dev/null); then
-    r=${size% *} c=${size#* }
-    [ "${r:-0}" -gt 10 ] 2>/dev/null && [ "${c:-0}" -gt 40 ] 2>/dev/null && rows=$r cols=$c
-fi
-top=$((rows / 2 - 3))
+# Größe der Konsole in Zeichen, 80 x 25, wenn sie unbekannt ist
+measure() {
+    rows=25 cols=80
+    if size=$(stty size < $CON 2>/dev/null); then
+        r=${size% *} c=${size#* }
+        [ "${r:-0}" -gt 10 ] 2>/dev/null && [ "${c:-0}" -gt 40 ] 2>/dev/null && rows=$r cols=$c
+    fi
+    top=$((rows / 2 - 3))
+}
 # Zeile $1, Farbe $2, Text $3, mittig
 line() { printf '%s[%d;%dH%s[2K%s[%sm%s%s[0m' "$e" $((top + $1)) $(((cols - ${#3}) / 2 + 1)) "$e" "$e" "$2" "$3" "$e"; }
-{
-    # Meldungen des Kernels nicht ins Bild; Farben aus design/tokens.toml: Hintergrund, Text, Akzent, Warnung
+draw() {
+    # Farben aus design/tokens.toml: Hintergrund, Text, Akzent, Warnung
     printf '%s]P01E2B35%s]P7BCCDD0%s]PE5EE8D2%s]PBFFD866' "$e" "$e" "$e" "$e"
     printf '%s[0m%s[2J' "$e" "$e"
     line 0 '1;36' "N O C T A"
     [ "${CRYPTTAB_TRIED:-0}" -gt 0 ] && line 2 '1;33' "$WRONG"
     [ -n "$NOCTA_KEYS" ] && line 6 '0;37' "$KEYS: $NOCTA_KEYS"
     line 4 '0;37' "$ASK: "
-} > $CON 2>/dev/null
+}
+measure
+draw > $CON 2>/dev/null
+# Der Grafiktreiber lädt oft erst jetzt und ändert die Größe: dann neu zeichnen
+(
+    while sleep 1; do
+        was="$rows $cols"
+        measure
+        [ "$was" = "$rows $cols" ] || draw > $CON
+    done
+) > /dev/null 2>&1 &
+watch=$!
 # askpass aus cryptsetup-initramfs liest von der Konsole, ohne das Passwort zu zeigen
 pw=$(/lib/cryptsetup/askpass "")
+kill $watch 2>/dev/null
+measure
 {
     line 2 '0;37' ""
     line 4 '0;37' "$OPEN"
