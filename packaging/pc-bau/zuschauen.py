@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zuschauerfenster (D-213): schickt die laufende Ausgabe des Baus und beim Probestart das Bild des
+"""Zuschauerfenster (D-218): schickt die laufende Ausgabe des Baus und beim Probestart das Bild des
 Test-Nocta auf die serielle Konsole der Bau-VM. Der PC liest sie aus konsole.log; hinein führt kein Weg.
 
 melden.sh startet das Skript mit dem ersten Schritt und beendet es mit dem Lauf. Es liest nur mit:

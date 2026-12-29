@@ -15,7 +15,7 @@ const TAIL: u64 = 256 * 1024;
 /// `pc-bau.yml` bricht nach 90 Minuten ab. Ältere Läufe ohne Ende gibt es nicht mehr.
 const LONGEST: i64 = 100 * 60;
 /// Ab so viel belegter Platte gibt das Widget den Anfang der Konsole frei; Bilder fürs Zuschauerfenster
-/// (D-213) lassen sie schnell wachsen
+/// (D-218) lassen sie schnell wachsen
 const CONSOLE_MAX: u64 = 64 << 20;
 /// So viel vom Ende bleibt immer
 const CONSOLE_KEEP: u64 = 8 << 20;

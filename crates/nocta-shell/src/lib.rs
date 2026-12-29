@@ -80,11 +80,29 @@ pub fn ipc_timeout(req: &serde_json::Value, millis: u64) -> Option<serde_json::V
     serde_json::from_str(&line).ok()
 }
 
-/// Befehls-Socket der Leiste dieser Sitzung (`nocta-ctl island …`)
-pub fn panel_socket() -> Option<std::path::PathBuf> {
+fn socket(of: &str) -> Option<std::path::PathBuf> {
     let display = std::env::var("WAYLAND_DISPLAY").unwrap_or_else(|_| "wayland-0".into());
     let name = display.rsplit('/').next().unwrap_or("wayland-0").to_string();
-    std::env::var_os("XDG_RUNTIME_DIR").map(|d| std::path::Path::new(&d).join(format!("nocta-panel-{name}.sock")))
+    std::env::var_os("XDG_RUNTIME_DIR").map(|d| std::path::Path::new(&d).join(format!("nocta-{of}-{name}.sock")))
+}
+
+/// Befehls-Socket der Leiste dieser Sitzung (`nocta-ctl island …`)
+pub fn panel_socket() -> Option<std::path::PathBuf> {
+    socket("panel")
+}
+
+/// Socket des Docks: Das Startmenü nennt darüber seinen Bildschirm und hält die Verbindung, solange
+/// es offen ist. So lange klappt das Dock aus (auch wenn das Menü abstürzt, endet es von selbst).
+pub fn dock_socket() -> Option<std::path::PathBuf> {
+    socket("dock")
+}
+
+/// Dock zum Startmenü auf `screen` ausklappen, bis die Verbindung wegfällt
+pub fn unfold_dock(screen: &str) -> Option<std::os::unix::net::UnixStream> {
+    use std::io::Write;
+    let mut s = std::os::unix::net::UnixStream::connect(dock_socket()?).ok()?;
+    writeln!(s, "{screen}").ok()?;
+    Some(s)
 }
 
 /// Befehl an die Leiste: Seite der Insel auf- oder zuklappen; `false`, wenn sie nicht läuft

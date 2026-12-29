@@ -1,4 +1,4 @@
-// Zuschauerfenster der Bau-VM (D-213): oben Auftrag und Schritt, darunter die laufende Ausgabe und beim Probestart
+// Zuschauerfenster der Bau-VM (D-218): oben Auftrag und Schritt, darunter die laufende Ausgabe und beim Probestart
 // das Bild des Test-Nocta. Nur zum Gucken, Eingaben gibt es nicht.
 import QtQuick
 import QtQuick.Window

@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 jobs:
-  # Zuschauerfenster (D-213): findet zuschauen.py das laufende Protokoll des Runners und das Bild einer VM?
+  # Zuschauerfenster (D-218): findet zuschauen.py das laufende Protokoll des Runners und das Bild einer VM?
   zuschauen:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

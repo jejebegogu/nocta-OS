@@ -1,4 +1,4 @@
-// Liest mit, was die Bau-VM auf ihre serielle Konsole schreibt (konsole.log, D-162/D-213): Meldungen des Laufs,
+// Liest mit, was die Bau-VM auf ihre serielle Konsole schreibt (konsole.log, D-162/D-218): Meldungen des Laufs,
 // laufende Ausgabe und das Bild des Test-Nocta. Nur lesend, in die VM führt von hier kein Weg.
 #pragma once
 #include <QAbstractListModel>

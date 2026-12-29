@@ -42,7 +42,7 @@ kann man sie auch pausieren. Stand im Terminal: `systemctl --user status nocta-b
 Ist ein Steam-Spiel offen, fährt die VM herunter und kommt zwei Minuten nach dem Beenden wieder; GitHub baut solange
 (D-203). Abschalten: Rechtsklick auf das Widget, „Beim Spielen weiterbauen“.
 
-Ein Klick auf das Widget öffnet das Zuschauerfenster: laufende Ausgabe, beim Boot-Test das Bild des Test-Nocta (D-213,
+Ein Klick auf das Widget öffnet das Zuschauerfenster: laufende Ausgabe, beim Boot-Test das Bild des Test-Nocta (D-218,
 `zuschauen.py`). Es liest nur `konsole.log`, in die VM führt davon kein Weg.
 
 ## Sicherheit

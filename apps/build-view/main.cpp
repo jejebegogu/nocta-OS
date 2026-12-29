@@ -1,4 +1,4 @@
-// nocta-build-view: Zuschauerfenster der Bau-VM (D-213), Klick auf das Widget „Nocta-Bau“ öffnet es.
+// nocta-build-view: Zuschauerfenster der Bau-VM (D-218), Klick auf das Widget „Nocta-Bau“ öffnet es.
 #include "console.h"
 #include "i18n.h"
 #include "motion.h"

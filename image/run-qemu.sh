@@ -21,7 +21,7 @@ COMMON=("${ACCEL[@]}" -m 2048 -smp 2 -snapshot
     -drive file="$IMG",format=raw,if=virtio)
 if [[ "$MODE" == "--test" ]]; then
     LOG="$(mktemp)"
-    # Zuschauerfenster am PC des Nutzers (D-213): packaging/pc-bau/zuschauen.py holt dort Bild und Konsole ab.
+    # Zuschauerfenster am PC des Nutzers (D-218): packaging/pc-bau/zuschauen.py holt dort Bild und Konsole ab.
     # Bei GitHub gibt es den Ordner nicht, dann bleibt der Monitor aus.
     BESUCH="${RUNNER_TEMP:-/nirgends}/nocta-besuch" MONITOR=(-monitor none)
     zeigen() { if [[ -d "$BESUCH" ]]; then ln -sfn "$1" "$BESUCH/konsole"; fi; }

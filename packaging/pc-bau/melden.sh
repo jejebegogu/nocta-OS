@@ -4,7 +4,7 @@
 #   melden.sh 1…5          Schritt beginnt (Namen in crates/nocta-shell/src/build_vm.rs)
 #   melden.sh test         Test eines Zweigs beginnt (hat keine Schritte)
 #   melden.sh ende STATUS  Lauf zu Ende: success, failure oder cancelled
-# Bis zum Ende läuft zuschauen.py mit (Ausgabe und Bild fürs Zuschauerfenster, D-213).
+# Bis zum Ende läuft zuschauen.py mit (Ausgabe und Bild fürs Zuschauerfenster, D-218).
 # Bei GitHub passiert nichts, und eine Meldung lässt den Bau nie scheitern.
 set -u
 KONSOLE="${NOCTA_BAU_KONSOLE:-/dev/ttyS0}"
@@ -56,6 +56,8 @@ printf '\nNOCTA-LAUF: %s\n' "$zeile" | timeout 10 sudo tee -a "$KONSOLE" >/dev/n
 if [[ "$1" == 1 || "$1" == test ]]; then
     # Die Konsole gehört root; in dieser VM gibt es außer dem Bau niemanden
     sudo chmod o+w "$KONSOLE"
+    # Schon hier anlegen: run-qemu.sh darf nicht schneller sein als Python
+    mkdir -p "${RUNNER_TEMP:-/tmp}/nocta-besuch"
     setsid python3 "$(dirname "$0")/zuschauen.py" </dev/null >"$merker.log" 2>&1 &
     echo $! > "$merker.pid"
 fi

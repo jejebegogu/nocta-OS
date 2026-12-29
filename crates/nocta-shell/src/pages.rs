@@ -50,7 +50,7 @@ pub enum Hit {
     Calendar,
     System,
     Text,
-    /// Bau-VM: weitermachen, anhalten, zuschauen (D-213)
+    /// Bau-VM: weitermachen, anhalten, zuschauen (D-218)
     BuildStart,
     BuildPause,
     BuildView,
