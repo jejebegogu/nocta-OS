@@ -102,7 +102,7 @@ ColumnLayout {
                 Rectangle {
                     visible: card.none
                     anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: Theme.spacingMd
-                    width: ac.implicitWidth + 28; height: 30; radius: 15
+                    width: ac.implicitWidth + 32; height: 34; radius: 17
                     color: am.containsMouse ? Theme.colorAccentSubtle : Qt.rgba(1, 1, 1, 0.06)
                     border.width: 1; border.color: am.containsMouse ? Theme.colorEdgeLight : Theme.colorBorder
                     Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }

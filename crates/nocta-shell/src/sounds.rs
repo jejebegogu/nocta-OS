@@ -31,8 +31,8 @@ const fn ev(id: &'static str, name: &'static str, group: &'static str, on: bool)
 
 pub const EVENTS: [Event; 25] = [
     ev("shutdown", "Herunterfahren", "Sitzung", true),
-    ev("reboot", "Neustart", "Sitzung", true),
-    ev("suspend", "Ruhemodus", "Sitzung", true),
+    ev("reboot", "Neu starten", "Sitzung", true),
+    ev("suspend", "Standby", "Sitzung", true),
     ev("wake", "Aufwachen", "Sitzung", true),
     ev("login", "Anmelden", "Sitzung", false),
     ev("lock", "Sperren", "Sitzung", true),

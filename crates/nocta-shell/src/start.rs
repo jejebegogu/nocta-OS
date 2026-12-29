@@ -219,8 +219,11 @@ pub enum Do {
     SavePins,
 }
 
-const POWER: [(&str, PowerAction); 3] =
-    [("Standby", PowerAction::Suspend), ("Neu starten", PowerAction::Reboot), ("Ausschalten", PowerAction::PowerOff)];
+const POWER: [(&str, PowerAction); 3] = [
+    (PowerAction::Suspend.label(), PowerAction::Suspend),
+    (PowerAction::Reboot.label(), PowerAction::Reboot),
+    (PowerAction::PowerOff.label(), PowerAction::PowerOff),
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -846,7 +849,7 @@ impl Start {
             let mut right = x - 28.0 + 40.0 * (1.0 - open);
             for (i, (label, a)) in POWER.iter().enumerate().rev() {
                 let label = tr(label);
-                let pw = ui.c.width(label, size, Weight::SemiBold) + 28.0;
+                let pw = ui.c.width(label, size, Weight::SemiBold) + 28.0 + 22.0;
                 let r = Rect::new(right - pw, cy - 16.0, pw, 32.0);
                 right -= pw + 8.0;
                 let hit = Hit::Action(i);
@@ -857,7 +860,8 @@ impl Start {
                 let (base, over) = if off { (t.color("danger"), t.color("text-on-danger")) } else { (ink, ink) };
                 ui.c.rrect(r, r.h / 2.0, fade(base, (if off { 0.18 + 0.72 * hv } else { 0.10 + 0.12 * hv }) * open));
                 let col = if off { crate::canvas::mix(base, over, hv) } else { ink };
-                ui.c.center(label, size, Weight::SemiBold, r.cx(), r.cy(), fade(col, open));
+                crate::pages::glyph(ui.c, a.glyph(), r.x + 14.0 + 8.0, r.cy(), 0.85, fade(col, open));
+                ui.c.center(label, size, Weight::SemiBold, r.cx() + 11.0, r.cy(), fade(col, open));
             }
         }
     }

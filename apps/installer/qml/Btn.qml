@@ -8,8 +8,8 @@ Rectangle {
     property string kind: "primary"
     signal clicked()
     implicitWidth: label.implicitWidth + 2 * Theme.spacingXl
-    implicitHeight: 36
-    radius: Theme.radiusMd
+    implicitHeight: 34
+    radius: height / 2 // Pille wie alle Knöpfe (DESIGN.md)
     opacity: enabled ? 1 : 0.4
     readonly property color base: kind === "primary" ? Theme.colorAccent : kind === "danger" ? Theme.colorDanger : Qt.rgba(1, 1, 1, 0.07)
     color: kind === "ghost"

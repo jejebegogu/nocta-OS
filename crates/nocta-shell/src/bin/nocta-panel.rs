@@ -851,8 +851,9 @@ impl Panel {
                 let rows: Vec<(Row, Option<Act>)> = control::POWER
                     .iter()
                     .map(|(label, a)| {
-                        let label = if *a == PowerAction::PowerOff { tr("Ausschalten") } else { tr(label) };
+                        let label = tr(label);
                         let row = if *a == PowerAction::PowerOff { Row::danger(label) } else { Row::item(label) };
+                        let row = row.with_glyph(a.glyph());
                         (row, Some(Act::Power(*a)))
                     })
                     .collect();

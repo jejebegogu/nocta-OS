@@ -19,7 +19,8 @@ const PAD: f32 = 16.0;
 const TILE_H: f32 = 64.0;
 const SLIDER_H: f32 = 56.0;
 const LINE_H: f32 = 36.0;
-const POWER_H: f32 = 36.0;
+/// Energieknöpfe: Zeichen oben, Wort darunter (passt auch „Ausschalten“ in die schmalen Knöpfe)
+const POWER_H: f32 = 56.0;
 const POWER_GAP: f32 = 8.0;
 
 /// Breite eines Energieknopfs
@@ -275,9 +276,14 @@ pub enum Hit {
     Power(usize),
 }
 
-/// Energieknöpfe unten im Kontrollzentrum: (Beschriftung, Aktion)
-pub const POWER: [(&str, PowerAction); 4] =
-    [("Sperren", PowerAction::Lock), ("Standby", PowerAction::Suspend), ("Neustart", PowerAction::Reboot), ("Aus", PowerAction::PowerOff)];
+/// Energieknöpfe unten im Kontrollzentrum: (Beschriftung, Aktion). Dieselben Wörter und Zeichen
+/// stehen im Energiemenü der Leiste, im Startmenü und auf dem Sperrbildschirm.
+pub const POWER: [(&str, PowerAction); 4] = [
+    (PowerAction::Lock.label(), PowerAction::Lock),
+    (PowerAction::Suspend.label(), PowerAction::Suspend),
+    (PowerAction::Reboot.label(), PowerAction::Reboot),
+    (PowerAction::PowerOff.label(), PowerAction::PowerOff),
+];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PowerAction {
@@ -285,6 +291,27 @@ pub enum PowerAction {
     Suspend,
     Reboot,
     PowerOff,
+}
+
+impl PowerAction {
+    /// Einheitliche Beschriftung (deutsch; `tr` übersetzt)
+    pub const fn label(self) -> &'static str {
+        match self {
+            PowerAction::Lock => "Sperren",
+            PowerAction::Suspend => "Standby",
+            PowerAction::Reboot => "Neu starten",
+            PowerAction::PowerOff => "Ausschalten",
+        }
+    }
+    pub fn glyph(self) -> crate::pages::Glyph {
+        use crate::pages::Glyph;
+        match self {
+            PowerAction::Lock => Glyph::Lock,
+            PowerAction::Suspend => Glyph::Moon,
+            PowerAction::Reboot => Glyph::Restart,
+            PowerAction::PowerOff => Glyph::Power,
+        }
+    }
 }
 
 /// Energieaktion ausführen. Sperren geht über den Compositor (wie Super+L), der Rest über
@@ -859,8 +886,13 @@ pub fn render(s: &State, hover: HoverAmount) -> Vec<u8> {
                         pm.stroke_path(&r, &paint(t.color("border"), 1.0), &stroke(1.0), Transform::identity(), None);
                     }
                     let col = if hot { t.color("text-primary") } else { t.color("text-secondary") };
-                    let lw = text::measure(label, small, Weight::SemiBold);
-                    text::draw(&mut pm, label, small, Weight::SemiBold, x0 + (power_w() - lw) / 2.0, (y0 + y1) / 2.0 - small * 0.45, col);
+                    let gc = if hot && *a == PowerAction::PowerOff { t.color("danger") } else { col };
+                    crate::pages::glyph_on(&mut pm, a.glyph(), x0 + power_w() / 2.0, y0 + 19.0, 1.0, gc);
+                    // Wort unter dem Zeichen; zu lange Wörter (englisch, andere Sprachen) eine Stufe kleiner
+                    let fs = if text::measure(label, small, Weight::SemiBold) > power_w() - 6.0 { small - 1.0 } else { small };
+                    let label = crate::text::ellipsize(label, fs, Weight::SemiBold, power_w() - 4.0);
+                    let lw = text::measure(&label, fs, Weight::SemiBold);
+                    text::draw(&mut pm, &label, fs, Weight::SemiBold, x0 + (power_w() - lw) / 2.0, y1 - 15.0, col);
                 }
             }
             Part::Empty => {

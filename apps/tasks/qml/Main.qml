@@ -112,7 +112,7 @@ Window {
             Text { text: qsTr("Alle Benutzer"); color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
             NSwitch { id: allUsers; Accessible.name: qsTr("Prozesse aller Benutzer anzeigen") }
             Rectangle { // Beenden
-                Layout.preferredWidth: stopText.implicitWidth + 28; Layout.preferredHeight: 30; radius: 15
+                Layout.preferredWidth: stopText.implicitWidth + 32; Layout.preferredHeight: 34; radius: 17
                 enabled: !!win.selected
                 opacity: enabled ? 1 : 0.4
                 color: sm.containsMouse && enabled ? Qt.rgba(1, 0.6, 0.5, 0.28) : Qt.rgba(1, 0.6, 0.5, 0.16)
@@ -240,7 +240,7 @@ Window {
                         property string label
                         property bool danger: false
                         signal activated()
-                        width: bt.implicitWidth + 32; height: 32; radius: 16
+                        width: bt.implicitWidth + 32; height: 34; radius: 17
                         color: danger ? (bm.containsMouse ? "#FFB3A0" : Theme.colorDanger) : (bm.containsMouse ? Theme.colorStateHover : Qt.rgba(1, 1, 1, 0.06))
                         Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                         border.width: danger ? 0 : 1; border.color: Theme.colorBorder

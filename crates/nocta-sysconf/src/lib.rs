@@ -70,10 +70,10 @@ pub struct Setting {
 const ACTIONS: &[(&str, &str)] = &[
     ("ignore", "Nichts tun"),
     ("lock", "Bildschirm sperren"),
-    ("suspend", "Bereitschaft"),
+    ("suspend", "Standby"),
     ("hibernate", "Ruhezustand"),
     ("hybrid-sleep", "Hybrider Schlaf"),
-    ("suspend-then-hibernate", "Bereitschaft, später Ruhezustand"),
+    ("suspend-then-hibernate", "Standby, später Ruhezustand"),
     ("poweroff", "Ausschalten"),
     ("reboot", "Neu starten"),
 ];
@@ -161,8 +161,8 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "power.suspend_key",
         group: "Energie",
-        label: "Schlaftaste",
-        help: "Taste für Bereitschaft auf der Tastatur.",
+        label: "Standby-Taste",
+        help: "Taste für Standby auf der Tastatur.",
         kind: Kind::Choice(ACTIONS),
         default: "suspend",
         backend: Backend::Logind("HandleSuspendKey"),
