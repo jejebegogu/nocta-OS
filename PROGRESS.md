@@ -264,6 +264,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 - „20261,34 − 1013,6 =“ ergab 2025965.1667, weil lange, schräge Kommas als 1 oder Bruchstrich gelesen wurden. Jetzt entscheidet
   ihre Lage unter der Zeile.
 - Das Ergebnis steht mit Komma da, wenn die Rechnung eines hat, auch bei englischer Systemsprache.
+- Ein Wort zwischen zwei Ziffern gilt als verlesen: 20261 wurde beinahe zu „2cos1“.
 
 ### 2026-12-26 · Penumbra: Radierer per Stifttaste, Gleichungen mit x im Nenner
 - Untere Stifttaste kurz halten, loslassen, radieren bis zum Abheben. Antippen löst nichts aus.

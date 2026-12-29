@@ -356,6 +356,8 @@ QVector<Reading> read(const QVector<Input> &strokes, double H, int most) {
                         else if (both > 0) next.score -= 1.2;
                     }
                     if (!r.symbols.isEmpty()) next.score += follows(r.symbols.last().text, s.text);
+                    // 2cos1 aus 20261: ein Wort zwischen zwei Ziffern waren selbst Ziffern
+                    if (named && s.text[0].isDigit() && r.symbols.size() > 1 && r.symbols[r.symbols.size() - 2].text.back().isDigit()) next.score -= 4;
                     // Zwei gleich schräge Striche nebeneinander sind 11 und nicht 1/
                     if (!r.symbols.isEmpty() && ((r.symbols.last().text == "1" && s.text == "/") || (r.symbols.last().text == "/" && s.text == "1"))) {
                         const QRectF &a = r.symbols.last().box;
