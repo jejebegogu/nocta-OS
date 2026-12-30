@@ -17,34 +17,54 @@ const pbCost = (d, n) => { const c = pbRules(d).cost[n]; return c === undefined 
 const pbSpent = (d) => Object.values(d.base).reduce((a, n) => a + pbCost(d, n), 0);
 const pbSum = (b) => Object.keys(AB).filter((k) => b[k]).map((k) => sg(b[k]) + " " + k.toUpperCase()).join(", ");
 const pbText = (r) => [pbSum(r.b), r.flex ? "+2 / +1 or three +1, your choice" : (r.any || []).map((n) => "+" + n).join(", ") + (r.any ? " your choice" : "")].filter(Boolean).join(", ");
-const pbNames = (d) => { // "Dwarf, Hill" ist Dwarf mit Subrace Hill
-  const i = d.race === "custom" ? -1 : d.race.indexOf(", "), r = pbRace(d), n = d.race === "custom" ? d.custom.name.trim() : r ? r.n : "";
-  return i < 0 ? [n, ""] : [n.slice(0, i), n.slice(i + 2)];
-};
+const pbSplit = (r) => { const i = r.n.indexOf(", "); return RACE_OF[r.n] ? [RACE_OF[r.n], r.n] : i < 0 ? [r.n, ""] : [r.n.slice(0, i), r.n.slice(i + 2)]; }; // [Rasse, Subrace]
+const pbNames = (d) => { const r = pbRace(d); return d.race === "custom" ? [d.custom.name.trim(), ""] : r ? pbSplit(r) : ["", ""]; };
+// Rassen mit ihren Subraces: [{n, g, subs: [{s, all}]}], all sind die Fassungen aus verschiedenen Büchern
+const pbTree = [];
+for (const r of RACES) {
+  const [n, sub] = pbSplit(r);
+  let t = pbTree.find((x) => x.n === n);
+  if (!t) pbTree.push((t = { n, g: r.g, subs: [] }));
+  let u = t.subs.find((x) => x.s === sub);
+  if (!u) t.subs[sub ? "push" : "unshift"]((u = { s: sub, all: [] }));
+  u.all.push(r);
+}
+const pbTitle = ([n, sub]) => n + (sub ? " · " + sub : "");
+
+// Welcher Bogen gerade offen ist. Das Fenster gehört zu seinem Bogen und ist nur dort zu sehen
+const pbKey = () => (C ? [C.id, ui.tab, ui.tab === "notes" ? ui.note : ""].join("|") : "");
+const pbSee = () => { const w = $("#pbw"); if (w) w.hidden = w._key !== pbKey(); };
+let pbAt = null; // wo es zuletzt stand
 
 A.pb = () => {
+  const old = $("#pbw");
+  if (old && !old.hidden) { old.firstChild.focus(); return; }
+  old?.remove();
   const s = S(), d = structuredClone(s.pb || pbNew());
-  if (!s.pb && s.race.trim()) { // den Namen aus dem Bogen übernehmen, wenn es genau eine Rasse dazu gibt
-    const want = (s.race + (s.subrace ? ", " + s.subrace : "")).trim().toLowerCase(), hit = RACES.filter((r) => r.n.toLowerCase() === want);
-    if (hit.length === 1) d.race = pbId(hit[0]);
+  if (!s.pb && s.race.trim()) { // den Namen aus dem Bogen übernehmen, wenn es sie gibt
+    const eq = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+    const hit = RACES.find((r) => { const [n, sub] = pbSplit(r); return (eq(n, s.race) && eq(sub, s.subrace)) || (!s.subrace.trim() && eq(r.n, s.race)); });
+    if (hit) d.race = pbId(hit);
   }
   let fill = !s.race.trim() || (!!d.race && pbNames(d)[0] === s.race.trim());
   closePop();
   const dim = document.createElement("div");
-  dim.className = "dim";
-  dim.innerHTML = '<div class="dlg pb" role="dialog" aria-modal="true" aria-label="Point buy" tabindex="-1"></div>';
+  dim.id = "pbw";
+  dim._key = pbKey();
+  dim.innerHTML = '<div class="dlg pb" role="dialog" aria-label="Point buy" tabindex="-1"></div>';
   document.body.append(dim);
   const box = dim.firstChild, end = () => dim.remove();
   const step = (a, v, k, lo, hi) => `<span class="stp"><button data-p="${a}" data-k="${k}" data-d="-1" ${lo ? "disabled" : ""} aria-label="Less">−</button><b>${v}</b><button data-p="${a}" data-k="${k}" data-d="1" ${hi ? "disabled" : ""} aria-label="More">+</button></span>`;
   const seg = (a, now, o) => `<div class="seg">${o.map(([v, t]) => `<button data-p="${a}" data-k="${v}" class="${now === v ? "on" : ""}">${t}</button>`).join("")}</div>`;
 
   const draw = () => {
-    const R = pbRules(d), left = R.budget - pbSpent(d), r = pbRace(d), own = d.race === "custom", free = pbFree(d), b = pbBonus(d), keep = document.activeElement?.dataset?.i, y = box.scrollTop;
+    const R = pbRules(d), left = R.budget - pbSpent(d), r = pbRace(d), own = d.race === "custom", free = pbFree(d), books = r ? RACES.filter((x) => String(pbSplit(x)) === String(pbSplit(r))) : [], b = pbBonus(d), keep = document.activeElement?.dataset?.i, y = box.scrollTop;
     const missing = free.some((_, i) => !d.pick[i]), out = Object.values(d.base).some((n) => n < R.min || n > R.max);
-    box.innerHTML = `<div class="pbh"><h3>Point buy</h3><div class="left ${left < 0 ? "bad" : ""}"><b>${left}</b> of ${R.budget} points left</div></div>
-<div class="pbr"><label>Race</label><div class="rp"><input data-i="race" autocomplete="off" placeholder="Search a race…" value="${esc(own ? "Custom race" : d.race)}"><div class="rl" hidden></div></div></div>
+    box.innerHTML = `<div class="pbh" title="Drag to move"><h3>Point buy</h3><div class="left ${left < 0 ? "bad" : ""}"><b>${left}</b> of ${R.budget} points left</div><button class="ib" data-p="cancel" title="Close" aria-label="Close">×</button></div>
+<div class="pbr"><label>Race</label><div class="rp"><input data-i="race" autocomplete="off" placeholder="Pick or search a race…" value="${esc(own ? "Custom race" : pbTitle(pbNames(d)))}"><div class="rl" hidden></div><div class="rs" hidden></div></div></div>
 ${own ? `<div class="pbr"><label>Name</label><input data-i="cname" placeholder="Name of your race" value="${esc(d.custom.name)}"></div>` : ""}
-${r ? `<div class="pbr"><label>Bonus</label><span>${esc(pbText(r))}</span></div>` : ""}
+${books.length > 1 ? `<div class="pbr"><label>Book</label>${seg("race", d.race, books.map((x) => [esc(pbId(x)), esc(x.src)]))}</div>` : ""}
+${r ? `<div class="pbr"><label>Bonus</label><span>${esc(pbText(r))}</span>${books.length > 1 ? "" : `<small>${esc(r.src)}</small>`}</div>` : ""}
 ${r?.flex ? `<div class="pbr"><label></label>${seg("alt", d.alt, [[0, "+2 / +1"], [1, "+1 / +1 / +1"]])}</div>` : ""}
 ${free.map((n, i) => `<div class="pbr"><label>+${n} to</label><div class="abp">${Object.keys(AB).map((k) => `<button data-p="pick" data-k="${i}|${k}" title="${AB[k]}" class="${d.pick[i] === k ? "on" : ""}" ${r.b[k] || d.pick.slice(0, free.length).some((x, j) => j !== i && x === k) ? "disabled" : ""}>${k.toUpperCase()}</button>`).join("")}</div></div>`).join("")}
 <table><tr><th></th><th>Score</th><th>Cost</th><th>Race</th><th>Total</th><th>Mod</th></tr>${Object.keys(AB).map((k) => { const n = d.base[k], t = n + b[k];
@@ -58,16 +78,47 @@ ${left < 0 ? '<p class="why">Too many points spent.</p>' : out ? `<p class="why"
     if (keep) box.querySelector(`[data-i="${keep}"]`)?.focus({ preventScroll: true });
   };
 
-  // Rassen suchen: oben „keine“ und „eigene“, dann die Liste nach Gruppen
+  // Rassen suchen: Passt der Name, kommt die Rasse mit ihrem Untermenü, sonst direkt die passenden Subraces und Bücher
+  let subT = 0;
+  const row = (r, name, small) => `<button data-p="race" data-k="${esc(pbId(r))}" class="${d.race === pbId(r) ? "on" : ""}">${name}<small>${small}</small></button>`;
   const find = (q) => {
-    const l = $(".rl", box), w = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    let g = "";
-    const rows = RACES.filter((r) => { const t = (pbId(r) + " " + r.g).toLowerCase(); return w.every((x) => t.includes(x)); });
-    l.innerHTML = (!w.length || "custom race".includes(w.join(" ")) ? '<button data-p="race" data-k="custom"><b>Custom race</b><small>set the bonuses yourself</small></button>' : "") + (w.length ? "" : '<button data-p="race" data-k="">No race<small>no bonus</small></button>') +
-      rows.map((r) => (r.g !== g ? `<i>${(g = r.g)}</i>` : "") + `<button data-p="race" data-k="${esc(pbId(r))}">${esc(r.n)} <em>${esc(r.src)}</em><small>${esc(r.flex ? "+2/+1 free" : pbText(r))}</small></button>`).join("");
-    if (!l.children.length) l.innerHTML = "<p>No race with that name. Try Custom race.</p>";
+    const l = $(".rl", box), w = q.trim().toLowerCase().split(/[\s·]+/).filter(Boolean), has = (t) => w.every((x) => t.toLowerCase().includes(x));
+    let g = "", h = "";
+    for (const t of pbTree) {
+      const one = t.subs.length === 1;
+      const rows = has(t.n) ? (one ? row(t.subs[0].all[0], esc(t.n), esc(pbText(t.subs[0].all[0]))) : `<button data-p="sub" data-k="${esc(t.n)}" class="${pbNames(d)[0] === t.n ? "on" : ""}">${esc(t.n)}<small>${t.subs.length} subraces ›</small></button>`)
+        : t.subs.flatMap((u) => { const a = u.all.filter((r) => has(pbTitle(pbSplit(r)) + " " + r.n)); return a.length ? a.slice(0, 1).map((r) => row(r, esc(pbTitle([t.n, u.s])), esc(pbText(r)))) : u.all.filter((r) => has(pbTitle(pbSplit(r)) + " " + r.src)).map((r) => row(r, `${esc(pbTitle([t.n, u.s]))} <em>${esc(r.src)}</em>`, esc(pbText(r)))); }).join("");
+      if (rows && t.g !== g) h += `<i>${(g = t.g)}</i>`;
+      h += rows;
+    }
+    l.innerHTML = (has("custom race") ? '<button data-p="race" data-k="custom"><b>Custom race</b><small>set the bonuses yourself</small></button>' : "") + (w.length ? "" : '<button data-p="race" data-k="">No race<small>no bonus</small></button>') + h || "<p>No race with that name. Try Custom race.</p>";
     l.hidden = false;
+    sub(null);
   };
+  // Untermenü mit den Subraces, neben der Liste
+  const sub = (n, focus) => {
+    clearTimeout(subT);
+    const p = $(".rs", box), t = pbTree.find((x) => x.n === n);
+    box.querySelectorAll(".rl .open").forEach((x) => x.classList.remove("open"));
+    p.hidden = !t;
+    if (!t) return;
+    p.dataset.of = n;
+    p.innerHTML = `<i>${esc(n)}</i>` + t.subs.map((u) => row(u.all.find((r) => pbId(r) === d.race) || u.all[0], u.s ? esc(u.s) : "Standard", esc(pbText(u.all[0])))).join("");
+    p.scrollTop = 0;
+    $(`.rl [data-k="${CSS.escape(n)}"][data-p=sub]`, box)?.classList.add("open");
+    if (focus) $("button", p).focus();
+  };
+  // Überfahren öffnet mit etwas Verzug; wer nach rechts ins Untermenü unterwegs ist, reißt es nicht auf dem Weg weg
+  box.addEventListener("pointermove", (e) => {
+    const b = e.target.closest(".rl button"), p = $(".rs", box);
+    if (!b) { if (e.target.closest(".rs")) clearTimeout(subT); return; }
+    const n = b.dataset.p === "sub" ? b.dataset.k : null;
+    if ((p.hidden ? null : p.dataset.of) === n) return clearTimeout(subT);
+    if (box._over === b && e.movementX <= 1) return;
+    box._over = b;
+    clearTimeout(subT);
+    subT = setTimeout(() => { if (b.isConnected && !$(".rl", box).hidden) sub(n); }, p.hidden ? 60 : 200);
+  });
   const setRace = (id) => {
     if (id === "custom" && !Object.values(d.custom.b).some(Boolean)) d.custom.b = pbBonus(d); // mit der bisherigen Rasse anfangen
     if (d.race !== id) d.pick = [];
@@ -78,6 +129,7 @@ ${left < 0 ? '<p class="why">Too many points spent.</p>' : out ? `<p class="why"
     const t = e.target.closest("[data-p]");
     if (!t) { if (!e.target.closest(".rp") && !$(".rl", box).hidden) draw(); return; }
     const k = t.dataset.k, by = +t.dataset.d;
+    if (t.dataset.p === "sub") return sub(k, !e.detail);
     if (t.dataset.p === "cancel") return end();
     if (t.dataset.p === "apply") {
       const b = pbBonus(d), [race, sub] = pbNames(d);
@@ -118,12 +170,36 @@ ${left < 0 ? '<p class="why">Too many points spent.</p>' : out ? `<p class="why"
     e.stopPropagation();
     const l = $(".rl", box);
     if (e.key === "Escape") { if (l.hidden) end(); else { box.focus(); draw(); } }
-    if (l.hidden || !["ArrowDown", "ArrowUp", "Enter"].includes(e.key) || (e.key === "Enter" && e.target.tagName === "BUTTON")) { if (e.key === "Enter" && e.target.tagName === "INPUT") e.target.blur(); return; }
+    const now = document.activeElement, inSub = !!now.closest(".rs");
+    if (l.hidden || !["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Enter"].includes(e.key) || (e.key === "Enter" && now.tagName === "BUTTON") || (now.tagName === "INPUT" && /Left|Right/.test(e.key))) { if (l.hidden && e.key === "Enter" && now.tagName === "INPUT") now.blur(); return; }
     e.preventDefault();
-    const o = [...l.querySelectorAll("button")], at = o.indexOf(document.activeElement);
+    if (e.key === "ArrowRight") { if (now.dataset.p === "sub") sub(now.dataset.k, true); return; }
+    if (e.key === "ArrowLeft") { if (inSub) { const o = $(".rl .open", box); sub(null); o?.focus(); } return; }
+    const o = [...(inSub ? $(".rs", box) : l).querySelectorAll("button")], at = o.indexOf(now);
     if (e.key === "Enter") return o[0]?.click();
-    (o[at + (e.key === "ArrowDown" ? 1 : -1)] || $('[data-i="race"]', box)).focus();
+    if (!inSub) sub(null);
+    (o[at + (e.key === "ArrowDown" ? 1 : -1)] || (inSub ? now : $('[data-i="race"]', box))).focus();
   };
+  // Am Kopf anfassen und verschieben; ganz aus dem Bild geht es nicht
+  const move = (x, y) => {
+    pbAt = { x: Math.max(80 - dim.offsetWidth, Math.min(x, innerWidth - 80)), y: Math.max(4, Math.min(y, innerHeight - 50)) };
+    dim.style.left = pbAt.x + "px"; dim.style.top = pbAt.y + "px";
+  };
+  let grab = null;
+  box.addEventListener("pointerdown", (e) => {
+    if (e.button || !e.target.closest(".pbh") || e.target.closest("button")) return;
+    e.preventDefault();
+    box.focus({ preventScroll: true });
+    grab = { x: e.clientX - dim.offsetLeft, y: e.clientY - dim.offsetTop };
+    dim.setPointerCapture(e.pointerId);
+    dim.classList.add("mv");
+  });
+  dim.addEventListener("pointermove", (e) => { if (grab) move(e.clientX - grab.x, e.clientY - grab.y); });
+  for (const t of ["pointerup", "pointercancel"]) dim.addEventListener(t, () => { grab = null; dim.classList.remove("mv"); });
+  const fit = () => { if (dim.isConnected) { if (!dim.hidden) move(pbAt.x, pbAt.y); } else removeEventListener("resize", fit); };
+  addEventListener("resize", fit);
   draw();
+  const at = pbAt || { x: (innerWidth - dim.offsetWidth) / 2, y: (innerHeight - dim.offsetHeight) / 2 - 20 };
+  move(Math.max(0, at.x), at.y);
   box.focus();
 };

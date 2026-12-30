@@ -162,3 +162,5 @@ var RACES = [
   {"g":"Settings","n":"Thri-kreen","src":"Spelljammer","b":{},"flex":true},
   {"g":"Settings","n":"Leonin","src":"Theros","b":{"con":2,"str":1}}
 ]
+// Diese stehen in der Auswahl als Subrace unter ihrer Rasse. Sonst gilt: Rasse ist der Name bis zum Komma, der Rest die Subrace.
+var RACE_OF = { "Duergar": "Dwarf", "Deep Gnome": "Gnome", "Eladrin": "Elf", "Sea Elf": "Elf", "Shadar-kai": "Elf", "Astral Elf": "Elf" }
