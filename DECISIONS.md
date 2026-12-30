@@ -2677,7 +2677,7 @@ Updates laufen weiter über PackageKit und apt.
 Anleitungen und Skripte erwarten apts Verhalten); apt ersetzen (nicht möglich, Nala baut darauf auf).
 **Folgen:** Nalas Verlauf (`nala history`) kennt nur, was über Nala lief.
 
-## D-229 · 2026-12-29 · angenommen · Einstellungen: eigene Seite „Aussehen“ mit Reitern
+## D-232 · 2026-12-29 · angenommen · Einstellungen: eigene Seite „Aussehen“ mit Reitern
 **Kontext:** Der Nutzer wünscht sich einen eigenen Tab fürs Aussehen. Die Schalter lagen verstreut: Mauszeiger unter „Eingabe &
 Geräte“, Körnung und Farbschema unter „Anzeige“, Hintergrund und Animationen als eigene Seiten weit unten.
 **Entscheidung:** Seite „Aussehen“ weit oben mit den Reitern Hintergrund, Farben & Glas, Mauszeiger, Animationen. Alles ist umgezogen,
@@ -2707,3 +2707,12 @@ Umbra statt Firefox (mimeapps.list); der Standardbrowser bleibt, wie er ist.
 flackert weiter); eigenes Chromium-Profil je Web-App (verworfen: neue Anmeldung bei Google, Links landen im falschen Profil).
 **Folgen:** Wer in den alten Firefox-Fenstern angemeldet war, meldet sich einmal neu an. Die alten Profile bleiben unter
 `~/.local/share/nocta/webapps` liegen. KI-APPS-003.
+
+## D-229 · 2026-12-29 · angenommen · Minimieren und Zurückholen dem Programm melden
+**Kontext:** Discord ließ sich beim Nutzer nicht minimieren. Nachgestellt mit Electron 45 unter Wayland mit eigener Titelleiste:
+Das erste Minimieren geht, nach dem Zurückholen reagiert das Fenster auf keinen Klick mehr. Wayland kennt kein „minimiert“;
+Chromium hält sich dafür, bis ein `configure` mit „aktiv“ kommt. Nocta nahm das Fenster aus dem Space, bevor es die
+Aktivierung abmeldete. Es blieb also „aktiv“, und beim Zurückholen gab es nichts Neues zu melden.
+**Entscheidung:** `minimize_window` meldet „inaktiv“, `unminimize` meldet „aktiv“, auch für eingerastete Nachbarn, die ohne Fokus
+zurückkommen (sie werden gleich danach wieder inaktiv). Gilt für alle Wayland-Programme, nicht nur für Discord.
+**Folgen:** Die eigene Titelleiste der Programme bleibt unverändert. X11-Programme (Xwayland) waren nicht betroffen.
