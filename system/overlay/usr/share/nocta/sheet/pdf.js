@@ -43,6 +43,7 @@ function pdfHtml() {
     }
     if (!("mat" in e) && costOf(e, l)) o.push(TN[costOf(e, l)].toLowerCase());
     if (e.on) o.push(esc(e.on));
+    if (e.cond) o.push(esc((condName(e) ? "while " + condName(e) : "by hand") + (e.up ? " (on)" : " (off)")));
     for (const [k, t] of [["amount", "Amount"], ["worth", "Worth"], ["weight", "Weight"]]) sub(k, e[k] ? `${t} ${e[k]}` : "");
     if (e.att) o.push("attuned");
     if (l === "resources") sub("max", `${N(e.used)} of ${e.max || "–"} used`);

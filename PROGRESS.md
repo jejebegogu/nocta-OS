@@ -32,6 +32,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 - Zug wie in BG3: Action, Bonus action und Reaction als Pillen, „Use“ verbraucht sie, „End turn“ füllt sie auf. Schaden je Level (`1d10 lvl1`).
 - Effects bei Spells und Attacken („Prone on fail“, „Push 10 ft on fail“), anklickbar oder getippt.
 - Schaden je Slot-Level (`+1d12 each lvl`), „Use“ zeigt ihn je Slot. Concentration nennt ihre Herkunft und geht von Hand.
+- Bedingte Resistances, Vulnerabilities, Immunities, Advantages und Disadvantages: an, solange ein Spell läuft, oder von Hand; aus ist ausgegraut und zählt nicht. „Nonmagical“ im Namen gilt nicht bei „magical“ Schaden.
 - Nachweis: `node tests/system/sheet.js` klickt alles in Chromium durch, `tests/system/test_sheet.sh` prüft Starter und Einzeldatei. Fenster,
   .dnd-Aufruf und Links unter X11, die App-Kennung unter Weston. Im Nocta-Compositor und auf echter Hardware nicht gesehen.
 
