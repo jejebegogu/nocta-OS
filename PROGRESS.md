@@ -24,6 +24,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
   Kampagnen mit Bild, Notizen mit Suche, `.dnd`-Dateien.
 - Dazu: Bei offener Kette verlinkt ein Klick auf einen Eintrag im Bogen. Senses ist eine Liste (alter Text wird übernommen), Einträge lassen sich
   hineinziehen oder über die Zahl einfügen. Subrace mit eigenen Features. Eigenes Rechtsklick-Menü; Umschalt+Rechtsklick zeigt die Rechtschreibhilfe.
+- Link-Nummern gehören zur Quelle (dort blau, an den Zielen türkis), alte Links werden umnummeriert. Vulnerabilities verdoppeln nach dem
+  Halbieren; Advantages und Disadvantages gelten nur für Würfe (Saves, Checks, Both).
 - Nachweis: `node tests/system/sheet.js` klickt alles in Chromium durch, `tests/system/test_sheet.sh` prüft Starter und Einzeldatei. Fenster,
   .dnd-Aufruf und Links unter X11, die App-Kennung unter Weston. Im Nocta-Compositor und auf echter Hardware nicht gesehen.
 
