@@ -21,7 +21,7 @@ function pdfHtml() {
 
   const card = (title, body) => body ? `<section><h2>${title}</h2>${body}</section>` : "";
   const val = (label, p, auto = "") => {
-    const n = "f:" + p, v = String(at(p) ?? "") || String(auto ?? "");
+    const n = "f:" + p, v = fxText(p) || String(auto ?? "");
     return v || has(n) ? `<div class="kv"${id(n)}><span>${label}</span><b>${site(n, esc(v || "–"))}</b>${nums(n)}</div>` : "";
   };
   const area = (title, p, inner) => {
@@ -47,7 +47,7 @@ function pdfHtml() {
     if (e.cond) o.push(esc((condName(e) ? "while " + condName(e) : "by hand") + (e.up ? " (on)" : " (off)")));
     for (const [k, t] of [["amount", "Amount"], ["worth", "Worth"], ["weight", "Weight"]]) sub(k, e[k] ? `${t} ${e[k]}` : "");
     if (e.att) o.push("attuned");
-    if (l === "resources") sub("max", `${N(e.used)} of ${e.max || "–"} used`);
+    if (l === "resources") sub("max", `${N(e.used)} of ${fxText(p + ".max") || "–"} used`);
     return o.length ? `<div class="p">${o.join(" · ")}</div>` : "";
   };
   const entryHtml = (e, l, i) => {
@@ -61,7 +61,7 @@ function pdfHtml() {
   const join = (...a) => a.join("");
 
   const node = (n, inner) => `<span${id(n)}>${site(n, inner)}${nums(n)}</span>`;
-  const abilities = Object.keys(AB).map((k) => `<div class="ab${s.castAb === k ? " c" : ""}"><div class="sc"><b>${esc(s.ab[k].score)}</b><i>${sg(mod(k))}</i></div><div><h3>${node(`f:ab.${k}.score`, AB[k])}</h3>` +
+  const abilities = Object.keys(AB).map((k) => `<div class="ab${s.castAb === k ? " c" : ""}"><div class="sc"><b>${esc(fxText(`ab.${k}.score`))}</b><i>${sg(mod(k))}</i></div><div><h3>${node(`f:ab.${k}.score`, AB[k])}</h3>` +
     [[`f:ab.${k}.save`, "Saving throws", comp("save:" + k), s.ab[k].save ? 1 : 0], ...SK[k].map((n) => ["f:skills." + n, n, comp(`sk:${k}:${n}`), s.skills[n] || 0])]
       .map(([n, t, v, d]) => `<div class="sk"><i>${d ? (d > 1 ? "◉" : "●") : "○"}</i><b>${v}</b>${node(n, t)}</div>`).join("") + "</div></div>").join("");
   const max = [1, 2, 3, 4, 5, 6, 7, 8, 9].filter((n) => slots(n) || has("f:used." + n));
@@ -75,7 +75,7 @@ function pdfHtml() {
   const portrait = s.portrait && imgs[s.portrait];
   const front = join(
     card(node("f:prof", "Skills + abilities"), `<div class="kv"><span>Proficiency bonus</span><b>${sg(prof())}</b></div>${abilities}${val("Passive perception", "passive", AUTO.passive())}`),
-    card("Armor class", s.ac.filter((e) => e.v !== "" || has(`f:${e.id}.v`)).map((e) => `<div class="kv"${id(`f:${e.id}.v`)}><span>${esc(e.n || "Armor")}</span><b>${site(`f:${e.id}.v`, esc(e.v || "–"))}</b>${nums(`f:${e.id}.v`)}</div>`).join("")),
+    card("Armor class", s.ac.map((e, i) => ({ ...e, v: fxText(`ac.${i}.v`) })).filter((e) => e.v !== "" || has(`f:${e.id}.v`)).map((e) => `<div class="kv"${id(`f:${e.id}.v`)}><span>${esc(e.n || "Armor")}</span><b>${site(`f:${e.id}.v`, esc(e.v || "–"))}</b>${nums(`f:${e.id}.v`)}</div>`).join("")),
     card("Combat", join(`<div class="kv"${id("f:init")}><span>Initiative</span><b>${site("f:init", comp("init"))}</b>${nums("f:init")}</div>`, val("Initiative extra", "initM"), val("Speed", "speed"))),
     card("Hit points", join(val("Current", "hp.cur"), val("Max", "hp.max"), val("Temp", "hp.temp"), val("Hit dice per level", "hd.die"), val("Hit dice (max)", "hd.max", hdMax()), N(s.hd.used) || has("f:hd.used") ? val("Hit dice (used)", "hd.used") : "", `<div class="kv"><span>Death saves</span><b>${saves("s")} &nbsp; Fails ${saves("f")}</b></div>`)),
     list("Resistances", "res"), list("Vulnerabilities", "vul"), list("Immunities", "imm"), list("Advantages", "adv"), list("Disadvantages", "dis"),
@@ -83,7 +83,7 @@ function pdfHtml() {
     list("Attacks", "atk"), area("Other attacks", "otherAtk"),
     card("Rests", join(area("Short rest", "rest.short", 1), area("Long rest", "rest.long", 1))),
     card("Proficiencies", join(area("Tools", "pTool", 1), area("Weapons", "pWeapon", 1), area("Armor", "pArmor", 1), area("Languages", "lang", 1))),
-    card("Spellcasting", s.castAb || s.spells.length || s.cantrips.length ? join(`<div class="kv"${id("f:castAb")}><span>Ability</span><b>${site("f:castAb", AB[s.castAb] || "–")}</b>${nums("f:castAb")}</div>`, val("Spell save DC", "dc", autoDc()), val("Spell attack bonus", "satk", AUTO.satk()), val("Max. prepared", "maxPrep"), max.length ? `<table><tr><th>Slots</th>${max.map((n) => `<th>${node("f:used." + n, ORD[n])}</th>`).join("")}</tr><tr><td>Max</td>${max.map((n) => `<td>${slots(n)}</td>`).join("")}</tr><tr><td>Used</td>${max.map((n) => `<td>${N(s.used[n])}</td>`).join("")}</tr></table>` : "") : ""),
+    card("Spellcasting", s.castAb || s.focus || s.spells.length || s.cantrips.length ? join(`<div class="kv"${id("f:castAb")}><span>Ability</span><b>${site("f:castAb", AB[s.castAb] || "–")}</b>${nums("f:castAb")}</div>`, val("Spell save DC", "dc", autoDc()), val("Spell attack bonus", "satk", AUTO.satk()), val("Max. prepared", "maxPrep"), val("Focus", "focus"), max.length ? `<table><tr><th>Slots</th>${max.map((n) => `<th>${node("f:used." + n, ORD[n])}</th>`).join("")}</tr><tr><td>Max</td>${max.map((n) => `<td>${slots(n)}</td>`).join("")}</tr><tr><td>Used</td>${max.map((n) => `<td>${N(s.used[n])}</td>`).join("")}</tr></table>` : "") : ""),
     list("Resources", "resources"), list("Cantrips", "cantrips"),
     ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => list(ORD[n] + " level spells", "spells", (e) => e.lvl === n)),
     card("Currency", join(...[["pp", "Platinum"], ["gp", "Gold"], ["ep", "Electrum"], ["sp", "Silver"], ["cp", "Copper"]].map(([k, n]) => val(n, "money." + k)))),
