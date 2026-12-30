@@ -1,10 +1,10 @@
 //! Bildschirmskalierung (HiDPI, KI-COMP-006).
 //!
-//! Jeder Ausgang hat seinen eigenen Zoom ([`STEPS`], D-132), wie unter Windows ab 100 %: Darunter
-//! zeichnen Programme (Qt, Chromium, alles unter X11) nicht kleiner, ihr Bild würde nur gestaucht
-//! und unscharf. Kleiner als normal gibt es deshalb nur Leiste und Dock ([`UI_STEPS`], D-215), die
-//! sich in der gewünschten Größe selbst scharf zeichnen. Gebrochene Werte bekommen Clients über wp_fractional_scale_v1, Fenster immer den
-//! ihres Bildschirms; Clients ohne das Protokoll rendern mit aufgerundeter Ganzzahl und werden
+//! Jeder Ausgang hat seinen eigenen Zoom ([`STEPS`], D-132). Unter 100 % zeichnen Programme (Qt,
+//! Chromium) nicht kleiner. Sie bekommen deshalb das Doppelte gesagt ([`drawn_at`], D-233), und ihr
+//! Bild wird genau auf die Hälfte verkleinert: je vier Bildpunkte werden einer, ohne zu verschmieren.
+//! Leiste und Dock haben dazu eine eigene Größe ([`UI_STEPS`], D-215) und zeichnen sich immer selbst
+//! passend. Gebrochene Werte bekommen Clients über wp_fractional_scale_v1, Fenster immer den ihres Bildschirms; Clients ohne das Protokoll rendern mit aufgerundeter Ganzzahl und werden
 //! verkleinert. Quelle beim Start: `NOCTA_SCALE` (Tests, für alle), sonst in
 //! `~/.config/nocta/display` das `scale=N` in der `output`-Zeile des Bildschirms (outputs.rs),
 //! sonst die Zeile `scale=N` für alle, sonst 1. Zur Laufzeit setzt die IPC `set_scale`
@@ -22,7 +22,7 @@ use smithay::wayland::compositor::{with_surface_tree_downward, TraversalAction};
 use std::path::PathBuf;
 
 /// Erlaubte Werte, alle in 1/120 darstellbar (wp_fractional_scale_v1)
-pub const STEPS: [f64; 7] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
+pub const STEPS: [f64; 13] = [0.5, 0.6, 0.7, 0.75, 0.8, 0.9, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
 
 /// Größe von Leiste und Dock, zusätzlich zum Zoom
 pub const UI_STEPS: [f64; 10] = [0.5, 0.6, 0.7, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5];
@@ -33,10 +33,30 @@ fn valid(s: f64) -> bool {
 
 /// Smithay-Skalierung zu einem Wert
 pub fn to_scale(s: f64) -> Scale {
-    if s.fract() == 0.0 {
+    if s < 1.0 {
+        Scale::Custom { advertised_integer: whole(s), fractional: s }
+    } else if s.fract() == 0.0 {
         Scale::Integer(s as i32)
     } else {
         Scale::Fractional(s)
+    }
+}
+
+/// In welcher Größe Programme bei einem Zoom zeichnen: unter 100 % doppelt so groß wie gezeigt
+pub fn drawn_at(zoom: f64) -> f64 {
+    if zoom < 1.0 {
+        2.0 * zoom
+    } else {
+        zoom
+    }
+}
+
+/// Dasselbe für alle, die nur ganze Faktoren können (ältere Programme, Fensterrahmen)
+pub fn whole(zoom: f64) -> i32 {
+    if zoom < 1.0 {
+        (2.0 * zoom).round().max(1.0) as i32
+    } else {
+        zoom.ceil() as i32
     }
 }
 
@@ -46,9 +66,18 @@ pub fn scale_of(state: &Nocta, name: &str) -> f64 {
     on.map(|o| o.current_scale().fractional_scale()).unwrap_or_else(|| configured_scale(name))
 }
 
-/// Einer Oberfläche (samt Unteroberflächen) die bevorzugte Skalierung mitteilen.
-pub fn announce(surface: &WlSurface, scale: f64) {
-    let int = scale.ceil() as i32;
+/// Einer Oberfläche (samt Unteroberflächen) mitteilen, wie groß sie zeichnen soll.
+pub fn announce(surface: &WlSurface, zoom: f64) {
+    announce_as(surface, whole(zoom), drawn_at(zoom));
+}
+
+/// Shell-Flächen: Leiste, Insel und Dock treffen jeden Zoom genau und bekommen ihn unverändert
+pub fn announce_layer(surface: &WlSurface, namespace: &str, zoom: f64) {
+    let exact = crate::decorations::follows_ui(namespace) || namespace == "nocta-island";
+    announce_as(surface, whole(zoom), if exact { zoom } else { drawn_at(zoom) });
+}
+
+fn announce_as(surface: &WlSurface, int: i32, scale: f64) {
     with_surface_tree_downward(
         surface,
         (),
@@ -119,47 +148,37 @@ fn parse_ui(text: &str) -> Vec<(String, f64)> {
     text.lines().filter_map(line).collect()
 }
 
-/// Bis Pre-Alpha 0.x ging der Zoom unter 100 %. Solche Werte werden zur Größe von Leiste und Dock,
-/// der Zoom geht auf 100 %, und die Bildschirme rücken wieder aneinander. `None`: nichts zu tun.
+/// Merker in der Datei: Werte unter 100 % sind schon wieder Zoom
+const MARK: &str = "zoom=ab50";
+
+/// Kurz (D-215) gab es unter 100 % nur Leiste und Dock, und ein kleiner Zoom wurde zu deren Größe.
+/// Einmalig zurück: Die Größe wird wieder zum Zoom des ganzen Bildschirms, Leiste und Dock sehen
+/// damit aus wie zuvor. `None`: nichts zu tun.
 fn migrate(text: &str) -> Option<String> {
-    let small = |v: &str| v.replace(',', ".").parse::<f64>().ok().filter(|v| (0.25..1.0).contains(v));
-    let all = text.lines().find_map(|l| small(l.trim().strip_prefix("scale=")?));
-    let own: Vec<(String, f64)> = text
-        .lines()
-        .filter_map(|l| {
-            let mut it = l.split_whitespace();
-            let name = it.next().filter(|w| *w == "output").and_then(|_| it.next())?;
-            Some((name.to_string(), it.find_map(|t| small(t.strip_prefix("scale=")?))?))
-        })
-        .collect();
-    if all.is_none() && own.is_empty() {
+    if text.lines().any(|l| l.trim() == MARK) {
         return None;
     }
-    let nearest = |v: f64| UI_STEPS.into_iter().min_by(|a, b| (a - v).abs().total_cmp(&(b - v).abs())).unwrap_or(1.0);
+    let ui = parse_ui(text);
+    let small = |n: &str| ui.iter().find(|u| u.0 == n).or_else(|| ui.iter().find(|u| u.0 == "*")).map(|u| u.1).filter(|v| *v < 1.0);
     let mut confs = crate::outputs::parse(text);
+    let all = parse(text);
+    let before = |c: &OutputConf| c.scale.or(all).unwrap_or(1.0);
+    let after = |c: &OutputConf| small(&c.name).filter(|v| before(c) == 1.0 && valid(*v)).unwrap_or(before(c));
     let size = |c: &OutputConf, s: f64| c.mode.map(|(w, h, _)| crate::outputs::logical_size((w, h), c.transform, s));
-    let before = |c: &OutputConf| own.iter().find(|(n, _)| *n == c.name).map(|o| o.1).or(c.scale).or(all).unwrap_or(1.0);
     let old: Option<Vec<_>> = confs.iter().map(|c| Some(Rectangle::new(c.pos.into(), size(c, before(c))?))).collect();
-    let new: Option<Vec<_>> = confs.iter().map(|c| size(c, before(c).max(1.0))).collect();
-    let locs = old.zip(new).map(|(old, new)| rearrange(&old, &new));
-    for (i, c) in confs.iter_mut().enumerate() {
-        c.scale = Some(before(c).max(1.0));
-        c.pos = locs.as_ref().map_or(c.pos, |l| l[i]);
-    }
-    let known = parse_ui(text);
-    let mut out: String = text
-        .lines()
-        .filter(|l| {
-            !l.trim().is_empty() && !l.trim().starts_with("output ") && !l.trim().strip_prefix("scale=").is_some_and(|v| small(v).is_some())
-        })
-        .map(|l| format!("{l}\n"))
-        .collect();
-    for (name, v) in all.map(|v| ("*".to_string(), v)).into_iter().chain(own.iter().cloned()) {
-        if !known.iter().any(|k| k.0 == name) {
-            out += &format!("ui {name} {}\n", nearest(v));
+    let new: Option<Vec<_>> = confs.iter().map(|c| size(c, after(c))).collect();
+    let changed: Vec<String> = confs.iter().filter(|c| after(c) != before(c)).map(|c| c.name.clone()).collect();
+    if !changed.is_empty() {
+        let locs = old.zip(new).map(|(old, new)| rearrange(&old, &new));
+        for (i, c) in confs.iter_mut().enumerate() {
+            c.scale = Some(after(c));
+            c.pos = locs.as_ref().map_or(c.pos, |l| l[i]);
         }
     }
-    Some(out + &crate::outputs::format(&confs))
+    let gone = |l: &str| parse_ui(l).iter().any(|u| changed.contains(&u.0) || (u.0 == "*" && u.1 < 1.0 && !changed.is_empty()));
+    let kept: String =
+        text.lines().filter(|l| !l.trim().is_empty() && !l.trim().starts_with("output ") && !gone(l)).map(|l| format!("{l}\n")).collect();
+    Some(format!("{MARK}\n{kept}{}", crate::outputs::format(&confs)))
 }
 
 /// Beim Start: alte Werte umschreiben, Größe von Leiste und Dock und den Übergang lesen
@@ -167,7 +186,7 @@ pub fn load(state: &mut Nocta) {
     let Some(mut text) = read_config() else { return };
     if let Some(new) = migrate(&text) {
         if let Err(e) = write_config(&new) {
-            tracing::warn!("Zoom unter 100 % nicht umgeschrieben: {e}");
+            tracing::warn!("Zoom nicht umgeschrieben: {e}");
         }
         text = new;
     }
@@ -319,7 +338,7 @@ impl Nocta {
             let scale = o.current_scale().fractional_scale();
             layer_map_for_output(o).arrange();
             for l in layer_map_for_output(o).layers() {
-                announce(l.wl_surface(), scale);
+                announce_layer(l.wl_surface(), l.namespace(), scale);
                 l.layer_surface().send_pending_configure();
             }
         }
@@ -387,23 +406,35 @@ mod tests {
         assert_eq!(super::parse("scale=1.3"), None);
         assert_eq!(super::parse("scale=9"), None);
         assert_eq!(super::parse(""), None);
-        assert_eq!(super::parse("scale=0.8"), None, "unter 100 % nur noch Leiste und Dock");
+        assert_eq!(super::parse("scale=0.8"), Some(0.8));
+    }
+
+    /// Unter 100 % wird jedes Bild genau halbiert, und kein Programm soll unter 100 % zeichnen
+    #[test]
+    fn small_zoom_is_drawn_twice_as_large() {
+        for z in super::STEPS {
+            let d = super::drawn_at(z);
+            assert!(d >= 1.0 && (d == z || d == 2.0 * z), "{z}: {d}");
+            assert!((d * 120.0 - (d * 120.0).round()).abs() < 1e-9, "{z}: in 1/120 darstellbar");
+            assert!(super::whole(z) >= 1 && super::to_scale(z).fractional_scale() == z);
+        }
+        assert_eq!([0.5, 0.75, 1.0, 1.25, 2.0].map(super::whole), [1, 2, 1, 2, 2]);
     }
 
     #[test]
-    fn small_zoom_becomes_the_size_of_bar_and_dock() {
-        let old = "span=equal\noutput DP-3 mode=3440x1440@143923 pos=2400,0 transform=normal scale=1 primary\n\
-                   output HDMI-A-1 mode=1920x1080@60000 pos=0,90 transform=normal scale=0.8\n";
+    fn size_of_bar_and_dock_becomes_the_zoom_again() {
+        let old = "ui HDMI-A-1 0.75\nspan=equal\noutput DP-3 mode=3440x1440@143923 pos=1920,0 transform=normal scale=1 primary\n\
+                   output HDMI-A-1 mode=1920x1080@60000 pos=0,0 transform=normal scale=1\n";
         let new = super::migrate(old).unwrap();
-        assert_eq!(super::parse_ui(&new), [("HDMI-A-1".to_string(), 0.8)]);
+        assert_eq!(super::parse_ui(&new), []);
         assert!(new.contains("span=equal\n"), "{new}");
-        assert!(new.contains("output DP-3 mode=3440x1440@143923 pos=1920,0 transform=normal scale=1 primary"), "{new}");
-        assert!(new.contains("output HDMI-A-1 mode=1920x1080@60000 pos=0,"), "{new}");
-        assert!(!new.contains("scale=0.8"), "{new}");
+        assert!(new.contains("output DP-3 mode=3440x1440@143923 pos=2560,0 transform=normal scale=1 primary"), "{new}");
+        assert!(new.contains("output HDMI-A-1 mode=1920x1080@60000 pos=0,0 transform=normal scale=0.75"), "{new}");
         assert_eq!(super::migrate(&new), None, "einmal genügt");
-        let all = super::migrate("scale=0.9\n").unwrap();
-        assert_eq!(super::parse_ui(&all), [("*".to_string(), 0.9)]);
-        assert_eq!(super::migrate(&all), None);
-        assert_eq!(super::migrate("scale=1.5\n"), None);
+        // Größer gestellte Leiste und ein schon gewählter Zoom bleiben
+        let own = "ui A 1.25\nui B 0.8\noutput A pos=0,0 transform=normal scale=1\noutput B pos=1920,0 transform=normal scale=1.5\n";
+        let new = super::migrate(own).unwrap();
+        assert_eq!(super::parse_ui(&new).len(), 2, "{new}");
+        assert!(new.contains("scale=1.5"), "{new}");
     }
 }

@@ -879,7 +879,16 @@ smithay::delegate_primary_selection!(Nocta);
 impl smithay::wayland::fractional_scale::FractionalScaleHandler for Nocta {
     fn new_fractional_scale(&mut self, surface: WlSurface) {
         // Client kann gebrochen skalieren: gleich die Skalierung seines Bildschirms mitteilen
-        crate::display::announce(&surface, self.scale_for_surface(&surface));
+        let zoom = self.scale_for_surface(&surface);
+        let layer = self.space.outputs().find_map(|o| {
+            let map = smithay::desktop::layer_map_for_output(o);
+            let l = map.layer_for_surface(&surface, smithay::desktop::WindowSurfaceType::TOPLEVEL);
+            l.map(|l| l.namespace().to_string())
+        });
+        match layer {
+            Some(n) => crate::display::announce_layer(&surface, &n, zoom),
+            None => crate::display::announce(&surface, zoom),
+        }
     }
 }
 smithay::delegate_fractional_scale!(Nocta);

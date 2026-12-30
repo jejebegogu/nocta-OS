@@ -42,6 +42,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 - Nachweis: `node tests/system/sheet.js` klickt alles in Chromium durch, `tests/system/test_sheet.sh` prüft Starter und Einzeldatei. Fenster,
   .dnd-Aufruf und Links unter X11, die App-Kennung unter Weston. Im Nocta-Compositor und auf echter Hardware nicht gesehen.
 
+### 2026-12-30 · Zoom unter 100 % ist zurück und klar (D-233)
+- Meldung vom Haupt-PC: Auf dem zweiten Bildschirm ist alles zu groß, auch Browser-Tabs, und der Zoom ging nur noch größer.
+- 50 bis 90 % sind wieder wählbar. Apps zeichnen dafür doppelt so fein, das Bild wird genau halbiert. Die Einstellungen
+  zeigen, welcher Wert dem Hauptbildschirm entspricht. Eine verkleinerte Leiste wird einmalig wieder zum Zoom.
+- Nachweis: `small_zoom_is_drawn_twice_as_large`, `size_of_bar_and_dock_becomes_the_zoom_again`,
+  `window_gets_the_zoom_of_its_screen_and_stays_there`; Chromium, Einstellungen, Leiste, Dock und Startmenü bei 75 %
+  mit GPU-Zeichenweg (Software-Treiber) verglichen. Am Haupt-PC noch ungesehen.
+
 ### 2026-12-29 · Einstellungen: Seite „Aussehen“ (D-232)
 - Hintergrund, Farben & Glas, Mauszeiger und Animationen liegen als Reiter auf einer Seite. Die Suche nennt Seite und Reiter, und die
   Seitenleiste scrollt nach einem Sprung zum gewählten Eintrag.
@@ -668,7 +676,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 ### 2026-12-24 · Zoom je Bildschirm (D-132)
 - Einstellungen → Anzeige → Bildschirm wählen → „Zoom“, 50 bis 300 %, gilt sofort und nur für diesen
   Bildschirm (Leiste, Dock, Fenster, Text). Ersetzt die gemeinsame „Skalierung“. Auf der Kommandozeile:
-  `nocta-ctl outputs zoom DP-1 1.25`. Werte unter 100 % gibt es seit D-215 nicht mehr.
+  `nocta-ctl outputs zoom DP-1 1.25`. Unter 100 % zeichnen Apps seit D-233 doppelt so fein.
 - Nachweis: `zoom_applies_to_one_screen_only` (mit echtem Dock, Speichern, Wiederanstecken),
   `window_gets_the_zoom_of_its_screen_and_stays_there`, `neighbours_stay_neighbours_when_one_changes_size`,
   `crowded_or_torn_layouts_are_put_together`; in den Einstellungen headless mit 2560×1080 und 1920×1080

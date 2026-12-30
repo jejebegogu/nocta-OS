@@ -255,9 +255,9 @@ pub fn is_maximized(window: &Window) -> bool {
 }
 
 /// Ganzzahlige Rasterskalierung für das Chrom (HiDPI). Gebrochene Skalierungen werden
-/// aufgerundet gerastert und vom Renderer verkleinert.
+/// aufgerundet gerastert und vom Renderer verkleinert, unter 100 % möglichst genau auf die Hälfte.
 pub fn raster_scale(scale: f64) -> i32 {
-    (scale.ceil() as i32).clamp(1, 4)
+    crate::display::whole(scale).clamp(1, 4)
 }
 
 fn element<R>(
