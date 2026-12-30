@@ -37,6 +37,7 @@ function pdfHtml() {
       sub("bonus", hit(p));
       sub("dmg", e.dmg.length ? tot(p + ".dmg").replace(/^= ?/, "") + " damage" + (e.dmg.some((x) => x.l) ? ` (${e.dmg.filter((x) => x.l).map((x) => `lvl ${x.l}: ${pn0(x)}`).join(", ")})` : "") : "");
       sub("types", e.types.join(", "));
+      sub("fx", e.fx.map(fxT).join(", "));
       if (e.prep) o.push("prepared");
       if (e.conc && l === "atk") o.push("concentration");
     }
