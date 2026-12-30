@@ -11,7 +11,7 @@ Rectangle {
     property bool bold
     property bool bare
     signal edited()
-    signal enter(bool ctrl)
+    signal enter(bool ctrl, bool shift)
     signal move(int by)
     signal came()
     signal esc()
@@ -29,7 +29,7 @@ Rectangle {
         onTextEdited: f.edited()
         onActiveFocusChanged: if (activeFocus) f.came(); else deselect()
         Keys.onPressed: e => {
-            if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) f.enter(!!(e.modifiers & Qt.ControlModifier))
+            if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) f.enter(!!(e.modifiers & Qt.ControlModifier), !!(e.modifiers & Qt.ShiftModifier))
             else if (e.key === Qt.Key_Down) f.move(1)
             else if (e.key === Qt.Key_Up) f.move(-1)
             else if (e.key === Qt.Key_Escape) { f.esc(); focus = false }
@@ -37,6 +37,6 @@ Rectangle {
             e.accepted = true
         }
     }
-    Txt { visible: t.text === "" && t.preeditText === ""; text: f.placeholder; color: "#c08fa4a9"; font: t.font; anchors { fill: parent; leftMargin: 8; rightMargin: 8 } horizontalAlignment: f.center ? Text.AlignHCenter : Text.AlignLeft; elide: Text.ElideRight }
+    Txt { objectName: "ph"; visible: t.text === "" && t.preeditText === ""; text: f.placeholder; color: "#c08fa4a9"; font: t.font; anchors { fill: parent; leftMargin: 8; rightMargin: 8 } horizontalAlignment: f.center ? Text.AlignHCenter : Text.AlignLeft; elide: Text.ElideRight }
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.RightButton; cursorShape: Qt.IBeamCursor; onClicked: { t.forceActiveFocus(); Doc.top.editMenu(t) } }
 }

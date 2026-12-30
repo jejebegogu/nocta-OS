@@ -33,15 +33,17 @@ Window {
         function onPress(x, y) {
             tipBox.text = ""
             if (!pop.shown) return
-            if (win.within(pop, x, y) || pop.mode === "hint" && pop.anchor && win.within(pop.anchor, x, y)) return
+            if (win.inPop(x, y) || pop.mode === "hint" && pop.anchor && win.within(pop.anchor, x, y)) return
             if (pop.mode === "link" && (Doc.linkHot > 0 || Doc.touch || Doc.page && x > Doc.page.leftX + Doc.page.sheetW)) return
             pop.close()
         }
-        function onWheel(x, y) { tipBox.text = ""; if (pop.shown && pop.mode !== "link" && !win.within(pop, x, y)) pop.close() }
+        function onWheel(x, y) { tipBox.text = ""; if (pop.shown && pop.mode !== "link" && !win.inPop(x, y)) pop.close() }
         function onUndo(redo) { pop.close(); redo ? M.redo() : M.undo() }
+        function onFind(step) { if (step && finder.visible) finder.step(step); else { pop.close(); finder.show() } }
         function onSaveNow() { Doc.flush(); win.toast("Saved") }
     }
     Connections { target: typeof single === "undefined" ? null : single; ignoreUnknownSignals: true; function onOpened(path) { win.raise(); win.requestActivate(); if (path) win.importFile(path) } }
+    function inPop(x, y) { const p = pop.mapFromItem(root, x, y); return pop.covers(p.x, p.y) }
     function within(it, x, y) { const p = it.mapFromItem(root, x, y); return p.x >= 0 && p.y >= 0 && p.x <= it.width && p.y <= it.height }
 
     readonly property real concRoom: conc.conc ? conc.width + 14 : 0
@@ -78,6 +80,7 @@ Window {
         if (!ctrl) pop.close()
     }
     function ask(o) { pop.close(); dlg.show(o) }
+    function pointBuy() { pop.close(); points.show() }
     function toast(t, ms, b) { note.show(t, ms, b) }
     function hurt(n) { conc.hurt(n) }
     function tip(it, t) { if (!t || !it) { tipBox.text = ""; return } const p = it.mapToItem(root, it.width / 2, it.height); tipBox.text = t; tipBox.at = Qt.point(p.x, p.y + 8); tipBox.over = p.y - it.height - 8 }
@@ -88,7 +91,7 @@ Window {
         Qt.callLater(() => Doc.goEntry(c.id))
     }
     function openCamp(id) { M.open(id) }
-    function home() { Doc.flush(); pop.close(); M.close() }
+    function home() { finder.hide(); Doc.flush(); pop.close(); M.close() }
     function tab(t) { pop.close(); M.ui.tab = t; Doc.srev++ }
 
     // ---- Dateien und Bilder ----
@@ -189,7 +192,7 @@ Window {
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#1fffffff" }
             Row { x: 16; height: parent.height; spacing: 10
                 Btn { visible: Doc.open; text: win.width < 900 ? "‹" : "‹ Campaigns"; anchors.verticalCenter: parent.verticalCenter; onHit: win.home() }
-                Txt { text: Doc.open ? win.campName : "Campaigns"; font { pixelSize: 15; weight: Font.DemiBold } height: parent.height; width: Math.min(implicitWidth, Math.max(60, win.width - (Doc.open ? 760 : 380))); elide: Text.ElideRight }
+                Txt { text: Doc.open ? win.campName : "Campaigns"; font { pixelSize: 15; weight: Font.DemiBold } height: parent.height; width: Math.min(implicitWidth, Math.max(60, win.width - (Doc.open ? 792 : 380))); elide: Text.ElideRight }
                 Rectangle { visible: Doc.open; anchors.verticalCenter: parent.verticalCenter; width: tabs.width + 6; height: 35; radius: 17.5; color: "#38000000"
                     Row { id: tabs; x: 3; y: 3; Repeater { model: [["sheet", "Sheet"], ["notes", "Notes"]]; Rectangle { required property var modelData; readonly property bool on: win.notes === (modelData[0] === "notes"); width: tt.implicitWidth + 32; height: 29; radius: 14.5; color: on ? Qt.alpha(Theme.colorAccent, 0.22) : "transparent"; Behavior on color { ColorAnimation { duration: Theme.durationNormal } }
                         Txt { id: tt; anchors.centerIn: parent; text: parent.modelData[1]; font.weight: Font.Medium; color: parent.on ? Theme.colorTextPrimary : Theme.colorTextSecondary }
@@ -197,6 +200,7 @@ Window {
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: win.tab(parent.modelData[0]) } } } } } }
             Row { anchors { right: parent.right; rightMargin: 16 } height: parent.height; spacing: 8
                 Txt { visible: Doc.open; text: Doc.saved; font.pixelSize: 11; color: Doc.saved === "Not saved!" ? Theme.colorDanger : Theme.colorTextTertiary; height: parent.height }
+                Icon { visible: Doc.open; name: "find"; tip: "Find (Ctrl+F)"; anchors.verticalCenter: parent.verticalCenter; onHit: finder.show() }
                 Icon { visible: Doc.open; name: "undo"; tip: "Undo (Ctrl+Z)"; anchors.verticalCenter: parent.verticalCenter; onHit: M.undo() }
                 Icon { visible: Doc.open; name: "redo"; tip: "Redo (Ctrl+Shift+Z)"; anchors.verticalCenter: parent.verticalCenter; onHit: M.redo() }
                 Btn { visible: Doc.open; text: "Background"; anchors.verticalCenter: parent.verticalCenter; onHit: win.pick(this, { items: () => [{ n: "Choose a picture…", k: 1 }, { n: "Nocta wallpaper", on: !win.bgId }], cb: x => { if (x.k) win.choose("bg"); else { M.snap(); M.C.bg = ""; M.view.changed(true); M.view.dirty() } } }) }
@@ -206,6 +210,8 @@ Window {
                 Btn { visible: !Doc.open; kind: "primary"; text: "New campaign"; anchors.verticalCenter: parent.verticalCenter; onHit: win.ask({ title: "New campaign", yes: "Create", input: "", cb: v => { const c = M.create(v); Doc.saveOther(c); win.openCamp(c.id) } }) } }
         }
 
+        Find { id: finder; z: 28; x: parent.width - width - 14; y: 5 }
+        PointBuy { id: points; z: 29 }
         Pop { id: pop; z: 30 }
         Rectangle { visible: !!win.dragging; z: 40; x: win.at.x + 12; y: win.at.y + 10; width: gt.implicitWidth + 28; height: 36; radius: 11; color: "#22313c"; border { width: 1; color: Theme.colorAccent } Txt { id: gt; anchors.centerIn: parent; font.weight: Font.DemiBold; color: Theme.colorAccent; text: win.dragging ? win.dragging.name : "" } }
         Rectangle {

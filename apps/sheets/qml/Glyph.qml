@@ -21,6 +21,9 @@ Canvas {
         case "pen": l(3, 13, 3.6, 10.2, 10.8, 3, 13, 5.2, 5.8, 12.4, 3, 13); l(9.3, 4.6, 11.4, 6.7); c.stroke(); break
         case "half": c.arc(8, 8, 5.6, 0, Math.PI * 2); c.stroke(); c.beginPath(); c.arc(8, 8, 5.6, -Math.PI / 2, Math.PI / 2); c.closePath(); c.fill(); break
         case "web": c.arc(8, 8, 6, 0, Math.PI * 2); c.moveTo(2, 8); c.lineTo(14, 8); c.stroke(); c.beginPath(); c.ellipse(5.2, 2, 5.6, 12); c.stroke(); break
+        case "prev": l(3.5, 10, 8, 5.5, 12.5, 10); c.stroke(); break
+        case "next": l(3.5, 6, 8, 10.5, 12.5, 6); c.stroke(); break
+        case "find": c.arc(7, 7, 4.2, 0, Math.PI * 2); c.stroke(); c.beginPath(); l(10.2, 10.2, 13.5, 13.5); c.stroke(); break
         case "undo": l(5.5, 2.8, 2.8, 5.5, 5.5, 8.2); c.moveTo(3, 5.5); c.lineTo(9.5, 5.5); c.arc(9.5, 9.3, 3.8, -Math.PI / 2, Math.PI / 2); c.lineTo(6, 13.1); c.stroke(); break
         case "redo": l(10.5, 2.8, 13.2, 5.5, 10.5, 8.2); c.moveTo(13, 5.5); c.lineTo(6.5, 5.5); c.arc(6.5, 9.3, 3.8, -Math.PI / 2, Math.PI / 2, true); c.lineTo(10, 13.1); c.stroke(); break
         case "reset": c.arc(8, 8.5, 5, -Math.PI * 0.9, Math.PI * 0.75); c.stroke(); c.beginPath(); l(2.4, 3.4, 3.2, 7, 6.8, 6.2); c.stroke(); break

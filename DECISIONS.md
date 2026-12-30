@@ -2705,6 +2705,10 @@ Gespeichert wird je Kampagne eine JSON-Datei in `~/.local/share/nocta/sheets`, B
 - *Umzug:* über `.dnd`, dasselbe Format wie D-234, in beide Richtungen. Liegt eine Datei in Downloads, bietet die leere Startseite sie an.
 - *Neben der HTML-Fassung:* anderer Name, eigener Ordner. Das Paket löscht nichts von ihr.
 - *PDF:* `QPdfWriter` kann keine Links innerhalb der Datei. `pdf.cpp` hängt sie als Nachtrag an (incremental update), geprüft mit Qt 6.4 und 6.8.
+- *Point Buy:* Regeln in `Model.js`, Rassen aus derselben `races.js` wie die HTML-Fassung (CMake nimmt sie ins Programm auf), Stand in `sheet.pb`.
+  Der Rechner schwebt im Fenster und gehört zu seinem Bogen; erst „Apply“ schreibt, als ein Undo-Schritt.
+- *Suche (Strg+F):* `Find.qml` läuft über die gezeichneten Texte und legt Marken darüber. Qt kennt für `Text` keine Zeichenpositionen,
+  deshalb rechnet ein unsichtbares `TextEdit` mit denselben Maßen.
 - *Paket:* `packaging/sheets-deb.sh` baut es einzeln, gegen Qt 6.4, läuft ab da aufwärts.
 **Alternativen:** Qt WebEngine (verworfen: wäre wieder Chromium).
 **Folgen:** Nur englisch wie D-234; der Test auf `qsTr()` lässt `apps/sheets` deshalb aus. `tests/system/sheets_native.js` vergleicht jeden Rechenwert mit der HTML-Fassung, solange es beide gibt. Die HTML-Fassung kann weg,

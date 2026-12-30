@@ -73,7 +73,7 @@ Item {
                 NumberAnimation { target: run; property: "at"; to: 0; duration: clip.over / 32 * 1000 }
             }
         }
-        Txt { visible: t.text === "" && t.preeditText === ""; text: f.placeholder; color: "#c08fa4a9"; font.pixelSize: f.size; font.weight: f.bold ? Font.DemiBold : Font.Normal; anchors { fill: parent; leftMargin: 8; rightMargin: 8 } horizontalAlignment: f.center ? Text.AlignHCenter : Text.AlignLeft; elide: Text.ElideRight }
+        Txt { objectName: "ph"; visible: t.text === "" && t.preeditText === ""; text: f.placeholder; color: "#c08fa4a9"; font.pixelSize: f.size; font.weight: f.bold ? Font.DemiBold : Font.Normal; anchors { fill: parent; leftMargin: 8; rightMargin: 8 } horizontalAlignment: f.center ? Text.AlignHCenter : Text.AlignLeft; elide: Text.ElideRight }
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.RightButton; cursorShape: Qt.IBeamCursor; onClicked: { if (!t.activeFocus) { t.forceActiveFocus() } Doc.top.editMenu(t) } }
         // Vor dem Fokus: Klick setzt den Cursor, Ziehen nach oben oder unten nimmt den ganzen Eintrag mit
         Loader { anchors.fill: parent; active: f.dragName && !t.activeFocus; sourceComponent: MouseArea {

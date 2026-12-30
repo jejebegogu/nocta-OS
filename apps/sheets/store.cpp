@@ -207,11 +207,14 @@ bool Watch::eventFilter(QObject *o, QEvent *e) {
     case QEvent::Wheel: { const auto p = static_cast<QWheelEvent *>(e)->position(); emit wheel(p.x(), p.y()); break; }
     case QEvent::KeyPress: { // vor den Textfeldern: Die haben sonst ihr eigenes Rückgängig
         auto *k = static_cast<QKeyEvent *>(e);
+        if (m_keys && k->key() == Qt::Key_F3) { emit find(k->modifiers() & Qt::ShiftModifier ? -1 : 1); return true; }
         if (!m_keys || !(k->modifiers() & Qt::ControlModifier)) break;
         const bool shift = k->modifiers() & Qt::ShiftModifier;
         if (k->key() == Qt::Key_Z) emit undo(shift);
         else if (k->key() == Qt::Key_Y) emit undo(true);
         else if (k->key() == Qt::Key_S) emit saveNow();
+        else if (k->key() == Qt::Key_F) emit find(0);
+        else if (k->key() == Qt::Key_G) emit find(shift ? -1 : 1);
         else break;
         return true;
     }

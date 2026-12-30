@@ -19,6 +19,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-30 · Charakterbögen nativ: Point Buy und Suche (D-235)
+- Point-Buy-Rechner: 160 Einträge mit Untermenü für Subraces, eigene Rasse, Standard- und eigene Kosten, im Fenster verschiebbar.
+- Suche mit Strg+F: Treffer markiert, Zähler, vor und zurück, zugeklappte Einträge gehen auf.
+- Geprüft mit echten Klicks in `tests/system/sheets_native.qml`. Am echten PC noch offen.
+
 ### 2026-12-30 · Charakterbögen als eigene Qt-App (D-235)
 - `nocta-sheets` kann alles aus der HTML-Fassung ohne Chromium und liest `.dnd` vollständig ein. Einzelnes Paket über `packaging/sheets-deb.sh`.
 - Geprüft: 80 Rechenwerte gleich, Klicktest unter Qt 6.4 und 6.8, installiertes Paket unter Wayland. Am echten PC noch offen.

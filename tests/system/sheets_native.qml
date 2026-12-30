@@ -26,6 +26,7 @@ Item {
             for (let i = it.children.length - 1; i >= 0; i--) { const c = it.children[i]; if (!c.visible) continue; const r = find(ok, c); if (r) return r }
             return ok(it) ? it : null
         }
+        function findHidden(ok, it) { it = it || win.contentItem; for (let i = 0; i < it.children.length; i++) { const r = findHidden(ok, it.children[i]); if (r) return r } return ok(it) ? it : null }
         function btn(text, within) { const r = find(i => i.hit !== undefined && (i.text === text || i.tip === text), within); verify(r, "button " + text); return r }
         function field(path) { const r = find(i => i.path === path && i.input !== undefined); verify(r, "field " + path); return r }
         function toks(path) { const r = find(i => i.path === path && i.near !== undefined && i.busy !== undefined); verify(r, "toks " + path); return find(i => i.enter !== undefined && i.input !== undefined, r) }
@@ -117,6 +118,60 @@ Item {
             click(find(i => i.modelData && i.modelData.id === "no2")); wait(400); compare(M.S().name, "Brakk"); compare(field("name").value, "Brakk")
             const q = find(i => i.placeholder === "Search all notes" && i.input); click(q); write("moonstone"); wait(50); compare(M.noteHits().length, 2)
             click(find(i => i.modelData && i.modelData.id === "no2")); wait(400); compare(field("backstory").input.selectedText.toLowerCase(), "moonstone")
+
+            // ---- Point Buy: Rasse mit freien Boni, eigene Rasse, eigene Kosten, ein Schritt zurück ----
+            M.open("vollcamp1"); wait(200); Doc.page.flick.contentY = 0; wait(100)
+            const before = JSON.stringify([M.S().ab, M.S().race, M.S().subrace, M.S().pb]), base = { str: 15, con: 14, wis: 15 }
+            click(btn("Point buy")); const calc = find(i => i.ownRules !== undefined), left = () => +find(i => i.objectName === "pbLeft").text
+            verify(calc, "calculator"); compare(left(), 27)
+            for (const k in base) for (let n = 8; n < base[k]; n++) click(btn("Raise " + M.AB[k], calc))
+            compare(left(), 2); click(btn("Raise Strength", calc)); compare(calc.d.base.str, 15, "not above 15")
+            for (let n = 0; n < 4; n++) click(btn("Raise Dexterity", calc)); compare(calc.d.base.dex, 10, "not above the budget"); compare(left(), 0)
+            click(find(i => i.objectName === "pbRace")); write("tortle"); compare(pop().rows.map(r => r.n), ["Tortle"]); click(row("Tortle")); compare(calc.d.race, "Tortle (Tortle Package)"); compare(M.pbBonus(calc.d).str, 2); click(btn("MotM", calc)); compare([btn("MotM", calc).on, btn("Tortle Package", calc).on], [true, false])
+            const flow = i => find(x => x.index === i && x.spacing === 5, calc)
+            compare(M.pbOpen(calc.d), 2); click(btn("Wisdom", flow(0))); click(btn("Constitution", flow(1))); compare(calc.d.pick, ["wis", "con"])
+            click(btn("Constitution", flow(0))); compare(calc.d.pick, ["con", "wis"], "swapped"); click(btn("Wisdom", flow(0)))
+            // verschieben, dahinter weiterarbeiten
+            const grip = find(i => i.objectName === "pbGrip"), x0 = calc.x, y0 = calc.y; mousePress(grip, 200, 20); mouseMove(grip, 150, 25); wait(20); mouseMove(grip, 150, 25); wait(20); mouseRelease(grip, 200, 20); verify(calc.x < x0 - 40, "moved " + x0 + " to " + calc.x)
+            calc.spot = Qt.point(5000, 5000); wait(20); verify(calc.x + calc.width <= win.width && calc.y + calc.height <= win.height, "stays inside")
+            const fy = Doc.page.flick.contentY; click(field("name")); keyClick("a", Qt.ControlModifier); write("Shell"); compare(M.S().name, "Shell"); win.tab("notes"); wait(150); verify(!calc.visible, "belongs to its sheet"); win.tab("sheet"); wait(400); verify(calc.visible); compare(calc.d.base.str, 15); keyClick("z", Qt.ControlModifier); verify(M.S().name !== "Shell")
+            if (!calc.names) click(find(i => /Also fill in race/.test(i.text || "") && i.hit, calc))
+            click(btn("Apply", calc)); verify(!calc.visible)
+            compare(Object.keys(M.AB).map(k => M.S().ab[k].score), ["15", "10", "15", "8", "17", "8"]); compare([M.S().race, M.S().subrace], ["Tortle", ""]); compare(field("ab.wis.score").value, "17")
+            keyClick("z", Qt.ControlModifier); compare(JSON.stringify([M.S().ab, M.S().race, M.S().subrace, M.S().pb]), before); keyClick("y", Qt.ControlModifier)
+            click(btn("Point buy")); compare(calc.d.pick, ["wis", "con"], "remembered"); compare(calc.names, true)
+            click(btn("Custom cost", calc)); const num = l => find(i => i.done && i.value !== undefined, find(i => i.label === l, calc))
+            click(num("Highest score")); keyClick("a", Qt.ControlModifier); write("18"); keyClick(Qt.Key_Return); wait(50); compare(calc.d.rules.cost[18], 19)
+            click(num("Points")); keyClick("a", Qt.ControlModifier); write("20"); compare(calc.spare, -7); compare(btn("Apply", calc).enabled, false)
+            keyClick("a", Qt.ControlModifier); write("40"); keyClick(Qt.Key_Return); wait(50); click(find(i => i.objectName === "pbCost16")); keyClick("a", Qt.ControlModifier); write("10"); keyClick(Qt.Key_Return); wait(50); compare(left(), 13)
+            click(btn("Raise Strength", calc)); compare(calc.d.base.str, 16); compare(left(), 12)
+            click(find(i => i.objectName === "pbRace")); click(row("Custom race…")); click(find(i => i.placeholder === "Name of your race")); write("Turtle"); keyClick(Qt.Key_Return)
+            compare([calc.d.custom.b.wis, calc.d.custom.b.con], [2, 1], "starts with the race before"); click(btn("Lower the race bonus for Constitution", calc)); click(btn("Lower the race bonus for Charisma", calc))
+            calc.names = true; click(btn("Apply", calc)); compare([M.S().ab.str.score, M.S().ab.wis.score, M.S().ab.cha.score, M.S().race, M.S().pb.mode], ["16", "17", "7", "Turtle", "custom"])
+            click(btn("Point buy")); click(btn("Standard cost", calc)); compare(calc.d.base.str, 15); compare(calc.d.rules.cost[16], 10, "own rules stay"); keyClick(Qt.Key_Escape); verify(!calc.visible); compare(M.S().pb.mode, "custom")
+            click(btn("Point buy")); calc.spot = Qt.point(700, 100); wait(50)
+            // Untermenü: überfahren, klicken; Tasten; Suche nach Subrace und Buch
+            const races = () => find(i => i.objectName === "pbRace"), fly = t => find(i => i.row && i.row.n === t && i.over !== undefined)
+            click(races()); write("dwarf"); wait(50); const dw = fly("Dwarf"); compare(pop().rows.length, 1); ev.mouseMove(dw, 40, 10, -1, Qt.NoButton, Qt.NoModifier); wait(200); verify(fly("Hill"), "submenu"); verify(fly("Duergar")); click(fly("Hill")); compare(calc.d.race, "Dwarf, Hill (PHB)"); compare(M.pbNames(calc.d), ["Dwarf", "Hill"]); verify(!pop())
+            click(races()); write("elf"); keyClick(Qt.Key_Down); keyClick(Qt.Key_Return); wait(50); compare(pop().sub, 0); keyClick(Qt.Key_Down); compare(pop().sub, 1); const want = pop().subs[1].r; keyClick(Qt.Key_Return); compare(calc.d.race, want)
+            click(races()); write("hill"); compare(pop().rows.map(r => r.n).indexOf("Dwarf · Hill") >= 0, true); keyClick(Qt.Key_Escape); wait(30)
+            click(races()); write("tortle motm"); compare(pop().rows.map(r => r.r), ["Tortle (MotM)"]); keyClick(Qt.Key_Escape); wait(30)
+            compare(M.TREE.reduce((a, g) => a + g.subs.reduce((b, u) => b + u.all.length, 0), 0), M.RACES.length)
+            click(races()); const old = M.S().ab.str.score
+            for (const r of M.RACES) { const d = M.pbDraft({}); M.pbSetRace(d, M.raceId(r)); d.pick = M.pbFree(d).map((v, i) => Object.keys(M.AB).filter(k => !r.b[k])[i]); const b = M.pbBonus(d); compare(Object.keys(b).reduce((a, k) => a + b[k], 0), Object.keys(r.b).reduce((a, k) => a + r.b[k], 0) + M.pbFree(d).reduce((a, v) => a + v, 0), r.n) }
+            keyClick(Qt.Key_Escape); wait(30); verify(calc.visible); keyClick(Qt.Key_Escape); wait(50); verify(!calc.visible, "Esc closes list, then calculator"); compare(M.S().ab.str.score, old)
+
+            // ---- Suche: Treffer zählen, vor und zurück, zugeklappter Eintrag, Notiz ----
+            const fnd = findHidden(i => i.marks !== undefined && i.hits !== undefined), count = () => find(i => i.objectName === "findCount").text
+            Doc.page.flick.contentY = 0; M.ch(s => { s.pTool = "Mason's Tools, Smith's Tools"; s.raceF[0].txt = "xyzzy hides here"; s.raceF[0].open = false }); wait(150)
+            keyClick("f", Qt.ControlModifier); wait(50); verify(fnd.visible); write("smith's tools"); wait(200); compare(count(), "1/1"); compare(fnd.hits[0].it.text.substr(fnd.hits[0].a, 13), "Smith's Tools"); verify(fnd.marks.length === 1 && fnd.marks[0].width > 60, "one mark: " + fnd.marks.map(m => [m.x, m.y, m.width, m.height, m.t]))
+            keyClick("a", Qt.ControlModifier); write("tools"); wait(250); const n = fnd.hits.length; verify(n >= 3, "tools " + n); const first = fnd.at
+            keyClick(Qt.Key_Return); wait(50); compare(fnd.at, (first + 1) % n); keyClick(Qt.Key_Return, Qt.ShiftModifier); wait(50); compare(fnd.at, first); click(btn("Previous (Shift+Enter)")); compare(fnd.at, (first + n - 1) % n); keyClick(Qt.Key_F3); wait(400); compare(fnd.at, first)
+            for (let i = 0; i < n; i++) { keyClick(Qt.Key_F3); wait(350); const m = fnd.marks.find(m => m.now), y = m.mapToItem(win.contentItem, 0, 0).y; verify(y > 53 && y < win.height - 20, "hit " + fnd.at + " on screen, y " + y) }
+            keyClick("a", Qt.ControlModifier); write("xyzzy"); wait(500); compare(count(), "1/1"); verify(M.S().raceF[0].open, "opened"); verify(fnd.marks.length === 1 && fnd.hits[0].it)
+            keyClick("a", Qt.ControlModifier); write("qqqq"); wait(200); compare(count(), "0/0"); keyClick(Qt.Key_Escape); verify(!fnd.visible); compare(fnd.marks.length, 0)
+            win.tab("notes"); wait(200); click(find(i => i.modelData && i.modelData.id === "no1")); wait(300); M.ui.prev = true; Doc.srev++; wait(300)
+            keyClick("f", Qt.ControlModifier); keyClick("a", Qt.ControlModifier); write("moonstone"); wait(300); verify(fnd.hits.length > 0 && fnd.marks.length > 0, "note in reading view"); keyClick(Qt.Key_Escape); M.ui.prev = false; Doc.srev++
 
             // ---- Ausgabe ----
             win.home(); wait(200); const r = store.download("test", "dnd", "x"); verify(r.file)

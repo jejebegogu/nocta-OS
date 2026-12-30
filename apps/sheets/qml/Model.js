@@ -3,6 +3,7 @@
 // Qts JavaScript kennt weder {...a}, a ??= b, flatMap, Array.at noch \p{L}; sort ist nicht stabil.
 // Wege zu Werten: "hp.cur", in Listen über die Kennung: "spells.#abc123.name".
 .pragma library
+.import "races.js" as R
 
 var AB = { str: "Strength", dex: "Dexterity", con: "Constitution", int: "Intelligence", wis: "Wisdom", cha: "Charisma" }
 var SK = {
@@ -73,7 +74,7 @@ function newSheet() {
         appearance: "", backstory: "", portrait: "", det: {}, feat: "", lang: "", traits: "", bonds: "", ideals: "", flaws: "", allies: "",
         carry: "", tw: "", tworth: "", magic: [], potions: [], valuables: "", comps: [], tools: [], poss: "", cantrips: [], spells: [],
         resources: [], table: {}, used: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], dc: "", satk: "", maxPrep: "", creatures: [], conc: null,
-        links: [], linkV: 2, turn: Object.assign({}, TURN), src: {}
+        links: [], linkV: 2, turn: Object.assign({}, TURN), src: {}, pb: null
     }
 }
 const newCamp = n => ({ id: uid(), name: n, cover: "", created: Date.now(), sheet: newSheet(), notes: [] })
@@ -195,6 +196,107 @@ function type(p, v) {
     const m = /^\w+\.#(\w+)\.name$/.exec(p), s = S()
     if (m && s.conc && s.conc.id === m[1]) s.conc.name = v
     view.changed(false); view.dirty()
+}
+
+/* ---- Point Buy: s.pb = {base, race, alt, pick, custom: {name, b}, mode, rules: {budget, min, max, cost}} ----
+   race ist "Name (Quelle)" aus races.js (dieselbe Datei wie in der HTML-Fassung), "custom" oder leer. alt gilt bei flex:
+   0 = +2/+1, 1 = dreimal +1. pick[i] nimmt den i-ten freien Bonus. rules gilt nur bei mode "custom". null: noch nie benutzt.
+   Der Rechner arbeitet auf einer Kopie (pbDraft); erst pbApply schreibt in den Bogen */
+const STD = { budget: 27, min: 8, max: 15 }, PBLO = 1, PBHI = 30
+// Übliche Kosten; über 15 und unter 8 (nur mit eigenen Regeln) in derselben Steigung weiter
+const stdCost = n => n <= 13 ? n - 8 : n <= 15 ? 2 * n - 21 : n <= 17 ? 3 * n - 36 : 4 * n - 53
+const RACES = R.RACES, FLEX = [[2, 1], [1, 1, 1]]
+const raceId = r => r.n + " (" + r.src + ")"
+// "Dwarf, Hill" ist Dwarf mit Subrace Hill, "Duergar" über RACE_OF ebenso
+const raceOf = r => { const i = r.n.indexOf(", "); return R.RACE_OF[r.n] ? [R.RACE_OF[r.n], r.n] : i < 0 ? [r.n, ""] : [r.n.slice(0, i), r.n.slice(i + 2)] }
+// Rassen mit Subraces, und je Subrace die Einträge aus den Büchern: [{n, subs: [{n, all: [Eintrag]}]}]
+const TREE = (() => {
+    const o = []
+    for (const r of RACES) {
+        const k = raceOf(r)
+        let g = o.find(x => x.n === k[0]); if (!g) o.push(g = { n: k[0], subs: [] })
+        let u = g.subs.find(x => x.n === k[1]); if (!u) { u = { n: k[1], all: [] }; if (k[1]) g.subs.push(u); else g.subs.unshift(u) }
+        u.all.push(r)
+    }
+    return o
+})()
+const race = n => RACES.find(r => raceId(r) === n)
+function pbDraft(s) {
+    const o = s.pb || {}, u = o.rules || {}, w = o.custom || {}, num = (v, d) => isNaN(parseInt(v, 10)) ? d : parseInt(v, 10)
+    const d = { base: {}, race: o.race || "", alt: num(o.alt, 0), pick: Array.isArray(o.pick) ? o.pick.slice() : [], custom: { name: w.name || "", b: {} }, mode: o.mode === "custom" ? "custom" : "std", rules: { budget: num(u.budget, STD.budget), min: num(u.min, STD.min), max: num(u.max, STD.max), cost: {} } }
+    for (const k in AB) { d.base[k] = num((o.base || {})[k], STD.min); d.custom.b[k] = num((w.b || {})[k], 0) }
+    for (const n in u.cost || {}) d.rules.cost[n] = num(u.cost[n], stdCost(+n))
+    if (d.race !== "custom" && !race(d.race)) { d.race = ""; d.pick = [] }
+    if (!s.pb && (s.race || "").trim()) { // steht im Bogen schon eine Rasse, die es in der Liste gibt, ist sie gewählt
+        const low = v => (v || "").trim().toLowerCase(), g = TREE.find(g => g.n.toLowerCase() === low(s.race)), u = g && g.subs.find(u => u.n.toLowerCase() === low(s.subrace))
+        if (u) pbSetRace(d, raceId(u.all[0]))
+    }
+    return pbFit(d)
+}
+const pbRules = d => d.mode === "custom" ? d.rules : STD
+const pbCost = (d, n) => { const c = d.mode === "custom" ? d.rules.cost[n] : undefined; return c === undefined ? stdCost(n) : c }
+// Werte in die Grenzen holen, für jeden Wert zwischen ihnen Kosten eintragen
+function pbFit(d) {
+    const r = d.rules
+    r.min = Math.max(PBLO, Math.min(PBHI, r.min)); r.max = Math.max(r.min, Math.min(PBHI, r.max))
+    for (let n = r.min; n <= r.max; n++) if (r.cost[n] === undefined) r.cost[n] = stdCost(n)
+    const u = pbRules(d)
+    for (const k in AB) d.base[k] = Math.max(u.min, Math.min(u.max, d.base[k]))
+    return d
+}
+const pbLeft = d => pbRules(d).budget - Object.keys(AB).reduce((a, k) => a + pbCost(d, d.base[k]), 0)
+function pbCan(d, k, by) {
+    const u = pbRules(d), n = d.base[k] + by
+    return n >= u.min && n <= u.max && (by < 0 || pbCost(d, n) - pbCost(d, d.base[k]) <= Math.max(0, pbLeft(d)))
+}
+// Freie Boni der Rasse, jeder auf ein anderes Attribut und nicht auf eines mit festem Bonus
+const pbFree = d => { const r = race(d.race); return !r ? [] : r.flex ? FLEX[d.alt] || FLEX[0] : r.any || [] }
+const pbFixed = (d, k) => !!((race(d.race) || {}).b || {})[k]
+function pbBonus(d) {
+    const o = {}, r = race(d.race), add = b => { for (const k in b || {}) o[k] += b[k] }
+    for (const k in AB) o[k] = 0
+    if (d.race === "custom") add(d.custom.b)
+    else if (r) { add(r.b); pbFree(d).forEach((v, i) => { const k = d.pick[i]; if (k in o && !pbFixed(d, k) && d.pick.indexOf(k) === i) o[k] += v }) }
+    return o
+}
+const books = d => { const r = race(d.race), k = r && raceOf(r); return !r ? [] : TREE.find(g => g.n === k[0]).subs.find(u => u.n === k[1]).all }
+// Zeilen der Rassenliste. Passt die Suche auf die Rasse, kommt sie mit Untermenü; sonst die passenden Subraces und Bücher direkt
+function raceRows(d, q) {
+    const w = q.trim().toLowerCase().split(/\s+/).filter(Boolean), now = race(d.race), at = now ? raceOf(now) : ["", ""], fits = t => w.every(x => t.toLowerCase().indexOf(x) >= 0)
+    const top = [{ n: "Custom race…", r: "custom", s: "your own bonuses", on: d.race === "custom" }, { n: "No race", r: "", s: "no bonuses", on: !d.race }].filter(x => fits(x.n))
+    return top.concat(flat(TREE.map(g => {
+        const row = (u, n, r) => ({ n: n, r: raceId(r), s: raceTxt(r), on: at[0] === g.n && at[1] === u.n })
+        if (fits(g.n)) return [g.subs.length === 1 ? row(g.subs[0], g.n + (g.subs[0].n ? " · " + g.subs[0].n : ""), g.subs[0].all[0]) : { n: g.n, s: g.subs.length + " subraces", on: at[0] === g.n, sub: g.subs.map(u => row(u, u.n || "Standard", u.all[0])) }]
+        return flat(g.subs.map(u => { const r = u.all.find(r => fits(g.n + " " + r.n + " " + r.src)); return r ? [row(u, g.n + (u.n ? " · " + u.n : ""), r)] : [] }))
+    })))
+}
+function pbSetRace(d, n, alt) {
+    // Die eigene Rasse fängt mit den Boni der vorigen an, solange sie leer ist
+    if (n === "custom" && Object.keys(AB).every(k => !d.custom.b[k])) d.custom.b = pbBonus(d)
+    d.race = n; d.alt = alt || 0; d.pick = pbFree(d).map(() => "")
+}
+// Ist das Attribut schon vergeben, tauschen die beiden Boni
+function pbPick(d, i, k) {
+    if (d.pick[i] === k) { d.pick[i] = ""; return }
+    const j = d.pick.indexOf(k)
+    if (j >= 0) d.pick[j] = d.pick[i] || ""
+    d.pick[i] = k
+}
+const pbOpen = d => pbFree(d).filter((v, i) => !d.pick[i]).length
+function raceTxt(r) {
+    return (Object.keys(AB).every(k => r.b[k] === 1) ? ["+1 to all"] : Object.keys(AB).filter(k => r.b[k]).map(k => sg(r.b[k]) + " " + k.toUpperCase()))
+    .concat((r.any || []).map(v => sg(v) + " any"), r.flex ? ["+2/+1 or three +1"] : []).join(", ")
+}
+// Name für die Felder Race und Subrace
+function pbNames(d) { const r = race(d.race); return d.race === "custom" ? [d.custom.name.trim(), ""] : r ? raceOf(r) : ["", ""] }
+const pbNameFits = d => { const s = S(), n = pbNames(d); return !s.race.trim() || s.race === n[0] && (!s.subrace.trim() || s.subrace === n[1]) }
+function pbApply(d, names) {
+    const b = pbBonus(d), n = pbNames(d)
+    ch(s => {
+        s.pb = copy(d)
+        for (const k in AB) s.ab[k].score = String(d.base[k] + b[k])
+        if (names && n[0]) { if (s.race !== n[0] || n[1]) s.subrace = n[1]; s.race = n[0] }
+    })
 }
 
 /* ---- Rechnen ---- */
@@ -592,7 +694,7 @@ function pickConc(anchor) {
 const endConc = () => ch(s => s.conc = null)
 
 /* ---- Notizen ---- */
-const strs = o => typeof o === "string" ? [o] : o && typeof o === "object" ? flat(Object.keys(o).map(k => /^(id|a|b|k|portrait|type|castAb)$/.test(k) ? [] : strs(o[k]))) : []
+const strs = o => typeof o === "string" ? [o] : o && typeof o === "object" ? flat(Object.keys(o).map(k => /^(id|a|b|k|portrait|type|castAb|pb)$/.test(k) ? [] : strs(o[k]))) : []
 const noteTitle = n => (n.type === "sheet" ? n.sheet.name || "Unnamed character" : n.title) || "Untitled"
 const noteText = n => [noteTitle(n), n.tags.join(" ")].concat(n.type === "sheet" ? strs(n.sheet) : [n.text]).join("\n")
 function noteHits() {

@@ -57,7 +57,7 @@ private:
 class Watch : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool touch MEMBER m_touch NOTIFY touchChanged) // zuletzt mit dem Finger bedient
-    Q_PROPERTY(bool keys MEMBER m_keys NOTIFY keysChanged)    // Strg+Z, Strg+Y und Strg+S abfangen
+    Q_PROPERTY(bool keys MEMBER m_keys NOTIFY keysChanged)    // Strg+Z, Strg+Y, Strg+S, Strg+F und F3 abfangen
 public:
     explicit Watch(QObject *parent = nullptr);
     bool eventFilter(QObject *o, QEvent *e) override;
@@ -67,6 +67,7 @@ signals:
     void wheel(double x, double y);
     void undo(bool redo);
     void saveNow();
+    void find(int step); // 0: Suche öffnen, 1 und -1: weiter und zurück
     void touchChanged();
     void keysChanged();
 

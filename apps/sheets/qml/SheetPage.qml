@@ -23,11 +23,12 @@ Item {
     function keep(it) { const y = yOf(it); if (y < flick.contentY + 40) flick.to(y - 100); else if (y + Math.min(60, it.height) > flick.contentY + flick.height - 10) flick.to(y - flick.height / 2) }
     function keepLine(it, r) { const y = yOf(it) + r.y; if (y + r.height > flick.contentY + flick.height - 16) flick.contentY = Math.min(flick.most, y + r.height - flick.height + 24); else if (y < flick.contentY) flick.contentY = Math.max(0, y - 20) }
     function firstField(it) { for (let i = 0; i < it.children.length; i++) { const c = it.children[i]; if (c.focusIt && c.visible) return c; const r = firstField(c); if (r) return r } return null }
-    function toSection(id) { const s = sections[id]; if (s) flick.to(yOf(s) - 66) }
+    function toSection(id) { const s = sections[id]; if (s && s.parent) flick.to(yOf(s) - 66) }
     readonly property string here: {
         const top = flick.contentY + 90; Doc.srev
+        // Eine Karte kann schon weg sein (Creatures nach dem Rückgängigmachen), dann fehlt ihr das Elternteil
         let best = "ab", by = -1e9
-        for (const t of toc.list) { const s = sections[t[0]]; if (!s) continue; const y = yOf(s); if (y <= top && y > by) { by = y; best = t[0] } }
+        for (const t of toc.list) { const s = sections[t[0]]; if (!s || !s.parent) continue; const y = yOf(s); if (y <= top && y > by) { by = y; best = t[0] } }
         return best
     }
 
@@ -62,7 +63,7 @@ Item {
                         Head { width: 90; label: "Level"; path: "level"; num: true } } }
                 Stack {
                     id: a; y: p1.cy; width: p1.aw
-                    Panel { width: parent.width; title: "Skills + abilities"; sec: "ab"
+                    Panel { width: parent.width; title: "Skills + abilities"; sec: "ab"; tools: Btn { small: true; text: "Point buy"; tip: "Buy ability scores with points and add your race"; onHit: Doc.top.pointBuy() }
                         Row { width: parent.width; Txt { width: parent.width - 62; height: 30; text: "Proficiency bonus" } Field { width: 62; path: "prof"; number: true; placeholder: { Doc.rev; return Doc.open ? M.sg(2 + Math.floor((Math.min(20, M.lvl()) - 1) / 4)) : "" } tip: "Calculated from level. Type to override" } }
                         Rectangle { width: parent.width; height: abl.height; radius: 14; color: "#33080e12"; border { width: 1; color: "#1fffffff" }
                             Column { id: abl; width: parent.width
