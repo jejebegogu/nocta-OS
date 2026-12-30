@@ -33,10 +33,12 @@ function pdfHtml() {
   const parts = (e, l, i) => {
     const p = `${l}.${i}`, o = [], sub = (k, v) => { const n = `f:${e.id}.${k}`; if (v || has(n)) o.push(`<span${id(n)}>${site(n, esc(v || "–"))}${nums(n)}</span>`); };
     if (l === "atk" || l === "spells" || l === "cantrips") {
-      if (l !== "atk") { sub("time", e.time); sub("range", e.range); sub("vsm", spComp(e)); sub("dur", spDur(e)); }
+      if (l === "atk") sub("range", e.range); else { sub("time", e.time); sub("range", e.range); sub("vsm", spComp(e)); sub("dur", spDur(e)); }
       sub("bonus", hit(p));
-      sub("dmg", e.dmg.length ? tot(p + ".dmg").replace(/^= ?/, "") + " damage" + (e.dmg.some((x) => x.l || x.per) ? ` (${e.dmg.filter((x) => x.l || x.per).map((x) => (x.per ? pn(x).replace("each lvl", bySlot(e) ? "per slot level above" : "per level") : `lvl ${x.l}: ${pn0(x)}`)).join(", ")})` : "") : "");
-      sub("types", e.types.join(", "));
+      if (has(`f:${e.id}.dc`)) sub("dc", "save DC source");
+      sub("dmg", e.dmg.length ? tot(p + ".dmg", undefined, true).replace(/^= ?/, "") + " damage" + (e.dmg.some((x) => x.l || x.per) ? ` (${e.dmg.filter((x) => x.l || x.per).map((x) => (x.per ? pn(x).replace("each lvl", bySlot(e) ? "per slot level above" : "per level") : `lvl ${x.l}: ${pn0(x)}`)).join(", ")})` : "") : "");
+      (e.sit || []).forEach((x, i) => sub(`sit.${i}.dmg`, x.dmg.length ? "+" + tot(`${p}.sit.${i}.dmg`).replace(/^= ?\+?/, "") + (x.n.trim() ? " when " + x.n.trim().replace(/^when /i, "") : " situational") : ""));
+      sub("types", tyL(e).join(", "));
       sub("fx", e.fx.map(fxT).join(", "));
       if (e.prep) o.push("prepared");
       if (e.conc && l === "atk") o.push("concentration");
