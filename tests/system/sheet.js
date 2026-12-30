@@ -25,6 +25,12 @@ await p.keyboard.press('Escape');await p.keyboard.press('Control+z');assert.equa
 await p.click('[data-x="dis|line"]');await p.keyboard.type('Sunlight');
 // hp
 await p.fill('[data-b="hp.max"]','40');await p.fill('[data-b="hp.cur"]','40');await p.fill('#dmg','24');await p.click('text=Damage >> nth=1').catch(()=>{});if(await v('[data-b="hp.cur"]')==='40')await p.click('[data-a=hp][data-x="-1"]');assert.equal(await v('[data-b="hp.cur"]'),'16');assert(await p.isVisible('#conc.hit'));await p.screenshot({path:SHOTS+'/h.png'});
+// Jedes Feld kann eine Quelle haben, auch in verschobenen Zeilen
+const U1='https://www.dandwiki.com/wiki/X_(5e)#:~:text=Earth%20Sense,ground.';
+for(const f of ['[data-b="hp.max"]','[data-f="skills.Arcana"]','[data-b="ac.1.v"]','[data-b="senses"]']){await p.hover(f);await p.click('#srcb');await p.keyboard.type(U1);await p.click('#pop .o:has-text("Bless")');await p.keyboard.press('Escape');await p.waitForTimeout(300)}
+assert.equal(await p.locator('.srcs a').count(),4);assert.equal(await p.locator('.srcs a').first().getAttribute('href'),U1);await p.screenshot({path:SHOTS+'/quelle.png'});
+await p.click('[data-x="ac|0"]');assert(await ev('[...document.querySelectorAll(".srcs")].some(b=>b._for.dataset.b==="ac.0.v")'));await p.click('[data-x="ac|0"]');assert.equal(await p.locator('.srcs a').count(),3);assert.equal(await ev('S().links.filter(l=>l.a.startsWith("f:")).length'),3);
+await p.locator('.srcs .ln').first().click();await p.waitForTimeout(700);
 // Schadensarten: Resistenz halbiert (abgerundet), Nachteil verdoppelt
 const cur=()=>v('[data-b="hp.cur"]');await p.fill('[data-b="hp.cur"]','40');
 await p.click('[data-x="res|line"]');await p.keyboard.type('fi');await p.waitForTimeout(50);await p.screenshot({path:SHOTS+'/art.png'});await p.click('#pop .o');assert.equal(await v('[data-b="res.0.name"]'),'Fire');
