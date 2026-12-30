@@ -1,4 +1,4 @@
-// Reiter unter dem Seitentitel (D-229): Glasleiste, die Pille gleitet zum gewählten Reiter. Namen sind
+// Reiter unter dem Seitentitel (D-232): Glasleiste, die Pille gleitet zum gewählten Reiter. Namen sind
 // deutsch wie bei den Seiten, angezeigt wird qsTr(name). Pfeiltasten wechseln, wenn die Leiste den Fokus hat.
 import QtQuick
 import Nocta.Design

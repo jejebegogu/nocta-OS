@@ -50,7 +50,7 @@ Window {
         { name: "Terminal", glyph: "terminal" },
         { name: "Über dieses System", section: true, glyph: "info" }
     ]
-    // tabs: Reiter einer Seite (D-229). Ein Reiter ist überall so ansprechbar wie eine Seite (--page, Suche,
+    // tabs: Reiter einer Seite (D-232). Ein Reiter ist überall so ansprechbar wie eine Seite (--page, Suche,
     // objectName), sein Name darf deshalb nicht doppelt vorkommen. here = was gerade zu sehen ist.
     property var chosenTabs: ({})
     readonly property string here: tabOf(pages[page])

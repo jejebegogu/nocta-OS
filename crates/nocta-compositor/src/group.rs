@@ -81,6 +81,12 @@ impl Nocta {
     pub fn unminimize(&mut self, window: &Window) -> bool {
         let Some(i) = self.minimized.iter().position(|(m, _)| m == window) else { return false };
         let (w, loc) = self.minimized.remove(i);
+        // Auch ohne Fokus einmal als aktiv melden: Nur daran erkennt ein Programm, dass es wieder zu sehen
+        // ist (D-229). Der nächste Fokuswechsel nimmt die Aktivierung den Nachbarn wieder ab.
+        w.set_activated(true);
+        if let Some(t) = w.toplevel() {
+            t.send_pending_configure();
+        }
         self.space.map_element(w, loc, false);
         self.start_restore_anim(window);
         true

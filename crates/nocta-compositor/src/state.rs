@@ -466,6 +466,13 @@ impl Nocta {
         let Some(loc) = self.space.element_location(window) else { return };
         self.space.unmap_elem(window);
         self.minimized.push((window.clone(), loc));
+        // Dem Programm sagen, dass es nicht mehr aktiv ist: Der Rundruf in focus_window erreicht nur Fenster
+        // im Space. Sonst bliebe die Aktivierung beim Zurückholen unverändert und ungemeldet, und Chromium und
+        // Electron hielten sich weiter für minimiert und nähmen keine Klicks mehr an (D-229).
+        window.set_activated(false);
+        if let Some(t) = window.toplevel() {
+            t.send_pending_configure();
+        }
         // Flug ins Dock-Symbol (Geist zeichnen, bis die Animation vorbei ist)
         crate::decorations::WindowData::get(window).anim.clear();
         *crate::decorations::WindowData::get(window).genie.borrow_mut() = None;
