@@ -2737,3 +2737,18 @@ Aktivierung abmeldete. Es blieb also „aktiv“, und beim Zurückholen gab es n
 **Entscheidung:** `minimize_window` meldet „inaktiv“, `unminimize` meldet „aktiv“, auch für eingerastete Nachbarn, die ohne Fokus
 zurückkommen (sie werden gleich danach wieder inaktiv). Gilt für alle Wayland-Programme, nicht nur für Discord.
 **Folgen:** Die eigene Titelleiste der Programme bleibt unverändert. X11-Programme (Xwayland) waren nicht betroffen.
+
+## D-233 · 2026-12-30 · angenommen · Zoom unter 100 %: doppelt so fein zeichnen, genau halbieren
+**Kontext:** D-215 strich den Zoom unter 100 %. Am zweiten Bildschirm (1920×1080 neben 3440×1440, gleich hoch) war dem Nutzer
+danach alles zu groß, auch Fenster und Browser-Tabs.
+**Ursache der Unschärfe:** Qt zeichnet nie unter 100 %, sein Bild wurde im krummen Verhältnis 4:3 verkleinert. Chromium zeichnet
+zwar in 75 %, trifft bei den meisten Fenstergrößen aber die Pixel nicht genau und wird dann um einen Bruchteil gestreckt.
+**Entscheidung:** Unter 100 % bekommen Programme den doppelten Wert (75 % → 150 %). Der Compositor verkleinert auf die Hälfte, je
+vier Bildpunkte werden einer. Das ist bei jeder Fenstergröße gleichmäßig. Leiste, Insel und Dock bekommen den echten Wert und
+zeichnen genau. Die Einstellungen markieren den Zoom, bei dem Text in echt so groß ist wie auf dem Hauptbildschirm. Wer unter
+D-215 Leiste und Dock unter 100 % hatte, bekommt daraus einmalig den Zoom des Bildschirms (Merker `zoom=ab50`).
+**Vergleich** (Chromium, 75 %, ungerade Fensterbreite): Kanten im Text quer über das Fenster vorher zwischen 125 und 154, jetzt
+zwischen 145 und 151 (mehr ist schärfer).
+**Alternativen:** Chromium seinen echten Wert geben (verworfen: nur bei passenden Fenstergrößen scharf); eigener Filter in der
+Grafikkarte für alle Bilder (verworfen: großer Eingriff in den Zeichenweg für wenig Gewinn).
+**Folgen:** Auf so einem Bildschirm rechnet die Grafikkarte etwa das Vierfache an Bildpunkten für Fenster. Grenzen: KI-COMP-006.

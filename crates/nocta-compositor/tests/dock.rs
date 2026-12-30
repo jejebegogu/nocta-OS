@@ -144,7 +144,7 @@ fn zoom_applies_to_one_screen_only() {
     s.ipc(json!({"cmd": "set_scale", "scale": 2, "output": A}));
     assert_eq!((out(&s, A), out(&s, B)), ([0, 0, 400, 300], [400, 0, 512, 384]));
     // Falscher Name und falscher Wert ändern nichts
-    for bad in [json!({"cmd": "set_scale", "scale": 1, "output": "X"}), json!({"cmd": "set_scale", "scale": 0.8, "output": A})] {
+    for bad in [json!({"cmd": "set_scale", "scale": 1, "output": "X"}), json!({"cmd": "set_scale", "scale": 0.33, "output": A})] {
         assert_eq!(s.ipc(bad)["ok"], false);
     }
     let saved = std::fs::read_to_string(s.runtime.join("nocta/display")).unwrap();
