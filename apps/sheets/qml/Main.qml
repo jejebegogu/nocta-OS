@@ -119,19 +119,25 @@ Window {
         }
     }
     function pastePicture() { if (!notes || !M.note() || M.note().type !== "md" || !store.clipboardHasImage()) return false; if (Doc.page && Doc.page.cursor !== undefined) spot = Doc.page.cursor; const id = store.pasteImage(); if (id) usePicture("note", id, "picture"); return !!id }
-    function saved(r) { if (r.error) toast("Could not save: " + r.error, 9000); else toast("Saved as " + r.file, 9000, ["Open folder", () => store.showDownloads()]) }
+    // Erst Ort und Namen wählen, dann schreiben. Der Inhalt steht schon fest, wenn das Fenster aufgeht
+    property var placing: null
+    function place(name, ext, then) { if (placing) return toast("The save window is already open"); placing = then; store.place(name, ext) }
+    Connections { target: store; function onPlaced(path) { const f = win.placing; win.placing = null; if (path && f) f(path) } }
+    function saved(r) { if (r.error) toast("Could not save: " + r.error, 9000); else toast("Saved as " + r.file, 9000, ["Open folder", () => store.showFolder(r.path)]) }
     function exportCamp(id) {
         Doc.flush()
         const c = M.camps.find(c => c.id === id), images = {}, lost = []
         for (const i of M.imgIds(c)) { const d = store.imageData(i); if (d) images[i] = d; else lost.push(i) }
-        saved(store.download(c.name || "campaign", "dnd", JSON.stringify({ format: "nocta-sheets", version: 1, campaign: c, images: images })))
+        const text = JSON.stringify({ format: "nocta-sheets", version: 1, campaign: c, images: images })
+        place(c.name || "campaign", "dnd", p => saved(store.write(p, text)))
     }
-    function saveNote() { const n = M.note(); saved(store.download(n.title || "note", "md", M.noteFile(n, i => store.imageData(i)))) }
+    function saveNote() { const n = M.note(), text = M.noteFile(n, i => store.imageData(i)); place(n.title || "note", "md", p => saved(store.write(p, text))) }
     function exportPdf() {
-        Doc.flush(); toast("Making the PDF…", 60000)
-        pdfT.restart()
+        Doc.flush()
+        let doc; try { doc = Pdf.make() } catch (e) { return saved({ error: String(e) }) }
+        place(M.S().name || M.C.name || "Character", "pdf", p => { toast("Making the PDF…", 60000); pdfT.go = () => store.pdf(doc, p); pdfT.restart() })
     }
-    Timer { id: pdfT; interval: 60; onTriggered: { let r; try { r = store.pdf(Pdf.make(), M.S().name || M.C.name || "Character") } catch (e) { r = { error: String(e) } } win.saved(r) } }
+    Timer { id: pdfT; property var go; interval: 60; onTriggered: win.saved(go()) }
     function importFile(path) {
         const d = M.parseDnd(store.read(path))
         if (!d) return toast("This is not a .dnd campaign file")

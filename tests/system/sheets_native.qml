@@ -220,6 +220,7 @@ Item {
             verify(find(i => i.text === "Cantrip" && i.closable !== undefined, use()), "cantrip tag"); compare(M.entries().find(x => x.id === "sp1").s, "2nd level spell")
             { const j = M.add("atk", "atk"), jp = "atk.#" + j, z = M.newSpell(1); z.id = "etrem"; z.name = "Earth Tremor"; z.dmg = [{ k: "dice", v: "1d6" }, { k: "dice", v: "1d6", per: true }]; M.ch(s => { s.spells.push(z); s.conc = null; s.used[1] = 0; s.used[2] = 0 }); M.takeAttack(j, M.attackFrom(j).find(x => x.id === "etrem")); M.endTurn(); wait(150)
               verify(find(i => i.text === "1st level spell" && i.closable !== undefined, Doc.items[j].parent), "level tag"); click(btn("Use", Doc.items[j].parent)); verify(pop() && row("Level 1 · 1d6") && row("Level 2 · 2d6"), "slots"); compare(M.S().turn.a, 0); click(row("Level 2 · 2d6")); compare([M.S().used[1], M.S().used[2], M.S().turn.a, M.S().turn.xa], [0, 1, 1, 0])
+              compare([M.at(jp).dmg.length, M.tot(jp + ".dmg"), M.tot(jp + ".dmg", 3), M.lvl()], [2, "= 1d6", "= 3d6", 9], "each lvl counts the slot, not the character level"); M.ch(s => s.links = s.links.filter(l => l.a !== j)); compare(M.tot(jp + ".dmg"), "= 9d6")
               M.remove("atk", j); M.remove("spells", "etrem"); wait(80) }
             M.ch(s => { s.links = s.links.filter(l => l.n !== 78); s.apa = ""; M.at(q).act = "b" }); M.endTurn(); M.useEntry(q); compare([M.S().turn.b, M.S().turn.xa, M.val("apa")], [1, 0, 1]); M.endTurn(); M.remove("atk", k); wait(80) }
             M.sitAdd(ap); M.ch(s => s.src[aid + ".sit.1.dmg"] = "example.org"); M.sitRemove(ap, 0); compare([M.at(ap).sit.length, M.S().src[aid + ".sit.0.dmg"]], [1, "example.org"])
@@ -240,9 +241,9 @@ Item {
             keyClick("f", Qt.ControlModifier); keyClick("a", Qt.ControlModifier); write("moonstone"); wait(300); verify(fnd.hits.length > 0 && fnd.marks.length > 0, "note in reading view"); keyClick(Qt.Key_Escape); M.ui.prev = false; Doc.srev++
 
             // ---- Ausgabe ----
-            win.home(); wait(200); const r = store.download("test", "dnd", "x"); verify(r.file)
-            M.open("vollcamp1"); wait(100); const pdf = store.pdf(Pdf.make(), "Bogen"); verify(pdf.file, pdf.error)
-            win.exportCamp("vollcamp1"); wait(100)
+            win.home(); wait(200); const r = store.write(store.target("test", "dnd"), "x"); verify(r.file); verify(store.write("/gibt/es/nicht.dnd", "x").error)
+            M.open("vollcamp1"); wait(100); const pdf = store.pdf(Pdf.make(), store.target("Bogen", "pdf")); verify(pdf.file, pdf.error)
+            win.exportCamp("vollcamp1"); for (let i = 0; i < 40 && win.placing; i++) wait(50); verify(!win.placing, "saved"); win.exportPdf(); for (let i = 0; i < 40 && win.placing; i++) wait(50); wait(900)
             console.log("DONE")
         }
     }

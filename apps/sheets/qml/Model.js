@@ -498,10 +498,12 @@ function hit(p) {
 /* Ein Baustein mit Level (p.l) zählt ab diesem Level, und nur der höchste erreichte; Bausteine ohne immer.
    Einer mit p.per kommt je Level über dem Anfang einmal dazu. Level ist bei Spells ab dem 1. Grad der Slot, sonst der Charakter */
 const own = p => at(p.replace(/(\.fol|\.sit\.\d+)?\.\w+$/, ""))
-const bySlot = e => !!e && "mat" in e && e.lvl > 0
+// Grad, ab dem ein Slot den Schaden steigert: der des Zaubers, bei einer Attacke der des verknüpften Zaubers. 0: es zählt das Charakterlevel
+function slotLvl(e) { if (!e) return 0; if ("mat" in e) return e.lvl || 0; const x = listOf(e.id) === "atk" ? spellOf(e) : null; return x && x.lvl || 0 }
+const bySlot = e => slotLvl(e) > 0
 function scale(ps, e, L) {
-    const cur = bySlot(e) ? L || e.lvl : lvl(), m = ps.reduce((m, p) => p.l && p.l <= cur ? Math.max(m, p.l) : m, 0)
-    return { m: m, more: Math.max(0, cur - (bySlot(e) ? e.lvl : m || 1)) }
+    const base = slotLvl(e), cur = base ? L || base : lvl(), m = ps.reduce((m, p) => p.l && p.l <= cur ? Math.max(m, p.l) : m, 0)
+    return { m: m, more: Math.max(0, cur - (base || m || 1)) }
 }
 function live(ps, e, L) { const s = scale(ps, e, L); return ps.filter(p => p.per ? s.more || bySlot(e) : !p.l || p.l === s.m) }
 function grown(ps, e, L) {
@@ -729,13 +731,14 @@ function fxFrom(v) {
 /* ---- Spells ---- */
 const spComp = e => [e.cv && "V", e.cs && "S", (e.cm || e.mat) && "M" + (e.mat ? " (" + e.mat + ")" : "")].filter(Boolean).join(", ")
 const spDur = e => e.conc ? (e.dur ? "Concentration, " + e.dur : "Concentration") : e.dur
-const concSrc = c => { const e = c.id && byId(c.id); return e ? (bySlot(e) ? ORD[e.lvl] + " level spell" : kindOf(e.id)) : "" }
+const concSrc = c => { const e = c.id && byId(c.id); return e ? (bySlot(e) ? ORD[slotLvl(e)] + " level spell" : kindOf(e.id)) : "" }
 const spellInfo = p => { const e = at(p); return !e ? "" : [hit(p)].concat(e.fx.map(fxT), [e.time, e.range, spComp(e), e.dur]).filter(Boolean).join(" · ") }
 // via: Weg der Attacke, mit der gezaubert wird. Dann gelten deren Kosten, Trefferwurf und Schaden, der Slot kommt vom Zauber
 function useSpell(p, anchor, via) {
     const e = at(p), me = via ? at(via) : e, q = via || p, of = (x, l) => tot(x + ".dmg", l || undefined).replace("= ", "")
     const dmg = l => {
         if (!via) return of(p, l)
+        if (me.dmg.some(x => x.per || x.l)) return of(via, l)
         const own = of(via), up = of(p, l)
         return own === of(p) ? up : own + (up !== of(p) ? " (the spell itself: " + up + ")" : "") // Schaden der Attacke von Hand geändert
     }
@@ -745,7 +748,7 @@ function useSpell(p, anchor, via) {
             let m, w
             ch(s => {
                 m = spend(s, via ? costOf(me, "atk") : costOf(e)); w = wake(s, e); folStart(e, l)
-                if (via) { w = w.concat(wake(s, me)); folStart(me); sitOff(me) }
+                if (via) { w = w.concat(wake(s, me)); folStart(me, l); sitOff(me) }
                 if (l) s.used[l] = N(s.used[l]) + 1
                 if (e.conc) s.conc = { id: e.id, name: e.name }
                 sitOff(e)
@@ -921,7 +924,7 @@ function badgeMenu(me, to, path) {
         { n: "Remove link", f: () => ch(s => s.links = s.links.filter(not)) })
     return o
 }
-// Eine Attacke nach einem anderen Eintrag benennen und dessen Werte übernehmen; der Slot fehlt hier, es zählt das Grundlevel
+// Eine Attacke nach einem anderen Eintrag benennen und dessen Werte übernehmen; ohne gewählten Slot zählt der Grad des Zaubers
 function attackFrom(id) { return entries().filter(x => x.id !== id && !linkBetween(id, x.id)) }
 function takeAttack(id, x) {
     ch(s => {
@@ -932,8 +935,7 @@ function takeAttack(id, x) {
         if (e.roll && !me.bonus.length) { me.roll = e.roll; me.sv = e.sv; if (!e.bonus.length) me.bonus = [{ k: e.roll === "save" ? "dc" : "satk" }]; if (e.dc) me.dc = copy(e.dc); if (e.when) me.when = copy(e.when) }
         if (!me.range && e.range) me.range = e.range
         for (const k of ["bonus", "dmg", "types", "fx"]) if (!me[k].length && e[k] && e[k].length) {
-            let c = copy(e[k])
-            if (k === "dmg" && bySlot(e)) c = live(c, e).filter(p => !p.per).map(p => without(p, ["l"]))
+            const c = copy(e[k]) // auch „each lvl“: Eine verknüpfte Attacke zählt wie der Zauber den Slot
             me[k] = c
             if (k === "types") for (const t of c) if (isMag(pathOf(x.id), t)) { if (!me.mag) me.mag = {}; me.mag[t] = true }
         }

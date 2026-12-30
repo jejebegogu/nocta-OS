@@ -31,9 +31,12 @@ public:
     Q_INVOKABLE QSize imageSize(const QString &id) const;
 
     Q_INVOKABLE QString read(const QString &path) const;
-    Q_INVOKABLE QVariantMap download(const QString &name, const QString &ext, const QString &text); // {file} oder {error}
-    Q_INVOKABLE QVariantMap pdf(const QVariantMap &doc, const QString &name);
-    Q_INVOKABLE void showDownloads();
+    // Speicherfenster von Nocta mit Ort und Namen; Antwort kommt als placed(pfad), leer heißt abgebrochen
+    Q_INVOKABLE void place(const QString &name, const QString &ext);
+    Q_INVOKABLE QVariantMap write(const QString &path, const QString &text); // {file, path} oder {error}
+    Q_INVOKABLE QVariantMap pdf(const QVariantMap &doc, const QString &path);
+    Q_INVOKABLE void showFolder(const QString &path);
+    Q_INVOKABLE QString target(const QString &name, const QString &ext) const; // freier Name im Download-Ordner
     Q_INVOKABLE void openUrl(const QString &url);
     Q_INVOKABLE void copy(const QString &text);
     Q_INVOKABLE bool clipboardHasText() const;
@@ -45,10 +48,11 @@ public:
 signals:
     void picked(const QString &tag, const QString &path);
     void pickFailed(const QString &why);
+    void placed(const QString &path);
 
 private:
     QString store(const QImage &img, int max);
-    QString target(const QString &name, const QString &ext) const;
+    bool m_placing = false;
     QString m_dir, m_images;
     mutable QHash<QString, QString> m_known; // Kennung → Datei
 };
