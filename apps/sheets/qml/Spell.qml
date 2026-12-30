@@ -16,7 +16,7 @@ Entry {
         visible: !c.open && !c.e.gone && (!!c.e.prep || c.conc || c.e.types.length > 0 || !!c.e.fol); x: 28; width: parent.width - 28; spacing: 5
         Chip { visible: { Doc.srev; return !!c.e.prep } text: "Prepared"; closable: false }
         Chip { visible: c.conc; text: "Concentration"; closable: false }
-        Repeater { model: { Doc.srev; return c.open ? [] : c.e.types } Chip { required property string modelData; text: modelData; tone: "#c4644d"; strength: 0.34; closable: false } }
+        Repeater { model: { Doc.srev; return c.open ? [] : c.e.types } Chip { required property string modelData; text: { Doc.rev; return M.tyName(c.path, modelData) } tone: "#c4644d"; strength: 0.34; closable: false } }
         Chip { visible: { Doc.srev; return !!c.e.fol } closable: false; dot: { Doc.srev; return c.e.fol ? c.e.fol.k : "" } off: { Doc.srev; return !(c.e.fol && c.e.fol.up) } text: { Doc.rev; return c.e.fol ? M.folName(c.e) : "" } }
     }
     Situ { x: 28; width: parent.width - 28; path: c.path; pills: true; visible: !c.open && count > 0 }

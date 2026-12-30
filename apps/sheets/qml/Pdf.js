@@ -43,7 +43,7 @@ function make() {
             const lv = e.dmg.filter(x => x.l || x.per)
             sub("dmg", e.dmg.length ? M.totBase(p + ".dmg").replace(/^= ?/, "") + " damage" + (lv.length ? " (" + lv.map(x => x.per ? M.pn(x).replace("each lvl", M.bySlot(e) ? "per slot level above" : "per level") : "lvl " + x.l + ": " + M.pn0(x)).join(", ") + ")" : "") : "")
             for (let i = 0; i < (e.sit || []).length; i++) sub("sit." + i + ".dmg", M.sitTxt(p, i).replace(/^(\+\S+(?: [+−] \S+)*) /, "$1 when "))
-            sub("types", e.types.join(", ")); sub("fx", e.fx.map(M.fxT).join(", "))
+            sub("types", M.tyNames(p).join(", ")); sub("fx", e.fx.map(M.fxT).join(", "))
             if (e.prep) o.push("prepared")
             if (e.conc && l === "atk") o.push("concentration")
         }

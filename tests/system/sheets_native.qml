@@ -81,6 +81,8 @@ Item {
             click(k); write("2d4 lvl 5"); keyClick(Qt.Key_Return); wait(80); compare(e.dmg.length, 4); compare(e.dmg[3].l, 5); compare(M.tot("atk.#at3.dmg"), "= 1d6 + 2d4")
             k = toks("atk.#at3.dmg"); verify(k.input.activeFocus, "stays in the field"); keyClick(Qt.Key_Backspace); wait(50); compare(M.S().atk[2].dmg.length, 3); keyClick(Qt.Key_Escape)
             k = toks("atk.#at3.fx"); click(k); write("prone on fail"); keyClick(Qt.Key_Return); wait(80); compare(M.fxT(M.S().atk[2].fx[0]), "Prone on fail"); keyClick(Qt.Key_Escape)
+            k = toks("atk.#at3.fx"); click(k); write("ful"); compare(pop().rows.map(r => r.n), ["Total cover"]); click(row("Total cover")); wait(80); compare(M.S().atk[2].fx.map(M.fxT), ["Prone on fail", "Total cover"]); keyClick(Qt.Key_Escape); M.drop("atk.#at3.fx", 1)
+            compare(["full", "Full cover on fail", "3/4", "1/2 cover", "half", "prone"].map(v => M.fxT(M.fxFrom(v).x)), ["Total cover", "Total cover on fail", "Three-quarters cover", "Half cover", "Half damage", "Prone"]); compare(M.fxHits("cover").length, 3)
 
             // ---- Links: Kette, Klick auf einen Eintrag im Bogen, mit Strg mehrere, Website ----
             const links = M.S().links.length
@@ -191,6 +193,11 @@ Item {
             compare(M.whyTot(ap + ".dc").v, "DC 14"); click(field(ap + ".range")); wait(40); click(row("80/320 ft")); compare(M.at(ap).range, "80/320 ft"); M.fold(ap); wait(120); verify(find(i => /80\/320 ft/.test(i.text || "") && i.paintedWidth !== undefined, ent()), "range in the short line"); M.fold(ap); wait(120)
             click(btn("Attack roll", ent())); compare([M.at(ap).roll, M.at(ap).bonus, M.at(ap).dc, Object.keys(M.at(ap).when)], ["save", [{ k: "flat", v: "14" }], undefined, ["save"]]); click(btn("Attack roll", ent())); compare(M.at(ap).roll, "both"); click(btn("Saving throw", ent())); compare(M.at(ap).roll, "atk")
             M.setRoll(sp, "atk"); M.ch(() => M.at(sp).bonus = [{ k: "satk" }]); M.toggleRoll(sp, "save"); compare(M.hit(sp), "+7 to hit · save, DC 15")
+            // Magisch oder nicht: Vorgabe, Umschalten per Klick, Verknüpfen übernimmt, Entfernen räumt auf
+            M.typeToggle(ap, "Slashing"); wait(100); compare(M.tyNames(ap), ["Slashing"]); click(find(i => i.text === "Slashing · nonmagical", ent())); compare([M.at(ap).mag, M.tyNames(ap)], [{ Slashing: true }, ["magical slashing"]]); wait(80); verify(find(i => i.text === "Slashing · magical", ent()))
+            M.typeToggle(sp, "Fire"); M.typeToggle(sp, "Cold"); compare(M.tyNames(sp), ["Fire", "Cold"]); M.magToggle(sp, "Cold"); compare(M.tyNames(sp), ["Fire", "nonmagical cold"]); M.folAdd(sp); M.typeToggle(sp + ".fol", "Acid"); compare(M.tyNames(sp + ".fol"), ["Acid"]); M.magToggle(sp + ".fol", "Acid"); compare(M.at(sp).fol.mag, { Acid: false })
+            M.ch(() => M.at(sp).name = "Frostfire"); const mid = M.add("atk", "atk"); M.takeAttack(mid, M.attackFrom(mid).find(x => x.id === sid)); compare([M.at("atk.#" + mid).mag, M.tyNames("atk.#" + mid)], [{ Fire: true }, ["magical fire", "Cold"]]); M.remove("atk", mid); M.folRemove(sp)
+            M.typeToggle(ap, "Slashing"); compare([M.at(ap).types, M.at(ap).mag], [[], {}]); wait(80)
             M.sitAdd(ap); M.ch(s => s.src[aid + ".sit.1.dmg"] = "example.org"); M.sitRemove(ap, 0); compare([M.at(ap).sit.length, M.S().src[aid + ".sit.0.dmg"]], [1, "example.org"])
             for (const l of M.S().links) for (const n of [[l.b, l.a], [l.a, l.b]]) { const w = M.whyLink(l.n, n[0], n[1]); verify(w.t.indexOf(l.n + " · ") === 0 && !/undefined|NaN/.test(JSON.stringify(w)), JSON.stringify(w)); verify(!/undefined|NaN/.test(JSON.stringify(M.whyLink(l.n, l.b, "")))) }
             for (const k in M.AB) { for (const n of M.SK[k].concat([""])) compare(M.whySkill(k, n).rows.reduce((a, r) => a + M.N(r.v), 0), n ? M.skill(k, n) : M.save(k)) }

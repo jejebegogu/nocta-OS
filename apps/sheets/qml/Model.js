@@ -22,7 +22,10 @@ var MONEY = [["pp", "Platinum"], ["gp", "Gold"], ["ep", "Electrum"], ["sp", "Sil
 var BEAST = ["AC", "HP", "Speed", "Walk", "Swim", "Fly", "STR", "DEX", "CON", "INT", "WIS", "CHA"]
 var BEASTTXT = ["Skills", "Senses", "Traits", "Actions"]
 var ON = ["Saving throws", "Ability checks", "Both"]
-var FX = ["Prone", "Restrained", "Grappled", "Frightened", "Charmed", "Poisoned", "Blinded", "Deafened", "Incapacitated", "Stunned", "Paralyzed", "Petrified", "Unconscious", "Invisible", "Exhaustion", "Half damage", "No damage", "Push", "Pull", "Difficult terrain", "Speed halved", "Speed 0", "No reactions", "Disadvantage on next attack"]
+var FX = ["Prone", "Restrained", "Grappled", "Frightened", "Charmed", "Poisoned", "Blinded", "Deafened", "Incapacitated", "Stunned", "Paralyzed", "Petrified", "Unconscious", "Invisible", "Exhaustion", "Half damage", "No damage", "Push", "Pull", "Difficult terrain", "Speed halved", "Speed 0", "No reactions", "Disadvantage on next attack", "Half cover", "Three-quarters cover", "Total cover"]
+// Hinweis in der Vorschlagsliste und andere Namen, unter denen man danach sucht
+var FXS = { "Half cover": "+2 AC and DEX saves", "Three-quarters cover": "+5 AC and DEX saves", "Total cover": "cannot be targeted directly" }
+var FXA = { "Half cover": ["1/2 cover"], "Three-quarters cover": ["3/4 cover", "three quarters cover"], "Total cover": ["full cover"] }
 var SG = {
     time: ["1 action", "1 bonus action", "1 reaction", "1 minute", "10 minutes", "1 hour", "8 hours"],
     range: ["Self", "Touch", "5 feet", "30 feet", "60 feet", "90 feet", "120 feet", "150 feet", "1 mile", "Sight", "Unlimited"],
@@ -516,6 +519,7 @@ function sitRemove(p, i) {
     })
 }
 function tot(path, L) {
+    if (!at(path.replace(/\.\w+$/, ""))) return "" // Eintrag oder Folgeaktion eben gelöscht
     if (!L && /\.fol\.dmg$/.test(path)) L = N(at(path.slice(0, -4)).l) || undefined
     const ps = flat([grown(at(path) || [], own(path), L)].concat(sits(path).map(x => grown(x.dmg, own(path), L)))), e = ROLL.test(path) ? own(path) : null
     if (e && e.roll && isSave(path, e)) return "= DC " + (ps.length ? ps.reduce((a, p) => a + pv(p), 0) : dc())
@@ -566,6 +570,14 @@ function toggleRoll(p, k) {
         }
     })
 }
+/* Magisch oder nicht, je Schadensart: mag = { "Slashing": true } neben types. Ohne Eintrag gilt die Vorgabe: Zauber magisch, der Rest nicht, Folgeaktionen wie ihr Eintrag */
+const magDef = p => /^(spells|cantrips)\./.test(p)
+function isMag(p, t) { const m = (at(p) || {}).mag; return m && typeof m[t] === "boolean" ? m[t] : magDef(p) }
+function magToggle(p, t) { ch(() => { const e = at(p), v = !isMag(p, t); if (!e.mag) e.mag = {}; e.mag[t] = v }) }
+function typeToggle(p, t) { ch(() => { const e = at(p); if (!e.types) e.types = []; const i = e.types.indexOf(t); if (i < 0) e.types.push(t); else { e.types.splice(i, 1); if (e.mag) delete e.mag[t] } }) }
+// Nur was von der Vorgabe abweicht, wird dazugesagt
+const tyName = (p, t) => isMag(p, t) === magDef(p) ? t : (isMag(p, t) ? "magical " : "nonmagical ") + t.toLowerCase()
+const tyNames = p => ((at(p) || {}).types || []).map(t => tyName(p, t))
 function whenToggle(p, k) { ch(() => { const e = at(p); if (!e.when) e.when = {}; if (typeof e.when[k] === "string") delete e.when[k]; else e.when[k] = "" }) }
 // Ohne das, was nur manchmal dazukommt (PDF)
 function totBase(path) { const e = own(path), was = e.sit; e.sit = []; const v = tot(path); if (was) e.sit = was; else delete e.sit; return v }
@@ -646,7 +658,7 @@ const orb = (k, d) => ch(s => s.turn[k] = Math.max(0, s.turn[k] + d)), orbMore =
 function fols(s) { return flat(FOL.map(l => s[l].filter(e => e.fol).map(e => ({ e: e, p: l + ".#" + e.id, f: e.fol })))) }
 const folDmg = p => { const e = at(p), f = e && e.fol; return !f ? "" : (f.dmg.length ? tot(p + ".fol.dmg") : e.dmg ? tot(p + ".dmg", N(f.l) || undefined) : "").replace("= ", "") }
 const folName = e => e.fol.name || (e.name || "Entry") + " again"
-function folTxt(p) { const e = at(p); if (!e || !e.fol) return ""; const d = folDmg(p), ty = e.fol.types.length ? e.fol.types : e.types || []; return [d && [d].concat(ty).join(" "), e.bonus ? hit(p) : ""].filter(Boolean).join(" · ") }
+function folTxt(p) { const e = at(p); if (!e || !e.fol) return ""; const d = folDmg(p), ty = tyNames(e.fol.types.length ? p + ".fol" : p); return [d && [d].concat(ty).join(" "), e.bonus ? hit(p) : ""].filter(Boolean).join(" · ") }
 const folStart = (e, l) => { if (e.fol) Object.assign(e.fol, { up: true, l: l || "", fresh: true }) }
 const folStop = e => { if (e.fol) Object.assign(e.fol, { up: false, l: "", fresh: false }) }
 function folAdd(p) { ch(s => { const e = at(p); e.fol = { k: "b", name: "", dmg: [], types: [], up: !!s.conc && s.conc.id === e.id, l: "", fresh: false } }) }
@@ -663,6 +675,7 @@ function folUse(p) {
 const WH = { fail: "on fail", success: "on success", hit: "on hit" }
 const far = n => /^(push|pull)$/i.test(n)
 const fxT = x => x.n + (x.d ? " " + x.d + " ft" : "") + (x.w ? " " + WH[x.w] : "")
+const fxNames = f => [f.toLowerCase()].concat(FXA[f] || [])
 function parseFx(v) {
     let s = v.trim(), w = "", d = ""
     const m = /[\s,(]+(?:on|if)\s+(?:an?\s+|the\s+)?(?:target\s+)?(fail|success|succe|save[ds]?$|hit)[a-z]*(?:\s+(?:save|saving throw))?\)?$/i.exec(s)
@@ -670,15 +683,15 @@ function parseFx(v) {
     const f = /^(push|pull)(?:ed|s)?\s+(?:up to\s+)?(\d{1,3})\s*(?:ft\.?|feet|foot|')?$/i.exec(s)
     if (f) { s = f[1]; d = f[2] }
     if (!s) return null
-    const n = FX.find(x => x.toLowerCase() === s.toLowerCase())
+    const n = FX.find(x => fxNames(x).indexOf(s.toLowerCase()) >= 0)
     return { n: n || s.charAt(0).toUpperCase() + s.slice(1), d: d, w: w }
 }
-function fxHits(v) { const q = v.trim().toLowerCase(); return ranked(FX.filter(f => f.toLowerCase().indexOf(q) >= 0), f => f.toLowerCase().indexOf(q) === 0 ? 0 : 1) }
+function fxHits(v) { const q = v.trim().toLowerCase(); return ranked(FX.filter(f => fxNames(f).some(n => n.indexOf(q) >= 0)), f => fxNames(f).some(n => n.indexOf(q) === 0) ? 0 : 1) }
 // Was Enter aus der Eingabe macht; ask: nachfragen, wie weit und wann
 function fxFrom(v) {
     const x = parseFx(v), h = fxHits(v)
     if (!x) return null
-    if (FX.indexOf(x.n) < 0 && !x.w && h.length && h[0].toLowerCase().indexOf(v.trim().toLowerCase()) === 0) x.n = h[0]
+    if (FX.indexOf(x.n) < 0 && !x.w && h.length && fxNames(h[0]).some(n => n.indexOf(v.trim().toLowerCase()) === 0)) x.n = h[0]
     const ask = far(x.n) && !x.d
     if (ask) x.d = "5"
     return { x: x, ask: ask }
@@ -693,7 +706,7 @@ function useSpell(p, anchor) {
     const e = at(p), dmg = l => tot(p + ".dmg", l || undefined).replace("= ", "")
     const run = l => {
         const go = () => {
-            const d = [dmg(l) && [dmg(l)].concat(e.types).join(" "), hit(p)].filter(Boolean)
+            const d = [dmg(l) && [dmg(l)].concat(tyNames(p)).join(" "), hit(p)].filter(Boolean)
             let m, w
             ch(s => {
                 m = spend(s, costOf(e)); w = wake(s, e); folStart(e, l)
@@ -715,7 +728,7 @@ function useSpell(p, anchor) {
 }
 function useEntry(p) {
     const l = p.split(".")[0], e = at(p)
-    const d = l === "atk" ? [hit(p), [tot(p + ".dmg").replace("= ", "")].concat(e.types).filter(Boolean).join(" ")].filter(Boolean).map(x => " · " + x).join("") : ""
+    const d = l === "atk" ? [hit(p), [tot(p + ".dmg").replace("= ", "")].concat(tyNames(p)).filter(Boolean).join(" ")].filter(Boolean).map(x => " · " + x).join("") : ""
     let m, w, o = ""
     ch(s => {
         w = wake(s, e); folStart(e); sitOff(e); m = spend(s, costOf(e, l))
@@ -885,6 +898,7 @@ function takeAttack(id, x) {
             let c = copy(e[k])
             if (k === "dmg" && bySlot(e)) c = live(c, e).filter(p => !p.per).map(p => without(p, ["l"]))
             me[k] = c
+            if (k === "types") for (const t of c) if (isMag(pathOf(x.id), t)) { if (!me.mag) me.mag = {}; me.mag[t] = true }
         }
         if (!(me.sit || []).length && (e.sit || []).length) { me.sit = copy(e.sit); sitOff(me) }
     })

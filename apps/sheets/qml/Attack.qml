@@ -18,7 +18,7 @@ Entry {
         Icon { name: "link"; size: 22; tip: "Add a link: website or another entry"; onHit: Doc.top.linkMenu(c.key, c) }
         Icon { name: "x"; size: 22; danger: true; tip: "Delete"; onHit: M.remove(c.list, c.key) }
     }
-    Txt { visible: !c.open && text !== ""; x: 28; width: parent.width - 28; wrapMode: Text.Wrap; font.pixelSize: 12; color: Theme.colorTextSecondary; text: { Doc.rev; return c.e.gone ? "" : [c.lengthy ? M.hit(c.path) : "", M.tot(c.path + ".dmg").replace("= ", "") && [M.tot(c.path + ".dmg").replace("= ", "")].concat(c.e.types).join(" ")].concat(c.e.range || "", c.e.fx.map(M.fxT)).filter(Boolean).join(" · ") } HoverHandler { id: h2 } Why { on: h2.hovered; what: () => M.whyTot(c.path + ".dmg") } }
+    Txt { visible: !c.open && text !== ""; x: 28; width: parent.width - 28; wrapMode: Text.Wrap; font.pixelSize: 12; color: Theme.colorTextSecondary; text: { Doc.rev; return c.e.gone ? "" : [c.lengthy ? M.hit(c.path) : "", M.tot(c.path + ".dmg").replace("= ", "") && [M.tot(c.path + ".dmg").replace("= ", "")].concat(M.tyNames(c.path)).join(" ")].concat(c.e.range || "", c.e.fx.map(M.fxT)).filter(Boolean).join(" · ") } HoverHandler { id: h2 } Why { on: h2.hovered; what: () => M.whyTot(c.path + ".dmg") } }
     Situ { x: 28; width: parent.width - 28; path: c.path; pills: true; visible: !c.open && count > 0 }
     Loader { width: parent.width; active: c.open; visible: active; sourceComponent: Column { spacing: 7
         Labeled { width: parent.width; label: "Costs"; Costs { width: parent.width; path: c.path + ".act"; current: { Doc.srev; return c.e.gone ? "" : M.costOf(c.e, c.list) } } }

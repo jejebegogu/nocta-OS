@@ -2710,6 +2710,7 @@ Gespeichert wird je Kampagne eine JSON-Datei in `~/.local/share/nocta/sheets`, B
 - *Formeln:* Zahlenfelder speichern den getippten Text („8+prof+wis“), `calc()` in `Model.js` rechnet beim Lesen. Fehler und Kreisbezüge zählen
   wie ein leeres Feld. Dieselbe Auswertung liefert die Zeilen „Teil, Wert, Herkunft“ für den Hinweis unter der Maus.
 - *Angriffe:* `roll` kann „both“ sein (Save DC dann in `dc`), `when` kennzeichnet Würfe, die nur manchmal gelten, `sit` ist Schaden zum Dazuschalten.
+  `mag` sagt je Schadensart, ob sie magisch ist; ohne Angabe gilt Zauber magisch, der Rest nicht.
 - *Suche (Strg+F):* `Find.qml` läuft über die gezeichneten Texte und legt Marken darüber. Qt kennt für `Text` keine Zeichenpositionen,
   deshalb rechnet ein unsichtbares `TextEdit` mit denselben Maßen.
 - *Paket:* `packaging/sheets-deb.sh` baut es einzeln, gegen Qt 6.4, läuft ab da aufwärts.
