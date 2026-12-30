@@ -81,6 +81,9 @@ await p.click(IM);await p.keyboard.press('Home');await p.waitForTimeout(100);con
 // Hit dice pro Level: Max rechnet mit, von Hand geht vor
 await p.fill('[data-b="hd.die"]','1d10');assert.equal(await p.getAttribute('[data-b="hd.max"]','placeholder'),await v('[data-b=level]'));await ev('window.HU=S().hd.used;S().hd.used=lvl();render()');await p.click('[data-a=hd][data-x=use]');assert.equal(await ev('S().hd.used===lvl()'),true);await p.fill('[data-b="hd.max"]','99');await p.click('[data-a=hd][data-x=use]');assert.equal(await ev('S().hd.used===lvl()+1'),true);
 await ev('S().hd={die:"",max:"",used:HU};render()');
+// Alignment: Raster zum Anklicken, eigener Text geht auch
+const AL='[data-b="det.Alignment"]';await p.click('[data-a=align]');assert.equal(await p.locator('#pop .o').count(),10);await p.waitForTimeout(300);await p.screenshot({path:SHOTS+'/alignment.png'});await p.click('#pop [data-v="Chaotic Good"]');assert.equal(await v(AL),'Chaotic Good');assert.equal(await p.locator('#pop').count(),0);
+await p.click('[data-a=align]');assert(await p.isVisible('#pop .on[data-v="Chaotic Good"]'));await p.fill(AL,'Mostly hungry');await p.keyboard.press('Escape');assert.equal(await ev('S().det.Alignment'),'Mostly hungry');
 // Eine Nummer je Quelle: Acid und Fire türkis 2, Igneous Origin blau 2; wird Fire selbst angehängt, bekommt es dazu eine neue blaue Nummer
 const L0=await ev('JSON.stringify(S().links)');
 assert.equal(await ev('(()=>{const c=newCamp("x"),s=c.sheet;delete s.linkV;s.raceF=[{id:"t",name:"T"},{id:"i",name:"I"}];s.res=[{id:"a",name:"Acid"},{id:"f",name:"Fire"}];s.links=[{n:1,a:"f:race",b:"t"},{n:2,a:"a",b:"i"},{n:3,a:"i",b:"f"}];full(c);full(c);return s.links.map(l=>l.n+l.a+">"+l.b).join()})()'),'1f:race>t,2a>i,2f>i');
