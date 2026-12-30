@@ -41,6 +41,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 - Export: PDF ging nach einem Update nicht, weil Chromium den alten Hintergrundteil behielt; er heißt jetzt nach seinem Inhalt. PDF und .dnd speichert der Helfer, mit eigener Meldung statt Chromiums Download-Hinweis.
 - Point Buy (`pointbuy.js`, Rassen in `races.js` von dnd5e.wikidot.com): Standard-Kosten oder eigene, 160 Rassen oder eine eigene, schreibt die
   fertigen Werte in den Bogen. Stand in `pb` am Bogen, Test `tests/system/sheet_pointbuy.js`.
+- Rechnungen in Zahlenfeldern (`formula.js`, „8+prof+wis“), Erklärung beim Überfahren (`why.js`), Feld Spellcasting focus. Test `tests/system/sheet_formeln.js`.
 - Nachweis: `node tests/system/sheet.js` klickt alles in Chromium durch, `tests/system/test_sheet.sh` prüft Starter und Einzeldatei. Fenster,
   .dnd-Aufruf und Links unter X11, die App-Kennung unter Weston. Im Nocta-Compositor und auf echter Hardware nicht gesehen.
 
