@@ -379,7 +379,12 @@ fn proton_style_fullscreen_is_recognized() {
     let held = || {
         (0..60).any(|_| {
             recenter();
-            mouse(serde_json::json!({"dx": 40.0, "dy": 0.0})) == mouse(serde_json::json!({"dx": 40.0, "dy": 0.0}))
+            let held = mouse(serde_json::json!({"dx": 40.0, "dy": 0.0})) == mouse(serde_json::json!({"dx": 40.0, "dy": 0.0}));
+            // Solange Xwayland noch nicht festhält, nicht auf den anderen Bildschirm hinauslaufen
+            if !held {
+                mouse(serde_json::json!({"x": 640.0, "y": 270.0}));
+            }
+            held
         })
     };
     assert!(held(), "Mausblick hält die Maus fest");

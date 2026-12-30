@@ -92,18 +92,46 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 .map(|n| (n.min(255) as u8).clamp(*crate::pointer_fx::WIGGLES.start(), *crate::pointer_fx::WIGGLES.end()));
             // "theme": Ordnername eines XCursor-Themes, "" oder "nocta-zeiger" = Nocta
             let theme = req.get("theme").and_then(Value::as_str);
-            // "hands": Theme nur für die Hände, "" = wie die übrigen Formen
-            let hands = req.get("hands").and_then(Value::as_str);
+            // "role" + "source": Zeiger einer Rolle einzeln wählen (cursor_source), "" = zurück;
+            // "role": "all" mit "" setzt alle zurück
+            let role = req.get("role").and_then(Value::as_str);
+            let source = req.get("source").and_then(Value::as_str).unwrap_or_default();
+            // "reload": Zeigerbilder neu lesen; "forget": alles aus diesem Theme abwählen (gelöscht)
+            let forget = req.get("forget").and_then(Value::as_str);
+            if req.get("reload").is_some() {
+                state.pointer_fx.files_changed();
+                state.needs_redraw = true;
+            }
             // "color": nocta | white | black | contrast | #rrggbb
             let color = req.get("color").and_then(Value::as_str).map(crate::cursor::Style::parse);
             let mut err = None;
-            for t in [theme.filter(|t| *t != "nocta-zeiger"), hands].into_iter().flatten().filter(|t| !t.is_empty()) {
+            if let Some(t) = theme.filter(|t| !t.is_empty() && *t != "nocta-zeiger") {
                 if !crate::cursor::installed_themes().iter().any(|i| i == t) {
                     err = Some(tf!("Zeiger-Theme „{t}“ ist nicht installiert", "Pointer theme “{t}” is not installed"));
                 }
             }
+            match role {
+                Some("all") if source.is_empty() => c.roles.clear(),
+                Some(r) if crate::cursor::Shape::from_name(r).is_none() => {
+                    err = Some(tf!("Die Zeigerrolle „{r}“ gibt es nicht", "There is no pointer role “{r}”"));
+                }
+                Some(r) if source.is_empty() => drop(c.roles.remove(r)),
+                Some(r) if crate::cursor_source::load(source).is_some() => drop(c.roles.insert(r.into(), source.into())),
+                Some(_) => err = Some(tf!("Der Zeiger „{source}“ ist nicht lesbar", "The pointer “{source}” cannot be read")),
+                None => {}
+            }
+            if let Some(f) = forget {
+                c.roles.retain(|_, s| s.split('/').next() != Some(f));
+                c.theme = c.theme.filter(|t| t != f);
+            }
             if err.is_none()
-                && (shake.is_some() || ripple.is_some() || theme.is_some() || wiggles.is_some() || color.is_some() || hands.is_some())
+                && (shake.is_some()
+                    || ripple.is_some()
+                    || theme.is_some()
+                    || wiggles.is_some()
+                    || color.is_some()
+                    || role.is_some()
+                    || forget.is_some())
             {
                 c.shake = shake.unwrap_or(c.shake);
                 c.ripple = ripple.unwrap_or(c.ripple);
@@ -112,16 +140,13 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 if let Some(t) = theme {
                     c.theme = Some(t.to_string()).filter(|t| !t.is_empty() && t != "nocta-zeiger");
                 }
-                if let Some(t) = hands {
-                    c.hands = Some(t.to_string()).filter(|t| !t.is_empty());
-                }
                 err = state.pointer_fx.set_config(c.clone()).err();
                 state.needs_redraw = true;
             }
             match err {
                 None => json!({"ok": true, "shake": c.shake, "shake_wiggles": c.shake_wiggles, "color": c.color.name(), "ripple": c.ripple,
                     "theme": c.theme.clone().unwrap_or_else(|| "nocta-zeiger".into()), "themes": crate::cursor::installed_themes(),
-                    "hands": c.hands.clone().unwrap_or_default(),
+                    "roles": c.roles,
                     "ripples": state.pointer_fx.ripple_count(), "drops": state.pointer_fx.drops(), "cursor_scale": state.pointer_fx.cursor_scale()}),
                 Some(e) => json!({"ok": false, "error": e, "shake": c.shake, "ripple": c.ripple}),
             }

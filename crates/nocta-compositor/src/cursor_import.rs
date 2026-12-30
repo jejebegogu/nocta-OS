@@ -1,12 +1,15 @@
-//! Windows-Zeigerpakete einlesen (D-190): `.cur`-Dateien aus einem ZIP oder einem Ordner werden zu
-//! einem XCursor-Theme unter ~/.local/share/icons, das Nocta und die Apps wie jedes andere benutzen.
+//! Windows-Zeigerpakete einlesen (D-190, D-230): `.cur`- und `.ani`-Dateien aus einem ZIP oder einem
+//! Ordner werden zu einem Zeiger-Theme unter ~/.local/share/icons.
+//!
+//! Das Theme hat zwei Teile: `cursors/` mit einer Fassung des Pakets als gewöhnliches XCursor-Theme,
+//! und `nocta/` mit jeder Datei aller Fassungen, aus denen man Zeiger einzeln aussucht. Dort liegt
+//! nur das größte Bild jeder Datei; daraus rechnet Nocta jede Größe passend zum Bildschirm.
 //!
 //! Welche Datei welche Form ist, sagt die `Install.inf` des Pakets, sonst der Dateiname. Enthält ein
-//! ZIP mehrere Fassungen (Größen, mit und ohne Schatten), gewinnt die, deren Hand am besten zur Größe
-//! des Nocta-Pfeils passt. Für eine andere packt man es aus und wählt darin eine `.cur`-Datei.
-//! Animierte Zeiger (`.ani`) bleiben außen vor; für sie zeichnet Nocta weiter die eigene Form.
+//! ZIP mehrere Fassungen (Größen, mit und ohne Schatten), kommt die nach `cursors/`, deren Hand am
+//! besten zur Größe des Nocta-Pfeils passt.
 
-use crate::cursor::{write_shape, write_xcursor, Shape, XImage};
+use crate::cursor::{write_shape, Frames, Shape, XImage};
 use nocta_i18n::{pick, tf};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -17,91 +20,140 @@ mod zip;
 
 const MAX_ZIP: u64 = 256 << 20;
 const MAX_FILE: usize = 8 << 20;
+/// Alle Dateien eines Pakets zusammen, ausgepackt
+const MAX_TOTAL: usize = 512 << 20;
 /// Höhe der Hand in Pixeln einer 32er-Fläche, die zum 20 Pixel hohen Nocta-Pfeil passt
 const HAND_HEIGHT: f32 = 22.0;
-/// Steht in der index.theme eingelesener Pakete; nur solche Ordner darf ein neues Einlesen ersetzen
+/// Steht in der index.theme eingelesener Pakete; nur solche Ordner darf Nocta ersetzen oder löschen
 const MARK: &str = "Comment=Von Nocta aus einem Windows-Zeigerpaket eingelesen";
+/// Unterordner mit allen Dateien des Pakets
+pub const LIBRARY: &str = "nocta";
 
-/// Dateien eines Ordners: Name in Kleinbuchstaben → Inhalt
-type Files = HashMap<String, Vec<u8>>;
+/// Dateien eines Ordners: Name in Kleinbuchstaben → (Name, Inhalt)
+type Files = BTreeMap<String, (String, Vec<u8>)>;
+
+/// Eine Fassung des Pakets: Ordner darin und die lesbaren Zeiger
+struct Variant {
+    dir: Vec<String>,
+    name: Option<String>,
+    /// Dateiname → Bilder
+    cursors: BTreeMap<String, Frames>,
+    /// Welche Datei welche Form ist
+    shapes: Vec<(Shape, String)>,
+}
+
+pub fn icons_dir() -> Option<PathBuf> {
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
+    Some(data.join("icons"))
+}
 
 pub fn import(path: &Path) -> Result<String, String> {
-    let icons = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-        .ok_or("HOME fehlt")?
-        .join("icons");
-    import_to(path, &icons)
+    import_to(path, &icons_dir().ok_or("HOME fehlt")?)
+}
+
+/// Von Nocta eingelesen (und damit löschbar)?
+pub fn is_ours(theme: &Path) -> bool {
+    std::fs::read_to_string(theme.join("index.theme")).is_ok_and(|t| t.contains(MARK))
+}
+
+/// Eingelesenes Paket löschen; andere Themes bleiben unberührt
+pub fn remove(name: &str) -> Result<(), String> {
+    let dir = icons_dir().ok_or("HOME fehlt")?.join(name);
+    if name.is_empty() || name.contains('/') || name.starts_with('.') || !is_ours(&dir) {
+        return Err(tf!("„{name}“ ist kein eingefügtes Zeigerpaket.", "“{name}” is not a pointer pack you added."));
+    }
+    std::fs::remove_dir_all(&dir).map_err(|e| tf!("Paket nicht gelöscht: {e}", "Pack not deleted: {e}"))
 }
 
 fn wanted(name: &str) -> bool {
     let n = name.to_lowercase();
-    (n.ends_with(".cur") || n.ends_with(".inf")) && !n.starts_with("._")
+    (n.ends_with(".cur") || n.ends_with(".ani") || n.ends_with(".inf")) && !n.starts_with('.')
 }
 
 fn import_to(path: &Path, icons: &Path) -> Result<String, String> {
-    let nothing = || pick("Darin sind keine Windows-Zeiger (.cur).", "There are no Windows pointers (.cur) in it.").to_string();
+    let nothing = || pick("Darin sind keine Windows-Zeiger (.cur, .ani).", "There are no Windows pointers (.cur, .ani) in it.").to_string();
     let read_err = |e: std::io::Error| tf!("Datei nicht lesbar: {e}", "Cannot read the file: {e}");
     let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let meta = std::fs::metadata(path).map_err(read_err)?;
     let is_zip = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
-    let (files, fallback) = if is_zip {
+    let (variants, fallback) = if is_zip {
         if meta.len() > MAX_ZIP {
             return Err(pick("Das Paket ist zu groß.", "The package is too large.").into());
         }
         let data = std::fs::read(path).map_err(read_err)?;
-        (best_folder(&zip::Zip::open(&data)?)?.ok_or_else(nothing)?, stem)
+        (zip_variants(&zip::Zip::open(&data)?)?, stem)
     } else {
         let dir = if meta.is_dir() { path } else { path.parent().unwrap_or(Path::new("/")) };
         let mut files = Files::new();
         for e in std::fs::read_dir(dir).map_err(read_err)?.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             if wanted(&name) && e.metadata().is_ok_and(|m| m.is_file() && m.len() <= MAX_FILE as u64) {
-                files.insert(name.to_lowercase(), std::fs::read(e.path()).map_err(read_err)?);
+                files.insert(name.to_lowercase(), (name, std::fs::read(e.path()).map_err(read_err)?));
             }
         }
-        (files, dir.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or(stem))
+        (variant(Vec::new(), files).into_iter().collect(), dir.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or(stem))
     };
-    let inf = files.iter().find(|(n, _)| n.ends_with(".inf")).map(|(_, d)| Inf::parse(d)).unwrap_or_default();
-    let shapes: Vec<_> = shapes(&files, &inf).into_iter().map(|(s, imgs)| (s, resample(imgs))).collect();
-    if shapes.is_empty() {
-        return Err(nothing());
-    }
-    write_theme(icons, &theme_name(inf.name.as_deref().unwrap_or(&fallback)), &shapes)
+    let best = variants.iter().min_by(|a, b| misfit(a).total_cmp(&misfit(b))).ok_or_else(nothing)?;
+    // Mehrere Fassungen: Der Name einer einzelnen passt nicht fürs ganze Paket
+    let name = best.name.as_deref().filter(|_| variants.len() == 1).unwrap_or(&fallback);
+    write_theme(icons, &theme_name(name), &variants, best)
 }
 
-/// Den passendsten Ordner eines ZIPs auspacken
-fn best_folder(z: &zip::Zip) -> Result<Option<Files>, String> {
-    let mut dirs: BTreeMap<&str, Vec<&zip::Entry>> = BTreeMap::new();
+/// Alle Ordner eines ZIPs, in denen Zeiger liegen; ohne den Pfadanfang, den alle gemeinsam haben
+fn zip_variants(z: &zip::Zip) -> Result<Vec<Variant>, String> {
+    let mut dirs: BTreeMap<Vec<String>, Files> = BTreeMap::new();
+    let mut total = 0;
     for e in &z.entries {
-        let (dir, name) = e.name.rsplit_once('/').unwrap_or(("", &e.name));
-        if wanted(name) && e.size <= MAX_FILE && !dir.starts_with("__MACOSX") {
-            dirs.entry(dir).or_default().push(e);
-        }
-    }
-    let mut best: Option<(f32, Files)> = None;
-    for entries in dirs.values() {
-        let mut files = Files::new();
-        for e in entries {
-            let name = e.name.rsplit('/').next().unwrap_or_default().to_lowercase();
-            files.insert(name, z.unpack(e)?);
-        }
-        let inf = files.iter().find(|(n, _)| n.ends_with(".inf")).map(|(_, d)| Inf::parse(d)).unwrap_or_default();
-        let found = shapes(&files, &inf);
-        if found.is_empty() {
+        // Pfade aus fremden Archiven: nur brauchbare Ordnernamen, nie nach oben
+        let mut parts: Vec<String> = e.name.split(['/', '\\']).map(clean).collect();
+        let name = parts.pop().unwrap_or_default();
+        if !wanted(&name) || e.size > MAX_FILE || parts.iter().any(|p| p == "__MACOSX") {
             continue;
         }
-        let miss = found
-            .iter()
-            .find(|(s, _)| *s == Shape::Hand)
-            .and_then(|(_, imgs)| imgs.last())
-            .and_then(|i| bbox(i).map(|b| ((b.3 - b.1) as f32 * 32.0 / i.height as f32 - HAND_HEIGHT).abs()))
-            .unwrap_or(100.0);
-        if best.as_ref().is_none_or(|(m, _)| miss < *m) {
-            best = Some((miss, files));
+        total += e.size;
+        if total > MAX_TOTAL {
+            return Err(pick("Das Paket ist zu groß.", "The package is too large.").into());
         }
+        parts.retain(|p| !p.is_empty());
+        dirs.entry(parts).or_default().insert(name.to_lowercase(), (name, z.unpack(e)?));
     }
-    Ok(best.map(|(_, f)| f))
+    let mut out: Vec<Variant> = dirs.into_iter().filter_map(|(dir, files)| variant(dir, files)).collect();
+    while out.len() > 1 && out[0].dir.first().is_some_and(|f| out.iter().all(|v| v.dir.first() == Some(f))) {
+        out.iter_mut().for_each(|v| drop(v.dir.remove(0)));
+    }
+    if let [only] = &mut out[..] {
+        only.dir.clear();
+    }
+    Ok(out)
+}
+
+fn variant(dir: Vec<String>, files: Files) -> Option<Variant> {
+    let inf = files.iter().find(|(n, _)| n.ends_with(".inf")).map(|(_, (_, d))| Inf::parse(d)).unwrap_or_default();
+    let mut cursors: BTreeMap<String, Frames> = files.values().filter_map(|(n, d)| Some((clean(n), read_cursor(d)?))).collect();
+    let find = |lower: &str| files.get(lower).map(|(n, _)| clean(n)).filter(|n| cursors.contains_key(n));
+    let shapes: Vec<(Shape, String)> = crate::cursor::ALL
+        .into_iter()
+        .filter_map(|shape| {
+            let (role, names) = hints(shape);
+            let by_name = || names.iter().find_map(|n| find(&format!("{n}.cur")).or_else(|| find(&format!("{n}.ani"))));
+            let file = inf.roles.get(role).filter(|_| !role.is_empty()).and_then(|f| find(f)).or_else(by_name)?;
+            Some((shape, file))
+        })
+        .collect();
+    for (name, frames) in &mut cursors {
+        let shape = shapes.iter().find(|(_, f)| f == name).map(|(s, _)| *s);
+        fix_hotspot(shape, frames);
+    }
+    (!cursors.is_empty()).then_some(Variant { dir, name: inf.name, cursors, shapes })
+}
+
+/// Wie weit die Hand dieser Fassung von der passenden Größe weg ist
+fn misfit(v: &Variant) -> f32 {
+    let hand = v.shapes.iter().find(|(s, _)| *s == Shape::Hand).and_then(|(_, f)| v.cursors.get(f)?.0.first()?.last());
+    let height = |i: &XImage| bbox(i).map(|b| (b.3 - b.1) as f32 * 32.0 / i.height as f32);
+    hand.and_then(height).map_or(100.0, |h| (h - HAND_HEIGHT).abs())
 }
 
 /// Was die Installationsdatei eines Pakets verrät
@@ -186,23 +238,126 @@ fn hints(shape: Shape) -> (&'static str, &'static [&'static str]) {
         Shape::Move => ("sizeall", &["move", "aero_move"]),
         Shape::NotAllowed => ("no", &["unavailable", "aero_unavail", "no"]),
         Shape::Crosshair => ("crosshair", &["precision", "precision select", "cross", "crosshair"]),
-        Shape::Wait | Shape::Progress | Shape::Pen => ("", &[]),
+        Shape::Wait => ("wait", &["busy", "wait", "aero_busy"]),
+        Shape::Progress => ("appstarting", &["working", "working in background", "appstarting", "aero_working"]),
+        Shape::Pen => ("", &[]),
     }
 }
 
-/// Alle Formen, die das Paket als stehendes Bild mitbringt; Bilder je Form nach Größe sortiert
-fn shapes(files: &Files, inf: &Inf) -> Vec<(Shape, Vec<XImage>)> {
-    crate::cursor::ALL
-        .into_iter()
-        .filter_map(|shape| {
-            let (role, names) = hints(shape);
-            let by_name = || names.iter().find_map(|n| files.get(&format!("{n}.cur")));
-            let data = inf.roles.get(role).and_then(|f| files.get(f)).filter(|_| !role.is_empty()).or_else(by_name)?;
-            let mut imgs = read_cur(data)?;
-            fix_hotspot(shape, &mut imgs);
-            Some((shape, imgs))
+/// Zeigerdatei lesen, stehend (`.cur`) oder animiert (`.ani`)
+pub fn read_cursor(d: &[u8]) -> Option<Frames> {
+    if d.starts_with(b"RIFF") {
+        read_ani(d)
+    } else {
+        read_cur(d).map(|f| Frames(vec![f]))
+    }
+}
+
+/// Bausteine einer RIFF-Datei: Kennung und Inhalt
+fn chunks(mut d: &[u8]) -> Vec<(&[u8], &[u8])> {
+    let mut out = Vec::new();
+    while d.len() >= 8 {
+        let len = u32::from_le_bytes([d[4], d[5], d[6], d[7]]) as usize;
+        let end = len.saturating_add(8).min(d.len());
+        out.push((&d[..4], &d[8..end]));
+        d = &d[end.saturating_add(len & 1).min(d.len())..];
+    }
+    out
+}
+
+/// `.ani`: Einzelbilder sind `.cur`-Dateien in der Liste `fram`; `seq ` ordnet sie, `rate` gibt je
+/// Schritt die Dauer in Sechzigstelsekunden an, sonst gilt die aus dem Kopf `anih`.
+fn read_ani(d: &[u8]) -> Option<Frames> {
+    const MAX_STEPS: usize = 256;
+    if d.get(8..12)? != b"ACON" {
+        return None;
+    }
+    let words = |b: &[u8]| b.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect::<Vec<_>>();
+    let (mut head, mut rate, mut seq, mut frames) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for (id, body) in chunks(&d[12..]) {
+        match id {
+            b"anih" => head = words(body),
+            b"rate" => rate = words(body),
+            b"seq " => seq = words(body),
+            b"LIST" if body.starts_with(b"fram") => {
+                frames = chunks(&body[4..]).into_iter().filter(|(id, _)| id == b"icon").take(MAX_STEPS).map(|(_, b)| read_cur(b)).collect();
+            }
+            _ => {}
+        }
+    }
+    let frames: Vec<Vec<XImage>> = frames.into_iter().collect::<Option<_>>()?;
+    if seq.is_empty() {
+        seq = (0..frames.len() as u32).collect();
+    }
+    let steps = seq.iter().take(MAX_STEPS).enumerate().map(|(n, f)| {
+        let jiffies = rate.get(n).or(head.get(7)).copied().unwrap_or(6).clamp(1, 600);
+        let mut imgs = frames.get(*f as usize)?.clone();
+        imgs.iter_mut().for_each(|i| i.delay = jiffies * 1000 / 60);
+        Some(imgs)
+    });
+    let steps: Vec<Vec<XImage>> = steps.collect::<Option<_>>()?;
+    (!steps.is_empty()).then_some(Frames(steps))
+}
+
+/// Datei für die Sammlung schreiben: PNG-Bilder in `.cur`, bei Animationen in `.ani`. Von großen
+/// Bildern reicht das größte.
+fn encode(f: &Frames) -> Option<Vec<u8>> {
+    if let [one] = &f.0[..] {
+        return encode_cur(one);
+    }
+    let chunk = |id: &[u8], body: &[u8]| {
+        let mut c = [id, &(body.len() as u32).to_le_bytes(), body].concat();
+        c.resize(c.len().next_multiple_of(2), 0);
+        c
+    };
+    let words = |w: &[u32]| w.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let n = f.0.len() as u32;
+    let rate: Vec<u32> = f.0.iter().map(|i| (i.first().map_or(100, |i| i.delay) * 60).div_ceil(1000)).collect();
+    let mut list = b"fram".to_vec();
+    for i in &f.0 {
+        list.extend(chunk(b"icon", &encode_cur(i)?));
+    }
+    let body =
+        [b"ACON".to_vec(), chunk(b"anih", &words(&[36, n, n, 0, 0, 32, 1, 6, 1])), chunk(b"rate", &words(&rate)), chunk(b"LIST", &list)];
+    Some(chunk(b"RIFF", &body.concat()))
+}
+
+fn encode_cur(imgs: &[XImage]) -> Option<Vec<u8>> {
+    let imgs = match imgs {
+        [.., big] if big.width >= 128 => std::slice::from_ref(big),
+        all => all,
+    };
+    let mut out = [0u16, 2, imgs.len() as u16].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let mut at = 6 + 16 * imgs.len();
+    let mut data = Vec::new();
+    for i in imgs {
+        let png = encode_png(i)?;
+        // Ab 256 Pixeln steht dort 0, die wahre Größe hat das PNG
+        out.extend([u8::try_from(i.width).unwrap_or(0), u8::try_from(i.height).unwrap_or(0), 0, 0]);
+        out.extend([i.hot.0 as u16, i.hot.1 as u16].iter().flat_map(|v| v.to_le_bytes()));
+        out.extend([png.len() as u32, at as u32].iter().flat_map(|v| v.to_le_bytes()));
+        at += png.len();
+        data.extend(png);
+    }
+    out.extend(data);
+    Some(out)
+}
+
+pub fn encode_png(i: &XImage) -> Option<Vec<u8>> {
+    let rgba: Vec<u8> = i
+        .pixels
+        .chunks_exact(4)
+        .flat_map(|p| {
+            let un = |c: u8| if p[3] == 0 { 0 } else { ((c as u32 * 255 + p[3] as u32 / 2) / p[3] as u32).min(255) as u8 };
+            [un(p[2]), un(p[1]), un(p[0]), p[3]]
         })
-        .collect()
+        .collect();
+    let mut out = Vec::new();
+    let mut enc = png::Encoder::new(&mut out, i.width, i.height);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.write_header().ok()?.write_image_data(&rgba).ok()?;
+    Some(out)
 }
 
 /// `.cur` lesen: je Größe das farbtiefste Bild, vormultipliziert. Nenngröße 24 entspricht 32 Pixeln
@@ -221,7 +376,7 @@ fn read_cur(d: &[u8]) -> Option<Vec<XImage>> {
         let Some((bits, w, h, pixels)) = (if body.starts_with(b"\x89PNG") { read_png(body) } else { read_dib(body) }) else { continue };
         if out.get(&w).is_none_or(|(b, _)| bits > *b) {
             let hot = (hot.0.min(w - 1), hot.1.min(h - 1));
-            out.insert(w, (bits, XImage { nominal: (w * 3 / 4).max(1), width: w, height: h, hot, pixels }));
+            out.insert(w, (bits, XImage { nominal: (w * 3 / 4).max(1), width: w, height: h, hot, delay: 0, pixels }));
         }
     }
     (!out.is_empty()).then(|| out.into_values().map(|(_, i)| i).collect())
@@ -304,7 +459,7 @@ fn solid(i: &XImage, x: u32, y: u32) -> bool {
 }
 
 /// Rechteck der deckenden Pixel: links, oben, rechts, unten (die beiden letzten ausschließlich)
-fn bbox(i: &XImage) -> Option<(u32, u32, u32, u32)> {
+pub fn bbox(i: &XImage) -> Option<(u32, u32, u32, u32)> {
     let mut b: Option<(u32, u32, u32, u32)> = None;
     for y in 0..i.height {
         for x in (0..i.width).filter(|x| solid(i, *x, y)) {
@@ -316,17 +471,21 @@ fn bbox(i: &XImage) -> Option<(u32, u32, u32, u32)> {
 }
 
 /// Manche Pakete setzen den Klickpunkt stur in die Ecke, auch wenn dort nichts ist: Der Klick ginge
-/// neben den Finger. Liegt um den Klickpunkt nichts Deckendes, gilt bei Pfeil und Link-Hand die
-/// oberste Spitze, bei allen anderen Formen die Mitte. Gemessen am größten Bild, für alle Größen gleich.
-fn fix_hotspot(shape: Shape, imgs: &mut [XImage]) {
-    let Some(big) = imgs.last() else { return };
+/// neben den Finger. Liegt dort nichts Deckendes, gilt die oberste Spitze, bei Formen mit
+/// Klickpunkt in der Mitte (Text, Größe ändern, greifende Hand …) die Mitte. Gemessen am größten
+/// Bild, für alle Größen gleich. `shape`: was die Datei im Paket ist, falls bekannt.
+fn fix_hotspot(shape: Option<Shape>, f: &mut Frames) {
+    let Some(big) = f.0.first().and_then(|i| i.last()) else { return };
     let near = (big.width / 16) as i64;
     let (hx, hy) = (big.hot.0 as i64, big.hot.1 as i64);
+    // Fadenkreuze und Ringe sind in der Mitte oft leer: Nur die Ecke ist verdächtig
+    if hx > 2 * near || hy > 2 * near {
+        return;
+    }
     let touches =
         (0..big.height).any(|y| (0..big.width).any(|x| solid(big, x, y) && (x as i64 - hx).pow(2) + (y as i64 - hy).pow(2) <= near * near));
-    // Fadenkreuze und Ringe sind in der Mitte oft leer: Nur die Ecke ist verdächtig
-    let points = matches!(shape, Shape::Arrow | Shape::Hand);
-    if touches && points || !points && big.hot != (0, 0) {
+    let points = matches!(shape, None | Some(Shape::Arrow | Shape::Hand | Shape::Progress));
+    if touches && (points || big.hot != (0, 0)) {
         return;
     }
     let Some((l, t, r, b)) = bbox(big) else { return };
@@ -337,49 +496,14 @@ fn fix_hotspot(shape: Shape, imgs: &mut [XImage]) {
         ((l + r) as f32 / 2.0, (t + b) as f32 / 2.0)
     };
     let (w, h) = (big.width as f32, big.height as f32);
-    for i in imgs {
+    for i in f.0.iter_mut().flatten() {
         i.hot = ((x / w * i.width as f32) as u32, (y / h * i.height as f32) as u32);
     }
 }
 
-/// Kleine Bilder in Zeigerpaketen haben oft harte Treppenkanten. Bringt das Paket ein großes Bild
-/// mit, entstehen alle Größen daraus (Mittelwert der überdeckten Fläche), sonst bleiben sie, wie sie sind.
-fn resample(mut imgs: Vec<XImage>) -> Vec<XImage> {
-    let Some(big) = imgs.pop() else { return imgs };
-    if big.width < 128 {
-        imgs.push(big);
-        return imgs;
-    }
-    let mut out: Vec<XImage> = crate::cursor::XCURSOR_SIZES.iter().filter(|n| **n < big.nominal).map(|n| shrink(&big, *n)).collect();
-    out.push(big);
-    out
-}
-
-fn shrink(i: &XImage, nominal: u32) -> XImage {
-    let f = i.nominal as f32 / nominal as f32; // Quellpixel je Zielpixel
-    let (width, height) = ((i.width as f32 / f).ceil() as u32, (i.height as f32 / f).ceil() as u32);
-    // Überdeckte Quellpixel mit ihrem Anteil
-    let span = |t: u32, len: u32| {
-        let (a, b) = (t as f32 * f, (t + 1) as f32 * f);
-        (a as u32..(b.ceil() as u32).min(len)).map(move |s| (s, (b.min(s as f32 + 1.0) - a.max(s as f32)).max(0.0)))
-    };
-    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
-    for y in 0..height {
-        for x in 0..width {
-            let mut sum = [0f32; 4];
-            for (sy, wy) in span(y, i.height) {
-                for (sx, wx) in span(x, i.width) {
-                    let at = ((sy * i.width + sx) * 4) as usize;
-                    for (s, p) in sum.iter_mut().zip(&i.pixels[at..at + 4]) {
-                        *s += *p as f32 * wx * wy;
-                    }
-                }
-            }
-            pixels.extend(sum.map(|s| (s / (f * f)).round().min(255.0) as u8));
-        }
-    }
-    let hot = ((i.hot.0 as f32 / f) as u32, (i.hot.1 as f32 / f) as u32);
-    XImage { nominal, width, height, hot, pixels }
+/// Datei- oder Ordnername aus einem fremden Paket: ohne Steuerzeichen, nie versteckt oder „..“
+fn clean(s: &str) -> String {
+    s.chars().map(|c| if c.is_control() || c == '/' { ' ' } else { c }).collect::<String>().trim_start_matches(['.', ' ']).trim_end().into()
 }
 
 /// Ordnername: ohne Pfadteile und ohne Zeichen, an denen XCursor Listen trennt
@@ -393,21 +517,27 @@ fn theme_name(s: &str) -> String {
     }
 }
 
-fn write_theme(icons: &Path, name: &str, shapes: &[(Shape, Vec<XImage>)]) -> Result<String, String> {
+fn write_theme(icons: &Path, name: &str, variants: &[Variant], best: &Variant) -> Result<String, String> {
     let err = |e: std::io::Error| tf!("Zeiger nicht gespeichert: {e}", "Pointers not saved: {e}");
-    let ours = |d: &Path| std::fs::read_to_string(d.join("index.theme")).is_ok_and(|t| t.contains(MARK));
     // Ein fremder Ordner gleichen Namens bleibt unberührt
     let name = (1..)
         .map(|n| if n == 1 { name.to_string() } else { format!("{name} {n}") })
-        .find(|n| std::fs::symlink_metadata(icons.join(n)).is_err() || ours(&icons.join(n)))
+        .find(|n| std::fs::symlink_metadata(icons.join(n)).is_err() || is_ours(&icons.join(n)))
         .unwrap_or_default();
     let tmp = icons.join(format!(".nocta-import-{}", std::process::id()));
     let write = || -> std::io::Result<()> {
         std::fs::create_dir_all(tmp.join("cursors"))?;
         // Was fehlt, holen sich Apps aus den Nocta-Zeigern
         std::fs::write(tmp.join("index.theme"), format!("[Icon Theme]\nName={name}\n{MARK}\nInherits=nocta-zeiger\n"))?;
-        for (shape, imgs) in shapes {
-            write_shape(&tmp.join("cursors"), *shape, &write_xcursor(imgs, 0))?;
+        for (shape, file) in &best.shapes {
+            write_shape(&tmp.join("cursors"), *shape, &best.cursors[file].to_xcursor())?;
+        }
+        for v in variants {
+            let dir = v.dir.iter().fold(tmp.join(LIBRARY), |d, p| d.join(p));
+            std::fs::create_dir_all(&dir)?;
+            for (file, frames) in &v.cursors {
+                std::fs::write(dir.join(file), encode(frames).ok_or(std::io::ErrorKind::InvalidData)?)?;
+            }
         }
         let to = icons.join(&name);
         if to.exists() {
@@ -472,41 +602,73 @@ mod tests {
         std::fs::write(d.join("paket.zip"), z).unwrap();
         let icons = d.join("icons");
         // Ein fremdes Theme gleichen Namens wird nicht überschrieben, ein eigenes schon
-        std::fs::create_dir_all(icons.join("Meine Zeiger")).unwrap();
+        std::fs::create_dir_all(icons.join("paket")).unwrap();
         for _ in 0..2 {
-            assert_eq!(import_to(&d.join("paket.zip"), &icons).unwrap(), "Meine Zeiger 2");
+            assert_eq!(import_to(&d.join("paket.zip"), &icons).unwrap(), "paket 2");
         }
-        let read = |n: &str| crate::cursor::read_xcursor(&std::fs::read(icons.join("Meine Zeiger 2/cursors").join(n)).unwrap()).unwrap();
+        let read =
+            |n: &str| crate::cursor::read_xcursor(&std::fs::read(icons.join("paket 2/cursors").join(n)).unwrap()).unwrap().0.remove(0);
         let hand = &read("hand2")[0];
         assert_eq!((hand.nominal, hand.width), (24, 32));
         // Klickpunkt saß in der leeren Ecke: Fingerspitze, nicht (0, 0)
         assert_eq!(hand.hot, (11, 2), "passende Fassung mit berichtigtem Klickpunkt");
         assert_eq!(hand.pixels[((2 * 32 + 10) * 4) as usize..][..4], [10, 20, 200, 255]);
         assert_eq!(read("closedhand")[0].hot, (16, 16));
-        assert!(!icons.join("Meine Zeiger 2/cursors/default").exists(), "Pfeil fehlt im Paket und wird nicht erfunden");
+        assert!(!icons.join("paket 2/cursors/default").exists(), "Pfeil fehlt im Paket und wird nicht erfunden");
+        // Alle Fassungen liegen einzeln in der Sammlung, ohne den gemeinsamen Pfadanfang
+        let lib = icons.join("paket 2/nocta");
+        assert!(lib.join("klein/Finger.cur").exists() && lib.join("passend/Closehand.cur").exists());
+        let hand = read_cursor(&std::fs::read(lib.join("passend/Finger.cur")).unwrap()).unwrap();
+        assert_eq!((hand.0[0][0].hot, hand.0[0][0].width), ((11, 2), 32));
+        assert_eq!(hand.0[0][0].pixels[((2 * 32 + 10) * 4) as usize..][..4], [10, 20, 200, 255]);
         assert!(import_to(&d.join("icons"), &icons).is_err(), "Ordner ohne Zeiger");
         std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]
     fn hotspot_on_the_pointer_stays() {
-        let mut i = read_cur(&cur(32, (3, 3, 12, 20), (4, 4))).unwrap();
-        fix_hotspot(Shape::Hand, &mut i);
-        assert_eq!(i[0].hot, (4, 4));
+        let fixed = |rect, hot, shape| {
+            let mut f = read_cursor(&cur(32, rect, hot)).unwrap();
+            fix_hotspot(shape, &mut f);
+            f.0[0][0].hot
+        };
+        assert_eq!(fixed((3, 3, 12, 20), (4, 4), Some(Shape::Hand)), (4, 4));
         // Fadenkreuz mit leerer Mitte
-        let mut i = read_cur(&cur(32, (0, 0, 4, 4), (16, 16))).unwrap();
-        fix_hotspot(Shape::Crosshair, &mut i);
-        assert_eq!(i[0].hot, (16, 16));
+        assert_eq!(fixed((0, 0, 4, 4), (16, 16), Some(Shape::Crosshair)), (16, 16));
+        assert_eq!(fixed((0, 0, 20, 20), (0, 0), Some(Shape::Move)), (10, 10));
+        assert_eq!(fixed((0, 0, 20, 20), (0, 0), None), (0, 0));
     }
 
     #[test]
     fn small_sizes_come_smooth_from_the_large_image() {
-        let imgs = resample(read_cur(&cur(128, (10, 8, 63, 100), (12, 8))).unwrap());
-        assert_eq!(imgs.iter().map(|i| (i.nominal, i.width)).collect::<Vec<_>>(), [(24, 32), (32, 43), (48, 64), (64, 86), (96, 128)]);
-        let alpha = |x: usize| imgs[0].pixels[(10 * 32 + x) * 4 + 3];
+        let f = read_cursor(&cur(128, (10, 8, 63, 100), (12, 8))).unwrap();
+        let sizes = crate::cursor::read_xcursor(&f.to_xcursor()).unwrap().0.remove(0);
+        assert_eq!(sizes.iter().map(|i| (i.nominal, i.width)).collect::<Vec<_>>(), [(24, 32), (32, 43), (48, 64), (64, 86), (96, 128)]);
+        let alpha = |x: usize| sizes[0].pixels[(10 * 32 + x) * 4 + 3];
         // Die linke Kante liegt mitten in einem Pixel (10 / 4 = 2,5): halb gedeckt statt Treppe
         assert_eq!((alpha(1), alpha(2), alpha(3)), (0, 128, 255));
-        assert_eq!(imgs[0].hot, (3, 2));
+        assert_eq!(sizes[0].hot, (3, 2));
+        // Krumme Größe, etwa 125 % Zoom: genau gerechnet statt eine kleinere hochgezogen
+        let i = f.render(0, 30.0).unwrap();
+        assert_eq!((i.size, i.hot), ((40, 40), (3, 2)));
+    }
+
+    #[test]
+    fn animations_keep_order_and_speed() {
+        let still = |x| read_cursor(&cur(32, (x, 0, x + 8, 8), (0, 0))).unwrap().0.remove(0);
+        let mut f = Frames(vec![still(0), still(8), still(16)]);
+        f.0[0].iter_mut().for_each(|i| i.delay = 50);
+        f.0[1].iter_mut().for_each(|i| i.delay = 100);
+        f.0[2].iter_mut().for_each(|i| i.delay = 50);
+        let ani = encode(&f).unwrap();
+        let back = read_cursor(&ani).unwrap();
+        assert_eq!(back.0.iter().map(|i| (i[0].delay, bbox(&i[0]).unwrap().0)).collect::<Vec<_>>(), [(50, 0), (100, 8), (50, 16)]);
+        assert_eq!([0, 49, 50, 149, 150, 200].map(|t| back.at(t)), [0, 0, 1, 1, 2, 0]);
+        let x = crate::cursor::read_xcursor(&back.to_xcursor()).unwrap();
+        assert_eq!((x.0.len(), x.0[1][0].delay), (3, 100));
+        for n in 0..ani.len().min(400) {
+            let _ = read_cursor(&ani[..n]);
+        }
     }
 
     #[test]
@@ -518,6 +680,7 @@ mod tests {
         assert!(read_cur(&good[..60]).is_none());
         assert!(read_cur(b"\0\0\x01\0\x01\0").is_none(), "Symbol statt Zeiger");
         assert_eq!(theme_name("../../etc"), "etc");
+        assert_eq!((clean(".."), clean("../x\n"), clean("1. Normal")), ("".into(), "x".into(), "1. Normal".to_string()));
         assert_eq!(theme_name("nocta-zeiger"), theme_name(""));
     }
 
@@ -549,7 +712,7 @@ mod tests {
         put(0, &a.pixels, a.size.0 as u32, a.size.1 as u32, (7 * k as i32, 4 * k as i32));
         for (n, s) in list.into_iter().enumerate() {
             let data = std::fs::read(d.join(&name).join("cursors").join(s.xcursor_names()[0])).unwrap();
-            let img = crate::cursor::scaled(&crate::cursor::read_xcursor(&data).unwrap(), 24.0 * k as f32).unwrap();
+            let img = crate::cursor::read_xcursor(&data).unwrap().render(0, 24.0 * k as f32).unwrap();
             put(n as u32 + 1, &img.pixels, img.size.0 as u32, img.size.1 as u32, img.hot);
         }
         sheet.save_png(png).unwrap();

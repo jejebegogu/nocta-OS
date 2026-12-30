@@ -2377,6 +2377,18 @@ auf die Fingerspitze.
 (verworfen: Lizenz unklar).
 **Folgen:** Animierte Zeiger (`.ani`) werden nicht übernommen, dort zeichnet Nocta weiter selbst.
 
+## D-230 · 2026-12-29 · angenommen · Jeder Zeiger einzeln wählbar, mit jeder Datei
+**Kontext:** Im Paket des Nutzers stecken mehrere Hände in zwölf Fassungen. Er will genau die Datei aussuchen, die er haben will,
+und zwar für jeden Zeiger, auch quer (eine Hand als Textzeiger).
+**Entscheidung:** Statt `hands=` steht je Rolle eine Zeile `role.NAME=QUELLE` in `~/.config/nocta/pointer`; die Quelle ist ein
+Nocta-Zeiger, einer aus einem installierten Theme oder eine Datei aus einem eingefügten Paket. Beim Einfügen bleiben alle Dateien
+aller Fassungen erhalten (`icons/PAKET/nocta/`), auch animierte (`.ani`), jeweils nur das größte Bild. Daraus rechnet Nocta für
+Zoom und Zeigergröße genau die nötige Pixelgröße, kleinere Bilder aus dem Paket kommen nicht vor. `hands=` aus D-190 wird übernommen.
+Die Auswahl zeigt Bilder (`nocta-ctl cursor-list`, Vorschauen im Cache), ein Klick gilt sofort.
+**Alternativen:** Nur ganze Themes je Rolle (verworfen: die Datei lässt sich dann nicht wählen).
+**Folgen:** Vor dieser Fassung eingefügte Pakete enthalten nur eine Fassung; für alle Dateien das ZIP noch einmal einfügen. Apps, die
+ihre Zeigerbilder selbst laden, sehen Änderungen nach ihrem nächsten Start.
+
 ## D-197 · 2026-12-27 · angenommen · Terminal-Einstellungen, Strg+C nach Auswahl, Aliase ab Werk
 Wunsch des Nutzers: Tab-Leiste ab Werk ausgeklappt, darin ein Zahnrad, eigene Tasten im Terminal
 (Strg+C statt Strg+Umschalt+C) und die Alias-Datei samt fertigen Aliasen.

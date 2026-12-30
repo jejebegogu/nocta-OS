@@ -170,6 +170,15 @@ impl Shape {
         matches!(self, Shape::Wait | Shape::Progress)
     }
 
+    /// Name der Form in Einstellungen und Konfiguration (Hauptname im XCursor-Theme)
+    pub fn name(self) -> &'static str {
+        self.xcursor_names().first().copied().unwrap_or("")
+    }
+
+    pub fn from_name(name: &str) -> Option<Shape> {
+        ALL.into_iter().find(|s| s.name() == name)
+    }
+
     /// Namen im XCursor-Theme (erster = Hauptname)
     pub fn xcursor_names(self) -> &'static [&'static str] {
         match self {
@@ -506,13 +515,13 @@ pub fn xcursor_file(shape: Shape) -> Vec<u8> {
     let delay = if frames > 1 { 70 } else { 0 };
     let images: Vec<XImage> = images
         .into_iter()
-        .map(|(nominal, img, hot)| XImage { nominal, width: img.size.0 as u32, height: img.size.1 as u32, hot, pixels: img.pixels })
+        .map(|(nominal, img, hot)| XImage { nominal, width: img.size.0 as u32, height: img.size.1 as u32, hot, delay, pixels: img.pixels })
         .collect();
-    write_xcursor(&images, delay)
+    write_xcursor(&images)
 }
 
-/// XCursor-Datei aus fertigen Bildern; `delay` = Anzeigedauer je Bild in ms (0 = steht still)
-pub fn write_xcursor(images: &[XImage], delay: u32) -> Vec<u8> {
+/// XCursor-Datei aus fertigen Bildern; mehrere Bilder einer Nenngröße sind eine Animation
+pub fn write_xcursor(images: &[XImage]) -> Vec<u8> {
     let ntoc = images.len() as u32;
     let mut out = Vec::new();
     let u = |v: &mut Vec<u8>, x: u32| v.extend_from_slice(&x.to_le_bytes());
@@ -528,7 +537,7 @@ pub fn write_xcursor(images: &[XImage], delay: u32) -> Vec<u8> {
         pos += 36 + i.width * i.height * 4;
     }
     for i in images {
-        for v in [36, 0xfffd_0002, i.nominal, 1, i.width, i.height, i.hot.0, i.hot.1, delay] {
+        for v in [36, 0xfffd_0002, i.nominal, 1, i.width, i.height, i.hot.0, i.hot.1, i.delay] {
             u(&mut out, v);
         }
         // ARGB vormultipliziert, Little Endian (= B, G, R, A im Speicher) – wie unser Puffer
@@ -562,41 +571,117 @@ pub fn write_shape(cursors: &std::path::Path, shape: Shape, data: &[u8]) -> std:
     Ok(())
 }
 
-/// Ein Bild aus einer XCursor-Datei: Nenngröße, Breite, Höhe, Klickpunkt, ARGB-Pixel
+/// Ein Bild aus einer Zeigerdatei: Nenngröße, Breite, Höhe, Klickpunkt, Anzeigedauer, ARGB-Pixel
+#[derive(Clone)]
 pub struct XImage {
     pub nominal: u32,
     pub width: u32,
     pub height: u32,
     pub hot: (u32, u32),
+    /// Anzeigedauer in ms (0 = steht still)
+    pub delay: u32,
     pub pixels: Vec<u8>,
 }
 
-/// XCursor-Datei lesen (nur das erste Bild je Nenngröße; Animationen zeigen das erste Bild).
-pub fn read_xcursor(data: &[u8]) -> Option<Vec<XImage>> {
-    let rd = |o: usize| data.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
+/// Fertiger Zeiger: je Einzelbild alle Größen, nach Nenngröße sortiert. Ein Einzelbild steht still.
+pub struct Frames(pub Vec<Vec<XImage>>);
+
+impl Frames {
+    /// Welches Einzelbild nach `ms` Millisekunden zu sehen ist
+    pub fn at(&self, ms: u64) -> usize {
+        let delay = |f: &Vec<XImage>| f.first().map_or(0, |i| i.delay).max(10) as u64;
+        let mut t = ms % self.0.iter().map(delay).sum::<u64>().max(1);
+        for (n, f) in self.0.iter().enumerate() {
+            if t < delay(f) {
+                return n;
+            }
+            t -= delay(f);
+        }
+        0
+    }
+
+    /// Einzelbild in genau `px` Gerätepixeln Nenngröße
+    pub fn render(&self, frame: usize, px: f32) -> Option<Image2> {
+        scaled(self.0.get(frame)?, px)
+    }
+
+    /// Als XCursor-Datei für Apps mit eigenen Zeigerbildern. Alle Größen entstehen aus dem größten
+    /// Bild; ist es selbst klein, bleiben die Bilder, wie sie sind.
+    pub fn to_xcursor(&self) -> Vec<u8> {
+        let moving = self.0.len() > 1;
+        let max = if moving { 64 } else { u32::MAX }; // Animationen wären sonst zig Megabyte groß
+        let mut out: Vec<XImage> = Vec::new();
+        for imgs in &self.0 {
+            match imgs.last() {
+                Some(big) if big.width >= 128 => {
+                    out.extend(XCURSOR_SIZES.iter().filter(|n| **n < big.nominal && **n <= max).map(|n| shrink(big, *n as f32)));
+                    if !moving {
+                        out.push(big.clone());
+                    }
+                }
+                _ => out.extend(imgs.iter().cloned()),
+            }
+        }
+        out.sort_by_key(|i| i.nominal); // stabil: Einzelbilder bleiben in ihrer Reihenfolge
+        write_xcursor(&out)
+    }
+}
+
+/// XCursor-Datei lesen, mit allen Einzelbildern
+pub fn read_xcursor(data: &[u8]) -> Option<Frames> {
+    let rd = |o: usize| data.get(o..o.checked_add(4)?).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
     if data.get(0..4)? != b"Xcur" {
         return None;
     }
     let ntoc = rd(12)? as usize;
-    let mut out: Vec<XImage> = Vec::new();
-    for i in 0..ntoc.min(1024) {
+    let mut sizes: std::collections::BTreeMap<u32, Vec<XImage>> = Default::default();
+    for i in 0..ntoc.min(4096) {
         let e = 16 + i * 12;
         if rd(e)? != 0xfffd_0002 {
             continue;
         }
         let pos = rd(e + 8)? as usize;
         let nominal = rd(pos + 8)?;
-        if out.iter().any(|x| x.nominal == nominal) {
-            continue;
-        }
         let (w, h) = (rd(pos + 16)?, rd(pos + 20)?);
         if w == 0 || h == 0 || w > 1024 || h > 1024 {
             continue;
         }
         let px = data.get(pos + 36..pos + 36 + (w * h * 4) as usize)?.to_vec();
-        out.push(XImage { nominal, width: w, height: h, hot: (rd(pos + 24)?, rd(pos + 28)?), pixels: px });
+        let hot = (rd(pos + 24)?, rd(pos + 28)?);
+        sizes.entry(nominal).or_default().push(XImage { nominal, width: w, height: h, hot, delay: rd(pos + 32)?, pixels: px });
     }
-    (!out.is_empty()).then_some(out)
+    let n = sizes.values().map(Vec::len).max()?;
+    let frames = (0..n).map(|f| sizes.values().filter_map(|v| v.get(f).cloned()).collect()).collect();
+    Some(Frames(frames))
+}
+
+/// Verkleinern: jedes Zielpixel ist der Mittelwert der überdeckten Fläche, damit auch ein großes
+/// Bild ohne Treppen klein wird.
+pub fn shrink(i: &XImage, nominal: f32) -> XImage {
+    let f = i.nominal as f32 / nominal; // Quellpixel je Zielpixel
+    let (width, height) = ((i.width as f32 / f).ceil() as u32, (i.height as f32 / f).ceil() as u32);
+    // Überdeckte Quellpixel mit ihrem Anteil
+    let span = |t: u32, len: u32| {
+        let (a, b) = (t as f32 * f, (t + 1) as f32 * f);
+        (a as u32..(b.ceil() as u32).min(len)).map(move |s| (s, (b.min(s as f32 + 1.0) - a.max(s as f32)).max(0.0)))
+    };
+    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let mut sum = [0f32; 4];
+            for (sy, wy) in span(y, i.height) {
+                for (sx, wx) in span(x, i.width) {
+                    let at = ((sy * i.width + sx) * 4) as usize;
+                    for (s, p) in sum.iter_mut().zip(&i.pixels[at..at + 4]) {
+                        *s += *p as f32 * wx * wy;
+                    }
+                }
+            }
+            pixels.extend(sum.map(|s| (s / (f * f)).round().min(255.0) as u8));
+        }
+    }
+    let hot = ((i.hot.0 as f32 / f) as u32, (i.hot.1 as f32 / f) as u32);
+    XImage { nominal: nominal.round() as u32, width, height, hot, delay: i.delay, pixels }
 }
 
 /// Ordner, in denen Zeiger-Themes liegen (wie bei XCursor üblich)
@@ -637,17 +722,15 @@ pub fn theme_file(theme: &str, shape: Shape) -> Option<Vec<u8>> {
     find(shape).or_else(|| shape.is_hand().then(|| find(Shape::Hand)).flatten())
 }
 
-/// Form aus einem fremden Theme laden, passend für `px` Gerätepixel Nenngröße: Pixel, Größe,
-/// Klickpunkt (Gerätepixel). Größe wird bilinear angepasst, damit es zur Skalierung passt.
-pub fn themed(theme: &str, shape: Shape, px: f32) -> Option<Image2> {
-    scaled(&read_xcursor(&theme_file(theme, shape)?)?, px)
-}
-
 /// Passendes Bild auswählen und auf `px` Gerätepixel Nenngröße bringen
 pub fn scaled(imgs: &[XImage], px: f32) -> Option<Image2> {
     // Kleinstes Bild, das mindestens so groß ist; sonst das größte
     let best =
         imgs.iter().filter(|i| i.nominal as f32 >= px).min_by_key(|i| i.nominal).or_else(|| imgs.iter().max_by_key(|i| i.nominal))?;
+    if best.nominal as f32 > px {
+        let i = shrink(best, px);
+        return Some(Image2 { size: (i.width as i32, i.height as i32), hot: (i.hot.0 as i32, i.hot.1 as i32), pixels: i.pixels });
+    }
     let f = px / best.nominal as f32;
     let (w, h) = (((best.width as f32 * f).round() as u32).max(1), ((best.height as f32 * f).round() as u32).max(1));
     let mut out = vec![0u8; (w * h * 4) as usize];

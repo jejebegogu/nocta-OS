@@ -1200,27 +1200,41 @@ fn pointer_fx_ctrl_tap_drops_ripple_and_settings_persist() {
     assert_eq!((r["ripples"].as_u64(), r["drops"].as_u64()), (Some(0), Some(2)), "abgeschaltet: alle Tropfen weg, kein neuer: {r}");
 }
 
-/// Nur die Hände kommen aus einem anderen Theme; auch im Theme für Apps mit eigenen Zeigerbildern
+/// Jede Rolle nimmt jede Datei; auch das Theme für Apps mit eigenen Zeigerbildern folgt
 #[test]
-fn imported_hands_replace_only_the_hands() {
-    let c = start("hands");
+fn every_pointer_role_takes_any_file() {
+    let c = start("roles");
     let icons = c.runtime.join("icons");
-    std::fs::create_dir_all(icons.join("Handschuh/cursors")).unwrap();
-    std::fs::write(icons.join("Handschuh/cursors/pointer"), b"Xcur-Hand").unwrap();
-    let r = ipc(&c, serde_json::json!({"cmd": "pointer_fx", "hands": "fehlt"}));
-    assert_eq!(r["ok"], false, "{r}");
-    let r = ipc(&c, serde_json::json!({"cmd": "pointer_fx", "hands": "Handschuh"}));
-    assert_eq!((r["ok"].as_bool(), r["hands"].as_str(), r["theme"].as_str()), (Some(true), Some("Handschuh"), Some("nocta-zeiger")), "{r}");
-    assert!(std::fs::read_to_string(c.runtime.join("nocta/pointer")).unwrap().contains("hands=Handschuh"));
+    std::fs::create_dir_all(icons.join("Paket/cursors")).unwrap();
+    // Kleinste gültige XCursor-Datei: ein Bild 1 × 1, rot
+    let mut x = b"Xcur".to_vec();
+    for v in [16u32, 0x1_0000, 1, 0xfffd_0002, 24, 28, 36, 0xfffd_0002, 24, 1, 1, 1, 0, 0, 0, 0xffff_0000] {
+        x.extend(v.to_le_bytes());
+    }
+    std::fs::write(icons.join("Paket/cursors/xterm"), &x).unwrap();
+    let set = |role: &str, source: &str| ipc(&c, serde_json::json!({"cmd": "pointer_fx", "role": role, "source": source}));
+    for (role, source) in [("pointer", "Paket/fehlt"), ("quatsch", "Paket/xterm"), ("pointer", "Paket/../../ipc.sock")] {
+        assert_eq!(set(role, source)["ok"], false, "{role} {source}");
+    }
+    // Der Textstrich aus dem Paket als Hand, Noctas Fadenkreuz als Pfeil
+    set("pointer", "Paket/xterm");
+    let r = set("default", "nocta-zeiger/crosshair");
+    assert_eq!(r["roles"], serde_json::json!({"default": "nocta-zeiger/crosshair", "pointer": "Paket/xterm"}), "{r}");
+    let saved = std::fs::read_to_string(c.runtime.join("nocta/pointer")).unwrap();
+    assert!(saved.contains("role.pointer=Paket/xterm\n"), "{saved}");
     let read = |n: &str| std::fs::read(icons.join("nocta-zeiger/cursors").join(n)).unwrap_or_default();
-    let t0 = std::time::Instant::now();
-    while read("grabbing") != b"Xcur-Hand" && t0.elapsed().as_secs() < 60 {
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-    for n in ["pointer", "hand2", "grab", "closedhand"] {
-        assert_eq!(read(n), b"Xcur-Hand", "{n}");
-    }
-    assert!(read("default").starts_with(b"Xcur\x10"), "der Pfeil bleibt von Nocta");
+    let wait = |what: &str, done: &dyn Fn() -> bool| {
+        let t0 = std::time::Instant::now();
+        while !done() {
+            assert!(t0.elapsed().as_secs() < 60, "{what}");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    };
+    wait("Theme für Apps", &|| read("hand2") == x && !read("left_ptr").is_empty() && read("left_ptr") == read("crosshair"));
+    // Paket gelöscht: Seine Zeiger sind abgewählt, der andere bleibt
+    let r = ipc(&c, serde_json::json!({"cmd": "pointer_fx", "forget": "Paket"}));
+    assert_eq!(r["roles"], serde_json::json!({"default": "nocta-zeiger/crosshair"}), "{r}");
+    assert_eq!(set("all", "")["roles"], serde_json::json!({}));
 }
 
 #[test]

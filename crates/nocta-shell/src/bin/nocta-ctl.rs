@@ -20,7 +20,6 @@
 //!                | shake_to_find on|off | shake_wiggles 2-6 | ctrl_ripple on|off (Zeiger finden, über die Compositor-IPC)
 //!                | cursor_theme NAME (Zeiger-Theme, „nocta-zeiger“ = Nocta)
 //!                | cursor_color nocta|white|black|contrast|#rrggbb (Farbe der Nocta-Zeiger)
-//!                | cursor_hands THEME|"" (nur die Hände aus einem anderen Zeiger-Theme)
 //!                | touchpad_natural_scroll on|off (Touchpad: Inhalt folgt den Fingern)
 //!                | touchpad_gestures on|off (Touchpad: Gesten mit mehreren Fingern)
 //!                | touchpad_tap on|off (Touchpad: Tippen klickt)
@@ -51,7 +50,9 @@
 //! nocta-ctl wallpaper [list]           → Hintergrundbilder und Auswahl je Bildschirm (JSON)
 //! nocta-ctl wallpaper set all|BILDSCHIRM QUELLE [fill|fit] [0-100] → Hintergrund setzen
 //!                                         (QUELLE: builtin:NAME oder own:KENNUNG aus der Liste)
-//! nocta-ctl cursor-import DATEI           → Windows-Zeigerpaket (.zip, .cur) als Zeiger-Theme ablegen
+//! nocta-ctl cursor-import DATEI           → Windows-Zeigerpaket (.zip, .cur, .ani) als Zeiger-Theme ablegen
+//! nocta-ctl cursor-remove NAME | cursor-list → Paket löschen; Rollen und alle Zeiger mit Vorschau (JSON)
+//! nocta-ctl cursor-role ROLLE|all QUELLE|"" → einzelner Zeiger, Quelle aus cursor-list, "" = zurück (JSON)
 //! nocta-ctl wallpaper import DATEI | use all|BILDSCHIRM DATEI | remove QUELLE → eigenes Bild
 //! nocta-ctl terminal                   → Einstellungen des Nocta-Terminals und Aliase der Shell (JSON)
 //! nocta-ctl terminal set tabs open|folded | set font 8–40 | key AKTION default|off|TASTE
@@ -118,7 +119,7 @@ fn main() {
                 "color_scheme": color_scheme,
                 "pointer_fx": nocta_shell::ipc_timeout(&json!({"cmd": "pointer_fx"}), 2000)
                     .filter(|r| r["ok"].as_bool() == Some(true))
-                    .map(|r| json!({"shake": r["shake"], "shake_wiggles": r["shake_wiggles"], "color": r["color"], "ripple": r["ripple"], "theme": r["theme"], "themes": r["themes"], "hands": r["hands"]})),
+                    .map(|r| json!({"shake": r["shake"], "shake_wiggles": r["shake_wiggles"], "color": r["color"], "ripple": r["ripple"], "theme": r["theme"], "themes": r["themes"], "roles": r["roles"]})),
                 // Touch und Stift; null ohne Compositor
                 "touch": nocta_shell::ipc_timeout(&json!({"cmd": "tablet"}), 2000)
                     .filter(|r| r["ok"].as_bool() == Some(true))
@@ -697,18 +698,31 @@ fn main() {
         ["set", "cursor_color", v] => {
             nocta_shell::ipc_timeout(&json!({"cmd": "pointer_fx", "color": v}), 3000).is_some_and(|r| r["ok"].as_bool() == Some(true))
         }
-        // Zeiger-Theme nur für die Hände; "" = wie die übrigen Formen
-        ["set", "cursor_hands", name] => {
-            nocta_shell::ipc_timeout(&json!({"cmd": "pointer_fx", "hands": name}), 3000).is_some_and(|r| r["ok"].as_bool() == Some(true))
-        }
-        // Windows-Zeigerpaket einlesen; eigener Prozess, damit ein kaputtes Paket nichts mitreißt
-        ["cursor-import", file] => match std::process::Command::new("nocta-compositor").args(["cursor-import", file]).output() {
-            Ok(o) => {
-                print!("{}", String::from_utf8_lossy(&o.stdout));
-                o.status.success()
+        // Zeigerpakete: einlesen, löschen, auflisten (JSON). Eigener Prozess, damit ein kaputtes Paket
+        // nichts mitreißt; danach liest der Compositor die Bilder neu.
+        ["cursor-import" | "cursor-remove", _] | ["cursor-list"] => {
+            match std::process::Command::new("nocta-compositor").args(&a).output() {
+                Ok(o) => {
+                    if o.status.success() && a.len() == 2 {
+                        let mut req = json!({"cmd": "pointer_fx", "reload": true});
+                        if a[0] == "cursor-remove" {
+                            req["forget"] = json!(a[1]);
+                        }
+                        nocta_shell::ipc_timeout(&req, 3000);
+                    }
+                    print!("{}", String::from_utf8_lossy(&o.stdout));
+                    o.status.success()
+                }
+                Err(e) => report(Err(e.to_string())),
             }
-            Err(e) => report(Err(e.to_string())),
-        },
+        }
+        // Zeiger einer Rolle einzeln wählen; QUELLE aus cursor-list, "" = zurücksetzen
+        ["cursor-role", role, source] => {
+            let r = nocta_shell::ipc_timeout(&json!({"cmd": "pointer_fx", "role": role, "source": source}), 3000)
+                .unwrap_or_else(|| json!({"ok": false, "error": tr("Nur in einer Nocta-Sitzung verfügbar")}));
+            println!("{r}");
+            r["ok"].as_bool() == Some(true)
+        }
         ["set", "cursor_theme", name] => {
             nocta_shell::ipc_timeout(&json!({"cmd": "pointer_fx", "theme": name}), 3000).is_some_and(|r| r["ok"].as_bool() == Some(true))
         }
@@ -774,7 +788,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|bluetooth on|off|dnd on|off|scale 0.5-3|update_check on|off|shake_to_find on|off|shake_wiggles 2-6|ctrl_ripple on|off|touchpad_natural_scroll on|off|touchpad_gestures on|off|touchpad_tap on|off|scroll_speed 0.25-3|cursor_theme NAME|cursor_hands NAME|cursor_color nocta|white|black|contrast|#rrggbb|color_scheme dark|light|default|grain 0-100|browser_glass 0-100|browser_grain on|off|browser_tint none|lagoon|coral|sun|browser_tabs floating|attached|motion_speed 0.5-3|motion_all on|off|motion_area BEREICH on|off)"
+                "Aufruf: nocta-ctl state | set (volume N|mute toggle|brightness N|wifi on|off|bluetooth on|off|dnd on|off|scale 0.5-3|update_check on|off|shake_to_find on|off|shake_wiggles 2-6|ctrl_ripple on|off|touchpad_natural_scroll on|off|touchpad_gestures on|off|touchpad_tap on|off|scroll_speed 0.25-3|cursor_theme NAME|cursor_color nocta|white|black|contrast|#rrggbb|color_scheme dark|light|default|grain 0-100|browser_glass 0-100|browser_grain on|off|browser_tint none|lagoon|coral|sun|browser_tabs floating|attached|motion_speed 0.5-3|motion_all on|off|motion_area BEREICH on|off)"
             );
             std::process::exit(2);
         }

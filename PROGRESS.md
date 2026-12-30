@@ -39,6 +39,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
   davon gestartet, falsches und richtiges Passwort über Tasten eingegeben (y, z, - und ? auf deutscher Belegung). Der Boot-Test
   des Abbilds installiert den Laptop-Fall verschlüsselt (`freeluks`, `freeboot`). Auf echter Hardware nicht geprüft.
 
+### 2026-12-29 · Jeder Mauszeiger einzeln wählbar (D-230)
+- Einstellungen → Aussehen → Mauszeiger → „Einzelne Zeiger“: für jede der 14 Rollen ein beliebiges Bild aus Nocta, Themes oder
+  Windows-Zeigerpaketen (ZIP, CUR, ANI, alle Fassungen), auch animiert und quer gemischt. Zurücksetzen einzeln und gesamt.
+- Nachweis: Unit- und Headless-Tests des Compositors; mit einem echten Paket (12 Fassungen zu 21 Zeigern) headless durchgeklickt:
+  eingefügt, Hand als Link und Text, animierter Wartezeiger, Paket entfernt. Auf echter Hardware nicht geprüft.
+
 ### 2026-12-29 · Nala im Terminal (D-221)
 - `nala` gehört ab Werk dazu, neben `apt`. Installierte Systeme bekommen es mit dem nächsten Nocta-Update.
 - Geprüft mit nala 0.16.0 unter Ubuntu 24.04: Installieren, Rückgängig machen, und die apt-Haken laufen einmal davor und danach (daran hängt snapper).

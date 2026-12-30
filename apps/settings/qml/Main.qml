@@ -712,7 +712,7 @@ Window {
                     Layout.fillWidth: true
                     NRow {
                         title: qsTr("Mauszeiger"); divider: false
-                        subtitle: qsTr("Stil, Farbe, Hand-Zeiger und Zeiger finden stehen unter „Aussehen“.")
+                        subtitle: qsTr("Stil, Farbe, einzelne Zeiger und Zeiger finden stehen unter „Aussehen“.")
                         TextButton { text: qsTr("Mauszeiger einstellen"); onClicked: win.go("Mauszeiger") }
                     }
                 }
@@ -760,8 +760,8 @@ Window {
                             onPicked: (v) => ctl.set("cursor_theme", v)
                         }
                     }
-                    // Nur die Hände aus einem anderen Theme, auch aus einem Windows-Zeigerpaket (D-198)
-                    HandPointer {
+                    // Jeder Zeiger einzeln, auch aus einem Windows-Zeigerpaket (D-230)
+                    PointerRoles {
                         fx: win.st.pointer_fx || null
                         overlay: overlayRoot
                     }
