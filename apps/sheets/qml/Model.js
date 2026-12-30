@@ -166,7 +166,8 @@ function nodeOf(p) {
 function byId(id) { if (id) for (const l of LK) { const e = S()[l[0]].find(e => e.id === id); if (e) return e } return undefined }
 function listOf(id) { for (const l of LK) if (S()[l[0]].some(e => e.id === id)) return l[0]; return "" }
 const pathOf = id => { const l = listOf(id); return l ? l + ".#" + id : "" }
-const entries = () => flat(LK.map(l => S()[l[0]].filter(e => e.name).map(e => ({ n: e.name, s: l[1], id: e.id, e: e, l: l[0] }))))
+const spellLvl = e => !e ? "" : e.lvl > 0 ? ORD[e.lvl] + " level spell" : "Cantrip"
+const entries = () => flat(LK.map(l => S()[l[0]].filter(e => e.name).map(e => ({ n: e.name, s: l[0] === "spells" ? spellLvl(e) : l[1], id: e.id, e: e, l: l[0] }))))
 const kindOf = id => { const l = listOf(id), k = LK.find(x => x[0] === l); return k ? k[1] : "" }
 
 /* ---- Rückgängig ---- */
@@ -649,7 +650,8 @@ function spend(s, k) {
     return " · " + TN[k].toLowerCase() + " used"
 }
 // Extra Attack: Waffenangriffe mit Action. Was mit einem Spell oder Cantrip verknüpft ist, ist gezaubert und zählt nicht
-const counted = (l, e) => l === "atk" && costOf(e, l) === "a" && !S().links.some(x => (x.a === e.id || x.b === e.id) && /^(spells|cantrips)$/.test(listOf(x.a === e.id ? x.b : x.a)))
+function spellOf(e) { for (const k of [["a", "b"], ["b", "a"]]) for (const x of S().links) if (x[k[0]] === e.id && /^(spells|cantrips)$/.test(listOf(x[k[1]]))) return byId(x[k[1]]); return null }
+const counted = (l, e) => l === "atk" && costOf(e, l) === "a" && !spellOf(e)
 const freeAtk = (l, e) => { const n = S().turn.xa; return n > 0 && counted(l, e) ? n : 0 }
 function strike(s, l, e) {
     const c = counted(l, e)
@@ -713,14 +715,21 @@ const spComp = e => [e.cv && "V", e.cs && "S", (e.cm || e.mat) && "M" + (e.mat ?
 const spDur = e => e.conc ? (e.dur ? "Concentration, " + e.dur : "Concentration") : e.dur
 const concSrc = c => { const e = c.id && byId(c.id); return e ? (bySlot(e) ? ORD[e.lvl] + " level spell" : kindOf(e.id)) : "" }
 const spellInfo = p => { const e = at(p); return !e ? "" : [hit(p)].concat(e.fx.map(fxT), [e.time, e.range, spComp(e), e.dur]).filter(Boolean).join(" · ") }
-function useSpell(p, anchor) {
-    const e = at(p), dmg = l => tot(p + ".dmg", l || undefined).replace("= ", "")
+// via: Weg der Attacke, mit der gezaubert wird. Dann gelten deren Kosten, Trefferwurf und Schaden, der Slot kommt vom Zauber
+function useSpell(p, anchor, via) {
+    const e = at(p), me = via ? at(via) : e, q = via || p, of = (x, l) => tot(x + ".dmg", l || undefined).replace("= ", "")
+    const dmg = l => {
+        if (!via) return of(p, l)
+        const own = of(via), up = of(p, l)
+        return own === of(p) ? up : own + (up !== of(p) ? " (the spell itself: " + up + ")" : "") // Schaden der Attacke von Hand geändert
+    }
     const run = l => {
         const go = () => {
-            const d = [dmg(l) && [dmg(l)].concat(tyNames(p)).join(" "), hit(p)].filter(Boolean)
+            const d = [dmg(l) && [dmg(l)].concat(tyNames(q)).join(" "), hit(q)].filter(Boolean)
             let m, w
             ch(s => {
-                m = spend(s, costOf(e)); w = wake(s, e); folStart(e, l)
+                m = spend(s, via ? costOf(me, "atk") : costOf(e)); w = wake(s, e); folStart(e, l)
+                if (via) { w = w.concat(wake(s, me)); folStart(me); sitOff(me) }
                 if (l) s.used[l] = N(s.used[l]) + 1
                 if (e.conc) s.conc = { id: e.id, name: e.name }
                 sitOff(e)
@@ -737,8 +746,9 @@ function useSpell(p, anchor) {
     o.push({ n: "Without a slot", s: "ritual, item", l: 0 })
     view.pick(anchor, { items: () => o, cb: x => run(x.l) })
 }
-function useEntry(p) {
-    const l = p.split(".")[0], e = at(p)
+function useEntry(p, anchor) {
+    const l = p.split(".")[0], e = at(p), sp = l === "atk" ? spellOf(e) : null
+    if (sp) return useSpell(pathOf(sp.id), anchor, p)
     const d = l === "atk" ? [hit(p), [tot(p + ".dmg").replace("= ", "")].concat(tyNames(p)).filter(Boolean).join(" ")].filter(Boolean).map(x => " · " + x).join("") : ""
     let m, w, o = ""
     ch(s => {

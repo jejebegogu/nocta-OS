@@ -4,7 +4,7 @@ import "Model.js" as M
 Entry {
     id: c
     readonly property bool open: { Doc.srev; return !!e.open }
-    readonly property bool lengthy: { Doc.srev; return e.roll === "both" || !!e.when && Object.keys(e.when).length > 0 } // zu lang für die Kopfzeile
+    readonly property bool lengthy: { Doc.srev; return e.roll === "both" || e.roll === "save" || !!e.when && Object.keys(e.when).length > 0 } // zu lang für die Kopfzeile
     Name {
         width: parent.width; path: c.path; open: c.open; placeholder: "Attack name"
         // Beim Anklicken: vorhandene Einträge zum Übernehmen
@@ -18,6 +18,7 @@ Entry {
         Icon { name: "link"; size: 22; tip: "Add a link: website or another entry"; onHit: Doc.top.linkMenu(c.key, c) }
         Icon { name: "x"; size: 22; danger: true; tip: "Delete"; onHit: M.remove(c.list, c.key) }
     }
+    Chip { readonly property var sp: { Doc.srev; return Doc.open && !c.e.gone ? M.spellOf(c.e) : null } visible: !!sp; x: 28; closable: false; text: { Doc.rev; return M.spellLvl(sp) } }
     Txt { visible: !c.open && text !== ""; x: 28; width: parent.width - 28; wrapMode: Text.Wrap; font.pixelSize: 12; color: Theme.colorTextSecondary; text: { Doc.rev; return c.e.gone ? "" : [c.lengthy ? M.hit(c.path) : "", M.tot(c.path + ".dmg").replace("= ", "") && [M.tot(c.path + ".dmg").replace("= ", "")].concat(M.tyNames(c.path)).join(" ")].concat(c.e.range || "", c.e.fx.map(M.fxT)).filter(Boolean).join(" · ") } HoverHandler { id: h2 } Why { on: h2.hovered; what: () => M.whyTot(c.path + ".dmg") } }
     Situ { x: 28; width: parent.width - 28; path: c.path; pills: true; visible: !c.open && count > 0 }
     Loader { width: parent.width; active: c.open; visible: active; sourceComponent: Column { spacing: 7
