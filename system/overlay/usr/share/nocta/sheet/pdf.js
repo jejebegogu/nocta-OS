@@ -123,14 +123,17 @@ table{border-collapse:collapse;width:100%;margin-top:4px;font-size:7.6pt}td,th{b
   return html.replace(/href="#@(n\d+)@"/g, (_, k) => `href="#${at2.has(k) ? k : "links"}"`);
 }
 
+const printDialog = (html) => { // the browser's own print dialog, "Save as PDF" is in there
+  const f = document.createElement("iframe"); f.style.cssText = "position:fixed;width:0;height:0;border:0"; f.srcdoc = html;
+  f.onload = () => { f.contentWindow.print(); setTimeout(() => f.remove(), 6e4); }; document.body.append(f);
+};
 A.pdf = async () => {
   await flush(); await loadImgs([S().portrait].filter(Boolean));
   const html = pdfHtml(), name = (S().name || C.name || "Character").replace(/[^\p{L}\p{N} _-]/gu, "").trim() || "Character";
-  if (!document.documentElement.dataset.noctaLinks) { // without the app around it: the browser's own print dialog
-    const f = document.createElement("iframe"); f.style.cssText = "position:fixed;width:0;height:0;border:0"; f.srcdoc = html;
-    f.onload = () => { f.contentWindow.print(); setTimeout(() => f.remove(), 6e4); }; document.body.append(f); return;
-  }
-  toast("Making the PDF…");
-  dispatchEvent(new CustomEvent("nocta-pdf", { detail: JSON.stringify({ html, name }) }));
+  if (!hasHelper()) return printDialog(html);
+  toast("Making the PDF…", 9e4);
+  const r = await helper({ html, name });
+  if (r.file) return saved(r.file);
+  toast(`PDF export failed (${r.error}). Pick "Save as PDF" in the print window instead.`, 3e4);
+  setTimeout(() => printDialog(html), 600);
 };
-addEventListener("nocta-pdf-done", (e) => { const r = JSON.parse(e.detail); toast(r.file ? `Saved as ${r.file}` : "The PDF could not be made" + (r.error ? ": " + r.error : "")); });

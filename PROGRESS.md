@@ -34,6 +34,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 - Schaden je Slot-Level (`+1d12 each lvl`), „Use“ zeigt ihn je Slot. Concentration nennt ihre Herkunft und geht von Hand.
 - Bedingte Resistances, Vulnerabilities, Immunities, Advantages und Disadvantages: an, solange ein Spell läuft, oder von Hand; aus ist ausgegraut und zählt nicht. „Nonmagical“ im Namen gilt nicht bei „magical“ Schaden.
 - Folgeaktion (Heat Metal): Spells, Attacken und Features geben eine Aktion, solange sie laufen; oben mit „Use“, Schaden nach dem gewirkten Slot.
+- Export: PDF ging nach einem Update nicht, weil Chromium den alten Hintergrundteil behielt; er heißt jetzt nach seinem Inhalt. PDF und .dnd speichert der Helfer, mit eigener Meldung statt Chromiums Download-Hinweis.
 - Nachweis: `node tests/system/sheet.js` klickt alles in Chromium durch, `tests/system/test_sheet.sh` prüft Starter und Einzeldatei. Fenster,
   .dnd-Aufruf und Links unter X11, die App-Kennung unter Weston. Im Nocta-Compositor und auf echter Hardware nicht gesehen.
 

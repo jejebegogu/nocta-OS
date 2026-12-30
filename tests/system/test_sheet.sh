@@ -27,6 +27,18 @@ for i in 1 2; do
         UMBRA_CHROMIUM="$T/bin/chromium" PATH="$T/bin:$PATH" "$HOME/.local/share/nocta/sheet/open-link" >/dev/null
 done
 [ -f "$HOME/Downloads/aFrank.pdf" ] && [ -f "$HOME/Downloads/aFrank (2).pdf" ] || fail "PDF fehlt"
+# Eine .dnd speichert der Helfer ebenso, und wenn Chromium scheitert, nennt er den Grund
+ask() { python3 -c 'import struct,sys; d=sys.argv[1].encode(); sys.stdout.buffer.write(struct.pack("=I",len(d))+d)' "$1" |
+    UMBRA_CHROMIUM="$2" PATH="$T/bin:$PATH" "$HOME/.local/share/nocta/sheet/open-link" | tail -c +5; }
+ask '{"save":"{}","name":"../Strahd","ext":"dnd"}' x | grep -q '"Downloads/Strahd.dnd"' && [ "$(cat "$HOME/Downloads/Strahd.dnd")" = "{}" ] || fail ".dnd nicht gespeichert"
+printf '#!/bin/sh\necho "ERROR: kaputt" >&2; exit 3\n' >"$T/bin/kaputt"; chmod +x "$T/bin/kaputt"
+ask '{"html":"x","name":"y"}' "$T/bin/kaputt" | grep -q 'exit 3: ERROR: kaputt' || fail "Grund fehlt"
+ask '{"html":"x","name":"y"}' /gibt/es/nicht | grep -q 'FileNotFoundError' || fail "Grund fehlt (kein Chromium)"
+# Der Hintergrundteil heißt nach seinem Inhalt, sonst läuft nach einem Update der alte weiter
+for w in "$R"/system/overlay/usr/share/nocta/sheet/links/worker-*.js; do
+    n="worker-$(sha256sum "$w" | cut -c1-8).js"
+    [ "${w##*/}" = "$n" ] && grep -q "\"$n\"" "${w%/*}/manifest.json" || fail "worker umbenennen: $n (auch in manifest.json)"
+done
 id=$(python3 -c 'import base64,hashlib,json,sys; k=base64.b64decode(json.load(open(sys.argv[1]))["key"]); print("".join(chr(97+int(c,16)) for c in hashlib.sha256(k).hexdigest()[:32]))' "$R/system/overlay/usr/share/nocta/sheet/links/manifest.json")
 grep -q "chrome-extension://$id/" "$HOME/.local/share/nocta/charakterboegen/NativeMessagingHosts/de.nocta.sheet.json" || fail "Erweiterung darf keine Links öffnen"
 echo "nocta-sheet: ok"
