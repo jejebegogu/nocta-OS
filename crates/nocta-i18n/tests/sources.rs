@@ -126,8 +126,10 @@ fn qml_texts_are_wrapped() {
     let mut list = Vec::new();
     files(&root().join("apps"), &[".qml"], &mut list);
     files(&root().join("shell"), &[".qml"], &mut list);
+    // Die Charakterbögen sind wie der Bogen selbst nur englisch (Ausnahme von D-160, D-234 und D-235)
+    let english = root().join("apps/sheets");
     let mut bad = Vec::new();
-    for f in &list {
+    for f in list.iter().filter(|f| !f.starts_with(&english)) {
         let text = std::fs::read_to_string(f).unwrap();
         for (n, line) in text.lines().enumerate() {
             for p in ["text: \"", "title: \"", "subtitle: \"", "placeholderText: \"", "Accessible.name: \"", "label: \"", "help: \""] {

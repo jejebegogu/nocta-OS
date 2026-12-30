@@ -2707,7 +2707,7 @@ Gespeichert wird je Kampagne eine JSON-Datei in `~/.local/share/nocta/sheets`, B
 - *PDF:* `QPdfWriter` kann keine Links innerhalb der Datei. `pdf.cpp` hängt sie als Nachtrag an (incremental update), geprüft mit Qt 6.4 und 6.8.
 - *Paket:* `packaging/sheets-deb.sh` baut es einzeln, gegen Qt 6.4, läuft ab da aufwärts.
 **Alternativen:** Qt WebEngine (verworfen: wäre wieder Chromium).
-**Folgen:** `tests/system/sheets_native.js` vergleicht jeden Rechenwert mit der HTML-Fassung, solange es beide gibt. Die HTML-Fassung kann weg,
+**Folgen:** Nur englisch wie D-234; der Test auf `qsTr()` lässt `apps/sheets` deshalb aus. `tests/system/sheets_native.js` vergleicht jeden Rechenwert mit der HTML-Fassung, solange es beide gibt. Die HTML-Fassung kann weg,
 sobald der Nutzer umgezogen ist.
 
 ## D-234 · 2026-12-30 · angenommen · Charakterbögen als Seite im eigenen Chromium-Fenster
