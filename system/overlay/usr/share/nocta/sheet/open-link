@@ -1,9 +1,51 @@
 #!/usr/bin/python3 -I
-"""Nimmt einen Link aus dem Charakterbogen (Native Messaging: 4 Byte Länge, dann JSON) und öffnet ihn im Standardbrowser."""
-import json, struct, subprocess, sys
+"""Helfer des Charakterbogens (Native Messaging: 4 Byte Länge, dann JSON): öffnet Links im Standardbrowser und
+druckt den Bogen als PDF in den Download-Ordner."""
+import json, os, pathlib, re, shutil, struct, subprocess, sys, tempfile
+
+
+def quiet(*cmd):
+    subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def downloads():
+    try:
+        d = subprocess.run(["xdg-user-dir", "DOWNLOAD"], capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        d = ""
+    return pathlib.Path(d) if d.startswith("/") else pathlib.Path.home() / "Downloads"
+
+
+def pdf(html, name):
+    name = re.sub(r"[^\w -]", "", name).strip()[:80] or "Character"
+    folder = downloads()
+    folder.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="nocta-sheet-") as tmp:
+        page, made = pathlib.Path(tmp, "sheet.html"), pathlib.Path(tmp, "sheet.pdf")
+        page.write_text(html, "utf-8")
+        # Eigenes Wegwerf-Profil: Das Profil der App ist gerade offen
+        subprocess.run([os.environ.get("UMBRA_CHROMIUM") or "chromium", "--headless", f"--user-data-dir={tmp}/profil", "--no-first-run",
+                        "--disable-extensions", "--no-pdf-header-footer", "--generate-pdf-document-outline", f"--print-to-pdf={made}", page.as_uri()],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, check=False)
+        if not made.is_file() or made.stat().st_size == 0:
+            return {"error": "Chromium did not print it"}
+        out, n = folder / f"{name}.pdf", 2
+        while out.exists():
+            out, n = folder / f"{name} ({n}).pdf", n + 1
+        shutil.copyfile(made, out)
+    quiet("xdg-open", str(out))
+    return {"file": f"{folder.name}/{out.name}"}
+
 
 size = struct.unpack("=I", sys.stdin.buffer.read(4))[0]
-url = json.loads(sys.stdin.buffer.read(min(size, 65536)))["url"]
-if url.startswith(("https://", "http://")):
-    subprocess.Popen(["xdg-open", url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-sys.stdout.buffer.write(struct.pack("=I", 2) + b"{}")
+msg = json.loads(sys.stdin.buffer.read(min(size, 64 << 20)))
+answer = {}
+if isinstance(msg.get("html"), str):
+    try:
+        answer = pdf(msg["html"], str(msg.get("name", "")))
+    except (OSError, subprocess.TimeoutExpired) as e:
+        answer = {"error": type(e).__name__}
+elif msg.get("url", "").startswith(("https://", "http://")):
+    quiet("xdg-open", msg["url"])
+data = json.dumps(answer).encode()
+sys.stdout.buffer.write(struct.pack("=I", len(data)) + data)

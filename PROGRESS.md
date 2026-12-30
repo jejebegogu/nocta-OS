@@ -27,6 +27,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 - Link-Nummern gehören zur Quelle (dort blau, an den Zielen türkis), alte Links werden umnummeriert. Vulnerabilities verdoppeln nach dem
   Halbieren; Advantages und Disadvantages gelten nur für Würfe (Saves, Checks, Both).
 - Jedes Feld ist als Quelle wählbar; Hit Dice pro Level, Max rechnet mit; zu langer Text läuft durch.
+- PDF-Export (`pdf.js`, gedruckt vom Helfer `open-link` mit eigenem Chromium ohne Fenster): Websites, Nummern und lange Texte sind im PDF
+  Sprünge. Spells haben Casting time, Range, Components, Duration; Attack roll oder Saving throw samt DC. Alignment zum Anklicken.
 - Nachweis: `node tests/system/sheet.js` klickt alles in Chromium durch, `tests/system/test_sheet.sh` prüft Starter und Einzeldatei. Fenster,
   .dnd-Aufruf und Links unter X11, die App-Kennung unter Weston. Im Nocta-Compositor und auf echter Hardware nicht gesehen.
 
