@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Nocta Links",
-  "version": "1.0",
+  "version": "1.1",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsz2Ptt+JURpXW0ijWWTMwAQ6KomCvHARL2tnxm9n6POpKbuJYbW6V+PdTUN9v21lE8gQns2PYYVIdZmnq9VdGcU8BIoSijAGQ8/8pvXmAS4lFlt2K3UX3SQIgwn7sR1CUh9HNxJIhWGz13LUHte4JPnxALpiSbYPn+ligoLTwk2aBocDM+Uayw2NPwKZ1AB6qMpCxG/ki4m2Z2tIYJPHecpHqaV75HvNHxk11xF3VUqTfyurV+ZaY2/V9Ro9LTVDoKAwJ0yPKVKGuEgon8PCnV2a97/wAWm9Am7PI8rPUkhmwwSJxCvSNcCyCIPKCP0xRUtabL/qXyqGZmbUSYqPzwIDAQAB",
-  "permissions": ["nativeMessaging"],
+  "permissions": ["nativeMessaging", "clipboardRead"],
   "background": { "service_worker": "worker.js" },
   "content_scripts": [{ "matches": ["file:///*"], "js": ["page.js"] }]
 }

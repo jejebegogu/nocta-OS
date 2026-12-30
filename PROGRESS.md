@@ -22,6 +22,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 ### 2026-12-30 · Charakterbögen für D&D (D-233)
 - Neue App `nocta-sheet`: Bogen im Aufbau des PDFs, Attacken und Zauber mit Bausteinen, Slots, Konzentration, Verlinkungen mit Nummern,
   Kampagnen mit Bild, Notizen mit Suche, `.dnd`-Dateien.
+- Dazu: Bei offener Kette verlinkt ein Klick auf einen Eintrag im Bogen. Senses ist eine Liste (alter Text wird übernommen), Einträge lassen sich
+  hineinziehen oder über die Zahl einfügen. Subrace mit eigenen Features. Eigenes Rechtsklick-Menü; Umschalt+Rechtsklick zeigt die Rechtschreibhilfe.
 - Nachweis: `node tests/system/sheet.js` klickt alles in Chromium durch, `tests/system/test_sheet.sh` prüft Starter und Einzeldatei. Fenster,
   .dnd-Aufruf und Links unter X11, die App-Kennung unter Weston. Im Nocta-Compositor und auf echter Hardware nicht gesehen.
 

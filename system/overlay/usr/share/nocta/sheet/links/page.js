@@ -5,3 +5,6 @@ addEventListener("click", (e) => {
   e.preventDefault();
   chrome.runtime.sendMessage(a.href);
 }, true);
+// „Paste“ im eigenen Rechtsklick-Menü: die Zwischenablage darf nur die Erweiterung lesen
+document.documentElement.dataset.noctaLinks = "1";
+addEventListener("nocta-paste", () => document.execCommand("paste"));
