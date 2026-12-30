@@ -26,7 +26,7 @@ await p.click('[data-x="dis|line"]');await p.keyboard.type('Sunlight');
 // hp
 await p.fill('[data-b="hp.max"]','40');await p.fill('[data-b="hp.cur"]','40');await p.fill('#dmg','24');await p.click('text=Damage >> nth=1').catch(()=>{});if(await v('[data-b="hp.cur"]')==='40')await p.click('[data-a=hp][data-x="-1"]');assert.equal(await v('[data-b="hp.cur"]'),'16');assert(await p.isVisible('#conc.hit'));await p.screenshot({path:SHOTS+'/h.png'});
 await p.click('[data-a=hd][data-x=use]');assert.equal(await ev('S().hd.used'),1);await p.click('[data-a=rest][data-x=long]');assert.equal(await ev('S().used.reduce((a,b)=>a+b)'),0);
-await p.click('[data-x="clsF|feat"]');await p.keyboard.type('Patreon');await p.click('[data-a=edit]');await p.keyboard.type('patreon.com/x');await p.click('[data-a=edit]');assert.equal(await p.getAttribute('a.nmi','href'),'https://patreon.com/x');
+await p.click('[data-x="clsF|feat"]');await p.keyboard.type('Patreon');await p.locator('[id^=e-]:has([data-b="clsF.0.name"]) [data-a=link]').click();await p.screenshot({path:SHOTS+'/link.png'});await p.keyboard.type('patreon.com/x');await p.keyboard.press('Enter');assert.equal(await p.getAttribute('a.nmi','href'),'https://patreon.com/x');
 await p.click('.toc >> text=1st level');await p.waitForTimeout(900);await p.screenshot({path:SHOTS+'/s2.png'});await p.locator('.ln').last().click();await p.waitForTimeout(800);
 // notes
 await p.click('.seg >> text=Notes');await p.click('[data-a=newnote]');await p.click('#pop >> text=Markdown');await p.keyboard.type('Barovia');await p.fill('[data-b=text]','# Town\nThe **raven** sits');await p.click('[data-a=tag][data-x=Location]');
