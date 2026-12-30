@@ -1,5 +1,5 @@
 // Rechnungen in Zahlenfeldern (D-234): „8+prof+wis“ steht so im Bogen, gezeigt wird das Ergebnis. Lädt vor index.html, rechnet mit dessen Funktionen
-const FX_STRICT = /^(prof|passive|dc|satk|initM|hp\.(max|temp)|hd\.max|ab\.\w+\.score)$/, FX_LOOSE = /^(ac\.\d+\.v|resources\.\d+\.max|maxPrep|speed|carry|tw|tworth)$/;
+const FX_STRICT = /^(prof|passive|dc|satk|initM|hp\.(max|temp)|hd\.max|ab\.\w+\.score)$/, FX_LOOSE = /^(ac\.\d+\.v|resources\.\d+\.max|maxPrep|apa|speed|carry|tw|tworth)$/;
 const FX_SIGN = /^(prof|satk|initM)$/;
 const fxField = (p) => FX_STRICT.test(p || "") || FX_LOOSE.test(p || "");
 const fxInt = (v) => { const n = parseInt(v, 10); return isNaN(n) ? 0 : n; };
