@@ -1,5 +1,5 @@
 #!/bin/sh
-# Charakterbögen (D-233): eine Seite von der Platte in einem eigenen Fenster. Chromium zeichnet sie nur; das Profil
+# Charakterbögen (D-234): eine Seite von der Platte in einem eigenen Fenster. Chromium zeichnet sie nur; das Profil
 # gehört allein dieser App, Browserdaten löschen in Umbra trifft die Kampagnen also nicht.
 # Eine Seite darf keine beliebigen Dateien lesen, aber Skripte aus file:// laden. Deshalb wird eine geöffnete
 # Kampagne (.dnd) erst als JSON geprüft und dann als Aufruf openDnd({...}) in den Cache gelegt.

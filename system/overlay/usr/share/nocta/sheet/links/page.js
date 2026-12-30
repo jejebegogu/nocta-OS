@@ -1,4 +1,4 @@
-// Links aus dem Charakterbogen gehören in den Standardbrowser, nicht in dieses Fenster (D-233)
+// Links aus dem Charakterbogen gehören in den Standardbrowser, nicht in dieses Fenster (D-234)
 addEventListener("click", (e) => {
   const a = e.target.closest?.("a[target=_blank]");
   if (!a || !/^https?:/.test(a.href)) return;

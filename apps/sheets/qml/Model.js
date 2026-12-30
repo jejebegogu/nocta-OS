@@ -621,7 +621,7 @@ function md(src, pic) {
         const keep = [], k = h => "\u0001" + (keep.push(h) - 1) + "\u0002"
         t = t.replace(/`([^`]+)`/g, (_, c) => k("<code style=\"background-color:#17222a\">&nbsp;" + esc(c) + "&nbsp;</code>"))
             .replace(/!\[([^\]]*)\]\(img:(\w+)\)/g, (_, a, i) => { const p = pic(i); return k(p ? "<img src=\"" + p.u + "\" width=\"" + p.w + "\">" : "<i>image missing</i>") })
-            .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, a, u) => url(u) ? k("<a href=\"" + esc(url(u)) + "\">" + esc(a) + "</a>") : m)
+            .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, a, u) => url(u) ? k("<a style=\"color:#5ee8d2\" href=\"" + esc(url(u)) + "\">" + esc(a) + "</a>") : m)
         t = esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*(.+?)\*/g, "<i>$1</i>").replace(/~~(.+?)~~/g, "<s>$1</s>")
         return t.replace(/\u0001(\d+)\u0002/g, (_, i) => keep[i])
     }
@@ -633,10 +633,10 @@ function md(src, pic) {
         if (/^```/.test(l)) { if (pre === null) { end(); pre = "" } else { o += block(pre); pre = null } continue }
         if (pre !== null) { pre += l + "\n"; continue }
         if ((m = l.match(/^(#{1,6})\s+(.*)/))) { end(); o += "<h" + m[1].length + ">" + inl(m[2]) + "</h" + m[1].length + ">" }
-        else if ((m = l.match(/^\s*(?:[-*]|(\d+)\.)\s+(.*)/))) { const t = m[1] ? "ol" : "ul"; if (li !== t) { end(); o += "<" + t + ">"; li = t } o += "<li>" + inl(m[2]).replace(/^\[( |x)\]/i, (_, x) => x === " " ? "☐" : "☑") + "</li>" }
+        else if ((m = l.match(/^\s*(?:[-*]|(\d+)\.)\s+(.*)/))) { const t = m[1] ? "ol" : "ul"; if (li !== t) { end(); o += "<" + t + ">"; li = t } o += "<li style=\"line-height:130%\">" + inl(m[2]).replace(/^\[( |x)\]/i, (_, x) => x === " " ? "☐" : "☑") + "</li>" }
         else if (/^---+\s*$/.test(l)) { end(); o += "<hr>" }
         else if ((m = l.match(/^>\s?(.*)/))) { end(); o += "<table width=\"100%\" cellspacing=\"0\"><tr><td width=\"3\" style=\"background-color:#5ee8d2\"></td><td style=\"color:#bccdd0; padding-left:12px\">" + inl(m[1]) + "</td></tr></table>" }
-        else { end(); if (l.trim()) o += "<p>" + inl(l) + "</p>" }
+        else { end(); if (l.trim()) o += (/\(img:/.test(l) ? "<p>" : "<p style=\"line-height:130%\">") + inl(l) + "</p>" }
     }
     end(); if (pre !== null) o += block(pre)
     return o

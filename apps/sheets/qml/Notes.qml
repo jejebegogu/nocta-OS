@@ -70,7 +70,7 @@ Item {
                     Btn { text: "Insert image"; onHit: Doc.top.choose("note") } Btn { text: "Save as .md"; onHit: Doc.top.saveNote() } }
                 Area { id: ta; visible: !v.prev; width: parent.width; path: "text"; mono: true; least: Math.max(200, md.height * 0.6); placeholder: "# Heading\n**bold**, *italic*, - list, [text](link)\nDrop or paste pictures here" }
                 Rectangle { visible: v.prev; width: parent.width; height: Math.max(md.height * 0.6, rd.implicitHeight + 28); radius: 14; color: "#7314202a"; border { width: 1; color: "#1fffffff" }
-                    Text { id: rd; x: 20; y: 12; width: parent.width - 40; wrapMode: Text.Wrap; textFormat: Text.RichText; color: Theme.colorTextPrimary; linkColor: Theme.colorAccent; font { family: Theme.fontFamily; pixelSize: 15 } lineHeight: 1.3
+                    Text { id: rd; x: 20; y: 12; width: parent.width - 40; wrapMode: Text.Wrap; textFormat: Text.RichText; color: Theme.colorTextPrimary; linkColor: Theme.colorAccent; font { family: Theme.fontFamily; pixelSize: 15 } baseUrl: "file:///"
                         text: { Doc.imgRev; const w = Math.floor(width); return v.prev && v.n ? M.md(v.n.text, i => { const u = store.imageUrl(i); return u ? { u: u, w: Math.min(w, Math.max(1, store.imageSize(i).width)) } : null }) : "" }
                         onLinkActivated: l => store.openUrl(l)
                         HoverHandler { cursorShape: rd.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor } } }

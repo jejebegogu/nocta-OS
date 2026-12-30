@@ -2698,7 +2698,19 @@ Updates laufen weiter über PackageKit und apt.
 Anleitungen und Skripte erwarten apts Verhalten); apt ersetzen (nicht möglich, Nala baut darauf auf).
 **Folgen:** Nalas Verlauf (`nala history`) kennt nur, was über Nala lief.
 
-## D-233 · 2026-12-30 · angenommen · Charakterbögen als Seite im eigenen Chromium-Fenster
+## D-235 · 2026-12-30 · angenommen · Charakterbögen als eigene Qt-App
+**Kontext:** Der Nutzer will ausdrücklich kein Chromium-Fenster, und seine Daten sollen mitkommen.
+**Entscheidung:** `nocta-sheets` (`apps/sheets`) ist C++ und QML ohne WebEngine. `Model.js` enthält alle Regeln, die QML-Dateien zeichnen nur.
+Gespeichert wird je Kampagne eine JSON-Datei in `~/.local/share/nocta/sheets`, Bilder in `bilder/`, der erste Stand jedes Tages in `alt/` (14 Stück).
+- *Umzug:* über `.dnd`, dasselbe Format wie D-234, in beide Richtungen. Liegt eine Datei in Downloads, bietet die leere Startseite sie an.
+- *Neben der HTML-Fassung:* anderer Name, eigener Ordner. Das Paket löscht nichts von ihr.
+- *PDF:* `QPdfWriter` kann keine Links innerhalb der Datei. `pdf.cpp` hängt sie als Nachtrag an (incremental update), geprüft mit Qt 6.4 und 6.8.
+- *Paket:* `packaging/sheets-deb.sh` baut es einzeln, gegen Qt 6.4, läuft ab da aufwärts.
+**Alternativen:** Qt WebEngine (verworfen: wäre wieder Chromium).
+**Folgen:** `tests/system/sheets_native.js` vergleicht jeden Rechenwert mit der HTML-Fassung, solange es beide gibt. Die HTML-Fassung kann weg,
+sobald der Nutzer umgezogen ist.
+
+## D-234 · 2026-12-30 · angenommen · Charakterbögen als Seite im eigenen Chromium-Fenster
 **Kontext:** Der Nutzer brauchte sofort einen D&D-Charakterbogen, aufgebaut wie sein PDF, mit Kampagnen und Notizen, auf mehreren Rechnern
 und ohne auf ein Nocta-Update zu warten.
 **Entscheidung:** `nocta-sheet` öffnet `/usr/share/nocta/sheet/index.html` mit Chromium im App-Fenster. Chromium zeichnet nur; das Profil

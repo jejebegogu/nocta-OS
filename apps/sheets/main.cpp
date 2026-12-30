@@ -1,4 +1,4 @@
-// nocta-sheets: D&D-Charakterbögen, Kampagnen und Notizen (Qt 6 / QML, D-234). Oberfläche nur englisch (D-233).
+// nocta-sheets: D&D-Charakterbögen, Kampagnen und Notizen (Qt 6 / QML, D-235). Oberfläche nur englisch (D-234).
 #include "glass.h"
 #include "keymodel.h"
 #include "motion.h"
@@ -21,13 +21,19 @@ public:
         const QString name = "nocta-sheets-" + QString::number(qHash(QDir::homePath() + qEnvironmentVariable("XDG_DATA_HOME")));
         QLocalSocket s;
         s.connectToServer(name);
-        if (s.waitForConnected(400)) { s.write(file.toUtf8() + '\n'); s.waitForBytesWritten(1000); s.disconnectFromServer(); return false; }
+        if (s.waitForConnected(400)) { s.write(qgetenv("XDG_ACTIVATION_TOKEN") + '\n' + file.toUtf8()); s.waitForBytesWritten(1000); s.disconnectFromServer(); return false; }
         QLocalServer::removeServer(name);
         m_server.setSocketOptions(QLocalServer::UserAccessOption);
         m_server.listen(name);
         connect(&m_server, &QLocalServer::newConnection, this, [this] {
             auto *c = m_server.nextPendingConnection();
-            connect(c, &QLocalSocket::disconnected, this, [this, c] { emit opened(QString::fromUtf8(c->readAll()).trimmed()); c->deleteLater(); });
+            connect(c, &QLocalSocket::disconnected, this, [this, c] {
+                const QByteArray got = c->readAll();
+                const qsizetype n = got.indexOf('\n');
+                if (n > 0) qputenv("XDG_ACTIVATION_TOKEN", got.left(n)); // damit das Fenster unter Wayland nach vorn darf
+                emit opened(QString::fromUtf8(got.mid(n + 1)));
+                c->deleteLater();
+            });
         });
         return true;
     }

@@ -74,7 +74,7 @@ runs:
     - name: Umgehung für RTX-50-Karten in Spielen (D-196)
       shell: bash
       run: tests/system/test_game_env.sh
-    - name: Charakterbögen, Starter und Einzeldatei (D-233)
+    - name: Charakterbögen, Starter und Einzeldatei (D-234)
       shell: bash
       run: tests/system/test_sheet.sh
     - name: Eigene Suche von Umbra in Debian, mit Umstellen im echten Chromium (D-154)

@@ -19,7 +19,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
-### 2026-12-30 · Charakterbögen für D&D (D-233)
+### 2026-12-30 · Charakterbögen als eigene Qt-App (D-235)
+- `nocta-sheets` kann alles aus der HTML-Fassung ohne Chromium und liest `.dnd` vollständig ein. Einzelnes Paket über `packaging/sheets-deb.sh`.
+- Geprüft: 80 Rechenwerte gleich, Klicktest unter Qt 6.4 und 6.8, installiertes Paket unter Wayland. Am echten PC noch offen.
+
+### 2026-12-30 · Charakterbögen für D&D (D-234)
 - Neue App `nocta-sheet`: Bogen im Aufbau des PDFs, Attacken und Zauber mit Bausteinen, Slots, Konzentration, Verlinkungen mit Nummern,
   Kampagnen mit Bild, Notizen mit Suche, `.dnd`-Dateien.
 - Dazu: Bei offener Kette verlinkt ein Klick auf einen Eintrag im Bogen. Senses ist eine Liste (alter Text wird übernommen), Einträge lassen sich

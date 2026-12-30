@@ -1,4 +1,4 @@
-// Charakterbögen (D-233) einmal ganz durchgeklickt: node tests/system/sheet.js (braucht Playwright). Bilder landen in $SHOTS.
+// Charakterbögen (D-234) einmal ganz durchgeklickt: node tests/system/sheet.js (braucht Playwright). Bilder landen in $SHOTS.
 const {chromium}=require('playwright');const path=require('path'),os=require('os'),fs=require('fs');
 const R=path.resolve(__dirname,'../..'),DIR=fs.mkdtempSync(path.join(os.tmpdir(),'sheet-')),SHOTS=process.env.SHOTS||DIR;
 const assert=require('assert');

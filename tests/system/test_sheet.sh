@@ -1,5 +1,5 @@
 #!/bin/bash
-# Charakterbögen (D-233): Starter, .dnd-Dateien, Einzeldatei und ihr Aufräumen. Chromium ist eine Attrappe.
+# Charakterbögen (D-234): Starter, .dnd-Dateien, Einzeldatei und ihr Aufräumen. Chromium ist eine Attrappe.
 set -euo pipefail
 R="$(cd "$(dirname "$0")/../.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT

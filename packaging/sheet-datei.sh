@@ -1,5 +1,5 @@
 #!/bin/sh
-# Charakterbögen als eine einzelne Datei, für Rechner ohne das passende Nocta-Update (D-233).
+# Charakterbögen als eine einzelne Datei, für Rechner ohne das passende Nocta-Update (D-234).
 #   packaging/sheet-datei.sh AUSGABE
 # Die Datei installiert sich nach ~/.local (kein root) und startet die App. Kommt die App später mit Nocta, räumt
 # nocta-sheet die Fassung in ~/.local beim nächsten Start selbst weg; die Kampagnen bleiben.

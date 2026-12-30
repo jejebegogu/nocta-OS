@@ -17,9 +17,9 @@ Item {
         function verify(x, why) { if (!x) throw new Error("verify: " + (why || "")) }
         function compare(a, b, why) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error("got " + JSON.stringify(a) + ", expected " + JSON.stringify(b) + (why ? " (" + why + ")" : "")) }
         function keyClick(k, mod) { if (typeof k === "string") ev.keyClickChar(k, mod || Qt.NoModifier, -1); else ev.keyClick(k, mod || Qt.NoModifier, -1) }
-        function mouseClick(it, x, y, b, mod) { ev.mouseMove(it, x, y, -1, Qt.NoButton); res.wait(30); ev.mouseClick(it, x, y, b, mod, -1) }
+        function mouseClick(it, x, y, b, mod) { ev.mouseMove(it, x, y, -1, Qt.NoButton, Qt.NoModifier); res.wait(30); ev.mouseClick(it, x, y, b, mod, -1) }
         function mousePress(it, x, y) { ev.mousePress(it, x, y, Qt.LeftButton, Qt.NoModifier, -1) }
-        function mouseMove(it, x, y) { ev.mouseMove(it, x, y, -1, Qt.LeftButton) }
+        function mouseMove(it, x, y) { ev.mouseMove(it, x, y, -1, Qt.LeftButton, Qt.NoModifier) }
         function mouseRelease(it, x, y) { ev.mouseRelease(it, x, y, Qt.LeftButton, Qt.NoModifier, -1) }
         function find(ok, it) { // tiefste sichtbare Übereinstimmung, vorn zuerst
             it = it || win.contentItem
