@@ -43,6 +43,7 @@ function pdfHtml() {
     }
     if (!("mat" in e) && costOf(e, l)) o.push(TN[costOf(e, l)].toLowerCase());
     if (e.on) o.push(esc(e.on));
+    if (e.fol) { o.push(esc(`then ${e.fol.k ? TN[e.fol.k].toLowerCase() : "free"}: ${folName(e)}${folTxt(p) ? ", " + folTxt(p) : ""}`)); for (const k of ["name", "dmg", "types", "l"]) if (has(`f:${e.id}.fol.${k}`)) sub("fol." + k, "follow-up source"); }
     if (e.cond) o.push(esc((condName(e) ? "while " + condName(e) : "by hand") + (e.up ? " (on)" : " (off)")));
     for (const [k, t] of [["amount", "Amount"], ["worth", "Worth"], ["weight", "Weight"]]) sub(k, e[k] ? `${t} ${e[k]}` : "");
     if (e.att) o.push("attuned");
