@@ -88,6 +88,7 @@ void NoteCanvas::placeText(int page, QRectF box, bool drawn, const QString &firs
 
 void NoteCanvas::startEdit(int page, const ElementPtr &e, bool fresh) {
     clearSelection();
+    quietOthers();
     m_editPage = m_book->pages[page];
     m_editBefore = m_book->page(page).items;
     m_editFresh = fresh;
@@ -112,7 +113,8 @@ void NoteCanvas::replaceEdit(const ElementPtr &now, bool repaint) {
     m_book->changed(page);
     m_autosave.start();
     // Laufende Kacheln kennen noch das alte Element und würden dessen Wörter malen
-    if (repaint || m_running) invalidate(page, was.united(now->bounds()).adjusted(-1, -1, 1, 3));
+    const QRectF dirty = was.united(now->bounds()).adjusted(-1, -1, 1, 3);
+    for (NoteCanvas *v : std::as_const(m_open->views)) if (v != this || repaint || m_running) v->repaint(page, dirty);
     emit editChanged();
 }
 

@@ -129,7 +129,7 @@ public:
     static bool flush();          // wartet darauf; false, wenn etwas nicht geschrieben wurde
     static QString lastError();
     bool dirty() const { return m_metaDirty || !m_dirty.isEmpty(); }
-    void trim(int around);        // Seiten weit weg aus dem Speicher werfen
+    void trim(const QVector<int> &around); // Seiten weit weg von allen diesen aus dem Speicher werfen
 
     static QByteArray encode(const Elements &items);
     static bool decode(const QByteArray &data, Elements *out);

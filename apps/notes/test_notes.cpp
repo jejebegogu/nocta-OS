@@ -313,6 +313,69 @@ private slots:
         sketch({{440, 262}, {520, 262}}); // zu weit weg: bleibt für sich
         QVERIFY(QLineF(items()[3]->pts.first().pos(), end).length() > 5);
     }
+    // Dasselbe Notizbuch auf zwei Flächen: gleicher Inhalt sofort, jede an ihrer Stelle, ein Verlauf
+    void sameBookTwice() {
+        const QString dir = book({{"kind", "blank"}});
+        m_c->openNotebook(dir);
+        m_c->addPage(0);
+        m_c->addPage(1);
+        auto *other = new NoteCanvas(m_win->contentItem());
+        const auto tidy = qScopeGuard([&] { delete other; m_c->setSize({900, 700}); });
+        m_c->setSize({440, 700});
+        other->setPosition({460, 0});
+        other->setSize({440, 700});
+        other->setSoundVolume(0);
+        QCOMPARE(other->openNotebook(dir), QString());
+        QCOMPARE(other->book(), m_c->book());
+        m_c->goToPage(0);
+        other->goToPage(2);
+        QCOMPARE(m_c->currentPage(), 0);
+        QCOMPARE(other->currentPage(), 2);
+        stroke({100, 200}, {200, 220});
+        QCOMPARE(items(0).size(), 1);
+        stroke({560, 200}, {660, 220});
+        QCOMPARE(items(2).size(), 1);
+        QCOMPARE(items(0).size(), 1);
+        // Links auf derselben Seite: dort steht der Strich ohne Umweg, noch während des Schreibens
+        m_c->goToPage(2);
+        const auto dark = [&](NoteCanvas *c, QPointF p) { return QColor(m_win->grabWindow().pixel((c->mapToScene(p) * m_win->devicePixelRatio()).toPoint())).lightness() < 120; };
+        const QVariant thin = m_c->property("penWidth");
+        const auto back = qScopeGuard([&] { m_c->setProperty("penWidth", thin); });
+        for (NoteCanvas *c : {m_c, other}) c->setProperty("penWidth", 3);
+        QTest::qWait(300);
+        const QPointF on(100, 300);
+        near(true);
+        tablet(QEvent::TabletPress, {520, 300}, Qt::LeftButton, Qt::LeftButton);
+        for (int i = 1; i <= 40; i++) tablet(QEvent::TabletMove, {520.0 + i * 3, 300}, Qt::NoButton, Qt::LeftButton);
+        QTRY_VERIFY(dark(other, on));
+        QTRY_VERIFY(dark(m_c, on));
+        // Über die Mitte gezogen gehört der Stift weiter der rechten Seite
+        tablet(QEvent::TabletMove, {300, 300}, Qt::NoButton, Qt::LeftButton);
+        QVERIFY(!m_c->property("busy").toBool());
+        tablet(QEvent::TabletRelease, {520, 300}, Qt::LeftButton, Qt::NoButton);
+        near(false);
+        QTest::qWait(200);
+        QCOMPARE(items(2).size(), 2);
+        QVERIFY(dark(m_c, on) && dark(other, on));
+        // Seite davor eingefügt: rechts bleibt die gleiche Seite stehen
+        const PagePtr was = m_c->book()->pages[2];
+        m_c->addPage(0);
+        QCOMPARE(other->currentPage(), 3);
+        QCOMPARE(other->book()->pages[other->currentPage()], was);
+        // Rückgängig wirkt auf den gemeinsamen Verlauf, egal von wo
+        other->undo();
+        QCOMPARE(m_c->pageCount(), 3);
+        m_c->undo();
+        QCOMPARE(items(2).size(), 1);
+        // Eine zu: die andere arbeitet weiter, gespeichert wird alles
+        m_c->closeNotebook();
+        stroke({560, 400}, {660, 420});
+        QCOMPARE(other->book()->page(2).items.size(), 2);
+        other->closeNotebook();
+        QVERIFY(Notebook::flush());
+        m_c->openNotebook(dir);
+        QCOMPARE(items(2).size(), 2);
+    }
     void fingerMovesPalmDoesNot() {
         m_c->openNotebook(book());
         const auto swipe = [&](int id, QPointF a, double dy, bool release = true) {

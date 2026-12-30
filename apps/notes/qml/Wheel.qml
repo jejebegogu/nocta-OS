@@ -6,6 +6,7 @@ import Nocta.Design
 Item {
     id: w
     property var app
+    property var canvas
     property bool assigning: false // Antippen legt den jetzigen Stift ab
     property int hot: -1           // -1 nichts, -2 Mitte
     property real cx: width / 2
@@ -75,7 +76,7 @@ Item {
         width: 2 * w.outer + 40; height: width
         Item { // ein Ring aus einem Stück Glas
             anchors.centerIn: parent; width: 2 * w.outer; height: width
-            Glass { canvas: w.app.sheet; shape: "ring"; inner: w.inner; count: w.count; at: Qt.point(w.cx, w.cy) }
+            Glass { canvas: w.canvas; shape: "ring"; inner: w.inner; count: w.count; at: Qt.point(w.cx, w.cy) }
         }
         Item { // Markierung aus leuchtendem Glas gleitet auf dem kürzesten Weg
             id: mark
@@ -121,7 +122,7 @@ Item {
             anchors.centerIn: parent; width: 2 * w.inner - 20; height: width
             scale: w.hot === -2 ? 1.08 : 1
             Behavior on scale { NumberAnimation { duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeSpring } }
-            Glass { canvas: w.app.sheet; radius: 200; at: Qt.point(w.cx, w.cy) }
+            Glass { canvas: w.canvas; radius: 200; at: Qt.point(w.cx, w.cy) }
             Rectangle { anchors.fill: parent; radius: width / 2; opacity: w.hot === -2 ? 0.92 : 0; border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.6)
                 Behavior on opacity { NumberAnimation { duration: Theme.durationHover } }
                 gradient: Gradient { GradientStop { position: 0; color: Qt.lighter(Theme.colorDanger, 1.12) } GradientStop { position: 1; color: Theme.colorGlowCoral } } }
@@ -133,7 +134,7 @@ Item {
         anchors.horizontalCenter: ring.horizontalCenter
         y: w.cy - w.outer - 58 > 4 ? w.cy - w.outer - 58 : w.cy + w.outer + 26
         width: name.implicitWidth + 28; height: 32; visible: name.text !== ""
-        Glass { canvas: w.app.sheet; radius: 16 }
+        Glass { canvas: w.canvas; radius: 16 }
         Label { id: name; anchors.centerIn: parent; text: w.assigning ? qsTr("Platz antippen, der Stift kommt dorthin") : w.hot >= 0 ? (w.slots[w.hot] ? w.app.toolName(w.slots[w.hot].tool) : qsTr("Leerer Platz")) : "" }
     }
 }

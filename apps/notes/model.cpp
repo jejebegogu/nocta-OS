@@ -380,14 +380,14 @@ QString Notebook::lastError() {
     return std::exchange(writeError, QString());
 }
 
-void Notebook::trim(int around) {
+void Notebook::trim(const QVector<int> &around) {
     if (!m_dirty.isEmpty()) return;
     int loaded = 0;
     for (const PagePtr &p : std::as_const(pages)) loaded += p->loaded;
     if (loaded < 120) return;
     flush(); // sonst läse page() womöglich den alten Stand
     for (int i = 0; i < pages.size(); i++)
-        if (pages[i]->loaded && std::abs(i - around) > 30) {
+        if (pages[i]->loaded && std::all_of(around.cbegin(), around.cend(), [&](int k) { return std::abs(i - k) > 30; })) {
             pages[i]->loaded = false;
             pages[i]->items.clear();
         }
