@@ -161,6 +161,41 @@ Item {
             for (const r of M.RACES) { const d = M.pbDraft({}); M.pbSetRace(d, M.raceId(r)); d.pick = M.pbFree(d).map((v, i) => Object.keys(M.AB).filter(k => !r.b[k])[i]); const b = M.pbBonus(d); compare(Object.keys(b).reduce((a, k) => a + b[k], 0), Object.keys(r.b).reduce((a, k) => a + r.b[k], 0) + M.pbFree(d).reduce((a, v) => a + v, 0), r.n) }
             keyClick(Qt.Key_Escape); wait(30); verify(calc.visible); keyClick(Qt.Key_Escape); wait(50); verify(!calc.visible, "Esc closes list, then calculator"); compare(M.S().ab.str.score, old)
 
+            // ---- Formeln: tippen, Vorschlag, Ergebnis, Fehler, Kreis; Hover sagt, woher ein Wert kommt ----
+            M.ch(s => { s.ab.str.score = "17"; s.ab.wis.score = "14"; s.castAb = "wis"; s.prof = ""; s.level = "9"; s.dc = s.satk = ""; s.focus = "" }); wait(80)
+            const set = (p, v) => { M.ch(() => M.setp(p, v)); return M.calc(p) }, why = () => find(i => i.objectName === "why")
+            click(field("dc")); write("8+prof+stren"); verify(pop(), "suggestions"); keyClick(Qt.Key_Down); keyClick(Qt.Key_Return); wait(50); compare(M.S().dc, "8+prof+str"); keyClick(Qt.Key_Return); wait(50)
+            compare(M.dc(), 15); verify(field("dc").covered); compare(M.shown("dc"), "15"); compare(M.calc("dc").rows.map(r => [r.n, r.v, r.s]), [["Base", "8", ""], ["Proficiency", "+4", "level 9"], ["STR", "+3", "Strength 17"]])
+            M.ch(s => s.ab.str.score = "20"); compare(M.dc(), 17); M.ch(s => s.ab.str.score = "17")
+            ev.mouseMove(field("dc"), 30, 30, -1, Qt.NoButton, Qt.NoModifier); wait(450); verify(why() && why().visible, "hover"); compare(why().rows.map(r => r.n + " " + r.v), ["Base 8", "Proficiency +4", "STR +3"])
+            for (const x of [["8 + proficiency + strength", 15], ["(str+wis)*2", 10], ["max(str, wis)+10", 13], ["min(1,2)", 1], ["level/2", 4], ["str score - 10", 7], ["8+Prof+STR save", 15 + (M.S().ab.str.save ? 4 : 0)], ["-str", -3], ["dc+1", 8 + 4 + 2 + 1], ["2×prof−1", 7], ["1,5*2", 3]]) { const c = set("dc", x[0]); compare([c.err, c.v], ["", x[1]], x[0]) }
+            for (const x of [["8+", "Unfinished"], ["8+foo", "Unknown: foo"], ["(8", "Unfinished"], ["8/0", "Division by zero"], ["8 8", "Unfinished"]]) { const c = set("dc", x[0]); compare([c.err, c.v], [x[1], 14], x[0]) }
+            set("dc", "satk+1"); set("satk", "dc+1"); compare([M.calc("dc").err, M.calc("satk").err, M.dc(), M.satk()], ["Refers to itself in a circle", "Refers to itself in a circle", 14, 6]); compare(M.calc("maxPrep").err, ""); set("maxPrep", "dc"); compare([M.calc("maxPrep").err, M.val("maxPrep")], ["", 14])
+            set("ab.str.score", "str score+1"); verify(M.calc("ab.str.score").err); set("ab.str.score", "17")
+            for (const x of [["30 ft", true, 30], ["16/18", true, 16], ["10-20", true, 10], ["30+10", false, 40], ["level-1", false, 8]]) { const c = set("speed", x[0]); compare([!!c.text, c.v], [x[1], x[2]], x[0]) }
+            set("dc", "8+prof+str"); set("satk", "str+prof"); set("hp.max", "10+con*level"); compare(M.val("hp.max"), 10 + M.mod("con") * 9); M.rest("long"); compare(M.S().hp.cur, String(10 + M.mod("con") * 9)); set("initM", "wis"); compare(M.init(), M.mod("dex") + 2)
+
+            // ---- Spell attack bonus und Save DC an Spells, überschreibbar ----
+            const sid = M.add("cantrips", "spell0"), sp = "cantrips.#" + sid; M.setRoll(sp, "atk"); compare([M.at(sp).bonus, M.hit(sp)], [[{ k: "satk" }], "+7 to hit"]); M.setRoll(sp, "save"); compare(M.tot(sp + ".bonus"), "= DC 15")
+            M.setRoll(sp, "atk"); M.push(sp + ".bonus", { k: "flat", v: "1" }); compare(M.hit(sp), "+8 to hit"); compare(M.whyTot(sp + ".bonus").rows[0], { n: "Spell attack", v: "+7", s: "STR +3, Proficiency +4" }); M.setRoll(sp, "save"); compare(M.at(sp).bonus.length, 2, "own parts stay")
+
+            // ---- Class Feature als Attacke, Schaden, der nur manchmal zählt ----
+            M.ch(s => { s.clsF.push(Object.assign(M.ENTRY.feat(), { id: "cfstone", name: "Stone Fist", open: false })) })
+            const aid = M.add("atk", "atk"), ap = "atk.#" + aid; wait(150); click(field(ap + ".name")); write("Stone"); wait(50); click(row("Stone Fist")); compare(M.at(ap).name, "Stone Fist"); verify(M.linkBetween(aid, "cfstone"), "linked to the class feature")
+            M.push(ap + ".dmg", { k: "dice", v: "1d10" }); wait(80); click(btn("+ situational damage", Doc.items[aid].parent)); let sk = toks(ap + ".sit.0.dmg"); click(sk); write("1d6"); keyClick(Qt.Key_Return); wait(60); keyClick(Qt.Key_Escape); click(field(ap + ".sit.0.n")); write("target is prone"); keyClick(Qt.Key_Escape)
+            compare(M.tot(ap + ".dmg"), "= 1d10"); M.fold(ap); wait(150); click(btn("+1d6 target is prone")); compare(M.tot(ap + ".dmg"), "= 1d10 + 1d6"); compare(M.whyTot(ap + ".dmg").rows.map(r => r.n + " " + r.v), ["Dice 1d10", "target is prone 1d6"])
+            click(btn("Use", Doc.items[aid].parent)); compare(M.at(ap).sit[0].up, false, "off after Use"); compare(M.tot(ap + ".dmg"), "= 1d10"); M.sitToggle(ap, 0); M.endTurn(); compare(M.at(ap).sit[0].up, false)
+            // Angriff und Rettungswurf zugleich, beide nur manchmal; Reichweite
+            M.fold(ap); wait(150); const ent = () => Doc.items[aid].parent; click(btn("Saving throw", ent())); compare(M.at(ap).roll, "both"); click(btn("CON", ent())); let dk = toks(ap + ".dc"); click(dk); write("14"); keyClick(Qt.Key_Return); wait(60); keyClick(Qt.Key_Escape)
+            M.push(ap + ".bonus", { k: "flat", v: "7" }); compare(M.hit(ap), "+7 to hit · CON save, DC 14"); M.whenToggle(ap, "save"); wait(80); click(field(ap + ".when.save")); write("it is prone"); keyClick(Qt.Key_Escape); M.whenToggle(ap, "atk"); compare(M.hit(ap), "+7 to hit (situational) · CON save, DC 14 when it is prone")
+            compare(M.whyTot(ap + ".dc").v, "DC 14"); click(field(ap + ".range")); wait(40); click(row("80/320 ft")); compare(M.at(ap).range, "80/320 ft"); M.fold(ap); wait(120); verify(find(i => /80\/320 ft/.test(i.text || "") && i.paintedWidth !== undefined, ent()), "range in the short line"); M.fold(ap); wait(120)
+            click(btn("Attack roll", ent())); compare([M.at(ap).roll, M.at(ap).bonus, M.at(ap).dc, Object.keys(M.at(ap).when)], ["save", [{ k: "flat", v: "14" }], undefined, ["save"]]); click(btn("Attack roll", ent())); compare(M.at(ap).roll, "both"); click(btn("Saving throw", ent())); compare(M.at(ap).roll, "atk")
+            M.setRoll(sp, "atk"); M.ch(() => M.at(sp).bonus = [{ k: "satk" }]); M.toggleRoll(sp, "save"); compare(M.hit(sp), "+7 to hit · save, DC 15")
+            M.sitAdd(ap); M.ch(s => s.src[aid + ".sit.1.dmg"] = "example.org"); M.sitRemove(ap, 0); compare([M.at(ap).sit.length, M.S().src[aid + ".sit.0.dmg"]], [1, "example.org"])
+            for (const l of M.S().links) for (const n of [[l.b, l.a], [l.a, l.b]]) { const w = M.whyLink(l.n, n[0], n[1]); verify(w.t.indexOf(l.n + " · ") === 0 && !/undefined|NaN/.test(JSON.stringify(w)), JSON.stringify(w)); verify(!/undefined|NaN/.test(JSON.stringify(M.whyLink(l.n, l.b, "")))) }
+            for (const k in M.AB) { for (const n of M.SK[k].concat([""])) compare(M.whySkill(k, n).rows.reduce((a, r) => a + M.N(r.v), 0), n ? M.skill(k, n) : M.save(k)) }
+            wait(100)
+
             // ---- Suche: Treffer zählen, vor und zurück, zugeklappter Eintrag, Notiz ----
             const fnd = findHidden(i => i.marks !== undefined && i.hits !== undefined), count = () => find(i => i.objectName === "findCount").text
             Doc.page.flick.contentY = 0; M.ch(s => { s.pTool = "Mason's Tools, Smith's Tools"; s.raceF[0].txt = "xyzzy hides here"; s.raceF[0].open = false }); wait(150)

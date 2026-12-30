@@ -10,7 +10,7 @@ Entry {
         Marks { node: c.key; anchors.verticalCenter: parent.verticalCenter }
         Btn { small: true; text: "Use"; dot: { Doc.rev; return c.e.gone ? "" : M.costOf(c.e) } onHit: M.useSpell(c.path, this) }
     }
-    Txt { visible: !c.open && text !== ""; x: 28; width: parent.width - 28; wrapMode: Text.Wrap; font.pixelSize: 12; color: Theme.colorTextSecondary; text: { Doc.rev; return c.e.gone ? "" : M.spellInfo(c.path) } }
+    Txt { visible: !c.open && text !== ""; x: 28; width: parent.width - 28; wrapMode: Text.Wrap; font.pixelSize: 12; color: Theme.colorTextSecondary; text: { Doc.rev; return c.e.gone ? "" : M.spellInfo(c.path) } HoverHandler { id: h1 } Why { on: h1.hovered; what: () => M.whyTot(c.path + ".bonus") || M.whyTot(c.path + ".dmg") } }
     Flow {
         id: chips
         visible: !c.open && !c.e.gone && (!!c.e.prep || c.conc || c.e.types.length > 0 || !!c.e.fol); x: 28; width: parent.width - 28; spacing: 5
@@ -19,6 +19,7 @@ Entry {
         Repeater { model: { Doc.srev; return c.open ? [] : c.e.types } Chip { required property string modelData; text: modelData; tone: "#c4644d"; strength: 0.34; closable: false } }
         Chip { visible: { Doc.srev; return !!c.e.fol } closable: false; dot: { Doc.srev; return c.e.fol ? c.e.fol.k : "" } off: { Doc.srev; return !(c.e.fol && c.e.fol.up) } text: { Doc.rev; return c.e.fol ? M.folName(c.e) : "" } }
     }
+    Situ { x: 28; width: parent.width - 28; path: c.path; pills: true; visible: !c.open && count > 0 }
     Loader { width: parent.width; active: c.open; visible: active; sourceComponent: Column { spacing: 7
         Item { width: parent.width; height: 26
             Row { spacing: 8
@@ -44,6 +45,7 @@ Entry {
         Field { visible: { Doc.srev; return !!c.e.cm || !!c.e.mat } width: parent.width; label: "Material"; path: c.path + ".mat"; placeholder: "Material" }
         RollBox { width: parent.width; path: c.path }
         Labeled { width: parent.width; label: "Damage / healing"; Toks { width: parent.width; path: c.path + ".dmg"; placeholder: c.list === "cantrips" ? "1d10 lvl 1, then Enter" : "8d6, +1d6 each lvl" } }
+        Situ { width: parent.width; path: c.path }
         Labeled { width: parent.width; label: "Damage type"; Types { width: parent.width; path: c.path + ".types" } }
         Labeled { width: parent.width; label: "Effects"; Effects { width: parent.width; path: c.path + ".fx" } }
         FollowUp { width: parent.width; path: c.path }

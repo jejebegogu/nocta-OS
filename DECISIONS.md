@@ -2707,6 +2707,9 @@ Gespeichert wird je Kampagne eine JSON-Datei in `~/.local/share/nocta/sheets`, B
 - *PDF:* `QPdfWriter` kann keine Links innerhalb der Datei. `pdf.cpp` hängt sie als Nachtrag an (incremental update), geprüft mit Qt 6.4 und 6.8.
 - *Point Buy:* Regeln in `Model.js`, Rassen aus derselben `races.js` wie die HTML-Fassung (CMake nimmt sie ins Programm auf), Stand in `sheet.pb`.
   Der Rechner schwebt im Fenster und gehört zu seinem Bogen; erst „Apply“ schreibt, als ein Undo-Schritt.
+- *Formeln:* Zahlenfelder speichern den getippten Text („8+prof+wis“), `calc()` in `Model.js` rechnet beim Lesen. Fehler und Kreisbezüge zählen
+  wie ein leeres Feld. Dieselbe Auswertung liefert die Zeilen „Teil, Wert, Herkunft“ für den Hinweis unter der Maus.
+- *Angriffe:* `roll` kann „both“ sein (Save DC dann in `dc`), `when` kennzeichnet Würfe, die nur manchmal gelten, `sit` ist Schaden zum Dazuschalten.
 - *Suche (Strg+F):* `Find.qml` läuft über die gezeichneten Texte und legt Marken darüber. Qt kennt für `Text` keine Zeichenpositionen,
   deshalb rechnet ein unsichtbares `TextEdit` mit denselben Maßen.
 - *Paket:* `packaging/sheets-deb.sh` baut es einzeln, gegen Qt 6.4, läuft ab da aufwärts.

@@ -28,6 +28,7 @@ var SG = {
     range: ["Self", "Touch", "5 feet", "30 feet", "60 feet", "90 feet", "120 feet", "150 feet", "1 mile", "Sight", "Unlimited"],
     dur: ["Instantaneous", "1 round", "up to 1 round", "1 minute", "up to 1 minute", "10 minutes", "up to 10 minutes", "1 hour", "up to 1 hour", "8 hours", "24 hours", "Until dispelled"]
 }
+var REACH = ["5 ft", "10 ft (reach)", "20/60 ft", "30/120 ft", "80/320 ft", "100/400 ft", "150/600 ft", "Touch", "Self"] // Attacken: Reichweite, normal/weit
 var TN = { a: "Action", b: "Bonus action", r: "Reaction" }
 // Listen, deren Einträge man verlinken kann
 var LK = [["spells", "Spell"], ["cantrips", "Cantrip"], ["atk", "Attack"], ["senses", "Sense"], ["raceF", "Race feature"], ["subF", "Subrace feature"], ["clsF", "Class feature"], ["magic", "Magic item"], ["potions", "Potion / scroll"], ["tools", "Equipment"], ["comps", "Component"], ["resources", "Resource"], ["res", "Resistance"], ["adv", "Advantage"], ["dis", "Disadvantage"], ["imm", "Immunity"], ["vul", "Vulnerability"], ["creatures", "Creature"]]
@@ -38,7 +39,7 @@ var FOL = ["spells", "cantrips", "atk", "raceF", "subF", "clsF"] // Listen mit F
 var seq = 0
 const uid = () => Math.random().toString(36).slice(2, 10) + (Date.now() + ++seq).toString(36)
 const esc = s => String(s === undefined || s === null ? "" : s).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";")
-const N = v => { const n = parseInt(v, 10); return isNaN(n) ? 0 : n }
+const N = v => { const n = parseInt(typeof v === "string" ? v.replace("−", "-") : v, 10); return isNaN(n) ? 0 : n }
 const sg = n => (n < 0 ? "−" : "+") + Math.abs(n)
 const copy = o => JSON.parse(JSON.stringify(o))
 const flat = a => a.reduce((x, y) => x.concat(y), [])
@@ -66,7 +67,7 @@ function newSheet() {
     const ab = {}
     for (const k in AB) ab[k] = { score: 10, save: false }
     return {
-        name: "", cls: "", level: 1, prof: "", ab: ab, skills: {}, castAb: "", speed: "", initM: "", passive: "",
+        name: "", cls: "", level: 1, prof: "", ab: ab, skills: {}, castAb: "", focus: "", speed: "", initM: "", passive: "",
         ac: [{ id: uid(), n: "Unarmored", v: "" }, { id: uid(), n: "Armor 1", v: "" }, { id: uid(), n: "Armor 2", v: "" }],
         senses: [], race: "", res: [], adv: [], dis: [], imm: [], vul: [], raceF: [], clsF: [], subrace: "", subF: [],
         hp: { cur: "", max: "", temp: "" }, ds: { s: 0, f: 0 }, atk: [], otherAtk: "", pTool: "", pWeapon: "", pArmor: "",
@@ -125,7 +126,7 @@ function fullSheet(s) {
     for (const e of s.spells.concat(s.cantrips, s.atk)) {
         for (const k of ["bonus", "dmg", "types", "fx"]) def(e, k, [])
         def(e, "roll", e.bonus.some(b => b.k === "dc") ? "save" : e.bonus.length || s.atk.indexOf(e) >= 0 ? "atk" : "")
-        def(e, "sv", "")
+        def(e, "sv", ""); def(e, "range", "")
     }
     s.turn = Object.assign({}, TURN, s.turn)
     return s
@@ -299,14 +300,165 @@ function pbApply(d, names) {
     })
 }
 
+/* ---- Formeln: „8+prof+wis“ steht als getippter Text im Feld und wird beim Lesen ausgerechnet ----
+   STRICT: Was keine Zahl und keine gültige Formel ist, ist ein Fehler (rot, zählt wie leer). LOOSE: bleibt sonst einfach Text.
+   calc(Weg) gibt {v, raw, f: ist eine Formel, err, rows}, val(Weg) die Zahl, die zählt */
+const STRICT = /^(prof|passive|dc|satk|initM|hp\.max|hp\.temp|hd\.max|ab\.\w+\.score)$/, LOOSE = /^(ac\.#\w+\.v|resources\.#\w+\.max|maxPrep|speed|carry|tw|tworth)$/
+const isCalc = p => STRICT.test(p) || LOOSE.test(p), SIGNED = /^(prof|satk|initM)$/
+const isNum = t => /^[+\-−]?\s*\d+$/.test(t), int = t => parseInt(t.replace("−", "-").replace(/\s/g, ""), 10)
+const raw = p => { const x = at(p); return String(x === undefined || x === null ? "" : x).trim() }
+var score = k => val("ab." + k + ".score")
+var brief = rows => (rows || []).map(r => r.n === "Base" ? r.v : r.n + " " + r.v).join(", ")
+const row = (n, v, s) => ({ n: n, v: v, s: s || "" })
+const from = p => { const c = calc(p); return c.f || !c.raw && AUTO[p] ? brief(c.rows) : c.raw ? "typed in" : "empty" }
+const UP = k => k.toUpperCase()
+const G = {
+    ab: k => ({ l: UP(k), v: mod(k), s: AB[k] + " " + score(k) }), score: k => ({ l: AB[k] + " score", v: score(k), s: from("ab." + k + ".score"), plain: true }),
+    save: k => ({ l: UP(k) + " save", v: save(k), s: brief(saveRows(k)) }), skill: (k, n) => ({ l: n, v: skill(k, n), s: brief(skillRows(k, n)) }),
+    prof: () => ({ l: "Proficiency", v: prof(), s: raw("prof") ? from("prof") : "level " + lvl() }), lvl: () => ({ l: "Level", v: lvl(), s: "", plain: true }),
+    spell: () => { const k = S().castAb; return k ? G.ab(k) : { l: "Spell mod", v: 0, s: "no spellcasting ability picked" } },
+    satk: () => ({ l: "Spell attack", v: satk(), s: from("satk") }), dc: () => ({ l: "Spell save DC", v: dc(), s: from("dc"), plain: true }),
+    ac: () => { const e = S().ac.find(e => String(e.v).trim() !== ""); return { l: "AC", v: e ? val("ac.#" + e.id + ".v") : 0, s: e ? e.n || "Armor" : "empty", plain: true } },
+    init: () => ({ l: "Initiative", v: init(), s: brief(initRows()) }), passive: () => ({ l: "Passive perception", v: val("passive"), s: from("passive"), plain: true }),
+    field: (p, l) => ({ l: l, v: isCalc(p) ? val(p) : N(at(p)), s: "", plain: true })
+}
+// Namen in Formeln, klein geschrieben; der erste einer Zeile wird vorgeschlagen
+var NAMES = {}, OFFER = []
+const defName = (names, show, get) => { for (const n of names) NAMES[n] = get; OFFER.push({ n: names[0], s: show, get: get }) }
+for (const k in AB) defName([k, AB[k].toLowerCase()], AB[k] + " modifier", () => G.ab(k))
+defName(["prof", "proficiency bonus", "proficiency"], "Proficiency bonus", G.prof)
+defName(["level", "lvl", "character level"], "Character level", G.lvl)
+defName(["spell", "spell mod", "spellcasting modifier"], "Spellcasting modifier", G.spell)
+defName(["spell attack", "satk", "spell attack bonus"], "Spell attack bonus", G.satk)
+defName(["dc", "save dc", "spell save dc"], "Spell save DC", G.dc)
+defName(["ac", "armor class"], "Armor class", G.ac)
+defName(["init", "initiative"], "Initiative", G.init)
+defName(["passive", "passive perception"], "Passive perception", G.passive)
+defName(["speed"], "Speed", () => G.field("speed", "Speed"))
+defName(["max hp", "hp max"], "Hit points (max)", () => G.field("hp.max", "Max HP"))
+defName(["hp", "current hp"], "Hit points (current)", () => G.field("hp.cur", "HP"))
+defName(["temp hp"], "Hit points (temp)", () => G.field("hp.temp", "Temp HP"))
+for (const k in AB) {
+    defName([k + " score", AB[k].toLowerCase() + " score"], AB[k] + " score", () => G.score(k))
+    defName([k + " save", AB[k].toLowerCase() + " save"], AB[k] + " saving throw", () => G.save(k))
+    for (const n of SK[k]) defName([n.toLowerCase()], AB[k] + " skill", () => G.skill(k, n))
+}
+const LONGEST = Object.keys(NAMES).sort((a, b) => b.length - a.length)
+function tokens(t) {
+    const o = [], low = t.toLowerCase()
+    for (let i = 0; i < t.length;) {
+        const s = low.slice(i), m = /^(\s+|\d+(?:[.,]\d+)?(?![\d.])|(?:min|max)(?=\s*\()|[+\-−*×/÷(),;])/.exec(s)
+        // In min(1,2) trennt das Komma, sonst ist es ein Dezimalkomma
+        let w = m ? m[1] : LONGEST.find(n => s.indexOf(n) === 0 && !/[a-z0-9]/.test(s.charAt(n.length))), k = "op"
+        if (!w) throw { m: "Unknown: " + /^[^\s+\-−*×/÷(),;]+|^./.exec(t.slice(i))[0] }
+        if (/^\d/.test(w)) { if (w.indexOf(",") > 0 && o.some(x => x.fn)) w = w.slice(0, w.indexOf(",")); k = "num" } else if (!m) k = "name"
+        if (w.trim()) o.push({ k: k, t: w, a: i, b: i + w.length, fn: w === "min" || w === "max" })
+        i += w.length
+    }
+    return o
+}
+function evalF(t) {
+    const T = tokens(t), rows = [], half = { m: "Unfinished" }
+    let i = 0
+    const is = r => T[i] && T[i].k === "op" && r.test(T[i].t)
+    const need = c => { if (!T[i] || T[i].t !== c) throw half; i++ }
+    const show = (v, sign) => { const r = Math.round(v * 100) / 100; return sign ? sg(r) : String(r).replace("-", "−") }
+    function atom() {
+        const x = T[i++]
+        if (!x) throw half
+        if (x.k === "num") return parseFloat(x.t.replace(",", "."))
+        if (x.k === "name") { x.g = NAMES[x.t](); return x.g.v }
+        if (x.fn) { need("("); const a = [sum()]; while (is(/^[,;]$/)) { i++; a.push(sum()) } need(")"); return Math[x.t].apply(null, a) }
+        if (x.t === "(") { const v = sum(); need(")"); return v }
+        if (/^[-−]$/.test(x.t)) return -atom()
+        if (x.t === "+") return atom()
+        throw half
+    }
+    function product() {
+        let v = atom()
+        while (is(/^[*×/÷]$/)) { const mul = /[*×]/.test(T[i++].t), w = atom(); if (!mul && !w) throw { m: "Division by zero" }; v = mul ? v * w : v / w }
+        return v
+    }
+    function sum(top) {
+        let v = 0, sign = 1
+        for (let first = true; first || is(/^[+\-−]$/); first = false) {
+            if (is(/^[+\-−]$/)) sign = T[i++].t === "+" ? 1 : -1
+            else sign = 1
+            const a = i, x = sign * product()
+            v += x
+            if (!top) continue
+            const one = i - a === 1 ? T[a] : null, used = T.slice(a, i).filter(y => y.g)
+            if (one && one.g) rows.push(row(one.g.l, show(x, !one.g.plain || rows.length > 0), one.g.s))
+            else if (one) rows.push(rows.length ? row("Bonus", show(x, true)) : row("Base", show(x)))
+            else rows.push(row(t.slice(T[a].a, T[i - 1].b), show(x, rows.length > 0), brief(used.map(y => row(y.g.l, show(y.g.v, !y.g.plain))))))
+        }
+        return v
+    }
+    const v = sum(true)
+    if (i < T.length || !T.length) throw half
+    return { v: Math.floor(v + 1e-9) || 0, rows: rows, names: T.some(x => x.k === "name"), ops: T.some(x => /^[+*×]$/.test(x.t) || x.fn) }
+}
+// Was ein leeres Feld von selbst ergibt, als Zeilen „Teil, Wert, Herkunft“
+var gr = g => row(g.l, g.plain ? String(g.v) : sg(g.v), g.s)
+var AUTO = {
+    prof: { v: () => 2 + Math.floor((Math.min(20, lvl()) - 1) / 4), rows: () => [row("Level " + lvl(), sg(AUTO.prof.v()))] },
+    passive: { v: () => 10 + skill("wis", "Perception"), rows: () => [row("Base", "10")].concat(skillRows("wis", "Perception")) },
+    dc: { v: () => 8 + prof() + smod(), rows: () => [row("Base", "8"), gr(G.prof()), gr(G.spell())] },
+    satk: { v: () => prof() + smod(), rows: () => [gr(G.prof()), gr(G.spell())] },
+    "hd.max": { v: () => N(autoHd()), rows: () => autoHd() === "" ? [] : [row("Hit dice", String(autoHd()), S().hd.die + " per level, level " + lvl())] }
+}
+var busy = [] // Felder, die gerade ausgerechnet werden, von außen nach innen
+function calc(p) {
+    const t = raw(p), au = AUTO[p], o = { v: 0, raw: t, f: false, err: "", rows: [] }, auto = () => { o.v = au ? au.v() : 0; o.rows = au ? au.rows() : []; return o }
+    if (isNum(t)) { o.v = int(t); return o }
+    if (busy.indexOf(p) >= 0) { if (au && busy[busy.length - 1] === p) return auto(); throw { circle: p } } // „dc+1“ in dc: das Automatische plus 1
+    busy.push(p)
+    try {
+        if (!t) return auto()
+        const r = evalF(t)
+        if (LOOSE.test(p) && !r.names && !r.ops) { o.v = N(t); o.text = true; return o }
+        o.v = r.v; o.rows = r.rows; o.f = true
+        return o
+    } catch (e) {
+        if (e.circle && e.circle !== p) throw e
+        if (!e.circle && !e.m) throw e
+        if (LOOSE.test(p) && !e.circle) { o.v = N(t); o.text = true; return o }
+        o.err = e.circle ? "Refers to itself in a circle" : e.m
+        try { auto() } catch (x) { if (!x.circle || x.circle !== p) throw x; o.v = 0; o.rows = [] }
+        return o
+    } finally { busy.pop() }
+}
+var val = p => calc(p).v
+const empty = p => { const c = calc(p); return !c.raw || !!c.err } // hat keinen Wert, der zählt
+// Was im Feld steht, solange niemand tippt
+function shown(p) { if (!isCalc(p)) return String(raw(p)); const c = calc(p); return c.f ? (SIGNED.test(p) ? sg(c.v) : String(c.v).replace("-", "−")) : c.err ? (AUTO[p] ? String(c.v) : "") : c.raw }
+// Vorschläge beim Tippen: nach einem Rechenzeichen alle, nach Buchstaben die passenden. full: der ganze neue Text
+function calcHints(p, t, pos) {
+    const pre = t.slice(0, pos), m = /([a-z][a-z ]*)$/i.exec(pre), q = m ? m[1].toLowerCase() : "", op = /[+\-−*×/÷(,]\s*$/.test(pre)
+    if (!q && !op || LOOSE.test(p) && !/^(maxPrep|resources)/.test(p) && !/[+*×(]/.test(pre)) return []
+    let now = null
+    const try_ = g => { busy.push(p); try { return g() } catch (e) { if (!e.circle && !e.m) throw e; return null } finally { busy.pop() } }
+    const hit = OFFER.map(o => { const names = Object.keys(NAMES).filter(n => NAMES[n] === o.get), x = !q ? 2 : names.some(n => n.indexOf(q) === 0) ? 0 : names.concat(o.s.toLowerCase()).some(n => n.indexOf(q) >= 0) ? 1 : 9; return { o: o, x: x } }).filter(x => x.x < 9)
+    const done = !!NAMES[q.trim()] && !op
+    const rows = ranked(hit, x => x.x).map(x => { const g = try_(x.o.get); return g && { n: x.o.n, s: x.o.s + "  " + (g.plain ? g.v : sg(g.v)), full: pre.slice(0, pre.length - q.length) + x.o.n + t.slice(pos), pos: pre.length - q.length + x.o.n.length } }).filter(Boolean)
+    try { busy.push(p); now = evalF(t) } catch (e) { if (!e.circle && !e.m) throw e } finally { busy.pop() }
+    if (!rows.length || done && rows.length < 2) return now ? [{ n: "= " + now.v, off: true }] : []
+    return (now ? [{ n: "= " + now.v, off: true }] : []).concat(rows)
+}
+
 /* ---- Rechnen ---- */
-const mod = k => Math.floor((N(S().ab[k].score) - 10) / 2)
-const lvl = () => Math.max(1, N(S().level))
-const prof = () => S().prof !== "" ? N(S().prof) : 2 + Math.floor((Math.min(20, lvl()) - 1) / 4)
-const smod = () => S().castAb ? mod(S().castAb) : 0
-const skill = (a, n) => mod(a) + prof() * (S().skills[n] || 0)
-const autoDc = () => 8 + prof() + smod(), dc = () => S().dc !== "" ? N(S().dc) : autoDc()
-const autoSatk = () => prof() + smod(), satk = () => S().satk !== "" ? N(S().satk) : autoSatk()
+var mod = k => Math.floor((score(k) - 10) / 2)
+var lvl = () => Math.max(1, N(S().level))
+var prof = () => val("prof")
+var smod = () => S().castAb ? mod(S().castAb) : 0
+var skill = (a, n) => mod(a) + prof() * (S().skills[n] || 0)
+var save = k => mod(k) + (S().ab[k].save ? prof() : 0)
+var init = () => mod("dex") + val("initM")
+var autoDc = () => AUTO.dc.v(), dc = () => val("dc")
+var autoSatk = () => AUTO.satk.v(), satk = () => val("satk")
+var skillRows = (k, n) => { const r = S().skills[n] || 0; return [gr(G.ab(k))].concat(r ? [row(r > 1 ? "Expertise" : "Proficiency", sg(prof() * r), r > 1 ? "2 × " + sg(prof()) : G.prof().s)] : []) }
+var saveRows = k => [gr(G.ab(k))].concat(S().ab[k].save ? [gr(G.prof())] : [])
+var initRows = () => [gr(G.ab("dex"))].concat(raw("initM") ? [row("Extra", sg(val("initM")), calc("initM").f ? from("initM") : "")] : [])
 function slots(l) {
     const t = S().table
     for (let i = lvl(); i > 0; i--) { const r = t[i]; if (r && r.some(v => v !== "" && v !== null && v !== undefined)) return N(r[l]) }
@@ -319,14 +471,23 @@ const pv = p => p.k === "flat" ? N(p.v) : p.k === "ab" ? mod(p.v) : p.k === "pro
 const bare = p => p.k === "dc" || p.k === "lvl"
 function pn0(p) { if (p.k === "flat" || p.k === "dice") return p.v; const b = BL.find(b => b.k === p.k && b.v === p.v); return (b ? b.s : "?") + " " + (bare(p) ? pv(p) : sg(pv(p))) }
 const pn = p => (p.per && String(p.v)[0] !== "-" ? "+" : "") + pn0(p) + (p.l ? " · lvl " + p.l : "") + (p.per ? " each lvl" : "")
-// Angriff oder Rettungswurf: e.roll ist "", "atk" oder "save", e.sv der Wurf des Ziels
+/* Angriff oder Rettungswurf: e.roll ist "", "atk", "save" oder "both", e.sv der Wurf des Ziels. bonus gehört zum einzelnen Wurf,
+   bei "both" zum Angriff; die Bausteine der Save DC stehen dann in e.dc. e.when = {atk: "Text", save: "Text"}: Wer drinsteht, gilt nur manchmal */
+const ROLL = /^\w+\.#\w+\.(bonus|dc)$/
+const has = (e, k) => e.roll === k || e.roll === "both"
+const isSave = (path, e) => /\.dc$/.test(path) || e.roll === "save"
+const whenTxt = (e, k) => !e.when || typeof e.when[k] !== "string" ? "" : e.when[k].trim() ? " when " + e.when[k].trim().replace(/^when\s+/i, "") : " (situational)"
+const saveAt = (p, e) => p + (e.roll === "both" ? ".dc" : ".bonus")
 function hit(p) {
-    const e = at(p), v = tot(p + ".bonus").replace("= ", "")
-    return !v || !e ? "" : e.roll === "save" ? ((e.sv || "").toUpperCase() + " save, " + v).trim() : v + " to hit"
+    const e = at(p), o = []
+    if (!e) return ""
+    if (has(e, "atk")) { const v = tot(p + ".bonus").replace("= ", ""); if (v) o.push(v + " to hit" + whenTxt(e, "atk")) }
+    if (has(e, "save")) o.push(((e.sv || "").toUpperCase() + " save, " + tot(saveAt(p, e)).replace("= ", "")).trim() + whenTxt(e, "save"))
+    return o.join(" · ")
 }
 /* Ein Baustein mit Level (p.l) zählt ab diesem Level, und nur der höchste erreichte; Bausteine ohne immer.
    Einer mit p.per kommt je Level über dem Anfang einmal dazu. Level ist bei Spells ab dem 1. Grad der Slot, sonst der Charakter */
-const own = p => at(p.replace(/(\.fol)?\.\w+$/, ""))
+const own = p => at(p.replace(/(\.fol|\.sit\.\d+)?\.\w+$/, ""))
 const bySlot = e => !!e && "mat" in e && e.lvl > 0
 function scale(ps, e, L) {
     const cur = bySlot(e) ? L || e.lvl : lvl(), m = ps.reduce((m, p) => p.l && p.l <= cur ? Math.max(m, p.l) : m, 0)
@@ -337,10 +498,27 @@ function grown(ps, e, L) {
     const more = scale(ps, e, L).more
     return live(ps, e, L).filter(p => !p.per || more).map(p => !p.per ? p : p.k === "dice" ? { k: "dice", v: p.v.replace(/^\d+/, n => n * more) } : { k: "flat", v: String(N(p.v) * more) })
 }
+/* ---- Schaden, der nur manchmal dazukommt: e.sit = [{n: wann, dmg: Bausteine, up: gerade dazugeschaltet}] ---- */
+const sits = path => { const m = /^(\w+\.#\w+)\.dmg$/.exec(path), e = m && at(m[1]); return e && e.sit ? e.sit.filter(x => x.up) : [] }
+const sitOff = e => { for (const x of e.sit || []) x.up = false }
+const sitTxt = (p, i) => { const x = at(p).sit[i]; return [tot(p + ".sit." + i + ".dmg").replace("= ", "").replace(/^(?=\d)/, "+"), x.n].filter(Boolean).join(" ") || "situational" }
+function sitAdd(p) { ch(() => { const e = at(p); if (!e.sit) e.sit = []; e.sit.push({ n: "", dmg: [], up: false }) }) }
+const sitToggle = (p, i) => ch(() => { const x = at(p).sit[i]; x.up = !x.up })
+function sitRemove(p, i) {
+    ch(s => {
+        const e = at(p), k = "f:" + e.id + ".sit."
+        e.sit.splice(i, 1); dropNode(s, e.id + ".sit." + i)
+        // Quellen der Zeilen dahinter rücken mit auf
+        const move = n => { if (n.indexOf(k) !== 0) return n; const q = n.slice(k.length).split("."); return +q[0] > i ? k + (q[0] - 1) + "." + q.slice(1).join(".") : n }
+        for (const l of s.links) { l.a = move(l.a); l.b = move(l.b) }
+        const o = {}; for (const x in s.src) o[move("f:" + x).slice(2)] = s.src[x]
+        s.src = o
+    })
+}
 function tot(path, L) {
     if (!L && /\.fol\.dmg$/.test(path)) L = N(at(path.slice(0, -4)).l) || undefined
-    const ps = grown(at(path) || [], own(path), L), e = /\.bonus$/.test(path) ? at(path.slice(0, -6)) : null
-    if (e && e.roll === "save") return "= DC " + (ps.length ? ps.reduce((a, p) => a + pv(p), 0) : dc())
+    const ps = flat([grown(at(path) || [], own(path), L)].concat(sits(path).map(x => grown(x.dmg, own(path), L)))), e = ROLL.test(path) ? own(path) : null
+    if (e && e.roll && isSave(path, e)) return "= DC " + (ps.length ? ps.reduce((a, p) => a + pv(p), 0) : dc())
     if (e && !e.roll) return ""
     if (e && !ps.length && "mat" in e) return "= " + sg(satk())
     if (!ps.length) return ""
@@ -349,9 +527,85 @@ function tot(path, L) {
     if (dice.length) return "= " + dice.map(d => d[0] + "d" + d[1]).join(" + ") + (n ? " " + (n < 0 ? "−" : "+") + " " + Math.abs(n) : "")
     return "= " + (ps.some(p => p.k === "dc") ? "DC " + n : sg(n))
 }
-const autoPassive = () => 10 + skill("wis", "Perception")
+const autoPassive = () => AUTO.passive.v()
 function autoHd() { const m = /^\s*(\d*)\s*[dw]\s*\d/i.exec(S().hd.die); return m ? (m[1] === "" ? 1 : +m[1]) * lvl() : "" }
-const hdMax = () => S().hd.max !== "" ? S().hd.max : autoHd()
+const hdMax = () => empty("hd.max") ? autoHd() : val("hd.max")
+
+/* ---- Woher ein Wert kommt, für den Hinweis unter der Maus: {t: Name, v: Wert, rows: [{n, v, s}], note, err} ---- */
+function whyField(p) {
+    const n = nodeOf(p), t = n ? nodeName(n) : "", c = isCalc(p) ? calc(p) : null
+    if (!c) return raw(p) ? { t: t, v: raw(p), rows: [] } : null
+    if (c.err) return { t: t, v: AUTO[p] ? String(c.v) : "", rows: [], err: c.err, note: c.raw }
+    if (c.text || !c.raw && !AUTO[p]) return null
+    if (!c.raw && !c.rows.length) return null
+    return { t: t, v: SIGNED.test(p) ? sg(c.v) : String(c.v), rows: c.rows, note: c.f ? c.raw : c.raw ? "Typed in" : "Calculated. Type to override" }
+}
+const whyMod = k => ({ t: AB[k] + " modifier", v: sg(mod(k)), rows: [row("Score", String(score(k)), from("ab." + k + ".score"))], note: "Score minus 10, halved, rounded down" })
+const whySkill = (k, n) => ({ t: n || AB[k] + " saving throw", v: sg(n ? skill(k, n) : save(k)), rows: n ? skillRows(k, n) : saveRows(k) })
+const whyInit = () => ({ t: "Initiative", v: sg(init()), rows: initRows() })
+function whySlots(l) {
+    const t = S().table
+    for (let i = lvl(); i > 0; i--) { const r = t[i]; if (r && r.some(v => v !== "" && v !== null && v !== undefined)) return { t: ORD[l] + " level slots", v: String(N(r[l])), rows: [], note: "Slot table, level " + i } }
+    return { t: ORD[l] + " level slots", v: "0", rows: [], note: "The slot table is empty" }
+}
+// „Attack roll“ und „Saving throw“ einzeln an und aus
+function toggleRoll(p, k) {
+    const e = at(p), o = k === "atk" ? "save" : "atk", spell = "mat" in e
+    if (!has(e, k) && !e.roll || e.roll === k) { setRoll(p, e.roll === k ? "" : k); if (at(p).when) ch(() => { delete at(p).when }); return }
+    ch(s => {
+        const e = at(p)
+        if (e.roll === "both") {
+            if (k === "atk") e.bonus = e.dc || []
+            delete e.dc; dropNode(s, e.id + ".dc")
+            if (e.when) delete e.when[k]
+            e.roll = o
+        } else {
+            if (k === "save") e.dc = spell ? [{ k: "dc" }] : []
+            else { e.dc = e.bonus; e.bonus = spell ? [{ k: "satk" }] : [] }
+            e.roll = "both"
+        }
+    })
+}
+function whenToggle(p, k) { ch(() => { const e = at(p); if (!e.when) e.when = {}; if (typeof e.when[k] === "string") delete e.when[k]; else e.when[k] = "" }) }
+// Ohne das, was nur manchmal dazukommt (PDF)
+function totBase(path) { const e = own(path), was = e.sit; e.sit = []; const v = tot(path); if (was) e.sit = was; else delete e.sit; return v }
+function whyPart(p, more) {
+    if (p.k === "dice" || p.k === "flat") {
+        const s = p.per ? "each level" + (more !== undefined ? ", × " + more : "") : p.l ? "from level " + p.l : p.k === "flat" ? "typed in" : "dice"
+        return row(p.k === "dice" ? "Dice" : "Bonus", p.k === "flat" ? sg(N(p.v) * (p.per && more ? more : 1)) : p.per && more ? p.v.replace(/^\d+/, n => n * more) : p.v, s)
+    }
+    return gr(G[p.k === "ab" ? "ab" : p.k](p.v))
+}
+function whyTot(path, L) {
+    if (!L && /\.fol\.dmg$/.test(path)) L = N(at(path.slice(0, -4)).l) || undefined
+    const o = own(path), ps = at(path) || [], e = ROLL.test(path) ? own(path) : null, v = tot(path, L).replace("= ", "")
+    if (!v) return null
+    const more = scale(ps, o, L).more, on = live(ps, o, L).filter(p => !p.per || more)
+    const rows = on.length || !e ? on.map(p => whyPart(p, more)) : [gr(isSave(path, e) ? G.dc() : G.satk())]
+    for (const x of sits(path)) { const m = scale(x.dmg, o, L).more; for (const p of live(x.dmg, o, L)) if (!p.per || m) { const r = whyPart(p, m); rows.push(row(x.n || "Situational", r.v, r.n === "Dice" || r.n === "Bonus" ? "situational" : r.n + ", situational")) } }
+    return { t: e ? (isSave(path, e) ? "Save against" : "To hit") : "Damage", v: v, rows: rows, note: "" }
+}
+// Hinweis an einer Link-Nummer: to ist die Quelle, leer an der Quelle selbst (me)
+function whyLink(num, me, to) {
+    const n = to || me, f = n.indexOf("f:") === 0, p = f ? pathOfNode(n) : "", w = f && p ? whyField(p) : null, e = f ? null : byId(n), txt = e && e.txt ? e.txt.trim().replace(/\s+/g, " ") : ""
+    const l = e && !f ? listOf(n) : "", v = w ? w.v : e && e.bonus ? [hit(l + ".#" + n), tot(l + ".#" + n + ".dmg").replace("= ", "")].filter(Boolean).join(", ") : ""
+    const used = to ? "" : "Used by: " + S().links.filter(l => l.b === me).map(l => nodeName(l.a)).join(", ")
+    return { t: num + " · " + nodeName(n), v: v, rows: w ? w.rows : [], note: [txt.length > 160 ? txt.slice(0, 160) + "…" : txt, used].filter(Boolean).join("\n") }
+}
+function pathOfNode(n) {
+    const q = n.slice(2), a = S().ac.find(e => q === e.id + ".v")
+    if (a) return "ac.#" + a.id + ".v"
+    const id = q.split(".")[0], l = listOf(id)
+    return l ? l + ".#" + q : q
+}
+// Angriffs- oder Rettungswurf wählen: Spells und Cantrips tragen ihren Standard gleich als Baustein ein
+function setRoll(p, v) {
+    ch(() => {
+        const e = at(p); e.roll = v
+        if (!("mat" in e) || e.bonus.length > 1 || e.bonus.length && !/^(satk|dc)$/.test(e.bonus[0].k)) return
+        e.bonus = v === "atk" ? [{ k: "satk" }] : v === "save" ? [{ k: "dc" }] : []
+    })
+}
 
 /* ---- Bausteine eintippen ---- */
 function parseTok0(v) {
@@ -382,7 +636,7 @@ function spend(s, k) {
     return " · " + TN[k].toLowerCase() + " used"
 }
 function endTurn() {
-    ch(s => { s.turn = Object.assign({}, TURN); for (const x of fols(s)) x.f.fresh = false })
+    ch(s => { s.turn = Object.assign({}, TURN); for (const x of fols(s)) x.f.fresh = false; for (const e of s.atk.concat(s.spells, s.cantrips)) sitOff(e) })
     view.toast("New turn: action, bonus action and reaction are back")
 }
 const orb = (k, d) => ch(s => s.turn[k] = Math.max(0, s.turn[k] + d)), orbMore = k => ch(s => s.turn[k + "x"]++)
@@ -439,13 +693,14 @@ function useSpell(p, anchor) {
     const e = at(p), dmg = l => tot(p + ".dmg", l || undefined).replace("= ", "")
     const run = l => {
         const go = () => {
+            const d = [dmg(l) && [dmg(l)].concat(e.types).join(" "), hit(p)].filter(Boolean)
             let m, w
             ch(s => {
                 m = spend(s, costOf(e)); w = wake(s, e); folStart(e, l)
                 if (l) s.used[l] = N(s.used[l]) + 1
                 if (e.conc) s.conc = { id: e.id, name: e.name }
+                sitOff(e)
             })
-            const d = [dmg(l) && [dmg(l)].concat(e.types).join(" "), hit(p)].filter(Boolean)
             view.toast((e.name || "Spell") + " cast" + (l ? " with a " + ORD[l] + " level slot" : "") + d.map(x => " · " + x).join("") + woke(w) + m, d.length || w.length ? 8000 : 3500)
         }
         if (e.conc && S().conc) view.ask({ title: "Concentration active. Overwrite?", text: "You are concentrating on " + (S().conc.name || "a spell") + ". Casting " + (e.name || "this spell") + " ends it.", yes: "Overwrite", cb: go })
@@ -460,12 +715,13 @@ function useSpell(p, anchor) {
 }
 function useEntry(p) {
     const l = p.split(".")[0], e = at(p)
+    const d = l === "atk" ? [hit(p), [tot(p + ".dmg").replace("= ", "")].concat(e.types).filter(Boolean).join(" ")].filter(Boolean).map(x => " · " + x).join("") : ""
     let m, w, o = ""
     ch(s => {
-        w = wake(s, e); folStart(e); m = spend(s, costOf(e, l))
+        w = wake(s, e); folStart(e); sitOff(e); m = spend(s, costOf(e, l))
         if (l === "potions" && N(e.amount) > 0) { e.amount = String(N(e.amount) - 1); o = ", " + e.amount + " left" }
     })
-    view.toast((e.name || "Entry") + " used" + o + woke(w) + m, w.length ? 8000 : 3500)
+    view.toast((e.name || "Entry") + " used" + o + d + woke(w) + m, w.length || d ? 8000 : 3500)
 }
 
 /* ---- Bedingte Einträge der fünf Tabellen: e.cond = {id, name}, e.up sagt, ob er gilt. Beides leer heißt nur von Hand ---- */
@@ -525,8 +781,8 @@ function applyHp(d) {
     if (d < 0 && m0) view.toast(raw + " " + t0 + " damage " + (m0 === "0" ? "ignored (immune)" : m0 === "½" ? "halved" : m0 === "×2" ? "doubled" : "halved, then doubled") + ": " + n)
     ch(s => {
         const h = s.hp
-        if (d < 0) { const t = Math.min(N(h.temp), n); if (t) h.temp = String(N(h.temp) - t); h.cur = String(Math.max(0, N(h.cur) - n + t)) }
-        else h.cur = String(h.max === "" ? N(h.cur) + n : Math.min(N(h.max), N(h.cur) + n))
+        if (d < 0) { const t = Math.min(val("hp.temp"), n); if (t) h.temp = String(val("hp.temp") - t); h.cur = String(Math.max(0, N(h.cur) - n + t)) }
+        else h.cur = String(empty("hp.max") ? N(h.cur) + n : Math.min(val("hp.max"), N(h.cur) + n))
     })
     if (d < 0) view.hurt(n)
     return true
@@ -556,7 +812,7 @@ function toggleLink(id, x) {
     })
     view.toast(o ? "Link to " + x.n + " removed" : "Linked to " + x.n + ". The number " + linkBetween(id, x.id).n + " jumps there and back")
 }
-var FN = { name: "Character name", cls: "Class", level: "Level", prof: "Proficiency bonus", passive: "Passive perception", speed: "Speed", init: "Initiative", initM: "Initiative extra", race: "Race", subrace: "Subrace", "hp.cur": "Hit points (current)", "hp.max": "Hit points (max)", "hp.temp": "Hit points (temp)", "hd.die": "Hit dice per level", "hd.max": "Hit dice (max)", "hd.used": "Hit dice (used)", otherAtk: "Other attacks", "rest.short": "Short rest", "rest.long": "Long rest", castAb: "Spellcasting ability", dc: "Spell save DC", satk: "Spell attack bonus", maxPrep: "Max. spells prepared", pTool: "Tool proficiencies", pWeapon: "Weapon proficiencies", pArmor: "Armor proficiencies", appearance: "Character appearance", backstory: "Character backstory", feat: "Additional features & traits", lang: "Languages", traits: "Personality traits", bonds: "Bonds", ideals: "Ideals", flaws: "Flaws", allies: "Allies & organisations", carry: "Carrying capacity", tw: "Total weight", tworth: "Total worth", valuables: "Valuables", poss: "Other possessions" }
+var FN = { name: "Character name", cls: "Class", level: "Level", prof: "Proficiency bonus", passive: "Passive perception", speed: "Speed", init: "Initiative", initM: "Initiative extra", race: "Race", subrace: "Subrace", "hp.cur": "Hit points (current)", "hp.max": "Hit points (max)", "hp.temp": "Hit points (temp)", "hd.die": "Hit dice per level", "hd.max": "Hit dice (max)", "hd.used": "Hit dice (used)", otherAtk: "Other attacks", "rest.short": "Short rest", "rest.long": "Long rest", castAb: "Spellcasting ability", focus: "Spellcasting focus", dc: "Spell save DC", satk: "Spell attack bonus", maxPrep: "Max. spells prepared", pTool: "Tool proficiencies", pWeapon: "Weapon proficiencies", pArmor: "Armor proficiencies", appearance: "Character appearance", backstory: "Character backstory", feat: "Additional features & traits", lang: "Languages", traits: "Personality traits", bonds: "Bonds", ideals: "Ideals", flaws: "Flaws", allies: "Allies & organisations", carry: "Carrying capacity", tw: "Total weight", tworth: "Total worth", valuables: "Valuables", poss: "Other possessions" }
 for (const m of MONEY) FN["money." + m[0]] = m[1]
 function nodeName(n) {
     if (n.indexOf("f:")) return (byId(n) || {}).name || "Unnamed"
@@ -568,13 +824,15 @@ function nodeName(n) {
     if (h === "table") return !k.length ? "Slots per level" : k[1] ? "Level " + k[0] + ": " + ORD[k[1]] + " level slots" : "Slots at level " + k[0]
     if (h === "used") return ORD[k[0]] + " level slots used"
     const a = S().ac.find(e => e.id === h), e = byId(h)
+    if (e && k[0] === "dc") return (e.name || "Unnamed") + " (save DC)"
+    if (e && k[0] === "sit") return (e.name || "Unnamed") + " (situational damage)"
     return a ? (a.n || "Armor") + " (AC)" : e ? (e.name || "Unnamed") + " (" + k.join(" ") + ")" : up(k.join(" ") || h)
 }
 // Felder, die als Quelle in Frage kommen, in der Reihenfolge des Bogens
 function fieldSources() {
     const p = ["name", "cls", "level", "prof"]
     for (const k in AB) p.push("ab." + k + ".score", "ab." + k + ".save", ...SK[k].map(n => "skills." + n))
-    p.push("passive", "pTool", "pWeapon", "pArmor", ...MONEY.map(m => "money." + m[0]), ...S().ac.map(e => e.id + ".v"), "speed", "init", "initM", "hp.cur", "hp.max", "hp.temp", "otherAtk", "race", "subrace", "rest.short", "hd.die", "hd.max", "hd.used", "rest.long", "appearance", "backstory", ...DET.map(k => "det." + k), "feat", "lang", "traits", "bonds", "ideals", "flaws", "allies", "carry", "tw", "tworth", "valuables", "poss", ...L9.map(n => "used." + n), "castAb", "dc", "satk", "maxPrep", "table")
+    p.push("passive", "pTool", "pWeapon", "pArmor", ...MONEY.map(m => "money." + m[0]), ...S().ac.map(e => e.id + ".v"), "speed", "init", "initM", "hp.cur", "hp.max", "hp.temp", "otherAtk", "race", "subrace", "rest.short", "hd.die", "hd.max", "hd.used", "rest.long", "appearance", "backstory", ...DET.map(k => "det." + k), "feat", "lang", "traits", "bonds", "ideals", "flaws", "allies", "carry", "tw", "tworth", "valuables", "poss", ...L9.map(n => "used." + n), "castAb", "focus", "dc", "satk", "maxPrep", "table")
     if (ui.table) for (let l = 1; l <= 20; l++) p.push("table." + l, ...L9.map(n => "table." + l + "." + n))
     return p.map(k => ({ n: nodeName("f:" + k), s: "Field", id: "f:" + k, l: "" }))
 }
@@ -621,12 +879,14 @@ function takeAttack(id, x) {
         s.links.push({ n: nextLn(s, e.id), a: id, b: e.id })
         me.name = x.n
         if ("mat" in e) me.act = costOf(e)
-        if (e.roll && !me.bonus.length) { me.roll = e.roll; me.sv = e.sv; if (!e.bonus.length) me.bonus = [{ k: e.roll === "save" ? "dc" : "satk" }] }
+        if (e.roll && !me.bonus.length) { me.roll = e.roll; me.sv = e.sv; if (!e.bonus.length) me.bonus = [{ k: e.roll === "save" ? "dc" : "satk" }]; if (e.dc) me.dc = copy(e.dc); if (e.when) me.when = copy(e.when) }
+        if (!me.range && e.range) me.range = e.range
         for (const k of ["bonus", "dmg", "types", "fx"]) if (!me[k].length && e[k] && e[k].length) {
             let c = copy(e[k])
             if (k === "dmg" && bySlot(e)) c = live(c, e).filter(p => !p.per).map(p => without(p, ["l"]))
             me[k] = c
         }
+        if (!(me.sit || []).length && (e.sit || []).length) { me.sit = copy(e.sit); sitOff(me) }
     })
 }
 
@@ -634,7 +894,7 @@ function takeAttack(id, x) {
 var ENTRY = {
     line: () => ({ name: "", link: "", txt: "", open: false }), ac: () => ({ n: "", v: "" }), feat: () => ({ name: "", link: "", txt: "", open: true }),
     thing: () => ({ name: "", txt: "", amount: "", worth: "", weight: "", att: false }), rsc: () => ({ name: "", max: "", used: 0 }),
-    atk: () => ({ name: "", open: true, roll: "atk", sv: "", fx: [], bonus: [], dmg: [], types: [], txt: "" }), cre: () => ({ type: "", name: "", species: "" })
+    atk: () => ({ name: "", open: true, roll: "atk", sv: "", fx: [], bonus: [], dmg: [], types: [], range: "", txt: "" }), cre: () => ({ type: "", name: "", species: "" })
 }
 const newSpell = l => Object.assign({ name: "", open: true, bonus: [], dmg: [], types: [], txt: "", conc: false, prep: false }, SPF, { roll: "", sv: "", fx: [], lvl: l })
 function add(l, k) { const e = /^spell/.test(k) ? newSpell(+k.slice(5)) : ENTRY[k](); e.id = uid(); ch(s => s[l].push(e)); return e.id }
@@ -659,7 +919,7 @@ function hitDie(reset) {
 }
 function rest(k) {
     const r = S().rest.slots === k || S().rest.slots === "both"
-    ch(s => { if (r) s.used = s.used.map(() => 0); if (k === "long") { if (s.hp.max !== "") s.hp.cur = s.hp.max; s.ds = { s: 0, f: 0 } } })
+    ch(s => { if (r) s.used = s.used.map(() => 0); if (k === "long") { if (!empty("hp.max")) s.hp.cur = String(val("hp.max")); s.ds = { s: 0, f: 0 } } })
     view.toast((k === "long" ? "Long rest: HP full" : "Short rest") + (r ? ", spell slots refilled" : ", spell slots unchanged") + ". Ctrl+Z undoes it")
 }
 var FULL = [0, "2", "3", "42", "43", "432", "433", "4331", "4332", "43331", "43332", "433321", "433321", "4333211", "4333211", "43332111", "43332111", "433321111", "433331111", "433332111", "433332211"]
@@ -676,7 +936,7 @@ function preset(k) {
     })
 }
 const typeHints = (p, q) => {
-    const m = /\.(time|range|dur)$/.exec(p), a = m ? SG[m[1]] : DT.concat(/^(res|vul|imm)\./.test(p) ? ["Nonmagical bludgeoning, piercing, slashing"] : [])
+    const m = /\.(time|range|dur)$/.exec(p), a = m ? /^atk/.test(p) ? REACH : SG[m[1]] : DT.concat(/^(res|vul|imm)\./.test(p) ? ["Nonmagical bludgeoning, piercing, slashing"] : [])
     q = q.trim().toLowerCase()
     return a.filter(t => t.toLowerCase().indexOf(q) >= 0 && t.toLowerCase() !== q)
 }

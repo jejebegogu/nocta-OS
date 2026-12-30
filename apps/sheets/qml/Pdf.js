@@ -23,7 +23,7 @@ function make() {
     const card = (title, rows, img) => { rows = rows.filter(r => r && r.h); if (rows.length || img) cards.push({ title: "<span class=\"h2\">" + title + "</span>", rows: rows, img: img || "" }) }
     const line = (n, label, v) => ({ h: "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"0\"><tr><td class=\"l\">" + (n ? id(n) : "") + label + "</td><td align=\"right\"><b>" + (n ? site(n, v) : v) + "</b>" + (n ? nums(n) : "") + "</td></tr></table>" })
     const val = (label, p, auto) => {
-        const n = "f:" + p, x = M.at(p), v = String(x === undefined || x === null ? "" : x) || String(auto === undefined || auto === null ? "" : auto)
+        const n = "f:" + p, x = M.isCalc(p) ? M.shown(p) : M.at(p), v = String(x === undefined || x === null ? "" : x) || String(auto === undefined || auto === null ? "" : auto)
         return v || has(n) ? line(n, label, esc(v || "–")) : null
     }
     const area = (title, p, inner) => {
@@ -38,9 +38,11 @@ function make() {
         const p = l + ".#" + e.id, o = [], sub = (k, v) => { const n = "f:" + e.id + "." + k; if (v || has(n)) o.push(id(n) + site(n, esc(v || "–")) + nums(n)) }
         if (l === "atk" || l === "spells" || l === "cantrips") {
             if (l !== "atk") { sub("time", e.time); sub("range", e.range); sub("vsm", M.spComp(e)); sub("dur", M.spDur(e)) }
-            sub("bonus", M.hit(p))
+            else sub("range", e.range)
+            sub("bonus", M.hit(p)); if (has("f:" + e.id + ".dc")) sub("dc", "save DC source")
             const lv = e.dmg.filter(x => x.l || x.per)
-            sub("dmg", e.dmg.length ? M.tot(p + ".dmg").replace(/^= ?/, "") + " damage" + (lv.length ? " (" + lv.map(x => x.per ? M.pn(x).replace("each lvl", M.bySlot(e) ? "per slot level above" : "per level") : "lvl " + x.l + ": " + M.pn0(x)).join(", ") + ")" : "") : "")
+            sub("dmg", e.dmg.length ? M.totBase(p + ".dmg").replace(/^= ?/, "") + " damage" + (lv.length ? " (" + lv.map(x => x.per ? M.pn(x).replace("each lvl", M.bySlot(e) ? "per slot level above" : "per level") : "lvl " + x.l + ": " + M.pn0(x)).join(", ") + ")" : "") : "")
+            for (let i = 0; i < (e.sit || []).length; i++) sub("sit." + i + ".dmg", M.sitTxt(p, i).replace(/^(\+\S+(?: [+−] \S+)*) /, "$1 when "))
             sub("types", e.types.join(", ")); sub("fx", e.fx.map(M.fxT).join(", "))
             if (e.prep) o.push("prepared")
             if (e.conc && l === "atk") o.push("concentration")
@@ -54,7 +56,7 @@ function make() {
         if (e.cond) o.push(esc((M.condName(e) ? "while " + M.condName(e) : "by hand") + (e.up ? " (on)" : " (off)")))
         for (const x of [["amount", "Amount"], ["worth", "Worth"], ["weight", "Weight"]]) sub(x[0], e[x[0]] ? x[1] + " " + e[x[0]] : "")
         if (e.att) o.push("attuned")
-        if (l === "resources") sub("max", M.N(e.used) + " of " + (e.max || "–") + " used")
+        if (l === "resources") sub("max", M.N(e.used) + " of " + (e.max ? M.val("resources.#" + e.id + ".max") : "–") + " used")
         return o.length ? "<br><span class=\"p\">" + o.join(" · ") + "</span>" : ""
     }
     const entry = (e, l) => {
@@ -74,8 +76,8 @@ function make() {
             r.map(x => "<tr><td width=\"21\" class=\"t pad\">" + (x[3] > 1 ? "●●" : x[3] ? "●" : "○") + "</td><td width=\"20\" align=\"right\"><b class=\"p\">" + M.sg(x[2]) + "</b></td><td class=\"p\">&nbsp;" + node(x[0], x[1]) + "</td></tr>").join("") + "</table>" }
     })
     card(node("f:prof", "Skills + abilities"), [line("", "Proficiency bonus", M.sg(M.prof()))].concat(abilities, [val("Passive perception", "passive", M.autoPassive())]))
-    card("Armor class", s.ac.filter(e => e.v !== "" || has("f:" + e.id + ".v")).map(e => line("f:" + e.id + ".v", esc(e.n || "Armor"), esc(e.v || "–"))))
-    card("Combat", [line("f:init", "Initiative", M.sg(M.mod("dex") + M.N(s.initM))), val("Initiative extra", "initM"), val("Speed", "speed")])
+    card("Armor class", s.ac.filter(e => e.v !== "" || has("f:" + e.id + ".v")).map(e => line("f:" + e.id + ".v", esc(e.n || "Armor"), esc(M.shown("ac.#" + e.id + ".v") || "–"))))
+    card("Combat", [line("f:init", "Initiative", M.sg(M.init())), val("Initiative extra", "initM"), val("Speed", "speed")])
     const saves = k => [1, 2, 3].map(i => s.ds[k] >= i ? "●" : "○").join("")
     card("Hit points", [val("Current", "hp.cur"), val("Max", "hp.max"), val("Temp", "hp.temp"), val("Hit dice per level", "hd.die"), val("Hit dice (max)", "hd.max", M.hdMax()), M.N(s.hd.used) || has("f:hd.used") ? val("Hit dice (used)", "hd.used") : null, line("", "Death saves", saves("s") + " &nbsp; Fails " + saves("f"))])
     list("Resistances", "res"); list("Vulnerabilities", "vul"); list("Immunities", "imm"); list("Advantages", "adv"); list("Disadvantages", "dis")
@@ -85,7 +87,7 @@ function make() {
     card("Proficiencies", [area("Tools", "pTool", 1), area("Weapons", "pWeapon", 1), area("Armor", "pArmor", 1), area("Languages", "lang", 1)])
     const max = M.L9.filter(n => M.slots(n) || has("f:used." + n)), cells = (tag, f) => max.map(n => "<" + tag + " align=\"center\">" + f(n) + "</" + tag + ">").join("")
     const table = h => "<table width=\"100%\" cellspacing=\"1\" cellpadding=\"2\" bgcolor=\"#d5dfe2\">" + h.replace(/<(td|th)([^>]*)>(.*?)<\/\1>/g, (m, t, a, x) => "<" + t + a + (x.indexOf("title=") < 0 ? " bgcolor=\"#fbfdfd\"" : "") + ">" + x + "</" + t + ">") + "</table>"
-    if (s.castAb || s.spells.length || s.cantrips.length) card("Spellcasting", [line("f:castAb", "Ability", M.AB[s.castAb] || "–"), val("Spell save DC", "dc", M.autoDc()), val("Spell attack bonus", "satk", M.sg(M.autoSatk())), val("Max. prepared", "maxPrep"),
+    if (s.castAb || s.spells.length || s.cantrips.length) card("Spellcasting", [line("f:castAb", "Ability", M.AB[s.castAb] || "–"), val("Spellcasting focus", "focus"), val("Spell save DC", "dc", M.autoDc()), val("Spell attack bonus", "satk", M.sg(M.autoSatk())), val("Max. prepared", "maxPrep"),
         max.length ? { h: "<span class=\"p\">" + table("<tr><th>Slots</th>" + cells("th", n => node("f:used." + n, M.ORD[n])) + "</tr><tr><td>Max</td>" + cells("td", n => M.slots(n)) + "</tr><tr><td>Used</td>" + cells("td", n => M.N(s.used[n])) + "</tr>") + "</span>" } : null])
     list("Resources", "resources"); list("Cantrips", "cantrips")
     for (const n of M.L9) list(M.ORD[n] + " level spells", "spells", e => e.lvl === n)

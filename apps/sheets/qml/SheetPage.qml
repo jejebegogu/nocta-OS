@@ -75,7 +75,7 @@ Item {
                                     width: parent.width; height: Math.max(66, sks.implicitHeight) + 20; color: cast ? Qt.alpha(Theme.colorAccent, 0.09) : "transparent"; radius: 14
                                     Rectangle { visible: ar.index < 5; y: parent.height - 1; width: parent.width; height: 1; color: "#1fffffff" }
                                     Field { x: 10; y: 10; width: 62; path: "ab." + ar.modelData + ".score"; number: true; size: 15; bold: true; tip: M.AB[ar.modelData] }
-                                    Txt { x: 10; y: 46; width: 62; horizontalAlignment: Text.AlignHCenter; font { pixelSize: 22; weight: Font.DemiBold } text: { Doc.rev; return Doc.open ? M.sg(M.mod(ar.modelData)) : "" } }
+                                    Txt { x: 10; y: 46; width: 62; horizontalAlignment: Text.AlignHCenter; font { pixelSize: 22; weight: Font.DemiBold } text: { Doc.rev; return Doc.open ? M.sg(M.mod(ar.modelData)) : "" } HoverHandler { id: mh } Why { on: mh.hovered; what: () => M.whyMod(ar.modelData) } }
                                     Column { id: sks; x: 82; y: 10; width: parent.width - 92
                                         Item { width: parent.width; height: 24
                                             Txt { text: M.AB[ar.modelData]; font { pixelSize: 12; weight: Font.DemiBold } height: 20 }
@@ -96,7 +96,7 @@ Item {
                     Panel { width: parent.width; Row { width: parent.width; readonly property real u: width / 3
                         Item { width: parent.u; height: sp.height; Labeled { id: sp; anchors.horizontalCenter: parent.horizontalCenter; label: "Speed"; Field { width: 64; path: "speed"; placeholder: "30"; center: true; size: 15; bold: true } } }
                         Item { width: parent.u; height: sp.height; Labeled { anchors.horizontalCenter: parent.horizontalCenter; label: "Initiative"
-                            Rectangle { width: 64; height: 33; radius: 12; color: "#33080e12"; border { width: 1; color: "#1fffffff" } HoverHandler { id: ih } Txt { anchors.centerIn: parent; font { pixelSize: 15; weight: Font.DemiBold } text: { Doc.rev; return Doc.open ? M.sg(M.mod("dex") + M.N(M.S().initM)) : "" } } Node { node: "f:init"; near: ih.hovered } } } }
+                            Rectangle { width: 64; height: 33; radius: 12; color: "#33080e12"; border { width: 1; color: "#1fffffff" } HoverHandler { id: ih } Txt { anchors.centerIn: parent; font { pixelSize: 15; weight: Font.DemiBold } text: { Doc.rev; return Doc.open ? M.sg(M.init()) : "" } } Why { on: ih.hovered; what: () => M.whyInit() } Node { node: "f:init"; near: ih.hovered } } } }
                         Item { width: parent.u; height: sp.height; Labeled { anchors.horizontalCenter: parent.horizontalCenter; label: "Init. extra"; Field { width: 64; path: "initM"; placeholder: "+0"; center: true; size: 15; bold: true } } } } }
                     Pair { id: tb; width: parent.width
                         Lines { width: tb.cw; title: "Resistances"; list: "res" } Lines { width: tb.cw; title: "Advantages"; list: "adv" }
@@ -198,10 +198,11 @@ Item {
                             Row { width: parent.width; Item { width: 30; height: 20 } Txt { width: (parent.width - 30) * 0.35; height: 20; text: "Max"; font.pixelSize: 11; color: "#b4c6ca"; horizontalAlignment: Text.AlignHCenter } Txt { width: (parent.width - 30) * 0.65; height: 20; text: "Used"; font.pixelSize: 11; color: "#b4c6ca"; horizontalAlignment: Text.AlignHCenter } }
                             Repeater { model: M.L9; Row { id: sr; required property int modelData; width: parent.width; height: 27; readonly property int most: { Doc.rev; return Doc.open ? M.slots(modelData) : 0 }
                                 Item { width: 30; height: 27; HoverHandler { id: sh } Txt { anchors.fill: parent; text: sr.modelData; font.weight: Font.Bold; horizontalAlignment: Text.AlignHCenter } Node { node: "f:used." + sr.modelData; near: sh.hovered } }
-                                Txt { width: (parent.width - 30) * 0.35; height: 27; text: sr.most; horizontalAlignment: Text.AlignHCenter; color: sr.most ? Theme.colorTextPrimary : Theme.colorTextTertiary }
+                                Txt { width: (parent.width - 30) * 0.35; height: 27; text: sr.most; horizontalAlignment: Text.AlignHCenter; color: sr.most ? Theme.colorTextPrimary : Theme.colorTextTertiary; HoverHandler { id: xh } Why { on: xh.hovered; what: () => M.whySlots(sr.modelData) } }
                                 Item { width: (parent.width - 30) * 0.65; height: 27; Counter { anchors.centerIn: parent; path: "used." + sr.modelData; max: sr.most } } } } }
                         Panel { width: q4.cw; title: "Spellcasting"; sec: "sc"
                             Labeled { width: parent.width; label: "Spellcasting ability"; Rectangle { width: parent.width; height: 36; radius: 12; color: "#33080e12"; border { width: 1; color: "#1fffffff" } HoverHandler { id: ch } Txt { x: 10; width: parent.width - 20; height: 36; elide: Text.ElideRight; font.weight: Font.DemiBold; text: { Doc.srev; return Doc.open && M.AB[M.S().castAb] || "Pick one under abilities" } } Node { node: "f:castAb"; near: ch.hovered } } }
+                            Field { width: parent.width; label: "Spellcasting focus"; path: "focus"; placeholder: "Orb, wand, holy symbol…" }
                             Field { width: parent.width; label: "Spell save DC"; path: "dc"; placeholder: { Doc.rev; return Doc.open ? String(M.autoDc()) : "" } }
                             Field { width: parent.width; label: "Spell attack bonus"; path: "satk"; placeholder: { Doc.rev; return Doc.open ? M.sg(M.autoSatk()) : "" } }
                             Field { width: parent.width; label: "Max. spells prepared"; path: "maxPrep" } } }

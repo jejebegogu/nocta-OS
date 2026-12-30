@@ -51,6 +51,7 @@ Window {
     function pick(a, o) { pop.begin("pick", a, o) }
     function hint(a, rows, cb) { pop.begin("hint", a, { items: () => rows, cb: cb }) }
     function hintMove(d) { return pop.mode === "hint" && pop.step(d) }
+    function hintPicked() { if (pop.mode !== "hint" || pop.hi < 0) return false; pop.take(pop.hi); return true }
     function hintTake() { if (pop.mode === "hint" && pop.rows.length) pop.take(Math.max(0, pop.hi)) }
     function closePop() { pop.close() }
     function menu(a, rows) { pop.begin("menu", a, { items: () => rows }); pop.place(Qt.point(mouse.point.position.x, mouse.point.position.y)) }
@@ -83,7 +84,7 @@ Window {
     function pointBuy() { pop.close(); points.show() }
     function toast(t, ms, b) { note.show(t, ms, b) }
     function hurt(n) { conc.hurt(n) }
-    function tip(it, t) { if (!t || !it) { tipBox.text = ""; return } const p = it.mapToItem(root, it.width / 2, it.height); tipBox.text = t; tipBox.at = Qt.point(p.x, p.y + 8); tipBox.over = p.y - it.height - 8 }
+    function tip(it, t) { if (!t || !it) { tipBox.text = ""; return } tipBox.o = typeof t === "string" ? null : t; if (tipBox.o) t = (t.t + (t.v ? " = " + t.v : "")).trim(); const p = it.mapToItem(root, it.width / 2, it.height); tipBox.text = t; tipBox.at = Qt.point(p.x, p.y + 8); tipBox.over = p.y - it.height - 8 }
     function concGo() {
         const c = M.S().conc
         if (!c || !M.byId(c.id)) return toast("This concentration was started by hand, there is no entry to show")
@@ -219,10 +220,25 @@ Window {
             property string text
             property point at
             property real over
+            property var o: null      // Herkunft eines Werts (Why.qml), sonst nur text
             visible: text !== "" && !pop.shown; z: 50; color: "#f51a2832"; radius: 8; border { width: 1; color: "#3dffffff" }
-            width: Math.min(300, tx.implicitWidth + 20); height: tx.height + 12
+            width: o ? wh.width + 24 : Math.min(300, tx.implicitWidth + 20); height: (o ? wh.implicitHeight + 6 : tx.height) + 12
             x: Math.max(6, Math.min(root.width - width - 6, at.x - width / 2)); y: at.y + height > root.height - 4 ? over - height : at.y
-            Txt { id: tx; x: 10; y: 6; width: Math.min(280, implicitWidth); wrapMode: Text.Wrap; font.pixelSize: 12; text: tipBox.text; color: Theme.colorTextSecondary }
+            Txt { id: tx; visible: !tipBox.o; x: 10; y: 6; width: Math.min(280, implicitWidth); wrapMode: Text.Wrap; font.pixelSize: 12; text: tipBox.text; color: Theme.colorTextSecondary }
+            Column { id: wh; objectName: "why"; visible: !!tipBox.o; x: 12; y: 9; spacing: 3
+                readonly property var rows: tipBox.o && tipBox.o.rows || []
+                readonly property real most: 330
+                property real nw: 0
+                property real vw: 0
+                onRowsChanged: { let a = 0, b = 0; for (const r of rows) { wm.text = r.n; a = Math.max(a, wm.advanceWidth); wm.text = r.v; b = Math.max(b, wm.advanceWidth) } nw = Math.min(150, a + 2); vw = b + 4 }
+                TextMetrics { id: wm; font { family: Theme.fontFamily; pixelSize: 12; weight: Font.DemiBold } }
+                Txt { width: Math.min(wh.most, implicitWidth); wrapMode: Text.Wrap; font.weight: Font.DemiBold; text: tipBox.o ? tipBox.text : "" }
+                Repeater { model: wh.rows; Row { required property var modelData; spacing: 10
+                    Txt { width: wh.nw; text: parent.modelData.n; font.pixelSize: 12; elide: Text.ElideRight; color: Theme.colorTextSecondary }
+                    Txt { width: wh.vw; text: parent.modelData.v; font { pixelSize: 12; weight: Font.DemiBold } horizontalAlignment: Text.AlignRight; color: Theme.colorAccent }
+                    Txt { visible: text !== ""; width: Math.min(implicitWidth, wh.most - wh.nw - wh.vw - 20); wrapMode: Text.Wrap; text: parent.modelData.s; font.pixelSize: 11; color: Theme.colorTextTertiary } } }
+                Txt { visible: text !== ""; width: Math.min(wh.most, implicitWidth); wrapMode: Text.Wrap; font.pixelSize: 11; color: Theme.colorDanger; text: tipBox.o && tipBox.o.err || "" }
+                Txt { visible: text !== ""; width: Math.min(wh.most, implicitWidth); wrapMode: Text.Wrap; font.pixelSize: 11; color: Theme.colorTextTertiary; text: tipBox.o && tipBox.o.note || "" } }
         }
         Rectangle {
             id: note
