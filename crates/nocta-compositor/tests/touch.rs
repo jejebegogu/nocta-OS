@@ -409,7 +409,11 @@ fn window(c: &Compositor, title: &str) -> (f64, f64) {
 }
 
 fn wait_ipc(c: &Compositor, req: Value, what: &str, cond: impl Fn(&Value) -> bool) -> Value {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    wait_ipc_for(c, 5, req, what, cond)
+}
+
+fn wait_ipc_for(c: &Compositor, secs: u64, req: Value, what: &str, cond: impl Fn(&Value) -> bool) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(secs);
     loop {
         let v = ipc(c, req.clone());
         if cond(&v) {
@@ -995,7 +999,8 @@ fn keyboard_lock_closes_by_tap_and_opens_by_holding() {
 }
 
 fn carousel(c: &Compositor, what: &str, cond: impl Fn(&Value) -> bool) -> Value {
-    wait_ipc(c, json!({"cmd": "carousel"}), what, cond)
+    // Ohne Optimierung und Grafikkarte dauert ein einzelnes Bild unter Last mehrere Sekunden
+    wait_ipc_for(c, 40, json!({"cmd": "carousel"}), what, cond)
 }
 fn slide<'a>(v: &'a Value, title: &str) -> &'a Value {
     v["slides"].as_array().unwrap().iter().find(|s| s["title"] == title).unwrap_or_else(|| panic!("{title} fehlt: {v}"))

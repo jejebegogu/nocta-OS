@@ -201,6 +201,9 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
 - **Bildschirme umschalten** (Super+P, vom Compositor gezeichnet): Karte wie bei Alt+Tab mit vier Feldern. Jedes zeigt
   zwei Monitore: `accent` = an, blass = aus, heller Balken = Arbeitsfläche. Darunter der Name, beim geltenden Modus
   „Aktiv“. Nachfrage und Hinweise als kleine Karte in der Mitte.
+- **Dia-Karussell** (von unten hochwischen und halten, vom Compositor gezeichnet; D-231): Rundmagazin über dem abgedunkelten
+  Hintergrundbild. Rücken im dunklen Ton der App mit Symbol und Name, das vordere Dia steht angehoben im Rahmen darüber,
+  sein Titel als Pille oben. Leere Dias grau und ohne Aufschrift, der Tellerrand in `accent`.
 - **Startmenü** (`nocta-launcher`, Super antippen; D-131): Glasfläche 640×524 px auf der Overlay-Ebene mit
   exklusiver Tastatur, 10 px Abstand zu Dock und Rand. Steigt beim Öffnen kurz auf, die Kacheln kommen gestaffelt nach.
   Oben das Suchfeld als eingelassenes Glas (`surface-sunken` 45 %, Radius `lg`) mit Lupe und Lagunen-Cursor. Darunter

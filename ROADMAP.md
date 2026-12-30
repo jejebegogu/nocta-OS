@@ -21,6 +21,7 @@ erfüllt sind. Zeitangaben sind grobe Schätzungen, kein Termin (SPEC §7).
 - [x] Größe ändern (Kanten/Ecken, xdg resize_request)
 - [x] Snapping an Bildschirmhälften (Super+Pfeile, Ziehen an den Rand)
 - [x] Fensterwechsel mit Alt+Tab (D-047)
+- [~] Offene Apps als Dia-Karussell für den Finger (D-231; auf echter Hardware ungeprüft, KI-INPUT-010)
 - [x] Server-Side-Decorations (Titelleiste + Rahmen)
 - [x] Fenster-Knöpfe (Maximieren, Schließen), Titeltext
 - [~] Multi-Monitor: Anordnung, Modi (D-035), Zoom je Bildschirm (D-132), Maus und Anordnung nach echter Größe (D-215), An- und Abstecken (D-046, auf echter Hardware ungeprüft)
