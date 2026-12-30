@@ -3,7 +3,7 @@ const {chromium}=require('playwright');const path=require('path'),os=require('os
 const R=path.resolve(__dirname,'../..'),DIR=fs.mkdtempSync(path.join(os.tmpdir(),'sheet-')),SHOTS=process.env.SHOTS||DIR;
 const assert=require('assert');
 (async()=>{const c=await chromium.launchPersistentContext(DIR+'/profil',{viewport:{width:1500,height:950}});const p=await c.newPage();p.setDefaultTimeout(4000);const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>m.type()==='error'&&errs.push(m.text()));
-const U='file://'+R+'/system/overlay/usr/share/nocta/sheet/index.html';await p.goto(U);
+const U='file://'+R+'/system/overlay/usr/share/nocta/sheet/index.html';await p.addInitScript(()=>{delete window.showSaveFilePicker});await p.goto(U);
 await p.click('text=New campaign');await p.fill('.dlg input','Strahd');await p.click('.dlg .pri');
 const v=q=>p.inputValue(q),T=q=>p.textContent(q),ev=f=>p.evaluate(f);
 await p.fill('[data-b=name]','Mira');await p.fill('[data-b=level]','5');await p.fill('[data-b="ab.int.score"]','18');assert.equal(await T('[data-c="mod:int"]'),'+4');

@@ -1,7 +1,8 @@
 #!/usr/bin/python3 -I
 """Helfer des Charakterbogens (Native Messaging: 4 Byte Länge, dann JSON): öffnet Links im Standardbrowser und
-legt den Bogen als PDF und exportierte Dateien in den Download-Ordner."""
-import json, os, pathlib, re, shutil, struct, subprocess, sys, tempfile
+legt den Bogen als PDF und exportierte Dateien in den Download-Ordner. Hat der Nutzer in der App selbst einen Ort
+gewählt, wartet das PDF im Cache, und die Seite holt es in Stücken ab."""
+import base64, json, os, pathlib, re, shutil, struct, subprocess, sys, tempfile, time, uuid
 
 
 def quiet(*cmd):
@@ -39,7 +40,34 @@ def save(text, name, ext):
     return said(out)
 
 
-def pdf(html, name):
+def cache():
+    d = pathlib.Path(os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / ".cache") / "nocta" / "sheet-pdf"
+    d.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return d
+
+
+def kept(token):
+    if not re.fullmatch(r"[0-9a-f]{32}", str(token)):
+        raise ValueError("unknown file")
+    return cache() / f"{token}.pdf"
+
+
+def keep(made):
+    for old in cache().glob("*.pdf"):
+        if time.time() - old.stat().st_mtime > 86400:
+            old.unlink(missing_ok=True)
+    token = uuid.uuid4().hex
+    shutil.copyfile(made, kept(token))
+    return {"ok": True, "kept": token, "size": made.stat().st_size}
+
+
+def piece(token, at):
+    with open(kept(token), "rb") as f:
+        f.seek(at)
+        return {"ok": True, "data": base64.b64encode(f.read(600_000)).decode()}
+
+
+def pdf(html, name, wait=False):
     why = ""
     with tempfile.TemporaryDirectory(prefix="nocta-sheet-", ignore_cleanup_errors=True) as tmp:
         page, made = pathlib.Path(tmp, "sheet.html"), pathlib.Path(tmp, "sheet.pdf")
@@ -54,6 +82,8 @@ def pdf(html, name):
                 why = "Chromium took longer than 40 seconds"
                 continue
             if made.is_file() and made.stat().st_size:
+                if wait:
+                    return keep(made)
                 out = target(name, "pdf")
                 shutil.copyfile(made, out)
                 quiet("xdg-open", str(out))
@@ -68,7 +98,12 @@ msg = json.loads(sys.stdin.buffer.read(min(size, 256 << 20)))
 answer = {}
 try:
     if isinstance(msg.get("html"), str):
-        answer = pdf(msg["html"], str(msg.get("name", "")))
+        answer = pdf(msg["html"], str(msg.get("name", "")), bool(msg.get("keep")))
+    elif msg.get("piece"):
+        answer = piece(msg["piece"], max(0, int(msg.get("at", 0))))
+    elif msg.get("open"):
+        quiet("xdg-open", str(kept(msg["open"])))
+        answer = {"ok": True}
     elif isinstance(msg.get("save"), str):
         answer = save(msg["save"], str(msg.get("name", "")), msg.get("ext"))
     elif msg.get("show"):

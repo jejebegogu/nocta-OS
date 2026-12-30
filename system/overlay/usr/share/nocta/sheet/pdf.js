@@ -36,7 +36,7 @@ function pdfHtml() {
       if (l === "atk") { if (spellOf(e)) o.push(esc(lvlT(spellOf(e)))); sub("range", e.range); } else { sub("time", e.time); sub("range", e.range); sub("vsm", spComp(e)); sub("dur", spDur(e)); }
       sub("bonus", hit(p));
       if (has(`f:${e.id}.dc`)) sub("dc", "save DC source");
-      sub("dmg", e.dmg.length ? tot(p + ".dmg", undefined, true).replace(/^= ?/, "") + " damage" + (e.dmg.some((x) => x.l || x.per) ? ` (${e.dmg.filter((x) => x.l || x.per).map((x) => (x.per ? pn(x).replace("each lvl", bySlot(e) ? "per slot level above" : "per level") : `lvl ${x.l}: ${pn0(x)}`)).join(", ")})` : "") : "");
+      sub("dmg", e.dmg.length ? tot(p + ".dmg", undefined, true).replace(/^= ?/, "") + " damage" + (e.dmg.some((x) => x.l || x.per) ? ` (${e.dmg.filter((x) => x.l || x.per).map((x) => (x.per ? pn(x).replace("each lvl", slotL(e) ? "per slot level above" : "per level") : `lvl ${x.l}: ${pn0(x)}`)).join(", ")})` : "") : "");
       (e.sit || []).forEach((x, i) => sub(`sit.${i}.dmg`, x.dmg.length ? "+" + tot(`${p}.sit.${i}.dmg`).replace(/^= ?\+?/, "") + (x.n.trim() ? " when " + x.n.trim().replace(/^when /i, "") : " situational") : ""));
       sub("types", tyL(e).join(", "));
       sub("fx", e.fx.map(fxT).join(", "));
@@ -130,11 +130,24 @@ const printDialog = (html) => { // the browser's own print dialog, "Save as PDF"
   f.onload = () => { f.contentWindow.print(); setTimeout(() => f.remove(), 6e4); }; document.body.append(f);
 };
 A.pdf = async () => {
+  const name = (S().name || C.name || "Character").replace(/[^\p{L}\p{N} _-]/gu, "").trim() || "Character";
+  const h = hasHelper() ? await place4(name + ".pdf", "application/pdf") : undefined;
+  if (h === null) return;
   await flush(); await loadImgs([S().portrait].filter(Boolean));
-  const html = pdfHtml(), name = (S().name || C.name || "Character").replace(/[^\p{L}\p{N} _-]/gu, "").trim() || "Character";
+  const html = pdfHtml();
   if (!hasHelper()) return printDialog(html);
   toast("Making the PDF…", 9e4);
-  const r = await helper({ html, name });
+  const r = await helper({ html, name, ...(h ? { keep: true } : {}) });
+  if (h && r.kept) try { // the helper hands the finished PDF over in pieces, one answer may hold 1 MB at most
+    const b = [];
+    for (let at = 0; at < r.size;) {
+      const c = await helper({ piece: r.kept, at });
+      if (!c.data) throw Error(c.error || "a piece is missing");
+      const u = Uint8Array.from(atob(c.data), (x) => x.charCodeAt(0)); b.push(u); at += u.length;
+    }
+    await writeTo(h, new Blob(b, { type: "application/pdf" }));
+    return toast(`Saved as ${h.name}`, 9e3, ["Open PDF", () => helper({ open: r.kept }).then((x) => x.error && toast("Could not open it: " + x.error))]);
+  } catch (e) { r.error = e.message; }
   if (r.file) return saved(r.file);
   toast(`PDF export failed (${r.error}). Pick "Save as PDF" in the print window instead.`, 3e4);
   setTimeout(() => printDialog(html), 600);

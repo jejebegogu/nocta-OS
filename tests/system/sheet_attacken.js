@@ -63,6 +63,17 @@ await p.locator('[data-b="atk.0.name"]').scrollIntoViewIfNeeded();await p.click(
 await p.click('#pop >> text=Level 2');assert.equal(await E('S().used.join("")+S().turn.a+S().turn.xa'),'001000000010');assert.match(await T('#toast'),/2nd level slot · 2d6/);
 await E('S().atk[0].dmg.push({k:"flat",v:"3"});render()');assert.equal(await E('castDmg("atk.0",S().spells[0],2)'),'2d6 + 3');
 await E('S().atk[0].open=false;render()');assert.equal(await T('.lvc'),'1st level');await X('atk|atk');await K('spike');await p.click('#pop .o');assert.equal(await p.locator('.lvc').last().textContent(),'Cantrip');
+// „each lvl“ an einer Attacke mit Spell zählt nach Slot, nicht nach Charakterlevel; ohne Spell weiter nach Level
+await E(`(()=>{const s=S();s.level='10';s.links=[{n:1,a:'t1',b:'sp'}];const d=()=>[{k:'dice',v:'1d6'},{k:'dice',v:'1d6',per:1}];s.atk=['t1','t2'].map(id=>({...entry.atk(),id,name:id,dmg:d()}));render()})()`);
+assert.deepEqual(await E('[tot("atk.0.dmg"),castDmg("atk.0",S().spells[0],1),castDmg("atk.0",S().spells[0],2),castDmg("atk.0",S().spells[0],3),tot("atk.1.dmg")]'),['= 1d6','1d6','2d6','3d6','= 10d6']);
+// Speicherort: Fenster zuerst, Abbrechen speichert nichts
+assert(await E('isSecureContext&&typeof showSaveFilePicker==="function"'));
+await E(`window.W=[];window.showSaveFilePicker=async o=>{W.push(o.suggestedName);if(window.NO)throw new DOMException('x','AbortError');return{name:'Mein.dnd',createWritable:async()=>({write:async b=>W.push(b),close:async()=>{}})}}`);
+await p.click('text=Export .dnd');await p.waitForSelector('#toast >> text=Saved as Mein.dnd');assert.equal(await E('W[0]+JSON.parse(W[1]).format'),'X.dndnocta-sheets');
+await E('W.length=0;window.NO=1;document.querySelector("#toast")?.remove()');await p.click('text=Export .dnd');await p.waitForTimeout(200);assert.equal(await E('W.length+"|"+!!document.querySelector("#toast")'),'1|false');
+// PDF in Stücken an den gewählten Ort
+await E(`W.length=0;window.NO=0;document.documentElement.dataset.noctaLinks='1';addEventListener('nocta-pdf',e=>{const m=JSON.parse(e.detail),b='%PDF-abcdef';dispatchEvent(new CustomEvent('nocta-pdf-done',{detail:JSON.stringify({id:m.id,ok:true,...(m.html?{kept:'k',size:b.length}:{data:btoa(b.slice(m.at,m.at+4))})})}))})`);
+await p.click('text=Export PDF');await p.waitForSelector('#toast >> text=Open PDF');assert.equal(await E('W[1].text()'),'%PDF-abcdef');
 // Alte Dateien
 assert.equal(await E(`(()=>{const c={sheet:JSON.parse(JSON.stringify(S())),notes:[]};c.sheet.atk=[{id:'o',name:'Old',open:false,bonus:[],dmg:[],types:[],txt:''}];full(c);return c.sheet.atk[0].roll+'|'+c.sheet.atk[0].range})()`).catch(e=>'x'+e.message.slice(0,80)),'atk|');
 assert.deepEqual(errs,[]);await c.close();console.log('sheet_attacken: OK')})().catch(e=>{console.error(e);process.exit(1)});

@@ -31,6 +31,10 @@ done
 ask() { python3 -c 'import struct,sys; d=sys.argv[1].encode(); sys.stdout.buffer.write(struct.pack("=I",len(d))+d)' "$1" |
     UMBRA_CHROMIUM="$2" PATH="$T/bin:$PATH" "$HOME/.local/share/nocta/sheet/open-link" | tail -c +5; }
 ask '{"save":"{}","name":"../Strahd","ext":"dnd"}' x | grep -q '"Downloads/Strahd.dnd"' && [ "$(cat "$HOME/Downloads/Strahd.dnd")" = "{}" ] || fail ".dnd nicht gespeichert"
+k=$(ask '{"html":"x","name":"y","keep":true}' "$T/bin/chromium" | sed -n 's/.*"kept": "\([0-9a-f]*\)".*/\1/p')
+[ -n "$k" ] && ask "{\"piece\":\"$k\",\"at\":0}" x | grep -q '"data": "cGRmCg=="' || fail "PDF kommt nicht in Stücken"
+[ ! -e "$HOME/Downloads/y.pdf" ] || fail "PDF trotz eigenem Ort in Downloads"
+ask '{"piece":"../../x","at":0}' x | grep -q 'unknown file' || fail "fremder Pfad angenommen"
 printf '#!/bin/sh\necho "ERROR: kaputt" >&2; exit 3\n' >"$T/bin/kaputt"; chmod +x "$T/bin/kaputt"
 ask '{"html":"x","name":"y"}' "$T/bin/kaputt" | grep -q 'exit 3: ERROR: kaputt' || fail "Grund fehlt"
 ask '{"html":"x","name":"y"}' /gibt/es/nicht | grep -q 'FileNotFoundError' || fail "Grund fehlt (kein Chromium)"
