@@ -39,6 +39,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 - Bedingte Resistances, Vulnerabilities, Immunities, Advantages und Disadvantages: an, solange ein Spell läuft, oder von Hand; aus ist ausgegraut und zählt nicht. „Nonmagical“ im Namen gilt nicht bei „magical“ Schaden.
 - Folgeaktion (Heat Metal): Spells, Attacken und Features geben eine Aktion, solange sie laufen; oben mit „Use“, Schaden nach dem gewirkten Slot.
 - Export: PDF ging nach einem Update nicht, weil Chromium den alten Hintergrundteil behielt; er heißt jetzt nach seinem Inhalt. PDF und .dnd speichert der Helfer, mit eigener Meldung statt Chromiums Download-Hinweis.
+- Point Buy (`pointbuy.js`, Rassen in `races.js` von dnd5e.wikidot.com): Standard-Kosten oder eigene, 160 Rassen oder eine eigene, schreibt die
+  fertigen Werte in den Bogen. Stand in `pb` am Bogen, Test `tests/system/sheet_pointbuy.js`.
 - Nachweis: `node tests/system/sheet.js` klickt alles in Chromium durch, `tests/system/test_sheet.sh` prüft Starter und Einzeldatei. Fenster,
   .dnd-Aufruf und Links unter X11, die App-Kennung unter Weston. Im Nocta-Compositor und auf echter Hardware nicht gesehen.
 
