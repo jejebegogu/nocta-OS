@@ -43,6 +43,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
   fertigen Werte in den Bogen. Stand in `pb` am Bogen, Test `tests/system/sheet_pointbuy.js`.
 - Rechnungen in Zahlenfeldern (`formula.js`, „8+prof+wis“), Erklärung beim Überfahren (`why.js`), Feld Spellcasting focus. Test `tests/system/sheet_formeln.js`.
 - Attacken: Einträge beim Tippen verknüpfen, Situational damage (`sit`), Attack roll und Saving throw zusammen (`roll: both`, `dc`, `when`), Range, magical/nonmagical (`mag`), Cover bei Effects. Test `tests/system/sheet_attacken.js`.
+- Subclass features (`subclass`, `sclF`, verschiebbar aus Class features) und Extra Attack (`apa`, `turn.xa`), gleicher Test.
 - Nachweis: `node tests/system/sheet.js` klickt alles in Chromium durch, `tests/system/test_sheet.sh` prüft Starter und Einzeldatei. Fenster,
   .dnd-Aufruf und Links unter X11, die App-Kennung unter Weston. Im Nocta-Compositor und auf echter Hardware nicht gesehen.
 

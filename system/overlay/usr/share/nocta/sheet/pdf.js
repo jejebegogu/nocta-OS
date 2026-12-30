@@ -33,7 +33,7 @@ function pdfHtml() {
   const parts = (e, l, i) => {
     const p = `${l}.${i}`, o = [], sub = (k, v) => { const n = `f:${e.id}.${k}`; if (v || has(n)) o.push(`<span${id(n)}>${site(n, esc(v || "–"))}${nums(n)}</span>`); };
     if (l === "atk" || l === "spells" || l === "cantrips") {
-      if (l === "atk") sub("range", e.range); else { sub("time", e.time); sub("range", e.range); sub("vsm", spComp(e)); sub("dur", spDur(e)); }
+      if (l === "atk") { if (spellOf(e)) o.push(esc(lvlT(spellOf(e)))); sub("range", e.range); } else { sub("time", e.time); sub("range", e.range); sub("vsm", spComp(e)); sub("dur", spDur(e)); }
       sub("bonus", hit(p));
       if (has(`f:${e.id}.dc`)) sub("dc", "save DC source");
       sub("dmg", e.dmg.length ? tot(p + ".dmg", undefined, true).replace(/^= ?/, "") + " damage" + (e.dmg.some((x) => x.l || x.per) ? ` (${e.dmg.filter((x) => x.l || x.per).map((x) => (x.per ? pn(x).replace("each lvl", bySlot(e) ? "per slot level above" : "per level") : `lvl ${x.l}: ${pn0(x)}`)).join(", ")})` : "") : "");
@@ -81,8 +81,8 @@ function pdfHtml() {
     card("Combat", join(`<div class="kv"${id("f:init")}><span>Initiative</span><b>${site("f:init", comp("init"))}</b>${nums("f:init")}</div>`, val("Initiative extra", "initM"), val("Speed", "speed"))),
     card("Hit points", join(val("Current", "hp.cur"), val("Max", "hp.max"), val("Temp", "hp.temp"), val("Hit dice per level", "hd.die"), val("Hit dice (max)", "hd.max", hdMax()), N(s.hd.used) || has("f:hd.used") ? val("Hit dice (used)", "hd.used") : "", `<div class="kv"><span>Death saves</span><b>${saves("s")} &nbsp; Fails ${saves("f")}</b></div>`)),
     list("Resistances", "res"), list("Vulnerabilities", "vul"), list("Immunities", "imm"), list("Advantages", "adv"), list("Disadvantages", "dis"),
-    list("Senses", "senses"), list("Race features", "raceF"), list("Subrace features", "subF"), list("Class features", "clsF"),
-    list("Attacks", "atk"), area("Other attacks", "otherAtk"),
+    list("Senses", "senses"), list("Race features", "raceF"), list("Subrace features", "subF"), list("Class features", "clsF"), list("Subclass features", "sclF"),
+    list("Attacks", "atk"), s.apa || has("f:apa") ? card("Extra Attack", val("Attacks per action", "apa")) : "", area("Other attacks", "otherAtk"),
     card("Rests", join(area("Short rest", "rest.short", 1), area("Long rest", "rest.long", 1))),
     card("Proficiencies", join(area("Tools", "pTool", 1), area("Weapons", "pWeapon", 1), area("Armor", "pArmor", 1), area("Languages", "lang", 1))),
     card("Spellcasting", s.castAb || s.focus || s.spells.length || s.cantrips.length ? join(`<div class="kv"${id("f:castAb")}><span>Ability</span><b>${site("f:castAb", AB[s.castAb] || "–")}</b>${nums("f:castAb")}</div>`, val("Spell save DC", "dc", autoDc()), val("Spell attack bonus", "satk", AUTO.satk()), val("Max. prepared", "maxPrep"), val("Focus", "focus"), max.length ? `<table><tr><th>Slots</th>${max.map((n) => `<th>${node("f:used." + n, ORD[n])}</th>`).join("")}</tr><tr><td>Max</td>${max.map((n) => `<td>${slots(n)}</td>`).join("")}</tr><tr><td>Used</td>${max.map((n) => `<td>${N(s.used[n])}</td>`).join("")}</tr></table>` : "") : ""),
@@ -101,7 +101,7 @@ function pdfHtml() {
   levels.sort((a, b) => a - b);
   const table = levels.length || has("f:table") ? `<div class="end"><h2 class="big">${node("f:table", "Slots per level")}</h2><table><tr><th>Level</th>${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<th>${ORD[n]}</th>`).join("")}</tr>${levels.map((l) => `<tr><td><b>${node("f:table." + l, l)}</b></td>${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<td>${cell(l + "." + n)}</td>`).join("")}</tr>`).join("")}</table></div>` : "";
 
-  const head = `<header><div${id("f:name")}><h1>${site("f:name", esc(s.name || C.name))}${nums("f:name")}</h1></div><div class="hd">${[["cls", "Class"], ["level", "Level"], ["race", "Race"], ["subrace", "Subrace"]].filter(([p]) => s[p] || has("f:" + p)).map(([p, t]) => `<div${id("f:" + p)}><span>${t}</span><b>${site("f:" + p, esc(s[p] || "–"))}</b>${nums("f:" + p)}</div>`).join("")}</div></header>`;
+  const head = `<header><div${id("f:name")}><h1>${site("f:name", esc(s.name || C.name))}${nums("f:name")}</h1></div><div class="hd">${[["cls", "Class"], ["subclass", "Subclass"], ["level", "Level"], ["race", "Race"], ["subrace", "Subrace"]].filter(([p]) => s[p] || has("f:" + p)).map(([p, t]) => `<div${id("f:" + p)}><span>${t}</span><b>${site("f:" + p, esc(s[p] || "–"))}</b>${nums("f:" + p)}</div>`).join("")}</div></header>`;
   const full = texts.length ? `<div class="end"><h2 class="big">Texts</h2>${texts.map((x) => `<article id="t${key(x.n)}"><h3>${site(x.n, esc(x.title))}<a class="more" href="#b${key(x.n)}">▴ back</a>${kind(x.n)}</h3><p>${text(x.t)}</p></article>`).join("")}</div>` : "";
   const by = new Map(); for (const l of s.links) by.set(l.n, [...(by.get(l.n) || []), l]);
   // What has no place in the document keeps its website here
