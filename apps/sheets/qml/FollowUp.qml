@@ -28,9 +28,9 @@ Column {
                     Costs { width: parent.width; path: c.path + ".fol.k"; current: { Doc.srev; return c.f ? c.f.k : "" } }
                     Toks { width: parent.width; path: c.path + ".fol.dmg"; placeholder: { Doc.srev; return c.e.dmg && c.e.dmg.length && c.f && !c.f.dmg.length ? "Same damage as above" : "1d8+ …" } }
                     Types { width: parent.width; visible: !c.e.types; path: c.path + ".fol.types" }
-                    Row { visible: M.bySlot(c.e); width: parent.width
+                    Row { visible: { Doc.srev; return M.bySlot(c.e) } width: parent.width
                         Txt { width: parent.width - 52; text: "Cast with slot level"; font.pixelSize: 12; color: Theme.colorTextSecondary; anchors.verticalCenter: parent.verticalCenter }
-                        Field { width: 52; path: c.path + ".fol.l"; placeholder: String(c.e.lvl); number: true } }
+                        Field { width: 52; path: c.path + ".fol.l"; placeholder: { Doc.srev; return String(M.slotLvl(c.e)) } number: true } }
                 }
             }
         }

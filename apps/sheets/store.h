@@ -31,9 +31,12 @@ public:
     Q_INVOKABLE QSize imageSize(const QString &id) const;
 
     Q_INVOKABLE QString read(const QString &path) const;
-    Q_INVOKABLE QVariantMap download(const QString &name, const QString &ext, const QString &text); // {file} oder {error}
-    Q_INVOKABLE QVariantMap pdf(const QVariantMap &doc, const QString &name);
-    Q_INVOKABLE void showDownloads();
+    // Speicherfenster von Nocta mit Ort und Namen; Antwort kommt als placed(pfad), leer heißt abgebrochen
+    Q_INVOKABLE void place(const QString &name, const QString &ext);
+    Q_INVOKABLE QVariantMap write(const QString &path, const QString &text); // {file, path} oder {error}
+    Q_INVOKABLE QVariantMap pdf(const QVariantMap &doc, const QString &path);
+    Q_INVOKABLE void showFolder(const QString &path);
+    Q_INVOKABLE QString target(const QString &name, const QString &ext) const; // freier Name im Download-Ordner
     Q_INVOKABLE void openUrl(const QString &url);
     Q_INVOKABLE void copy(const QString &text);
     Q_INVOKABLE bool clipboardHasText() const;
@@ -45,10 +48,11 @@ public:
 signals:
     void picked(const QString &tag, const QString &path);
     void pickFailed(const QString &why);
+    void placed(const QString &path);
 
 private:
     QString store(const QImage &img, int max);
-    QString target(const QString &name, const QString &ext) const;
+    bool m_placing = false;
     QString m_dir, m_images;
     mutable QHash<QString, QString> m_known; // Kennung → Datei
 };
@@ -57,7 +61,7 @@ private:
 class Watch : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool touch MEMBER m_touch NOTIFY touchChanged) // zuletzt mit dem Finger bedient
-    Q_PROPERTY(bool keys MEMBER m_keys NOTIFY keysChanged)    // Strg+Z, Strg+Y und Strg+S abfangen
+    Q_PROPERTY(bool keys MEMBER m_keys NOTIFY keysChanged)    // Strg+Z, Strg+Y, Strg+S, Strg+F und F3 abfangen
 public:
     explicit Watch(QObject *parent = nullptr);
     bool eventFilter(QObject *o, QEvent *e) override;
@@ -67,6 +71,7 @@ signals:
     void wheel(double x, double y);
     void undo(bool redo);
     void saveNow();
+    void find(int step); // 0: Suche öffnen, 1 und -1: weiter und zurück
     void touchChanged();
     void keysChanged();
 

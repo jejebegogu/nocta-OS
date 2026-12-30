@@ -31,7 +31,7 @@ Row {
                 Doc.top.pick(n, { items: () => a.map(x => ({ n: M.nodeName(x), k: x })), cb: x => Doc.go(x.k) })
             }
         }
-        Tip { on: m.containsMouse; text: n.src ? "Source " + n.num + ": show where it is attached (right click for more)" : "Go to the source (right click for more)" }
+        Why { on: m.containsMouse; what: () => M.whyLink(n.num, b.node, n.to) }
     }
     Rectangle {
         visible: !!b.info && b.info.web !== ""

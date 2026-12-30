@@ -38,7 +38,7 @@ Item {
             Keys.onPressed: e => { if (e.matches(StandardKey.Paste) && f.mono && Doc.top.pastePicture()) e.accepted = true }
             Keys.onTabPressed: nextItemInFocusChain(true).forceActiveFocus()
             Keys.onBacktabPressed: nextItemInFocusChain(false).forceActiveFocus()
-            Txt { visible: t.text === "" && t.preeditText === ""; text: f.placeholder; color: "#c08fa4a9"; font: t.font; width: parent.width; wrapMode: Text.Wrap; lineHeight: f.mono ? 1.4 : 1 }
+            Txt { objectName: "ph"; visible: t.text === "" && t.preeditText === ""; text: f.placeholder; color: "#c08fa4a9"; font: t.font; width: parent.width; wrapMode: Text.Wrap; lineHeight: f.mono ? 1.4 : 1 }
         }
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.RightButton; cursorShape: Qt.IBeamCursor; onClicked: { t.forceActiveFocus(); Doc.top.editMenu(t) } }
         Node { node: { Doc.srev; return Doc.open && f.path !== "text" ? M.nodeOf(f.path) : "" } path: f.path; near: hh.hovered || t.activeFocus; linkable: !/\.#/.test(f.path) }

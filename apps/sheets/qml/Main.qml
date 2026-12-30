@@ -33,15 +33,17 @@ Window {
         function onPress(x, y) {
             tipBox.text = ""
             if (!pop.shown) return
-            if (win.within(pop, x, y) || pop.mode === "hint" && pop.anchor && win.within(pop.anchor, x, y)) return
+            if (win.inPop(x, y) || pop.mode === "hint" && pop.anchor && win.within(pop.anchor, x, y)) return
             if (pop.mode === "link" && (Doc.linkHot > 0 || Doc.touch || Doc.page && x > Doc.page.leftX + Doc.page.sheetW)) return
             pop.close()
         }
-        function onWheel(x, y) { tipBox.text = ""; if (pop.shown && pop.mode !== "link" && !win.within(pop, x, y)) pop.close() }
+        function onWheel(x, y) { tipBox.text = ""; if (pop.shown && pop.mode !== "link" && !win.inPop(x, y)) pop.close() }
         function onUndo(redo) { pop.close(); redo ? M.redo() : M.undo() }
+        function onFind(step) { if (step && finder.visible) finder.step(step); else { pop.close(); finder.show() } }
         function onSaveNow() { Doc.flush(); win.toast("Saved") }
     }
     Connections { target: typeof single === "undefined" ? null : single; ignoreUnknownSignals: true; function onOpened(path) { win.raise(); win.requestActivate(); if (path) win.importFile(path) } }
+    function inPop(x, y) { const p = pop.mapFromItem(root, x, y); return pop.covers(p.x, p.y) }
     function within(it, x, y) { const p = it.mapFromItem(root, x, y); return p.x >= 0 && p.y >= 0 && p.x <= it.width && p.y <= it.height }
 
     readonly property real concRoom: conc.conc ? conc.width + 14 : 0
@@ -49,6 +51,7 @@ Window {
     function pick(a, o) { pop.begin("pick", a, o) }
     function hint(a, rows, cb) { pop.begin("hint", a, { items: () => rows, cb: cb }) }
     function hintMove(d) { return pop.mode === "hint" && pop.step(d) }
+    function hintPicked() { if (pop.mode !== "hint" || pop.hi < 0) return false; pop.take(pop.hi); return true }
     function hintTake() { if (pop.mode === "hint" && pop.rows.length) pop.take(Math.max(0, pop.hi)) }
     function closePop() { pop.close() }
     function menu(a, rows) { pop.begin("menu", a, { items: () => rows }); pop.place(Qt.point(mouse.point.position.x, mouse.point.position.y)) }
@@ -78,9 +81,10 @@ Window {
         if (!ctrl) pop.close()
     }
     function ask(o) { pop.close(); dlg.show(o) }
+    function pointBuy() { pop.close(); points.show() }
     function toast(t, ms, b) { note.show(t, ms, b) }
     function hurt(n) { conc.hurt(n) }
-    function tip(it, t) { if (!t || !it) { tipBox.text = ""; return } const p = it.mapToItem(root, it.width / 2, it.height); tipBox.text = t; tipBox.at = Qt.point(p.x, p.y + 8); tipBox.over = p.y - it.height - 8 }
+    function tip(it, t) { if (!t || !it) { tipBox.text = ""; return } tipBox.o = typeof t === "string" ? null : t; if (tipBox.o) t = (t.t + (t.v ? " = " + t.v : "")).trim(); const p = it.mapToItem(root, it.width / 2, it.height); tipBox.text = t; tipBox.at = Qt.point(p.x, p.y + 8); tipBox.over = p.y - it.height - 8 }
     function concGo() {
         const c = M.S().conc
         if (!c || !M.byId(c.id)) return toast("This concentration was started by hand, there is no entry to show")
@@ -88,7 +92,7 @@ Window {
         Qt.callLater(() => Doc.goEntry(c.id))
     }
     function openCamp(id) { M.open(id) }
-    function home() { Doc.flush(); pop.close(); M.close() }
+    function home() { finder.hide(); Doc.flush(); pop.close(); M.close() }
     function tab(t) { pop.close(); M.ui.tab = t; Doc.srev++ }
 
     // ---- Dateien und Bilder ----
@@ -115,19 +119,25 @@ Window {
         }
     }
     function pastePicture() { if (!notes || !M.note() || M.note().type !== "md" || !store.clipboardHasImage()) return false; if (Doc.page && Doc.page.cursor !== undefined) spot = Doc.page.cursor; const id = store.pasteImage(); if (id) usePicture("note", id, "picture"); return !!id }
-    function saved(r) { if (r.error) toast("Could not save: " + r.error, 9000); else toast("Saved as " + r.file, 9000, ["Open folder", () => store.showDownloads()]) }
+    // Erst Ort und Namen wählen, dann schreiben. Der Inhalt steht schon fest, wenn das Fenster aufgeht
+    property var placing: null
+    function place(name, ext, then) { if (placing) return toast("The save window is already open"); placing = then; store.place(name, ext) }
+    Connections { target: store; function onPlaced(path) { const f = win.placing; win.placing = null; if (path && f) f(path) } }
+    function saved(r) { if (r.error) toast("Could not save: " + r.error, 9000); else toast("Saved as " + r.file, 9000, ["Open folder", () => store.showFolder(r.path)]) }
     function exportCamp(id) {
         Doc.flush()
         const c = M.camps.find(c => c.id === id), images = {}, lost = []
         for (const i of M.imgIds(c)) { const d = store.imageData(i); if (d) images[i] = d; else lost.push(i) }
-        saved(store.download(c.name || "campaign", "dnd", JSON.stringify({ format: "nocta-sheets", version: 1, campaign: c, images: images })))
+        const text = JSON.stringify({ format: "nocta-sheets", version: 1, campaign: c, images: images })
+        place(c.name || "campaign", "dnd", p => saved(store.write(p, text)))
     }
-    function saveNote() { const n = M.note(); saved(store.download(n.title || "note", "md", M.noteFile(n, i => store.imageData(i)))) }
+    function saveNote() { const n = M.note(), text = M.noteFile(n, i => store.imageData(i)); place(n.title || "note", "md", p => saved(store.write(p, text))) }
     function exportPdf() {
-        Doc.flush(); toast("Making the PDF…", 60000)
-        pdfT.restart()
+        Doc.flush()
+        let doc; try { doc = Pdf.make() } catch (e) { return saved({ error: String(e) }) }
+        place(M.S().name || M.C.name || "Character", "pdf", p => { toast("Making the PDF…", 60000); pdfT.go = () => store.pdf(doc, p); pdfT.restart() })
     }
-    Timer { id: pdfT; interval: 60; onTriggered: { let r; try { r = store.pdf(Pdf.make(), M.S().name || M.C.name || "Character") } catch (e) { r = { error: String(e) } } win.saved(r) } }
+    Timer { id: pdfT; property var go; interval: 60; onTriggered: win.saved(go()) }
     function importFile(path) {
         const d = M.parseDnd(store.read(path))
         if (!d) return toast("This is not a .dnd campaign file")
@@ -148,7 +158,7 @@ Window {
 
     // ---- einen Eintrag auf Senses ziehen ----
     property var dragging: null
-    property bool dropOn: false
+    property string dropTo: "" // Liste unter der Maus, in die der gezogene Eintrag käme
     property point at
     function dragStart(path, area, e) {
         if (Doc.touch || Doc.link || !Doc.page || !Doc.page.sections) return
@@ -156,8 +166,9 @@ Window {
         if (!x || !x.name || M.S().senses.indexOf(x) >= 0 || /^ac/.test(path)) return
         pop.close(); root.forceActiveFocus(); dragging = x; dragMove(area, e)
     }
-    function dragMove(area, e) { at = area.mapToItem(root, e.x, e.y); const s = Doc.page && Doc.page.sections.senses; dropOn = !!s && within(s, at.x, at.y) }
-    function dragEnd(ok) { const x = dragging, hit = dropOn; dragging = null; dropOn = false; if (ok && x && hit) M.addSense(x.id) }
+    function dragMove(area, e) { at = area.mapToItem(root, e.x, e.y); const p = Doc.page && Doc.page.sections, on = k => !!p && !!p[k] && !!p[k].parent && within(p[k], at.x, at.y), l = M.listOf(dragging.id)
+        dropTo = on("senses") ? "senses" : M.FEATS[l] ? Object.keys(M.FEATS).find(k => k !== l && on(k.toLowerCase())) || "" : "" }
+    function dragEnd(ok) { const x = dragging, to = dropTo; dragging = null; dropTo = ""; if (ok && x && to) { if (to === "senses") M.addSense(x.id); else M.moveTo(x.id, to) } }
     Timer { running: !!win.dragging; repeat: true; interval: 16; onTriggered: { const f = Doc.page.flick, k = win.at.y < 130 ? -14 : win.at.y > win.height - 50 ? 14 : 0; if (k) f.contentY = Math.max(0, Math.min(f.most, f.contentY + k)) } }
 
     Item {
@@ -189,7 +200,7 @@ Window {
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#1fffffff" }
             Row { x: 16; height: parent.height; spacing: 10
                 Btn { visible: Doc.open; text: win.width < 900 ? "‹" : "‹ Campaigns"; anchors.verticalCenter: parent.verticalCenter; onHit: win.home() }
-                Txt { text: Doc.open ? win.campName : "Campaigns"; font { pixelSize: 15; weight: Font.DemiBold } height: parent.height; width: Math.min(implicitWidth, Math.max(60, win.width - (Doc.open ? 760 : 380))); elide: Text.ElideRight }
+                Txt { text: Doc.open ? win.campName : "Campaigns"; font { pixelSize: 15; weight: Font.DemiBold } height: parent.height; width: Math.min(implicitWidth, Math.max(60, win.width - (Doc.open ? 792 : 380))); elide: Text.ElideRight }
                 Rectangle { visible: Doc.open; anchors.verticalCenter: parent.verticalCenter; width: tabs.width + 6; height: 35; radius: 17.5; color: "#38000000"
                     Row { id: tabs; x: 3; y: 3; Repeater { model: [["sheet", "Sheet"], ["notes", "Notes"]]; Rectangle { required property var modelData; readonly property bool on: win.notes === (modelData[0] === "notes"); width: tt.implicitWidth + 32; height: 29; radius: 14.5; color: on ? Qt.alpha(Theme.colorAccent, 0.22) : "transparent"; Behavior on color { ColorAnimation { duration: Theme.durationNormal } }
                         Txt { id: tt; anchors.centerIn: parent; text: parent.modelData[1]; font.weight: Font.Medium; color: parent.on ? Theme.colorTextPrimary : Theme.colorTextSecondary }
@@ -197,6 +208,7 @@ Window {
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: win.tab(parent.modelData[0]) } } } } } }
             Row { anchors { right: parent.right; rightMargin: 16 } height: parent.height; spacing: 8
                 Txt { visible: Doc.open; text: Doc.saved; font.pixelSize: 11; color: Doc.saved === "Not saved!" ? Theme.colorDanger : Theme.colorTextTertiary; height: parent.height }
+                Icon { visible: Doc.open; name: "find"; tip: "Find (Ctrl+F)"; anchors.verticalCenter: parent.verticalCenter; onHit: finder.show() }
                 Icon { visible: Doc.open; name: "undo"; tip: "Undo (Ctrl+Z)"; anchors.verticalCenter: parent.verticalCenter; onHit: M.undo() }
                 Icon { visible: Doc.open; name: "redo"; tip: "Redo (Ctrl+Shift+Z)"; anchors.verticalCenter: parent.verticalCenter; onHit: M.redo() }
                 Btn { visible: Doc.open; text: "Background"; anchors.verticalCenter: parent.verticalCenter; onHit: win.pick(this, { items: () => [{ n: "Choose a picture…", k: 1 }, { n: "Nocta wallpaper", on: !win.bgId }], cb: x => { if (x.k) win.choose("bg"); else { M.snap(); M.C.bg = ""; M.view.changed(true); M.view.dirty() } } }) }
@@ -206,6 +218,8 @@ Window {
                 Btn { visible: !Doc.open; kind: "primary"; text: "New campaign"; anchors.verticalCenter: parent.verticalCenter; onHit: win.ask({ title: "New campaign", yes: "Create", input: "", cb: v => { const c = M.create(v); Doc.saveOther(c); win.openCamp(c.id) } }) } }
         }
 
+        Find { id: finder; z: 28; x: parent.width - width - 14; y: 5 }
+        PointBuy { id: points; z: 29 }
         Pop { id: pop; z: 30 }
         Rectangle { visible: !!win.dragging; z: 40; x: win.at.x + 12; y: win.at.y + 10; width: gt.implicitWidth + 28; height: 36; radius: 11; color: "#22313c"; border { width: 1; color: Theme.colorAccent } Txt { id: gt; anchors.centerIn: parent; font.weight: Font.DemiBold; color: Theme.colorAccent; text: win.dragging ? win.dragging.name : "" } }
         Rectangle {
@@ -213,10 +227,25 @@ Window {
             property string text
             property point at
             property real over
+            property var o: null      // Herkunft eines Werts (Why.qml), sonst nur text
             visible: text !== "" && !pop.shown; z: 50; color: "#f51a2832"; radius: 8; border { width: 1; color: "#3dffffff" }
-            width: Math.min(300, tx.implicitWidth + 20); height: tx.height + 12
+            width: o ? wh.width + 24 : Math.min(300, tx.implicitWidth + 20); height: (o ? wh.implicitHeight + 6 : tx.height) + 12
             x: Math.max(6, Math.min(root.width - width - 6, at.x - width / 2)); y: at.y + height > root.height - 4 ? over - height : at.y
-            Txt { id: tx; x: 10; y: 6; width: Math.min(280, implicitWidth); wrapMode: Text.Wrap; font.pixelSize: 12; text: tipBox.text; color: Theme.colorTextSecondary }
+            Txt { id: tx; visible: !tipBox.o; x: 10; y: 6; width: Math.min(280, implicitWidth); wrapMode: Text.Wrap; font.pixelSize: 12; text: tipBox.text; color: Theme.colorTextSecondary }
+            Column { id: wh; objectName: "why"; visible: !!tipBox.o; x: 12; y: 9; spacing: 3
+                readonly property var rows: tipBox.o && tipBox.o.rows || []
+                readonly property real most: 330
+                property real nw: 0
+                property real vw: 0
+                onRowsChanged: { let a = 0, b = 0; for (const r of rows) { wm.text = r.n; a = Math.max(a, wm.advanceWidth); wm.text = r.v; b = Math.max(b, wm.advanceWidth) } nw = Math.min(150, a + 2); vw = b + 4 }
+                TextMetrics { id: wm; font { family: Theme.fontFamily; pixelSize: 12; weight: Font.DemiBold } }
+                Txt { width: Math.min(wh.most, implicitWidth); wrapMode: Text.Wrap; font.weight: Font.DemiBold; text: tipBox.o ? tipBox.text : "" }
+                Repeater { model: wh.rows; Row { required property var modelData; spacing: 10
+                    Txt { width: wh.nw; text: parent.modelData.n; font.pixelSize: 12; elide: Text.ElideRight; color: Theme.colorTextSecondary }
+                    Txt { width: wh.vw; text: parent.modelData.v; font { pixelSize: 12; weight: Font.DemiBold } horizontalAlignment: Text.AlignRight; color: Theme.colorAccent }
+                    Txt { visible: text !== ""; width: Math.min(implicitWidth, wh.most - wh.nw - wh.vw - 20); wrapMode: Text.Wrap; text: parent.modelData.s; font.pixelSize: 11; color: Theme.colorTextTertiary } } }
+                Txt { visible: text !== ""; width: Math.min(wh.most, implicitWidth); wrapMode: Text.Wrap; font.pixelSize: 11; color: Theme.colorDanger; text: tipBox.o && tipBox.o.err || "" }
+                Txt { visible: text !== ""; width: Math.min(wh.most, implicitWidth); wrapMode: Text.Wrap; font.pixelSize: 11; color: Theme.colorTextTertiary; text: tipBox.o && tipBox.o.note || "" } }
         }
         Rectangle {
             id: note

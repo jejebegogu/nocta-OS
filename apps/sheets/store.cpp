@@ -137,33 +137,69 @@ static QString downloads() {
     return d.isEmpty() ? QDir::homePath() + "/Downloads" : d;
 }
 
-QString Store::target(const QString &name, const QString &ext) const {
+static QString cleanName(const QString &name) {
     static const QRegularExpression bad("[^\\p{L}\\p{N} _-]", QRegularExpression::UseUnicodePropertiesOption);
-    const QString base = QString(name).remove(bad).trimmed().left(80), dir = downloads();
-    QDir().mkpath(dir);
-    const QString b = dir + "/" + (base.isEmpty() ? "Character" : base);
-    QString out = b + "." + ext;
-    for (int n = 2; QFile::exists(out); ++n) out = b + " (" + QString::number(n) + ")." + ext;
+    const QString n = QString(name).remove(bad).trimmed().left(80);
+    return n.isEmpty() ? "Character" : n;
+}
+static QString freeName(const QString &base, const QString &ext) { // „Name.dnd“, sonst „Name (2).dnd“
+    QString out = base + "." + ext;
+    for (int n = 2; QFile::exists(out); ++n) out = base + " (" + QString::number(n) + ")." + ext;
     return out;
+}
+QString Store::target(const QString &name, const QString &ext) const {
+    QDir().mkpath(downloads());
+    return freeName(downloads() + "/" + cleanName(name), ext);
+}
+
+void Store::place(const QString &name, const QString &ext) {
+    if (m_placing) return; // das Fenster ist schon offen
+    m_placing = true;
+    QFile last(m_dir + "/ordner"); // zuletzt gewählter Ordner
+    QString dir = last.open(QIODevice::ReadOnly) ? QString::fromUtf8(last.readAll()) : QString();
+    if (dir.isEmpty() || !QFileInfo(dir).isDir()) dir = downloads();
+    const QString what = ext == "pdf" ? "PDF" : ext == "md" ? "Note" : "Campaign";
+    const QJsonObject o{{"mode", "save"}, {"title", ext == "pdf" ? "Export PDF" : ext == "md" ? "Save note" : "Export .dnd"}, {"folder", dir}, {"name", cleanName(name) + "." + ext},
+        {"filters", QJsonArray{QJsonObject{{"name", what}, {"globs", QJsonArray{"*." + ext}}}}}};
+    auto *p = new QProcess(this);
+    connect(p, &QProcess::finished, this, [this, p, ext](int code) {
+        p->deleteLater();
+        m_placing = false;
+        const auto paths = QJsonDocument::fromJson(p->readAllStandardOutput()).object().value("paths").toArray();
+        QString path = code || paths.isEmpty() ? QString() : paths.first().toString();
+        if (!path.isEmpty()) {
+            QSaveFile f(m_dir + "/ordner");
+            if (f.open(QIODevice::WriteOnly)) { f.write(QFileInfo(path).absolutePath().toUtf8()); f.commit(); }
+            // Endung ergänzen; nach dem Ersetzen einer solchen Datei hat dann niemand gefragt, also nie überschreiben
+            if (QFileInfo(path).suffix().toLower() != ext) path = freeName(path, ext);
+        }
+        emit placed(path);
+    });
+    connect(p, &QProcess::errorOccurred, this, [this, p, name, ext](QProcess::ProcessError e) {
+        if (e != QProcess::FailedToStart) return;
+        p->deleteLater();
+        m_placing = false;
+        emit placed(target(name, ext)); // ohne nocta-files wie bisher nach Downloads
+    });
+    p->start(qEnvironmentVariable("NOCTA_FILES", "nocta-files"), {"--pick", QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact))});
 }
 
 static QVariantMap said(const QString &path) { return {{"file", QFileInfo(path).dir().dirName() + "/" + QFileInfo(path).fileName()}, {"path", path}}; }
 
-QVariantMap Store::download(const QString &name, const QString &ext, const QString &text) {
-    const QString out = target(name, ext == "md" ? "md" : "dnd");
-    QSaveFile f(out);
+QVariantMap Store::write(const QString &path, const QString &text) {
+    QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly) || f.write(text.toUtf8()) < 0 || !f.commit()) return {{"error", f.errorString()}};
-    return said(out);
+    return said(path);
 }
 
-QVariantMap Store::pdf(const QVariantMap &doc, const QString &name) {
-    const QString out = target(name, "pdf"), why = writePdf(doc, out);
+QVariantMap Store::pdf(const QVariantMap &doc, const QString &path) {
+    const QString why = writePdf(doc, path);
     if (!why.isEmpty()) return {{"error", why}};
-    if (!qEnvironmentVariableIsSet("NOCTA_SHEETS_TEST")) QDesktopServices::openUrl(QUrl::fromLocalFile(out));
-    return said(out);
+    if (!qEnvironmentVariableIsSet("NOCTA_SHEETS_TEST")) QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+    return said(path);
 }
 
-void Store::showDownloads() { QDesktopServices::openUrl(QUrl::fromLocalFile(downloads())); }
+void Store::showFolder(const QString &path) { QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath())); }
 void Store::openUrl(const QString &u) {
     const QUrl url(u);
     if (url.scheme() == "http" || url.scheme() == "https") QDesktopServices::openUrl(url);
@@ -207,11 +243,14 @@ bool Watch::eventFilter(QObject *o, QEvent *e) {
     case QEvent::Wheel: { const auto p = static_cast<QWheelEvent *>(e)->position(); emit wheel(p.x(), p.y()); break; }
     case QEvent::KeyPress: { // vor den Textfeldern: Die haben sonst ihr eigenes Rückgängig
         auto *k = static_cast<QKeyEvent *>(e);
+        if (m_keys && k->key() == Qt::Key_F3) { emit find(k->modifiers() & Qt::ShiftModifier ? -1 : 1); return true; }
         if (!m_keys || !(k->modifiers() & Qt::ControlModifier)) break;
         const bool shift = k->modifiers() & Qt::ShiftModifier;
         if (k->key() == Qt::Key_Z) emit undo(shift);
         else if (k->key() == Qt::Key_Y) emit undo(true);
         else if (k->key() == Qt::Key_S) emit saveNow();
+        else if (k->key() == Qt::Key_F) emit find(0);
+        else if (k->key() == Qt::Key_G) emit find(shift ? -1 : 1);
         else break;
         return true;
     }

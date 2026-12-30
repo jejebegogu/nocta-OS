@@ -25,7 +25,7 @@ Item {
         x: 13; y: 13; width: p.width - 26; height: visible ? 24 : 0
         Txt {
             id: ti
-            text: p.title.toUpperCase(); font { pixelSize: 12; weight: Font.DemiBold; letterSpacing: 0.7 } color: Theme.colorAccent
+            text: p.title.toUpperCase(); font { pixelSize: 12; weight: Font.DemiBold; letterSpacing: 0.7 } fontSizeMode: Text.HorizontalFit; minimumPixelSize: 9; color: Theme.colorAccent
             width: Math.min(implicitWidth, parent.width - tools.width - 8); height: parent.height; elide: Text.ElideRight
             HoverHandler { id: th; enabled: p.node !== "" }
             Loader { active: p.node !== ""; anchors.fill: parent; sourceComponent: Node { node: p.node; near: th.hovered; outside: true } }

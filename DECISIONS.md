@@ -2705,6 +2705,16 @@ Gespeichert wird je Kampagne eine JSON-Datei in `~/.local/share/nocta/sheets`, B
 - *Umzug:* über `.dnd`, dasselbe Format wie D-234, in beide Richtungen. Liegt eine Datei in Downloads, bietet die leere Startseite sie an.
 - *Neben der HTML-Fassung:* anderer Name, eigener Ordner. Das Paket löscht nichts von ihr.
 - *PDF:* `QPdfWriter` kann keine Links innerhalb der Datei. `pdf.cpp` hängt sie als Nachtrag an (incremental update), geprüft mit Qt 6.4 und 6.8.
+- *Point Buy:* Regeln in `Model.js`, Rassen aus derselben `races.js` wie die HTML-Fassung (CMake nimmt sie ins Programm auf), Stand in `sheet.pb`.
+  Der Rechner schwebt im Fenster und gehört zu seinem Bogen; erst „Apply“ schreibt, als ein Undo-Schritt.
+- *Formeln:* Zahlenfelder speichern den getippten Text („8+prof+wis“), `calc()` in `Model.js` rechnet beim Lesen. Fehler und Kreisbezüge zählen
+  wie ein leeres Feld. Dieselbe Auswertung liefert die Zeilen „Teil, Wert, Herkunft“ für den Hinweis unter der Maus.
+- *Angriffe:* `roll` kann „both“ sein (Save DC dann in `dc`), `when` kennzeichnet Würfe, die nur manchmal gelten, `sit` ist Schaden zum Dazuschalten.
+  `mag` sagt je Schadensart, ob sie magisch ist; ohne Angabe gilt Zauber magisch, der Rest nicht.
+- *Extra Attack:* `apa` („Attacks per action“, leer = 1), `turn.xa` zählt die Angriffe, die nach der ersten Action noch frei sind. Mit Zaubern verknüpfte Attacken zählen nicht. Sie zeigen den Grad des Zaubers, „Use“ zaubert ihn: Slot wählen, Concentration, Kosten der Attacke.
+- *Subclass:* `subclass` und Liste `sclF`. Verschieben zwischen den Feature-Kästen behält die Kennung, damit Links halten.
+- *Suche (Strg+F):* `Find.qml` läuft über die gezeichneten Texte und legt Marken darüber. Qt kennt für `Text` keine Zeichenpositionen,
+  deshalb rechnet ein unsichtbares `TextEdit` mit denselben Maßen.
 - *Paket:* `packaging/sheets-deb.sh` baut es einzeln, gegen Qt 6.4, läuft ab da aufwärts.
 **Alternativen:** Qt WebEngine (verworfen: wäre wieder Chromium).
 **Folgen:** Nur englisch wie D-234; der Test auf `qsTr()` lässt `apps/sheets` deshalb aus. `tests/system/sheets_native.js` vergleicht jeden Rechenwert mit der HTML-Fassung, solange es beide gibt. Die HTML-Fassung kann weg,

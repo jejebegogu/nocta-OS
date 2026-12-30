@@ -11,6 +11,10 @@ qt_add_executable(nocta-sheets main.cpp store.h store.cpp keymodel.h glass.h gla
 target_include_directories(nocta-sheets PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../shared)
 file(GLOB QML_FILES RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS qml/*.qml qml/*.js qml/qmldir)
 qt_add_resources(nocta-sheets "qml" PREFIX "/" FILES ${QML_FILES} wall.png)
+# Die Rassenliste für den Point Buy gibt es nur einmal, beide Fassungen lesen dieselbe Datei
+set(RACES "${CMAKE_CURRENT_SOURCE_DIR}/../../system/overlay/usr/share/nocta/sheet/races.js")
+set_source_files_properties("${RACES}" PROPERTIES QT_RESOURCE_ALIAS "qml/races.js")
+qt_add_resources(nocta-sheets "races" PREFIX "/" FILES "${RACES}")
 # Farben und Zeiten von Nocta liegen auch im Programm, damit das einzelne Paket ohne nocta-desktop läuft
 set(DESIGN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../shell")
 qt_add_resources(nocta-sheets "design" PREFIX "/nocta" BASE "${DESIGN_DIR}" FILES "${DESIGN_DIR}/Nocta/Design/qmldir" "${DESIGN_DIR}/Nocta/Design/Theme.qml")

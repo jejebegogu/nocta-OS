@@ -30,5 +30,5 @@ Item {
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.RightButton; cursorShape: Qt.IBeamCursor; onClicked: { t.forceActiveFocus(); Doc.top.editMenu(t) } }
         TapHandler { onTapped: e.came() }
     }
-    Txt { id: ph; visible: t.text === "" && t.preeditText === ""; text: e.placeholder; color: "#c08fa4a9"; x: 5; width: parent.width - 6; height: parent.height; elide: Text.ElideRight }
+    Txt { id: ph; objectName: "ph"; visible: t.text === "" && t.preeditText === ""; text: e.placeholder; color: "#c08fa4a9"; x: 5; width: parent.width - 6; height: parent.height; elide: Text.ElideRight }
 }

@@ -23,17 +23,18 @@ Item {
     function keep(it) { const y = yOf(it); if (y < flick.contentY + 40) flick.to(y - 100); else if (y + Math.min(60, it.height) > flick.contentY + flick.height - 10) flick.to(y - flick.height / 2) }
     function keepLine(it, r) { const y = yOf(it) + r.y; if (y + r.height > flick.contentY + flick.height - 16) flick.contentY = Math.min(flick.most, y + r.height - flick.height + 24); else if (y < flick.contentY) flick.contentY = Math.max(0, y - 20) }
     function firstField(it) { for (let i = 0; i < it.children.length; i++) { const c = it.children[i]; if (c.focusIt && c.visible) return c; const r = firstField(c); if (r) return r } return null }
-    function toSection(id) { const s = sections[id]; if (s) flick.to(yOf(s) - 66) }
+    function toSection(id) { const s = sections[id]; if (s && s.parent) flick.to(yOf(s) - 66) }
     readonly property string here: {
         const top = flick.contentY + 90; Doc.srev
+        // Eine Karte kann schon weg sein (Creatures nach dem Rückgängigmachen), dann fehlt ihr das Elternteil
         let best = "ab", by = -1e9
-        for (const t of toc.list) { const s = sections[t[0]]; if (!s) continue; const y = yOf(s); if (y <= top && y > by) { by = y; best = t[0] } }
+        for (const t of toc.list) { const s = sections[t[0]]; if (!s || !s.parent) continue; const y = yOf(s); if (y <= top && y > by) { by = y; best = t[0] } }
         return best
     }
 
     component Head: Labeled { property string path; property string ph; property bool num; Field { width: parent.width; path: parent.path; placeholder: parent.ph; size: 17; bold: true; number: parent.num } }
     component Lines: Panel { id: ln; property string list; sec: list; EntryList { width: parent.width; list: ln.list; kind: "line"; entry: Component { LineEntry {} } } }
-    component Feats: Panel { id: ft; property string list; tools: [Icon { visible: ft.list === "senses"; name: "link"; tip: "Insert an entry from the sheet: click it, or drag it in here"; onHit: Doc.top.sensesMenu(this) }, FoldAll { list: ft.list }] EntryList { width: parent.width; list: ft.list; kind: "feat"; entry: Component { Feature {} } } }
+    component Feats: Panel { id: ft; property string list; drop: !!Doc.top && Doc.top.dropTo === list; tools: [Icon { visible: ft.list === "senses"; name: "link"; tip: "Insert an entry from the sheet: click it, or drag it in here"; onHit: Doc.top.sensesMenu(this) }, FoldAll { list: ft.list }] EntryList { width: parent.width; list: ft.list; kind: "feat"; entry: Component { Feature {} } } }
     component Things: Panel { id: th; property string list; EntryList { width: parent.width; list: th.list; kind: "thing"; entry: Component { Thing {} } } }
     component Level: Panel { id: lv; property int n; title: M.ORD[n] + " level"; sec: "l" + n; tools: FoldAll { list: "spells"; level: lv.n } EntryList { width: parent.width; list: "spells"; level: lv.n; kind: "spell" + lv.n; entry: Component { Spell {} } } }
     component Pair: Grid { id: pr; columns: 2; spacing: 16; readonly property real cw: (width - 16) / 2 }
@@ -62,7 +63,7 @@ Item {
                         Head { width: 90; label: "Level"; path: "level"; num: true } } }
                 Stack {
                     id: a; y: p1.cy; width: p1.aw
-                    Panel { width: parent.width; title: "Skills + abilities"; sec: "ab"
+                    Panel { width: parent.width; title: "Skills + abilities"; sec: "ab"; tools: Btn { small: true; text: "Point buy"; tip: "Buy ability scores with points and add your race"; onHit: Doc.top.pointBuy() }
                         Row { width: parent.width; Txt { width: parent.width - 62; height: 30; text: "Proficiency bonus" } Field { width: 62; path: "prof"; number: true; placeholder: { Doc.rev; return Doc.open ? M.sg(2 + Math.floor((Math.min(20, M.lvl()) - 1) / 4)) : "" } tip: "Calculated from level. Type to override" } }
                         Rectangle { width: parent.width; height: abl.height; radius: 14; color: "#33080e12"; border { width: 1; color: "#1fffffff" }
                             Column { id: abl; width: parent.width
@@ -74,7 +75,7 @@ Item {
                                     width: parent.width; height: Math.max(66, sks.implicitHeight) + 20; color: cast ? Qt.alpha(Theme.colorAccent, 0.09) : "transparent"; radius: 14
                                     Rectangle { visible: ar.index < 5; y: parent.height - 1; width: parent.width; height: 1; color: "#1fffffff" }
                                     Field { x: 10; y: 10; width: 62; path: "ab." + ar.modelData + ".score"; number: true; size: 15; bold: true; tip: M.AB[ar.modelData] }
-                                    Txt { x: 10; y: 46; width: 62; horizontalAlignment: Text.AlignHCenter; font { pixelSize: 22; weight: Font.DemiBold } text: { Doc.rev; return Doc.open ? M.sg(M.mod(ar.modelData)) : "" } }
+                                    Txt { x: 10; y: 46; width: 62; horizontalAlignment: Text.AlignHCenter; font { pixelSize: 22; weight: Font.DemiBold } text: { Doc.rev; return Doc.open ? M.sg(M.mod(ar.modelData)) : "" } HoverHandler { id: mh } Why { on: mh.hovered; what: () => M.whyMod(ar.modelData) } }
                                     Column { id: sks; x: 82; y: 10; width: parent.width - 92
                                         Item { width: parent.width; height: 24
                                             Txt { text: M.AB[ar.modelData]; font { pixelSize: 12; weight: Font.DemiBold } height: 20 }
@@ -95,7 +96,7 @@ Item {
                     Panel { width: parent.width; Row { width: parent.width; readonly property real u: width / 3
                         Item { width: parent.u; height: sp.height; Labeled { id: sp; anchors.horizontalCenter: parent.horizontalCenter; label: "Speed"; Field { width: 64; path: "speed"; placeholder: "30"; center: true; size: 15; bold: true } } }
                         Item { width: parent.u; height: sp.height; Labeled { anchors.horizontalCenter: parent.horizontalCenter; label: "Initiative"
-                            Rectangle { width: 64; height: 33; radius: 12; color: "#33080e12"; border { width: 1; color: "#1fffffff" } HoverHandler { id: ih } Txt { anchors.centerIn: parent; font { pixelSize: 15; weight: Font.DemiBold } text: { Doc.rev; return Doc.open ? M.sg(M.mod("dex") + M.N(M.S().initM)) : "" } } Node { node: "f:init"; near: ih.hovered } } } }
+                            Rectangle { width: 64; height: 33; radius: 12; color: "#33080e12"; border { width: 1; color: "#1fffffff" } HoverHandler { id: ih } Txt { anchors.centerIn: parent; font { pixelSize: 15; weight: Font.DemiBold } text: { Doc.rev; return Doc.open ? M.sg(M.init()) : "" } } Why { on: ih.hovered; what: () => M.whyInit() } Node { node: "f:init"; near: ih.hovered } } } }
                         Item { width: parent.u; height: sp.height; Labeled { anchors.horizontalCenter: parent.horizontalCenter; label: "Init. extra"; Field { width: 64; path: "initM"; placeholder: "+0"; center: true; size: 15; bold: true } } } } }
                     Pair { id: tb; width: parent.width
                         Lines { width: tb.cw; title: "Resistances"; list: "res" } Lines { width: tb.cw; title: "Advantages"; list: "adv" }
@@ -122,16 +123,18 @@ Item {
                             Row { anchors.right: parent.right; spacing: 8; height: 24
                                 Txt { text: "Save"; height: 24; color: Theme.colorTextSecondary } Repeater { model: 3; Dot { required property int index; anchors.verticalCenter: parent.verticalCenter; tip: "Save " + (index + 1); on: { Doc.srev; return Doc.open && M.S().ds.s > index } onHit: M.setDeath("s", index + 1) } }
                                 Txt { text: "Fail"; height: 24; leftPadding: 8; color: Theme.colorTextSecondary } Repeater { model: 3; Dot { required property int index; bad: true; anchors.verticalCenter: parent.verticalCenter; tip: "Fail " + (index + 1); on: { Doc.srev; return Doc.open && M.S().ds.f > index } onHit: M.setDeath("f", index + 1) } } } } }
-                    Panel { width: parent.width; title: "Attacks + cantrips"; sec: "atk"; tools: FoldAll { list: "atk" } EntryList { width: parent.width; list: "atk"; kind: "atk"; more: "+ attack"; entry: Component { Attack {} } } }
+                    Panel { width: parent.width; title: "Attacks + cantrips"; sec: "atk"; tools: FoldAll { list: "atk" }
+                        Row { width: parent.width; Txt { width: parent.width - 62; height: 30; text: "Attacks per action" } Field { width: 62; path: "apa"; number: true; placeholder: "1" } }
+                        EntryList { width: parent.width; list: "atk"; kind: "atk"; more: "+ attack"; entry: Component { Attack {} } } }
                     TextPanel { width: parent.width; title: "Other attacks"; sec: "oatk"; path: "otherAtk" }
                 }
                 Stack {
                     id: c; x: page.mid ? 0 : b.x + b.width + 16; y: page.mid ? Math.max(a.y + a.height, b.y + b.height) + 16 : p1.cy; width: page.mid ? p1.width : p1.bw
-                    Feats { width: parent.width; title: "Senses"; sec: "senses"; list: "senses"; drop: !!Doc.top && Doc.top.dropOn }
-                    Panel { width: parent.width; Row { width: parent.width; spacing: 10; Field { width: (parent.width - 10) / 2; label: "Race"; path: "race"; placeholder: "Race" } Field { width: (parent.width - 10) / 2; label: "Subrace"; path: "subrace"; placeholder: "Subrace" } } }
+                    Feats { width: parent.width; title: "Senses"; sec: "senses"; list: "senses" }
+                    Panel { width: parent.width; Row { width: parent.width; spacing: 10; Repeater { model: [["Race", "race"], ["Subrace", "subrace"], ["Subclass", "subclass"]]; Field { required property var modelData; width: (parent.width - 20) / 3; label: modelData[0]; path: modelData[1]; placeholder: modelData[0] } } } }
                     Row { id: fr; width: parent.width; spacing: 16; readonly property real cw: (width - 16) / 2
                         Column { width: fr.cw; spacing: 16; Feats { width: parent.width; title: "Race features"; sec: "racef"; list: "raceF" } Feats { width: parent.width; title: "Subrace features"; sec: "subf"; list: "subF" } }
-                        Feats { width: fr.cw; title: "Class features"; sec: "clsf"; list: "clsF" } }
+                        Column { width: fr.cw; spacing: 16; Feats { width: parent.width; title: "Class features"; sec: "clsf"; list: "clsF" } Feats { width: parent.width; title: "Subclass features"; sec: "sclf"; list: "sclF" } } }
                     Panel { width: parent.width; title: "Benefits of a short rest"; sec: "short"; tools: Btn { small: true; text: "Take short rest"; onHit: M.rest("short") }
                         Flow { width: parent.width; spacing: 5; Txt { text: "Spell slots refill on"; color: Theme.colorTextSecondary; height: 24; rightPadding: 3 } Repeater { model: [["short", "Short rest"], ["long", "Long rest"], ["both", "Both"]]; Tag { required property var modelData; text: modelData[1]; on: { Doc.srev; return Doc.open && M.S().rest.slots === modelData[0] } onHit: M.put("rest.slots", modelData[0]) } } }
                         Area { width: parent.width; path: "rest.short" }
@@ -197,10 +200,11 @@ Item {
                             Row { width: parent.width; Item { width: 30; height: 20 } Txt { width: (parent.width - 30) * 0.35; height: 20; text: "Max"; font.pixelSize: 11; color: "#b4c6ca"; horizontalAlignment: Text.AlignHCenter } Txt { width: (parent.width - 30) * 0.65; height: 20; text: "Used"; font.pixelSize: 11; color: "#b4c6ca"; horizontalAlignment: Text.AlignHCenter } }
                             Repeater { model: M.L9; Row { id: sr; required property int modelData; width: parent.width; height: 27; readonly property int most: { Doc.rev; return Doc.open ? M.slots(modelData) : 0 }
                                 Item { width: 30; height: 27; HoverHandler { id: sh } Txt { anchors.fill: parent; text: sr.modelData; font.weight: Font.Bold; horizontalAlignment: Text.AlignHCenter } Node { node: "f:used." + sr.modelData; near: sh.hovered } }
-                                Txt { width: (parent.width - 30) * 0.35; height: 27; text: sr.most; horizontalAlignment: Text.AlignHCenter; color: sr.most ? Theme.colorTextPrimary : Theme.colorTextTertiary }
+                                Txt { width: (parent.width - 30) * 0.35; height: 27; text: sr.most; horizontalAlignment: Text.AlignHCenter; color: sr.most ? Theme.colorTextPrimary : Theme.colorTextTertiary; HoverHandler { id: xh } Why { on: xh.hovered; what: () => M.whySlots(sr.modelData) } }
                                 Item { width: (parent.width - 30) * 0.65; height: 27; Counter { anchors.centerIn: parent; path: "used." + sr.modelData; max: sr.most } } } } }
                         Panel { width: q4.cw; title: "Spellcasting"; sec: "sc"
                             Labeled { width: parent.width; label: "Spellcasting ability"; Rectangle { width: parent.width; height: 36; radius: 12; color: "#33080e12"; border { width: 1; color: "#1fffffff" } HoverHandler { id: ch } Txt { x: 10; width: parent.width - 20; height: 36; elide: Text.ElideRight; font.weight: Font.DemiBold; text: { Doc.srev; return Doc.open && M.AB[M.S().castAb] || "Pick one under abilities" } } Node { node: "f:castAb"; near: ch.hovered } } }
+                            Field { width: parent.width; label: "Spellcasting focus"; path: "focus"; placeholder: "Orb, wand, holy symbol…" }
                             Field { width: parent.width; label: "Spell save DC"; path: "dc"; placeholder: { Doc.rev; return Doc.open ? String(M.autoDc()) : "" } }
                             Field { width: parent.width; label: "Spell attack bonus"; path: "satk"; placeholder: { Doc.rev; return Doc.open ? M.sg(M.autoSatk()) : "" } }
                             Field { width: parent.width; label: "Max. spells prepared"; path: "maxPrep" } } }
