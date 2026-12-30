@@ -40,6 +40,7 @@ function pdfHtml() {
       if (e.prep) o.push("prepared");
       if (e.conc && l === "atk") o.push("concentration");
     }
+    if (!("mat" in e) && costOf(e, l)) o.push(TN[costOf(e, l)].toLowerCase());
     if (e.on) o.push(esc(e.on));
     for (const [k, t] of [["amount", "Amount"], ["worth", "Worth"], ["weight", "Weight"]]) sub(k, e[k] ? `${t} ${e[k]}` : "");
     if (e.att) o.push("attuned");
