@@ -34,6 +34,8 @@ qt_add_resources(nocta-settings "qml_zeiger" PREFIX "/" FILES qml/HandPointer.qm
 qt_add_resources(nocta-settings "qml_ordner" PREFIX "/" FILES qml/SaveFolders.qml)
 # Bildschirmfotos: Format und Dauer (D-210)
 qt_add_resources(nocta-settings "qml_bildschirmfoto" PREFIX "/" FILES qml/ScreenshotFormat.qml)
+# Reiter einer Seite, z. B. „Aussehen“ (D-232)
+qt_add_resources(nocta-settings "qml_reiter" PREFIX "/" FILES qml/PageTabs.qml)
 # Übersetzungen (D-160)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../shared/i18n.cmake)
 nocta_i18n(nocta-settings)

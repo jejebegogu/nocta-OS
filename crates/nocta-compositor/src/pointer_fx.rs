@@ -2,7 +2,7 @@
 //! auf Strg lässt an seiner Stelle einen Wassertropfen fallen, von dem Wellen ausgehen.
 //!
 //! Beides ist pro Benutzer abschaltbar: `~/.config/nocta/pointer` (Zeilen `shake=on|off`,
-//! `shake_wiggles=2…6` (ab dem wievielten Hin und Her der Zeiger groß wird), `ripple=on|off`), zur Laufzeit über die IPC `pointer_fx` (Einstellungen → Eingabe & Geräte
+//! `shake_wiggles=2…6` (ab dem wievielten Hin und Her der Zeiger groß wird), `ripple=on|off`), zur Laufzeit über die IPC `pointer_fx` (Einstellungen → Aussehen → Mauszeiger
 //! über nocta-ctl). Maße und Zeiten stehen in `[pointer]` der Design-Tokens.
 //!
 //! Gezeichnet wird alles hier: im DRM-Backend der Zeiger selbst (eingebauter Pfeil, skaliert),

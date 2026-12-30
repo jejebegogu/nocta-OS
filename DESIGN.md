@@ -245,7 +245,8 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
   24-px-Plättchen (gewählt: Plättchen `accent`, Zeile `state-selected`).
 - **Einstellungen** (`nocta-settings`): WLAN, Ton, Anzeige, Mitteilungen, Energie, Über dieses
   System (Kopfkarte mit Lagune→Koralle-Verlauf). Fehlt ein Backend, ist der Regler deaktiviert und
-  der Untertitel sagt warum.
+  der Untertitel sagt warum. „Aussehen“ (D-232) bündelt Hintergrund, Farben & Glas, Mauszeiger und Animationen als Reiter
+  unter dem Seitentitel (`PageTabs.qml`): Glasleiste, eine Pille gleitet zum gewählten Reiter, der Titel bleibt stehen.
 - **Dateien** (`nocta-files`): Seitenleiste „Orte“ (Persönlicher Ordner, XDG-Ordner, Papierkorb,
   Dateisystem, eingehängte Laufwerke unter /media), Werkzeugleiste 52 px mit Zurück/Vor/Hoch,
   Pfad als Brotkrumen-Pillen (aktueller Ordner auf 8 % Weiß), Suchpille 200 px. Raster 112 px:

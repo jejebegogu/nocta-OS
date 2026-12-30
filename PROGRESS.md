@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-29 · Einstellungen: Seite „Aussehen“ (D-232)
+- Hintergrund, Farben & Glas, Mauszeiger und Animationen liegen als Reiter auf einer Seite. Die Suche nennt Seite und Reiter, und die
+  Seitenleiste scrollt nach einem Sprung zum gewählten Eintrag.
+- Nachweis: headless auf Deutsch und Englisch durchgeklickt (alle Reiter, Knopf bei „Eingabe & Geräte“, Suche nach „grain“, „glove“,
+  „appearance“, „wallpaper“), dazu `--page` mit alten und neuen Namen. Auf echter Hardware nicht gesehen.
+
 ### 2026-12-29 · Discord und andere Electron-Apps mehrmals minimieren (D-229)
 - Nach dem ersten Minimieren und Zurückholen nahmen Electron-Apps unter Wayland keine Klicks mehr an, also auch keine auf ihre
   Fensterknöpfe. Behoben im Compositor für alle Programme.
