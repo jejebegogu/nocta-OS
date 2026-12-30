@@ -282,6 +282,12 @@ impl Nocta {
                 let source = event.source();
                 let h = event.amount(Axis::Horizontal).unwrap_or_else(|| event.amount_v120(Axis::Horizontal).unwrap_or(0.0) * 15.0 / 120.);
                 let v = event.amount(Axis::Vertical).unwrap_or_else(|| event.amount_v120(Axis::Vertical).unwrap_or(0.0) * 15.0 / 120.);
+                if self.carousel_active() {
+                    if source != AxisSource::Finger && (h != 0.0 || v != 0.0) {
+                        self.carousel_step(if h + v > 0.0 { 1 } else { -1 });
+                    }
+                    return;
+                }
                 let mut frame = AxisFrame::new(event.time_msec()).source(source);
                 if h != 0.0 {
                     frame = frame.value(Axis::Horizontal, h);
@@ -397,9 +403,12 @@ impl Nocta {
                     return FilterResult::Intercept(Action::SwitchCancel);
                 }
             }
-            // Offene Übersicht (gestures.rs): Pfeile und Tab wählen, Eingabe übernimmt; mit allem
+            if st.carousel_active() && pressed && raw == Some(keysyms::KEY_Escape) {
+                return FilterResult::Intercept(Action::SwitchCancel);
+            }
+            // Offene Übersicht (gestures.rs) oder Karussell: Pfeile und Tab wählen, Eingabe übernimmt; mit allem
             // anderen arbeitet man weiter, also geht sie weg
-            if pressed && st.switcher.as_ref().is_some_and(|s| s.overview) {
+            if pressed && (st.carousel_active() || st.switcher.as_ref().is_some_and(|s| s.overview)) {
                 match raw {
                     Some(keysyms::KEY_Left | keysyms::KEY_Up | keysyms::KEY_ISO_Left_Tab) => {
                         return FilterResult::Intercept(Action::Switch(-1));
@@ -409,6 +418,7 @@ impl Nocta {
                     Some(keysyms::KEY_Return | keysyms::KEY_KP_Enter) => return FilterResult::Intercept(Action::SwitchCommit),
                     _ if !handle.raw_latin_sym_or_raw_current_sym().is_some_and(crate::shortcuts::is_modifier) => {
                         st.switcher = None;
+                        st.carousel_cancel();
                         st.needs_redraw = true;
                     }
                     _ => {}
@@ -577,6 +587,7 @@ impl Nocta {
         let frozen = self.is_frozen();
         if !frozen {
             self.switch_pointer_motion(pos);
+            self.carousel_move(pos);
             self.projection_motion(pos);
             self.quality_motion(pos);
             self.zoom_motion(pos);
@@ -722,6 +733,17 @@ impl Nocta {
         // Nachfrage zu einem hängenden Programm
         if state == ButtonState::Pressed && self.hang_click(pos) {
             self.switch_swallow_release = Some(button);
+            return;
+        }
+        // Dia-Karussell: Ziehen dreht, Klicken öffnet, wie mit dem Finger; die App dahinter merkt nichts
+        if self.carousel_active() {
+            if button == 0x110 {
+                match state {
+                    ButtonState::Pressed => self.carousel_down(pos, false),
+                    ButtonState::Released => self.carousel_up(false),
+                }
+            }
+            self.switch_swallow_release = (state == ButtonState::Pressed).then_some(button);
             return;
         }
         // Zoom-Anzeige
@@ -889,6 +911,7 @@ impl Nocta {
         // Startmenü über der Übersicht (Super angetippt): sie macht Platz
         if matches!(a, Action::Launcher) {
             self.switcher = None;
+            self.carousel_cancel();
         }
         match a {
             Action::Project(dir) => return self.projection_press(dir),

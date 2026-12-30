@@ -61,7 +61,7 @@ fn sk_color(c: Color) -> tiny_skia::Color {
     tiny_skia::Color::from_rgba8(c.r, c.g, c.b, c.a)
 }
 
-fn paint(c: Color) -> Paint<'static> {
+pub(crate) fn paint(c: Color) -> Paint<'static> {
     let mut p = Paint::default();
     p.set_color(sk_color(c));
     p.anti_alias = true;
@@ -127,7 +127,7 @@ pub fn ui_font() -> Option<&'static nocta_text::Face> {
 
 /// Zeichnet `text` in [x0, x1] (zentriert oder linksbündig) mit vertikaler Mitte `cy`.
 /// Zu lange Titel werden mit „…“ gekürzt.
-fn draw_text(pm: &mut Pixmap, text: &str, px: f32, x0: f32, x1: f32, cy: f32, color: Color, center: bool) {
+pub(crate) fn draw_text(pm: &mut Pixmap, text: &str, px: f32, x0: f32, x1: f32, cy: f32, color: Color, center: bool) {
     let Some(font) = ui_font() else { return };
     let max_w = (x1 - x0).max(0.0);
     let measure = |s: &str| font.line(s, px, None).width;
@@ -311,17 +311,17 @@ pub fn with_alpha(c: Color, a: f32) -> Color {
     Color { a: (c.a as f32 * a).round().clamp(0.0, 255.0) as u8, ..c }
 }
 
-fn lighten(c: Color, amount: f32) -> Color {
+pub(crate) fn lighten(c: Color, amount: f32) -> Color {
     let l = |v: u8| (v as f32 + (255.0 - v as f32) * amount).round() as u8;
     Color { r: l(c.r), g: l(c.g), b: l(c.b), a: c.a }
 }
 
-fn darken(c: Color, amount: f32) -> Color {
+pub(crate) fn darken(c: Color, amount: f32) -> Color {
     let d = |v: u8| (v as f32 * (1.0 - amount)).round() as u8;
     Color { r: d(c.r), g: d(c.g), b: d(c.b), a: c.a }
 }
 
-fn gradient(p0: (f32, f32), p1: (f32, f32), stops: &[(f32, Color)]) -> Paint<'static> {
+pub(crate) fn gradient(p0: (f32, f32), p1: (f32, f32), stops: &[(f32, Color)]) -> Paint<'static> {
     let mut p = Paint::default();
     p.anti_alias = true;
     p.shader = LinearGradient::new(
@@ -335,11 +335,11 @@ fn gradient(p0: (f32, f32), p1: (f32, f32), stops: &[(f32, Color)]) -> Paint<'st
     p
 }
 
-fn vgradient(y0: f32, y1: f32, top: Color, bottom: Color) -> Paint<'static> {
+pub(crate) fn vgradient(y0: f32, y1: f32, top: Color, bottom: Color) -> Paint<'static> {
     gradient((0.0, y0), (0.0, y1), &[(0.0, top), (1.0, bottom)])
 }
 
-fn radial(cx: f32, cy: f32, r: f32, inner: Color) -> Paint<'static> {
+pub(crate) fn radial(cx: f32, cy: f32, r: f32, inner: Color) -> Paint<'static> {
     let mut p = Paint::default();
     p.anti_alias = true;
     p.shader = tiny_skia::RadialGradient::new(
@@ -765,7 +765,7 @@ pub struct Frame {
 /// Ein Schattenlayer (wie CSS box-shadow: y, blur, spread) in Vormultiplikation über `pm`.
 /// `pad` in Gerätepixeln, alles andere logisch und mit `k` (Skalierung) multipliziert.
 #[allow(clippy::too_many_arguments)] // Geometrie, Schatten, Farbe und Skalierung gehören zusammen
-fn shadow_layer(pm: &mut Pixmap, pad: i32, w: i32, h: i32, r: f32, s: &nocta_design::Shadow, color: Color, k: f32) {
+pub(crate) fn shadow_layer(pm: &mut Pixmap, pad: i32, w: i32, h: i32, r: f32, s: &nocta_design::Shadow, color: Color, k: f32) {
     let (pw, ph) = (pm.width() as i32, pm.height() as i32);
     let mut shape = Pixmap::new(pw as u32, ph as u32).unwrap();
     let (sp, sy, r) = (s.spread * k, s.y * k, r * k);
@@ -1933,7 +1933,19 @@ fn osd_glyph(pm: &mut Pixmap, kind: &str, level: f32, muted: bool, c: (f32, f32)
 
 /// Monogramm-Kachel für Apps ohne Icon im Alt+Tab-Umschalter (logische Koordinaten).
 #[allow(clippy::too_many_arguments)]
-fn monogram(pm: &mut Pixmap, title: &str, app: &str, ix: f32, iy: f32, is: f32, dim: f32, ox: f32, oy: f32, kf: f32, tf: Transform) {
+pub(crate) fn monogram(
+    pm: &mut Pixmap,
+    title: &str,
+    app: &str,
+    ix: f32,
+    iy: f32,
+    is: f32,
+    dim: f32,
+    ox: f32,
+    oy: f32,
+    kf: f32,
+    tf: Transform,
+) {
     let t = tokens();
     let hair = Stroke { width: 1.0, ..Stroke::default() };
     let name = if app.is_empty() { title } else { app };

@@ -1627,3 +1627,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 - PDFs aus den Web-Apps öffnen als Tab in Umbra, fremde Seiten bekommen „Zurück zu WhatsApp“, andere Downloads eine Mitteilung.
   Nachweis: headless mit Chromium 159 und Testseite durchgeklickt (Download, neuer Tab, selbes Fenster, Rückweg). PDFs aus dem
   Dateimanager öffnet ab Werk Umbra.
+
+### Dia-Karussell für den Touch-Modus (2026-12-29)
+- Von unten hochwischen und halten zeigt alle offenen Apps als Dias im Kreis; antippen öffnet, hochschieben schließt (D-231).
+  Nachweis: vier neue Touch-Tests; mit sechs echten Nocta-Apps headless durchgespielt, quer und hochkant. Am Gerät noch
+  unbestätigt (KI-INPUT-010).

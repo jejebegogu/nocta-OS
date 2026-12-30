@@ -2160,6 +2160,22 @@ Dateien. Am wichtigsten ist der Handballen-Schutz.
 hätten den Kern umgebaut); PDF als Speicherformat (verworfen: Striche ließen sich danach schlecht ändern).
 **Folgen:** Neue Abhängigkeit `libpoppler-qt6-3t64`. KI-NOTES-001.
 
+## D-231 · 2026-12-29 · angenommen · Offene Apps als Dia-Karussell für den Finger
+**Kontext:** Der Nutzer will im Touch-Modus von unten hochwischen und halten und dann alle offenen Anwendungen wie in einem
+Dia-Magazin sehen: im Kreis drehen, das mittlere hebt sich heraus und dreht sich um, die anderen bleiben am Rücken erkennbar.
+Antippen öffnet, Hochschieben schließt.
+**Entscheidung:** Der Compositor zeichnet ein Rundmagazin aus den laufenden Fensterinhalten.
+- **Geste:** Beginnt der Finger höchstens 20 px über dem unteren Rand und kommt nach dem Hochwischen zur Ruhe (170 ms), öffnet
+  sich das Karussell. Kurzes Hochwischen holt weiter ein verstecktes Dock. Jede andere Berührung am Rand geht nachträglich an die App.
+- **Plätze:** Mindestens 24, freie Plätze füllen leere Dias. Das zuletzt benutzte Fenster steht vorn, die weiteren abwechselnd
+  rechts und links daneben, damit die wichtigsten ohne Drehen zu sehen sind.
+- **Schließen fragt die App:** Will sie vorher etwas wissen (ungespeichert), kommt das Dia nach 1,5 s zurück.
+- **Zeichnen:** Jede Fläche ist ein eigenes Viereck, ein Shader rechnet vom Bildpunkt auf die Fläche zurück. Ohne Grafikkarte
+  zeichnet dieselbe Rechnung auf dem Prozessor, mit begrenzter Auflösung.
+**Alternativen:** Flache Kartenreihe wie bei Android (verworfen: nicht das gewünschte Bild); eigene Qt-Oberfläche (verworfen:
+kommt nicht an laufende Fensterinhalte und nicht nahtlos aus der Geste heraus).
+**Folgen:** Alt+Tab behält seine Karte. KI-INPUT-010.
+
 ## D-228 · 2026-12-29 · angenommen · Penumbra auch für Android, aus demselben Quelltext
 **Kontext:** Der Nutzer will Penumbra als APK auf dem Galaxy Tab S10 Ultra und dem S26 Ultra.
 **Entscheidung:** Qt für Android baut `apps/notes` unverändert mit; eigen sind nur die Ränder zum System.

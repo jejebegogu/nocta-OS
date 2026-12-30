@@ -223,6 +223,7 @@ impl Nocta {
         // Beim Bildschirmfoto ist sie im Weg und gehört nicht aufs Bild
         if self.osk.visible
             || self.freezing
+            || self.carousel.is_some()
             || self.is_frozen()
             || !self.touch.direct
             || !self.touch.present

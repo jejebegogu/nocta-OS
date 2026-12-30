@@ -1053,6 +1053,13 @@ sonst: kurz Standby), ob der Stift erkannt wird.
 Grenzen: Bei Chromium/Electron und X11-Programmen erscheint die Tastatur nicht von selbst (Knopf unten rechts);
 im Starter ebenso. Wischen vom Bildschirmrand holt nur verstecktes Dock und Leiste. Mehrere Touchscreens gehen alle auf das eingebaute Display.
 
+## KI-INPUT-010 · Dia-Karussell: am Gerät ungeprüft (2026-12-29)
+D-231 ist nur headless mit nachgestellten Fingern und mit Software-Grafik geprüft. Offen auf dem Framework Laptop 12: ob der
+Finger am unteren Rand zuverlässig als Hochwischen ankommt, ob die Haltezeit passt und ob die Drehung flüssig läuft.
+Grenzen: Gruppen nebeneinander eingerasteter Fenster (D-144) erscheinen als einzelne Dias.
+Das erste Öffnen nach dem Start braucht für Schrift und Symbole einmalig rund 100 bis 150 ms (gemessen in der Testumgebung). Ohne
+Grafikkarte ruckelt die Drehung (dort rund 90 ms je Bild).
+
 ## KI-INPUT-004 · Scrollrichtung und Tippen am Touchpad: am Gerät ungeprüft (2026-12-25)
 Speichern und Bedienung sind headless geprüft. Ob libinput das Touchpad erkennt (Merkmal: Tippen zum Klicken) und die
 Richtung umdreht und ob Tippen klickt, muss ein echtes Gerät zeigen.

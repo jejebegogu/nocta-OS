@@ -65,6 +65,8 @@ pub struct Nocta {
     pub pointer_freed: Option<(WlSurface, smithay::utils::Point<f64, smithay::utils::Logical>)>,
     /// Laufender Alt+Tab-Wechsel (switcher.rs)
     pub switcher: Option<crate::switcher::Switcher>,
+    /// Offenes Dia-Karussell (carousel.rs)
+    pub carousel: Option<crate::carousel::Carousel>,
     /// Fenstervorschau am Dock (dock_preview.rs)
     pub dock_preview: Option<crate::dock_preview::DockPreview>,
     /// Qualitätsmenü am schwebenden Video (video_window.rs)
@@ -270,6 +272,7 @@ impl Nocta {
             start_wait: 0,
             pointer_freed: None,
             switcher: None,
+            carousel: None,
             dock_preview: None,
             video_quality: Default::default(),
             switch_swallow_release: None,
@@ -630,6 +633,7 @@ impl Nocta {
             | crate::osd::animating(self)
             | crate::zoom_pill::animating(self)
             | crate::switcher::animating(self)
+            | self.carousel_tick()
             | crate::projection::animating(self)
             | crate::hang::animating(self)
         {

@@ -392,6 +392,23 @@ where
     fn capture_snapshot(&mut self, _elements: &[NoctaElement<Self>], _area: Rectangle<i32, Physical>, _scale: f64) -> Option<Vec<u8>> {
         None
     }
+    /// `elements` als Bild für das Karussell (carousel_scene.rs) auf dem Grund `clear`; mit GLES
+    /// bleibt es auf der GPU
+    fn picture(
+        &mut self,
+        elements: &[NoctaElement<Self>],
+        size: (i32, i32),
+        clear: [f32; 4],
+    ) -> Option<std::rc::Rc<crate::carousel_scene::Tex>>;
+    /// Räumliche Flächen zeichnen (carousel_scene::gpu). None = Renderer kann es nicht, dann CPU
+    fn draw_planes(
+        &mut self,
+        _quads: &[crate::carousel_scene::Quad],
+        _size: (i32, i32),
+        _scale: f64,
+    ) -> Option<<Self as smithay::backend::renderer::RendererSuper>::TextureId> {
+        None
+    }
     /// Wie `capture_snapshot`, aber das Bild bleibt auf der GPU (kein Warten auf die Grafikkarte).
     /// None = Renderer kann es nicht.
     fn keep_snapshot(
@@ -451,6 +468,14 @@ where
 }
 
 impl SceneCapture for PixmanRenderer {
+    fn picture(
+        &mut self,
+        elements: &[NoctaElement<Self>],
+        size: (i32, i32),
+        clear: [f32; 4],
+    ) -> Option<std::rc::Rc<crate::carousel_scene::Tex>> {
+        Some(crate::carousel_scene::Tex::from_pixels(size, pixman_capture(self, elements, size, 1.0, clear)?))
+    }
     fn capture_scene(&mut self, elements: &[NoctaElement<Self>], size: (i32, i32), scale: f64) -> Option<Vec<u8>> {
         pixman_capture(self, elements, size, scale, clear_color())
     }
@@ -510,6 +535,17 @@ fn pixman_capture<E: smithay::backend::renderer::element::RenderElement<PixmanRe
 /// GL liefert Zeilen von unten nach oben und RGBA; beides wird hier nach ARGB8888 (B, G, R, A,
 /// oberste Zeile zuerst) umgesetzt. Getestet mit Mesa-Software-Rendering (Test unten).
 impl SceneCapture for GlesRenderer {
+    fn picture(
+        &mut self,
+        elements: &[NoctaElement<Self>],
+        size: (i32, i32),
+        clear: [f32; 4],
+    ) -> Option<std::rc::Rc<crate::carousel_scene::Tex>> {
+        Some(crate::carousel_scene::Tex::from_gpu(size, gles_scene_texture(self, elements, size, 1.0, clear)?))
+    }
+    fn draw_planes(&mut self, quads: &[crate::carousel_scene::Quad], size: (i32, i32), scale: f64) -> Option<GlesTexture> {
+        crate::carousel_scene::gpu(self, quads, size, scale)
+    }
     fn capture_scene(&mut self, elements: &[NoctaElement<Self>], size: (i32, i32), scale: f64) -> Option<Vec<u8>> {
         gles_capture(self, elements, size, scale, clear_color(), false)
     }
@@ -931,21 +967,7 @@ where
         windows.drain(..i);
     }
     let backdrop_layers: &[_] = if cover.is_some() { &[] } else { &backgrounds };
-    for (p, alpha) in backdrop_layers {
-        match MemoryRenderBufferRenderElement::from_buffer(
-            renderer,
-            (0.0, 0.0),
-            &p.buf,
-            Some(*alpha),
-            // ganzer Puffer (Quelle) auf die logische Ausgabegröße – passt bei jeder Skalierung
-            Some(Rectangle::from_size((p.wp.width as f64, p.wp.height as f64).into())),
-            Some(out_geo.size),
-            Kind::Unspecified,
-        ) {
-            Ok(e) => acc.push(NoctaElement::Memory(e)),
-            Err(e) => tracing::warn!("Hintergrund nicht importierbar: {e:?}"),
-        }
-    }
+    acc.extend(wallpaper_elements(renderer, backdrop_layers, 1.0, out_geo.size));
     // Unter den Fenstern: Hintergrundflächen und Desktop-Widgets, ebenfalls aus Glas
     if cover.is_none() {
         shell_elements(renderer, state, output, &[Layer::Background, Layer::Bottom], &mut acc, scale, phys, wp_guard, now);
@@ -1195,9 +1217,40 @@ where
     acc.splice(0..0, crate::video_window::quality_elements(renderer, state, output));
     let zoom = crate::zoom_pill::elements(renderer, state, output, &acc, (phys.w, phys.h));
     acc.splice(0..0, zoom);
+    acc.splice(0..0, crate::carousel::elements(renderer, state, output, |r, a| wallpaper_elements(r, &backgrounds, a, out_geo.size)));
     // „Bildschirme identifizieren“ liegt über allem
     acc.splice(0..0, identify);
     acc
+}
+
+/// Hintergrundbild (beim Wechsel zwei übereinander) über den ganzen Bildschirm
+fn wallpaper_elements<R>(
+    renderer: &mut R,
+    layers: &[(&crate::background::Picture, f32)],
+    alpha: f32,
+    size: smithay::utils::Size<i32, smithay::utils::Logical>,
+) -> Vec<NoctaElement<R>>
+where
+    R: ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    let mut out = Vec::new();
+    for (p, a) in layers {
+        match MemoryRenderBufferRenderElement::from_buffer(
+            renderer,
+            (0.0, 0.0),
+            &p.buf,
+            Some(*a * alpha),
+            // ganzer Puffer (Quelle) auf die logische Ausgabegröße – passt bei jeder Skalierung
+            Some(Rectangle::from_size((p.wp.width as f64, p.wp.height as f64).into())),
+            Some(size),
+            Kind::Unspecified,
+        ) {
+            Ok(e) => out.push(NoctaElement::Memory(e)),
+            Err(e) => tracing::warn!("Hintergrund nicht importierbar: {e:?}"),
+        }
+    }
+    out
 }
 
 /// Letterbox (D-049): Ist ein Vollbild kleiner als der Bildschirm (16:9 auf Breitbild), liegt
@@ -1324,6 +1377,7 @@ pub fn send_frames(state: &Nocta, output: &Output) {
         smithay::desktop::utils::send_frames_surface_tree(icon, output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
     }
     state.switch_send_frames(output, time);
+    state.carousel_send_frames(output, time);
     state.dock_preview_send_frames(output, time);
     state.capture_send_frames(output, time);
     for layer in smithay::desktop::layer_map_for_output(output).layers() {
