@@ -2698,6 +2698,21 @@ Updates laufen weiter über PackageKit und apt.
 Anleitungen und Skripte erwarten apts Verhalten); apt ersetzen (nicht möglich, Nala baut darauf auf).
 **Folgen:** Nalas Verlauf (`nala history`) kennt nur, was über Nala lief.
 
+## D-233 · 2026-12-30 · angenommen · Charakterbögen als Seite im eigenen Chromium-Fenster
+**Kontext:** Der Nutzer brauchte sofort einen D&D-Charakterbogen, aufgebaut wie sein PDF, mit Kampagnen und Notizen, auf mehreren Rechnern
+und ohne auf ein Nocta-Update zu warten.
+**Entscheidung:** `nocta-sheet` öffnet `/usr/share/nocta/sheet/index.html` mit Chromium im App-Fenster. Chromium zeichnet nur; das Profil
+`~/.local/share/nocta/charakterboegen` gehört allein der App, Browserdaten in Umbra löschen trifft es nicht. Gespeichert wird in IndexedDB.
+- *.dnd-Dateien:* JSON mit Kampagne und Bildern (`format: nocta-sheets`). Eine Seite darf keine fremden Dateien lesen, deshalb prüft
+  `nocta-sheet` das JSON und legt es als Skript `openDnd({…})` in den Cache. Gibt es die Kampagne schon, fragt die App mit Hinweis, welche neuer ist.
+- *Links:* Die kleine Erweiterung `sheet/links` reicht sie über `open-link` an xdg-open, also an den Standardbrowser.
+- *Vorab als Datei:* `packaging/sheet-datei.sh` baut eine Datei, die sich nach `~/.local` installiert. Sobald `/usr/bin/nocta-sheet` da ist,
+  räumt sie sich beim Start selbst weg. Beide nehmen dasselbe Profil.
+**Alternativen:** Qt/QML wie die anderen Apps (verworfen: hätte den Abend nicht mehr erreicht, und der Bogen ist ein langes Formular);
+Electron (verworfen: rund 100 MB für dasselbe Chromium).
+**Folgen:** Die Oberfläche ist nur Englisch, wie der Bogen selbst (Ausnahme von D-160). Neue Felder in `newSheet()` eintragen, `full()` ergänzt
+sie in alten Kampagnen.
+
 ## D-232 · 2026-12-29 · angenommen · Einstellungen: eigene Seite „Aussehen“ mit Reitern
 **Kontext:** Der Nutzer wünscht sich einen eigenen Tab fürs Aussehen. Die Schalter lagen verstreut: Mauszeiger unter „Eingabe &
 Geräte“, Körnung und Farbschema unter „Anzeige“, Hintergrund und Animationen als eigene Seiten weit unten.

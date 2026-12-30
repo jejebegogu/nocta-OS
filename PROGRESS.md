@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-30 · Charakterbögen für D&D (D-233)
+- Neue App `nocta-sheet`: Bogen im Aufbau des PDFs, Attacken und Zauber mit Bausteinen, Slots, Konzentration, Verlinkungen mit Nummern,
+  Kampagnen mit Bild, Notizen mit Suche, `.dnd`-Dateien.
+- Nachweis: `node tests/system/sheet.js` klickt alles in Chromium durch, `tests/system/test_sheet.sh` prüft Starter und Einzeldatei. Fenster,
+  .dnd-Aufruf und Links unter X11, die App-Kennung unter Weston. Im Nocta-Compositor und auf echter Hardware nicht gesehen.
+
 ### 2026-12-29 · Einstellungen: Seite „Aussehen“ (D-232)
 - Hintergrund, Farben & Glas, Mauszeiger und Animationen liegen als Reiter auf einer Seite. Die Suche nennt Seite und Reiter, und die
   Seitenleiste scrollt nach einem Sprung zum gewählten Eintrag.

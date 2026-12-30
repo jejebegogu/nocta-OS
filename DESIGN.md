@@ -271,6 +271,9 @@ springt: kein Zustand wechselt ohne Bewegung (außer bei „Bewegung reduzieren�
 - **Stift:** Unter dem schwebenden Stift ein kleiner Glasring, beim Aufsetzen 20 % kleiner. Auf dem Papier von Penumbra sitzt
   in der Mitte ein Punkt in Farbe und Dicke des Stifts, beim Radierer ist der Ring so groß wie der Radierer. Die Pipette ist
   eine runde Lupe mit Hex-Wert darunter.
+- **Charakterbögen** (`nocta-sheet`, D-233): lose Glaskarten (Radius 18, 22 px Weichzeichnung, Lichtkante oben links) schweben über dem
+  Nocta-Hintergrund oder einem eigenen Bild je Kampagne. Rechts das Inhaltsverzeichnis, oben rechts die Konzentration als Pille in Lagune,
+  bei Schaden wackelt sie und leuchtet rot. Verlinkte Einträge tragen dieselbe Zahl im Kreis.
 - **Fokus:** immer sichtbar für Tastaturnutzer (`focus-ring`), nie nur Farbe.
 
 ## Klang (D-062)
