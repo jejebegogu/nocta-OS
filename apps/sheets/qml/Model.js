@@ -655,7 +655,11 @@ function spend(s, k) {
     return " · " + TN[k].toLowerCase() + " used"
 }
 // Extra Attack: Waffenangriffe mit Action. Was mit einem Spell oder Cantrip verknüpft ist, ist gezaubert und zählt nicht
-function spellOf(e) { for (const k of [["a", "b"], ["b", "a"]]) for (const x of S().links) if (x[k[0]] === e.id && /^(spells|cantrips)$/.test(listOf(x[k[1]]))) return byId(x[k[1]]); return null }
+// Der Zauber einer Attacke ist ihre erste Quelle oder eine mit demselben Namen. Hex, das nur zusätzlich am Schwert hängt, wird nicht gezaubert
+function spellOf(e) {
+    const a = S().links.filter(x => x.a === e.id).map(x => byId(x.b)), low = x => (x && x.name || "").trim().toLowerCase(), magic = x => !!x && /^(spells|cantrips)$/.test(listOf(x.id))
+    return a.find(x => magic(x) && low(x) === low(e)) || (magic(a[0]) ? a[0] : null)
+}
 const counted = (l, e) => l === "atk" && costOf(e, l) === "a" && !spellOf(e)
 const freeAtk = (l, e) => { const n = S().turn.xa; return n > 0 && counted(l, e) ? n : 0 }
 function strike(s, l, e) {
