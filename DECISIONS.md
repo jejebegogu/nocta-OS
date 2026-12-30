@@ -2677,6 +2677,18 @@ Updates laufen weiter über PackageKit und apt.
 Anleitungen und Skripte erwarten apts Verhalten); apt ersetzen (nicht möglich, Nala baut darauf auf).
 **Folgen:** Nalas Verlauf (`nala history`) kennt nur, was über Nala lief.
 
+## D-229 · 2026-12-29 · angenommen · Einstellungen: eigene Seite „Aussehen“ mit Reitern
+**Kontext:** Der Nutzer wünscht sich einen eigenen Tab fürs Aussehen. Die Schalter lagen verstreut: Mauszeiger unter „Eingabe &
+Geräte“, Körnung und Farbschema unter „Anzeige“, Hintergrund und Animationen als eigene Seiten weit unten.
+**Entscheidung:** Seite „Aussehen“ weit oben mit den Reitern Hintergrund, Farben & Glas, Mauszeiger, Animationen. Alles ist umgezogen,
+nichts steht doppelt. Bei „Eingabe & Geräte“ bleibt ein Knopf, der zum Mauszeiger führt.
+- *Reiter heißen wie Seiten:* Sie sind überall mit ihrem Namen ansprechbar (`--page Hintergrund`, `objectName`, settings-search.json).
+  Bisherige Aufrufe aus Starter und Desktop-Menü gelten weiter. Ein Name darf deshalb nur einmal vorkommen.
+- *Neuer Reiter:* Namen in `tabs` der Seite eintragen, Block mit `visible: win.here === "Name"` und `objectName` anlegen.
+**Alternativen:** Alles auf einer langen Seite (verworfen: Die Bildauswahl allein füllt das Fenster); Leiste, Dock, Widgets und
+Systemklänge mit hineinnehmen (verworfen: große eigene Seiten, die man direkt sucht).
+**Folgen:** Umbras Glas und die Schrift im Terminal bleiben bei „Browser“ und „Terminal“.
+
 ## D-223 · 2026-12-29 · angenommen · Web-Apps laufen in Umbra statt in Firefox
 **Kontext:** In WhatsApp flackerte Firefox' Frage nach dauerhaftem Speicher ohne Ende. Firefox hängt solche Fragen an die
 Adressleiste. `nocta-webapp` hatte sie per userChrome.css ausgeblendet, deshalb schloss Firefox die Frage und öffnete sie sofort
@@ -2695,15 +2707,3 @@ Umbra statt Firefox (mimeapps.list); der Standardbrowser bleibt, wie er ist.
 flackert weiter); eigenes Chromium-Profil je Web-App (verworfen: neue Anmeldung bei Google, Links landen im falschen Profil).
 **Folgen:** Wer in den alten Firefox-Fenstern angemeldet war, meldet sich einmal neu an. Die alten Profile bleiben unter
 `~/.local/share/nocta/webapps` liegen. KI-APPS-003.
-
-## D-229 · 2026-12-29 · angenommen · Einstellungen: eigene Seite „Aussehen“ mit Reitern
-**Kontext:** Der Nutzer wünscht sich einen eigenen Tab fürs Aussehen. Die Schalter lagen verstreut: Mauszeiger unter „Eingabe &
-Geräte“, Körnung und Farbschema unter „Anzeige“, Hintergrund und Animationen als eigene Seiten weit unten.
-**Entscheidung:** Seite „Aussehen“ weit oben mit den Reitern Hintergrund, Farben & Glas, Mauszeiger, Animationen. Alles ist umgezogen,
-nichts steht doppelt. Bei „Eingabe & Geräte“ bleibt ein Knopf, der zum Mauszeiger führt.
-- *Reiter heißen wie Seiten:* Sie sind überall mit ihrem Namen ansprechbar (`--page Hintergrund`, `objectName`, settings-search.json).
-  Bisherige Aufrufe aus Starter und Desktop-Menü gelten weiter. Ein Name darf deshalb nur einmal vorkommen.
-- *Neuer Reiter:* Namen in `tabs` der Seite eintragen, Block mit `visible: win.here === "Name"` und `objectName` anlegen.
-**Alternativen:** Alles auf einer langen Seite (verworfen: Die Bildauswahl allein füllt das Fenster); Leiste, Dock, Widgets und
-Systemklänge mit hineinnehmen (verworfen: große eigene Seiten, die man direkt sucht).
-**Folgen:** Umbras Glas und die Schrift im Terminal bleiben bei „Browser“ und „Terminal“.
