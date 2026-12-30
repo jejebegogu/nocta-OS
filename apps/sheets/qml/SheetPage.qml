@@ -34,7 +34,7 @@ Item {
 
     component Head: Labeled { property string path; property string ph; property bool num; Field { width: parent.width; path: parent.path; placeholder: parent.ph; size: 17; bold: true; number: parent.num } }
     component Lines: Panel { id: ln; property string list; sec: list; EntryList { width: parent.width; list: ln.list; kind: "line"; entry: Component { LineEntry {} } } }
-    component Feats: Panel { id: ft; property string list; tools: [Icon { visible: ft.list === "senses"; name: "link"; tip: "Insert an entry from the sheet: click it, or drag it in here"; onHit: Doc.top.sensesMenu(this) }, FoldAll { list: ft.list }] EntryList { width: parent.width; list: ft.list; kind: "feat"; entry: Component { Feature {} } } }
+    component Feats: Panel { id: ft; property string list; drop: !!Doc.top && Doc.top.dropTo === list; tools: [Icon { visible: ft.list === "senses"; name: "link"; tip: "Insert an entry from the sheet: click it, or drag it in here"; onHit: Doc.top.sensesMenu(this) }, FoldAll { list: ft.list }] EntryList { width: parent.width; list: ft.list; kind: "feat"; entry: Component { Feature {} } } }
     component Things: Panel { id: th; property string list; EntryList { width: parent.width; list: th.list; kind: "thing"; entry: Component { Thing {} } } }
     component Level: Panel { id: lv; property int n; title: M.ORD[n] + " level"; sec: "l" + n; tools: FoldAll { list: "spells"; level: lv.n } EntryList { width: parent.width; list: "spells"; level: lv.n; kind: "spell" + lv.n; entry: Component { Spell {} } } }
     component Pair: Grid { id: pr; columns: 2; spacing: 16; readonly property real cw: (width - 16) / 2 }
@@ -123,16 +123,18 @@ Item {
                             Row { anchors.right: parent.right; spacing: 8; height: 24
                                 Txt { text: "Save"; height: 24; color: Theme.colorTextSecondary } Repeater { model: 3; Dot { required property int index; anchors.verticalCenter: parent.verticalCenter; tip: "Save " + (index + 1); on: { Doc.srev; return Doc.open && M.S().ds.s > index } onHit: M.setDeath("s", index + 1) } }
                                 Txt { text: "Fail"; height: 24; leftPadding: 8; color: Theme.colorTextSecondary } Repeater { model: 3; Dot { required property int index; bad: true; anchors.verticalCenter: parent.verticalCenter; tip: "Fail " + (index + 1); on: { Doc.srev; return Doc.open && M.S().ds.f > index } onHit: M.setDeath("f", index + 1) } } } } }
-                    Panel { width: parent.width; title: "Attacks + cantrips"; sec: "atk"; tools: FoldAll { list: "atk" } EntryList { width: parent.width; list: "atk"; kind: "atk"; more: "+ attack"; entry: Component { Attack {} } } }
+                    Panel { width: parent.width; title: "Attacks + cantrips"; sec: "atk"; tools: FoldAll { list: "atk" }
+                        Row { width: parent.width; Txt { width: parent.width - 62; height: 30; text: "Attacks per action" } Field { width: 62; path: "apa"; number: true; placeholder: "1" } }
+                        EntryList { width: parent.width; list: "atk"; kind: "atk"; more: "+ attack"; entry: Component { Attack {} } } }
                     TextPanel { width: parent.width; title: "Other attacks"; sec: "oatk"; path: "otherAtk" }
                 }
                 Stack {
                     id: c; x: page.mid ? 0 : b.x + b.width + 16; y: page.mid ? Math.max(a.y + a.height, b.y + b.height) + 16 : p1.cy; width: page.mid ? p1.width : p1.bw
-                    Feats { width: parent.width; title: "Senses"; sec: "senses"; list: "senses"; drop: !!Doc.top && Doc.top.dropOn }
-                    Panel { width: parent.width; Row { width: parent.width; spacing: 10; Field { width: (parent.width - 10) / 2; label: "Race"; path: "race"; placeholder: "Race" } Field { width: (parent.width - 10) / 2; label: "Subrace"; path: "subrace"; placeholder: "Subrace" } } }
+                    Feats { width: parent.width; title: "Senses"; sec: "senses"; list: "senses" }
+                    Panel { width: parent.width; Row { width: parent.width; spacing: 10; Repeater { model: [["Race", "race"], ["Subrace", "subrace"], ["Subclass", "subclass"]]; Field { required property var modelData; width: (parent.width - 20) / 3; label: modelData[0]; path: modelData[1]; placeholder: modelData[0] } } } }
                     Row { id: fr; width: parent.width; spacing: 16; readonly property real cw: (width - 16) / 2
                         Column { width: fr.cw; spacing: 16; Feats { width: parent.width; title: "Race features"; sec: "racef"; list: "raceF" } Feats { width: parent.width; title: "Subrace features"; sec: "subf"; list: "subF" } }
-                        Feats { width: fr.cw; title: "Class features"; sec: "clsf"; list: "clsF" } }
+                        Column { width: fr.cw; spacing: 16; Feats { width: parent.width; title: "Class features"; sec: "clsf"; list: "clsF" } Feats { width: parent.width; title: "Subclass features"; sec: "sclf"; list: "sclF" } } }
                     Panel { width: parent.width; title: "Benefits of a short rest"; sec: "short"; tools: Btn { small: true; text: "Take short rest"; onHit: M.rest("short") }
                         Flow { width: parent.width; spacing: 5; Txt { text: "Spell slots refill on"; color: Theme.colorTextSecondary; height: 24; rightPadding: 3 } Repeater { model: [["short", "Short rest"], ["long", "Long rest"], ["both", "Both"]]; Tag { required property var modelData; text: modelData[1]; on: { Doc.srev; return Doc.open && M.S().rest.slots === modelData[0] } onHit: M.put("rest.slots", modelData[0]) } } }
                         Area { width: parent.width; path: "rest.short" }

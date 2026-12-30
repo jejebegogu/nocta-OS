@@ -81,8 +81,8 @@ function make() {
     const saves = k => [1, 2, 3].map(i => s.ds[k] >= i ? "●" : "○").join("")
     card("Hit points", [val("Current", "hp.cur"), val("Max", "hp.max"), val("Temp", "hp.temp"), val("Hit dice per level", "hd.die"), val("Hit dice (max)", "hd.max", M.hdMax()), M.N(s.hd.used) || has("f:hd.used") ? val("Hit dice (used)", "hd.used") : null, line("", "Death saves", saves("s") + " &nbsp; Fails " + saves("f"))])
     list("Resistances", "res"); list("Vulnerabilities", "vul"); list("Immunities", "imm"); list("Advantages", "adv"); list("Disadvantages", "dis")
-    list("Senses", "senses"); list("Race features", "raceF"); list("Subrace features", "subF"); list("Class features", "clsF")
-    list("Attacks", "atk"); area("Other attacks", "otherAtk")
+    list("Senses", "senses"); list("Race features", "raceF"); list("Subrace features", "subF"); list("Class features", "clsF"); list("Subclass features", "sclF")
+    if (s.apa || has("f:apa")) card("Attacks per action", [val("Attacks per action", "apa", M.val("apa"))]); list("Attacks", "atk"); area("Other attacks", "otherAtk")
     card("Rests", [area("Short rest", "rest.short", 1), area("Long rest", "rest.long", 1)])
     card("Proficiencies", [area("Tools", "pTool", 1), area("Weapons", "pWeapon", 1), area("Armor", "pArmor", 1), area("Languages", "lang", 1)])
     const max = M.L9.filter(n => M.slots(n) || has("f:used." + n)), cells = (tag, f) => max.map(n => "<" + tag + " align=\"center\">" + f(n) + "</" + tag + ">").join("")
@@ -103,7 +103,7 @@ function make() {
     }))
 
     // ---- Kopf ----
-    const facts = [["cls", "Class"], ["level", "Level"], ["race", "Race"], ["subrace", "Subrace"]].filter(x => s[x[0]] || has("f:" + x[0]))
+    const facts = [["cls", "Class"], ["subclass", "Subclass"], ["level", "Level"], ["race", "Race"], ["subrace", "Subrace"]].filter(x => s[x[0]] || has("f:" + x[0]))
     const head = "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"0\"><tr><td valign=\"bottom\"><span class=\"h1\">" + id("f:name") + site("f:name", esc(s.name || C.name)) + "</span>" + nums("f:name") + "</td>" +
         facts.map(x => "<td valign=\"bottom\" class=\"hd\"><span class=\"p\">" + x[1] + "</span><br><span class=\"hb\">" + id("f:" + x[0]) + site("f:" + x[0], esc(s[x[0]] || "–")) + "</span>" + nums("f:" + x[0]) + "</td>").join("") + "</tr></table>"
 

@@ -2711,6 +2711,8 @@ Gespeichert wird je Kampagne eine JSON-Datei in `~/.local/share/nocta/sheets`, B
   wie ein leeres Feld. Dieselbe Auswertung liefert die Zeilen „Teil, Wert, Herkunft“ für den Hinweis unter der Maus.
 - *Angriffe:* `roll` kann „both“ sein (Save DC dann in `dc`), `when` kennzeichnet Würfe, die nur manchmal gelten, `sit` ist Schaden zum Dazuschalten.
   `mag` sagt je Schadensart, ob sie magisch ist; ohne Angabe gilt Zauber magisch, der Rest nicht.
+- *Extra Attack:* `apa` („Attacks per action“, leer = 1), `turn.xa` zählt die Angriffe, die nach der ersten Action noch frei sind. Mit Zaubern verknüpfte Attacken zählen nicht.
+- *Subclass:* `subclass` und Liste `sclF`. Verschieben zwischen den Feature-Kästen behält die Kennung, damit Links halten.
 - *Suche (Strg+F):* `Find.qml` läuft über die gezeichneten Texte und legt Marken darüber. Qt kennt für `Text` keine Zeichenpositionen,
   deshalb rechnet ein unsichtbares `TextEdit` mit denselben Maßen.
 - *Paket:* `packaging/sheets-deb.sh` baut es einzeln, gegen Qt 6.4, läuft ab da aufwärts.

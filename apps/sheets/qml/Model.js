@@ -34,9 +34,9 @@ var SG = {
 var REACH = ["5 ft", "10 ft (reach)", "20/60 ft", "30/120 ft", "80/320 ft", "100/400 ft", "150/600 ft", "Touch", "Self"] // Attacken: Reichweite, normal/weit
 var TN = { a: "Action", b: "Bonus action", r: "Reaction" }
 // Listen, deren Einträge man verlinken kann
-var LK = [["spells", "Spell"], ["cantrips", "Cantrip"], ["atk", "Attack"], ["senses", "Sense"], ["raceF", "Race feature"], ["subF", "Subrace feature"], ["clsF", "Class feature"], ["magic", "Magic item"], ["potions", "Potion / scroll"], ["tools", "Equipment"], ["comps", "Component"], ["resources", "Resource"], ["res", "Resistance"], ["adv", "Advantage"], ["dis", "Disadvantage"], ["imm", "Immunity"], ["vul", "Vulnerability"], ["creatures", "Creature"]]
+var LK = [["spells", "Spell"], ["cantrips", "Cantrip"], ["atk", "Attack"], ["senses", "Sense"], ["raceF", "Race feature"], ["subF", "Subrace feature"], ["clsF", "Class feature"], ["sclF", "Subclass feature"], ["magic", "Magic item"], ["potions", "Potion / scroll"], ["tools", "Equipment"], ["comps", "Component"], ["resources", "Resource"], ["res", "Resistance"], ["adv", "Advantage"], ["dis", "Disadvantage"], ["imm", "Immunity"], ["vul", "Vulnerability"], ["creatures", "Creature"]]
 var CTAB = ["res", "vul", "imm", "adv", "dis"]               // Tabellen mit bedingten Einträgen
-var FOL = ["spells", "cantrips", "atk", "raceF", "subF", "clsF"] // Listen mit Folgeaktionen
+var FOL = ["spells", "cantrips", "atk", "raceF", "subF", "clsF", "sclF"] // Listen mit Folgeaktionen
 
 /* ---- Kleinkram ---- */
 var seq = 0
@@ -64,7 +64,7 @@ var ui = blankUi()
 var view = {}
 function blankUi() { return { tab: "sheet", note: null, q: "", tag: "", edit: null, prev: false, table: false, dmg: "", dt: "", mag: false, link: null } }
 
-const TURN = { a: 0, b: 0, r: 0, ax: 0, bx: 0, rx: 0 }
+const TURN = { a: 0, b: 0, r: 0, ax: 0, bx: 0, rx: 0, xa: 0 } // xa: Angriffe, die von der Action noch frei sind (Extra Attack)
 const SPF = { time: "", range: "", cv: false, cs: false, cm: false, mat: "", dur: "" }
 function newSheet() {
     const ab = {}
@@ -72,12 +72,12 @@ function newSheet() {
     return {
         name: "", cls: "", level: 1, prof: "", ab: ab, skills: {}, castAb: "", focus: "", speed: "", initM: "", passive: "",
         ac: [{ id: uid(), n: "Unarmored", v: "" }, { id: uid(), n: "Armor 1", v: "" }, { id: uid(), n: "Armor 2", v: "" }],
-        senses: [], race: "", res: [], adv: [], dis: [], imm: [], vul: [], raceF: [], clsF: [], subrace: "", subF: [],
+        senses: [], race: "", res: [], adv: [], dis: [], imm: [], vul: [], raceF: [], clsF: [], subrace: "", subF: [], subclass: "", sclF: [],
         hp: { cur: "", max: "", temp: "" }, ds: { s: 0, f: 0 }, atk: [], otherAtk: "", pTool: "", pWeapon: "", pArmor: "",
         rest: { short: "", long: "", slots: "long" }, hd: { die: "", max: "", used: 0 }, money: { pp: "", gp: "", ep: "", sp: "", cp: "" },
         appearance: "", backstory: "", portrait: "", det: {}, feat: "", lang: "", traits: "", bonds: "", ideals: "", flaws: "", allies: "",
         carry: "", tw: "", tworth: "", magic: [], potions: [], valuables: "", comps: [], tools: [], poss: "", cantrips: [], spells: [],
-        resources: [], table: {}, used: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], dc: "", satk: "", maxPrep: "", creatures: [], conc: null,
+        resources: [], table: {}, used: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], dc: "", satk: "", maxPrep: "", apa: "", creatures: [], conc: null,
         links: [], linkV: 2, turn: Object.assign({}, TURN), src: {}, pb: null
     }
 }
@@ -306,7 +306,7 @@ function pbApply(d, names) {
 /* ---- Formeln: „8+prof+wis“ steht als getippter Text im Feld und wird beim Lesen ausgerechnet ----
    STRICT: Was keine Zahl und keine gültige Formel ist, ist ein Fehler (rot, zählt wie leer). LOOSE: bleibt sonst einfach Text.
    calc(Weg) gibt {v, raw, f: ist eine Formel, err, rows}, val(Weg) die Zahl, die zählt */
-const STRICT = /^(prof|passive|dc|satk|initM|hp\.max|hp\.temp|hd\.max|ab\.\w+\.score)$/, LOOSE = /^(ac\.#\w+\.v|resources\.#\w+\.max|maxPrep|speed|carry|tw|tworth)$/
+const STRICT = /^(prof|passive|dc|satk|apa|initM|hp\.max|hp\.temp|hd\.max|ab\.\w+\.score)$/, LOOSE = /^(ac\.#\w+\.v|resources\.#\w+\.max|maxPrep|speed|carry|tw|tworth)$/
 const isCalc = p => STRICT.test(p) || LOOSE.test(p), SIGNED = /^(prof|satk|initM)$/
 const isNum = t => /^[+\-−]?\s*\d+$/.test(t), int = t => parseInt(t.replace("−", "-").replace(/\s/g, ""), 10)
 const raw = p => { const x = at(p); return String(x === undefined || x === null ? "" : x).trim() }
@@ -407,6 +407,7 @@ var AUTO = {
     prof: { v: () => 2 + Math.floor((Math.min(20, lvl()) - 1) / 4), rows: () => [row("Level " + lvl(), sg(AUTO.prof.v()))] },
     passive: { v: () => 10 + skill("wis", "Perception"), rows: () => [row("Base", "10")].concat(skillRows("wis", "Perception")) },
     dc: { v: () => 8 + prof() + smod(), rows: () => [row("Base", "8"), gr(G.prof()), gr(G.spell())] },
+    apa: { v: () => 1, rows: () => [row("Base", "1")] },
     satk: { v: () => prof() + smod(), rows: () => [gr(G.prof()), gr(G.spell())] },
     "hd.max": { v: () => N(autoHd()), rows: () => autoHd() === "" ? [] : [row("Hit dice", String(autoHd()), S().hd.die + " per level, level " + lvl())] }
 }
@@ -647,6 +648,16 @@ function spend(s, k) {
     s.turn[k]++
     return " · " + TN[k].toLowerCase() + " used"
 }
+// Extra Attack: Waffenangriffe mit Action. Was mit einem Spell oder Cantrip verknüpft ist, ist gezaubert und zählt nicht
+const counted = (l, e) => l === "atk" && costOf(e, l) === "a" && !S().links.some(x => (x.a === e.id || x.b === e.id) && /^(spells|cantrips)$/.test(listOf(x.a === e.id ? x.b : x.a)))
+const freeAtk = (l, e) => { const n = S().turn.xa; return n > 0 && counted(l, e) ? n : 0 }
+function strike(s, l, e) {
+    const c = counted(l, e)
+    let m = ""
+    if (c && s.turn.xa > 0) s.turn.xa--
+    else { const free = left("a", s) > 0; m = spend(s, costOf(e, l)); if (c && free) s.turn.xa = Math.max(0, val("apa") - 1) }
+    return m + (c && s.turn.xa ? " · " + s.turn.xa + (s.turn.xa > 1 ? " attacks" : " attack") + " left" : "")
+}
 function endTurn() {
     ch(s => { s.turn = Object.assign({}, TURN); for (const x of fols(s)) x.f.fresh = false; for (const e of s.atk.concat(s.spells, s.cantrips)) sitOff(e) })
     view.toast("New turn: action, bonus action and reaction are back")
@@ -731,7 +742,7 @@ function useEntry(p) {
     const d = l === "atk" ? [hit(p), [tot(p + ".dmg").replace("= ", "")].concat(tyNames(p)).filter(Boolean).join(" ")].filter(Boolean).map(x => " · " + x).join("") : ""
     let m, w, o = ""
     ch(s => {
-        w = wake(s, e); folStart(e); sitOff(e); m = spend(s, costOf(e, l))
+        w = wake(s, e); folStart(e); sitOff(e); m = strike(s, l, e)
         if (l === "potions" && N(e.amount) > 0) { e.amount = String(N(e.amount) - 1); o = ", " + e.amount + " left" }
     })
     view.toast((e.name || "Entry") + " used" + o + d + woke(w) + m, w.length || d ? 8000 : 3500)
@@ -825,7 +836,7 @@ function toggleLink(id, x) {
     })
     view.toast(o ? "Link to " + x.n + " removed" : "Linked to " + x.n + ". The number " + linkBetween(id, x.id).n + " jumps there and back")
 }
-var FN = { name: "Character name", cls: "Class", level: "Level", prof: "Proficiency bonus", passive: "Passive perception", speed: "Speed", init: "Initiative", initM: "Initiative extra", race: "Race", subrace: "Subrace", "hp.cur": "Hit points (current)", "hp.max": "Hit points (max)", "hp.temp": "Hit points (temp)", "hd.die": "Hit dice per level", "hd.max": "Hit dice (max)", "hd.used": "Hit dice (used)", otherAtk: "Other attacks", "rest.short": "Short rest", "rest.long": "Long rest", castAb: "Spellcasting ability", focus: "Spellcasting focus", dc: "Spell save DC", satk: "Spell attack bonus", maxPrep: "Max. spells prepared", pTool: "Tool proficiencies", pWeapon: "Weapon proficiencies", pArmor: "Armor proficiencies", appearance: "Character appearance", backstory: "Character backstory", feat: "Additional features & traits", lang: "Languages", traits: "Personality traits", bonds: "Bonds", ideals: "Ideals", flaws: "Flaws", allies: "Allies & organisations", carry: "Carrying capacity", tw: "Total weight", tworth: "Total worth", valuables: "Valuables", poss: "Other possessions" }
+var FN = { name: "Character name", cls: "Class", level: "Level", prof: "Proficiency bonus", passive: "Passive perception", speed: "Speed", init: "Initiative", initM: "Initiative extra", race: "Race", subrace: "Subrace", subclass: "Subclass", "hp.cur": "Hit points (current)", "hp.max": "Hit points (max)", "hp.temp": "Hit points (temp)", "hd.die": "Hit dice per level", "hd.max": "Hit dice (max)", "hd.used": "Hit dice (used)", otherAtk: "Other attacks", apa: "Attacks per action", "rest.short": "Short rest", "rest.long": "Long rest", castAb: "Spellcasting ability", focus: "Spellcasting focus", dc: "Spell save DC", satk: "Spell attack bonus", maxPrep: "Max. spells prepared", pTool: "Tool proficiencies", pWeapon: "Weapon proficiencies", pArmor: "Armor proficiencies", appearance: "Character appearance", backstory: "Character backstory", feat: "Additional features & traits", lang: "Languages", traits: "Personality traits", bonds: "Bonds", ideals: "Ideals", flaws: "Flaws", allies: "Allies & organisations", carry: "Carrying capacity", tw: "Total weight", tworth: "Total worth", valuables: "Valuables", poss: "Other possessions" }
 for (const m of MONEY) FN["money." + m[0]] = m[1]
 function nodeName(n) {
     if (n.indexOf("f:")) return (byId(n) || {}).name || "Unnamed"
@@ -845,7 +856,7 @@ function nodeName(n) {
 function fieldSources() {
     const p = ["name", "cls", "level", "prof"]
     for (const k in AB) p.push("ab." + k + ".score", "ab." + k + ".save", ...SK[k].map(n => "skills." + n))
-    p.push("passive", "pTool", "pWeapon", "pArmor", ...MONEY.map(m => "money." + m[0]), ...S().ac.map(e => e.id + ".v"), "speed", "init", "initM", "hp.cur", "hp.max", "hp.temp", "otherAtk", "race", "subrace", "rest.short", "hd.die", "hd.max", "hd.used", "rest.long", "appearance", "backstory", ...DET.map(k => "det." + k), "feat", "lang", "traits", "bonds", "ideals", "flaws", "allies", "carry", "tw", "tworth", "valuables", "poss", ...L9.map(n => "used." + n), "castAb", "focus", "dc", "satk", "maxPrep", "table")
+    p.push("passive", "pTool", "pWeapon", "pArmor", ...MONEY.map(m => "money." + m[0]), ...S().ac.map(e => e.id + ".v"), "speed", "init", "initM", "hp.cur", "hp.max", "hp.temp", "apa", "otherAtk", "race", "subrace", "subclass", "rest.short", "hd.die", "hd.max", "hd.used", "rest.long", "appearance", "backstory", ...DET.map(k => "det." + k), "feat", "lang", "traits", "bonds", "ideals", "flaws", "allies", "carry", "tw", "tworth", "valuables", "poss", ...L9.map(n => "used." + n), "castAb", "focus", "dc", "satk", "maxPrep", "table")
     if (ui.table) for (let l = 1; l <= 20; l++) p.push("table." + l, ...L9.map(n => "table." + l + "." + n))
     return p.map(k => ({ n: nodeName("f:" + k), s: "Field", id: "f:" + k, l: "" }))
 }
@@ -913,6 +924,15 @@ var ENTRY = {
 const newSpell = l => Object.assign({ name: "", open: true, bonus: [], dmg: [], types: [], txt: "", conc: false, prep: false }, SPF, { roll: "", sv: "", fx: [], lvl: l })
 function add(l, k) { const e = /^spell/.test(k) ? newSpell(+k.slice(5)) : ENTRY[k](); e.id = uid(); ch(s => s[l].push(e)); return e.id }
 function remove(l, id) { ch(s => { s[l] = s[l].filter(e => e.id !== id); dropNode(s, id) }); view.toast("Deleted. Ctrl+Z brings it back") }
+// Zwischen den Features verschieben: Der Eintrag behält seine id, damit halten Links und Quellen
+var FEATS = { raceF: "Race features", subF: "Subrace features", clsF: "Class features", sclF: "Subclass features" }
+var PARTNER = { raceF: ["subF", "subrace"], subF: ["raceF", "race"], clsF: ["sclF", "subclass"], sclF: ["clsF", "class"] }
+function moveTo(id, to) {
+    const l = listOf(id), e = byId(id)
+    if (!FEATS[l] || !FEATS[to] || l === to) return
+    ch(s => { s[l] = s[l].filter(x => x.id !== id); s[to].push(e) })
+    view.toast((e.name || "Entry") + " moved to " + FEATS[to])
+}
 function moveUp(l, id) { const i = S()[l].findIndex(e => e.id === id); if (i > 0) ch(s => s[l].splice(i - 1, 0, s[l].splice(i, 1)[0])) }
 const isOpen = e => e.open !== false
 // Auf- und Zuklappen ist kein Schritt zum Rückgängigmachen

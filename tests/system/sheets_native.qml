@@ -96,8 +96,18 @@ Item {
             // ---- Eintrag auf Senses ziehen ----
             const c = Doc.items.rf2, s0 = M.S().senses.length; seen(Doc.items.rf2); Doc.page.flick.contentY = 60; wait(80)
             const from = c.mapToItem(win.contentItem, c.width - 60, 4), to = Doc.page.sections.senses.mapToItem(win.contentItem, 80, 40)
-            mousePress(win.contentItem, from.x, from.y); mouseMove(win.contentItem, from.x + 5, from.y - 20); wait(30); verify(win.dragging, "drag"); mouseMove(win.contentItem, to.x, to.y + 60); wait(30); verify(win.dropOn, "over senses"); mouseRelease(win.contentItem, to.x, to.y + 60); wait(150)
+            mousePress(win.contentItem, from.x, from.y); mouseMove(win.contentItem, from.x + 5, from.y - 20); wait(30); verify(win.dragging, "drag"); mouseMove(win.contentItem, to.x, to.y + 60); wait(30); compare(win.dropTo, "senses"); mouseRelease(win.contentItem, to.x, to.y + 60); wait(150)
             compare(M.S().senses.length, s0 + 1); compare(M.S().senses[s0].name, "Stonecunning")
+
+            // ---- Subclass features: Feld, Knopf und Ziehen verschieben, Links halten ----
+            click(field("subclass")); write("Stone Sorcery"); keyClick(Qt.Key_Escape); compare(M.S().subclass, "Stone Sorcery")
+            M.ch(s => s.links.push({ n: 77, a: "cf2", b: "sp3" })); const ln = JSON.stringify(M.badge("cf2")); if (!M.isOpen(M.byId("cf2"))) M.fold("clsF.#cf2"); wait(200); click(btn("Move to subclass", Doc.items.cf2.parent)); wait(150)
+            compare([M.S().sclF.map(e => e.id), M.listOf("cf2"), JSON.stringify(M.badge("cf2")), M.kindOf("cf2")], [["cf2"], "sclF", ln, "Subclass feature"]); verify(M.attackFrom("").some(x => x.id === "cf2"))
+            M.fold("sclF.#cf2"); wait(150); seen(Doc.items.cf2); const p0 = Doc.items.cf2.mapToItem(win.contentItem, Doc.items.cf2.width - 60, 4), p1 = Doc.page.sections.clsf.mapToItem(win.contentItem, 80, 40)
+            mousePress(win.contentItem, p0.x, p0.y); mouseMove(win.contentItem, p0.x + 5, p0.y - 20); wait(30); mouseMove(win.contentItem, p1.x, p1.y); wait(30); compare(win.dropTo, "clsF"); mouseRelease(win.contentItem, p1.x, p1.y); wait(150); compare([M.listOf("cf2"), M.S().sclF.length], ["clsF", 0])
+            M.ch(s => { s.links = s.links.filter(l => l.n !== 77); s.subclass = "" })
+            // Dieselbe Resistance aus Class und Race zählt nur einmal
+            { const r0 = M.copy(M.S().res); M.ch(s => s.res = ["Thunder", "thunder damage", "Thunder"].map((n, i) => ({ id: "dr" + i, name: n, link: "", txt: "", open: false }))); compare(M.dmod("Thunder"), "½"); M.ui.dt = "Thunder"; compare(M.taken(20), 10); M.ui.dt = ""; M.ch(s => s.res = r0) }
 
             // ---- Schaden mit Resistenz, Concentration ----
             Doc.page.toSection("hp"); wait(400)
@@ -198,6 +208,11 @@ Item {
             M.typeToggle(sp, "Fire"); M.typeToggle(sp, "Cold"); compare(M.tyNames(sp), ["Fire", "Cold"]); M.magToggle(sp, "Cold"); compare(M.tyNames(sp), ["Fire", "nonmagical cold"]); M.folAdd(sp); M.typeToggle(sp + ".fol", "Acid"); compare(M.tyNames(sp + ".fol"), ["Acid"]); M.magToggle(sp + ".fol", "Acid"); compare(M.at(sp).fol.mag, { Acid: false })
             M.ch(() => M.at(sp).name = "Frostfire"); const mid = M.add("atk", "atk"); M.takeAttack(mid, M.attackFrom(mid).find(x => x.id === sid)); compare([M.at("atk.#" + mid).mag, M.tyNames("atk.#" + mid)], [{ Fire: true }, ["magical fire", "Cold"]]); M.remove("atk", mid); M.folRemove(sp)
             M.typeToggle(ap, "Slashing"); compare([M.at(ap).types, M.at(ap).mag], [[], {}]); wait(80)
+            // Extra Attack: Die Action geht nur beim ersten Angriff weg; Zauber und mit Zaubern verknüpfte Attacken zählen nicht
+            { const k = M.add("atk", "atk"), q = "atk.#" + k, use = () => Doc.items[k].parent; M.setp(q + ".name", "Club"); M.endTurn(); click(field("apa")); write("1+1"); keyClick(Qt.Key_Escape); wait(80); compare([M.S().apa, M.val("apa")], ["1+1", 2])
+            click(btn("Use", use())); compare([M.S().turn.a, M.S().turn.xa], [1, 1]); wait(80); click(btn("Use · 1 left", use())); compare([M.S().turn.a, M.S().turn.xa], [1, 0]); wait(80); click(btn("Use", use())); compare([M.S().turn.a, M.S().turn.xa], [1, 0], "nothing left")
+            M.endTurn(); M.useEntry(q); compare(M.S().turn.xa, 1); M.endTurn(); compare(M.S().turn.xa, 0); M.ch(s => s.links.push({ n: 78, a: k, b: sid })); M.useEntry(q); compare([M.S().turn.a, M.S().turn.xa], [1, 0], "spell attack")
+            M.ch(s => { s.links = s.links.filter(l => l.n !== 78); s.apa = ""; M.at(q).act = "b" }); M.endTurn(); M.useEntry(q); compare([M.S().turn.b, M.S().turn.xa, M.val("apa")], [1, 0, 1]); M.endTurn(); M.remove("atk", k); wait(80) }
             M.sitAdd(ap); M.ch(s => s.src[aid + ".sit.1.dmg"] = "example.org"); M.sitRemove(ap, 0); compare([M.at(ap).sit.length, M.S().src[aid + ".sit.0.dmg"]], [1, "example.org"])
             for (const l of M.S().links) for (const n of [[l.b, l.a], [l.a, l.b]]) { const w = M.whyLink(l.n, n[0], n[1]); verify(w.t.indexOf(l.n + " · ") === 0 && !/undefined|NaN/.test(JSON.stringify(w)), JSON.stringify(w)); verify(!/undefined|NaN/.test(JSON.stringify(M.whyLink(l.n, l.b, "")))) }
             for (const k in M.AB) { for (const n of M.SK[k].concat([""])) compare(M.whySkill(k, n).rows.reduce((a, r) => a + M.N(r.v), 0), n ? M.skill(k, n) : M.save(k)) }

@@ -152,7 +152,7 @@ Window {
 
     // ---- einen Eintrag auf Senses ziehen ----
     property var dragging: null
-    property bool dropOn: false
+    property string dropTo: "" // Liste unter der Maus, in die der gezogene Eintrag käme
     property point at
     function dragStart(path, area, e) {
         if (Doc.touch || Doc.link || !Doc.page || !Doc.page.sections) return
@@ -160,8 +160,9 @@ Window {
         if (!x || !x.name || M.S().senses.indexOf(x) >= 0 || /^ac/.test(path)) return
         pop.close(); root.forceActiveFocus(); dragging = x; dragMove(area, e)
     }
-    function dragMove(area, e) { at = area.mapToItem(root, e.x, e.y); const s = Doc.page && Doc.page.sections.senses; dropOn = !!s && within(s, at.x, at.y) }
-    function dragEnd(ok) { const x = dragging, hit = dropOn; dragging = null; dropOn = false; if (ok && x && hit) M.addSense(x.id) }
+    function dragMove(area, e) { at = area.mapToItem(root, e.x, e.y); const p = Doc.page && Doc.page.sections, on = k => !!p && !!p[k] && !!p[k].parent && within(p[k], at.x, at.y), l = M.listOf(dragging.id)
+        dropTo = on("senses") ? "senses" : M.FEATS[l] ? Object.keys(M.FEATS).find(k => k !== l && on(k.toLowerCase())) || "" : "" }
+    function dragEnd(ok) { const x = dragging, to = dropTo; dragging = null; dropTo = ""; if (ok && x && to) { if (to === "senses") M.addSense(x.id); else M.moveTo(x.id, to) } }
     Timer { running: !!win.dragging; repeat: true; interval: 16; onTriggered: { const f = Doc.page.flick, k = win.at.y < 130 ? -14 : win.at.y > win.height - 50 ? 14 : 0; if (k) f.contentY = Math.max(0, Math.min(f.most, f.contentY + k)) } }
 
     Item {
