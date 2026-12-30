@@ -1,0 +1,9 @@
+#!/usr/bin/python3 -I
+"""Nimmt einen Link aus dem Charakterbogen (Native Messaging: 4 Byte Länge, dann JSON) und öffnet ihn im Standardbrowser."""
+import json, struct, subprocess, sys
+
+size = struct.unpack("=I", sys.stdin.buffer.read(4))[0]
+url = json.loads(sys.stdin.buffer.read(min(size, 65536)))["url"]
+if url.startswith(("https://", "http://")):
+    subprocess.Popen(["xdg-open", url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+sys.stdout.buffer.write(struct.pack("=I", 2) + b"{}")

@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Character Sheets</title>
+<style>
+:root{--ac:#5ee8d2;--ac2:#295ee8d2;--bg:#1e2b35;--dg:#ff9a80;--sun:#ffd866;--t1:#f4fbfa;--t2:#bccdd0;--t3:#8fa4a9;--sunk:#17222a;--bd:rgba(255,255,255,.12);--bd2:rgba(255,255,255,.24);--hov:rgba(255,255,255,.08);
+--out:cubic-bezier(.16,1,.3,1);--spring:cubic-bezier(.34,1.32,.64,1)}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{font:13px/1.4 Inter,system-ui,sans-serif;color:var(--t1);background:#1a2630;overflow:hidden;color-scheme:dark}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+:focus-visible{outline:2px solid #9cf5e6;outline-offset:1px}
+input,textarea{background:rgba(255,255,255,.05);border:1px solid transparent;border-radius:8px;padding:5px 8px;width:100%;min-width:0;transition:background .16s var(--out),border-color .16s}
+input:hover,textarea:hover{background:rgba(255,255,255,.09)}
+input:focus,textarea:focus{background:var(--sunk);border-color:#9cf5e6;outline:0}
+textarea{resize:none;field-sizing:content;min-height:52px;display:block;line-height:1.5}
+::placeholder{color:var(--t3);opacity:.75}
+input[type=number]{appearance:textfield;-moz-appearance:textfield;text-align:center}input::-webkit-inner-spin-button{display:none}
+#app{height:100%;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:10px;padding:10px 16px;background:rgba(36,52,64,.55);border-bottom:1px solid var(--bd);backdrop-filter:blur(24px) saturate(1.8);z-index:5}
+header .sp{flex:1}header h1{font-size:15px;margin:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seg{display:flex;background:rgba(0,0,0,.22);border-radius:99px;padding:3px}.seg button{padding:5px 16px;border-radius:99px;color:var(--t2);font-weight:500;transition:.2s var(--out)}.seg .on{background:rgba(94,232,210,.22);color:var(--t1)}
+.btn{height:32px;padding:0 15px;border-radius:99px;background:var(--hov);font-weight:500;white-space:nowrap;transition:.16s var(--out)}
+.btn:hover{background:rgba(255,255,255,.15);transform:translateY(-1px)}.btn:active{transform:scale(.96)}.btn.pri{background:var(--ac);color:#062b26;font-weight:600}.btn.pri:hover{background:#8af0e0}.btn.dgr{color:var(--dg);background:rgba(255,154,128,.14)}.btn:disabled{opacity:.35;pointer-events:none}
+.btn.sm{height:25px;padding:0 10px;font-size:12px}
+.ib{width:24px;height:24px;border-radius:7px;color:var(--t3);flex:none;display:inline-grid;place-items:center;transition:.16s var(--out);font-size:14px;line-height:1}.ib:hover{background:var(--hov);color:var(--t1);transform:scale(1.12)}.ib.x:hover{background:var(--dg);color:#3a0d03}.ib.on{color:var(--ac);background:rgba(94,232,210,.16)}
+#main{flex:1;overflow:auto;scroll-behavior:auto}
+.wrap{display:flex;gap:20px;max-width:1500px;margin:0 auto;padding:20px}.sheet{flex:1;min-width:0;display:flex;flex-direction:column;gap:28px}
+.toc{width:158px;flex:none;position:sticky;top:20px;align-self:flex-start;max-height:calc(100vh - 100px);overflow:auto;background:rgba(0,0,0,.18);border:1px solid var(--bd);border-radius:14px;padding:8px}
+.toc button{display:block;width:100%;text-align:left;padding:5px 10px;border-radius:8px;color:var(--t2);transition:.16s var(--out)}.toc button.s{padding-left:20px;font-size:12px;color:var(--t3)}.toc button:hover{background:var(--hov);transform:translateX(3px)}.toc .on{color:var(--ac)!important;background:rgba(94,232,210,.13)}
+.page{background:rgba(36,52,64,.5);border:1px solid var(--bd);border-radius:18px;padding:18px;box-shadow:0 14px 40px rgba(0,0,0,.22),inset 0 1px rgba(255,255,255,.14);display:grid;gap:18px}
+.c3{grid-template-columns:minmax(250px,1fr) minmax(0,1.35fr) minmax(0,1.35fr)}.c3e{grid-template-columns:repeat(3,minmax(0,1fr))}.c2{grid-template-columns:minmax(0,1fr) minmax(0,1.5fr)}.full{grid-column:1/-1}
+.col{display:flex;flex-direction:column;gap:18px;min-width:0}.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.row{display:flex;gap:8px;align-items:center;min-width:0}.row>input{flex:1}
+h2{font-size:12px;letter-spacing:.7px;text-transform:uppercase;color:var(--ac);margin:0 0 8px;font-weight:600;display:flex;align-items:center;gap:8px;min-height:24px}h2 .sp{flex:1}
+.box{background:rgba(0,0,0,.17);border:1px solid var(--bd);border-radius:14px;padding:10px;min-width:0}
+.lab{font-size:11px;color:var(--t3);font-weight:500;display:block;margin:0 0 3px 2px}
+.top{display:grid;grid-template-columns:2fr 2fr 90px;gap:12px}.top input{font-size:17px;font-weight:600;padding:8px 10px}
+.abl{display:grid;grid-template-columns:62px 1fr;gap:10px;padding:10px;border-bottom:1px solid var(--bd)}.abl:last-child{border:0}.abl.cast{background:rgba(94,232,210,.07)}
+.abl .nm{font-weight:600;font-size:12px;display:flex;gap:6px;align-items:center;margin-bottom:4px}.abl .mod{font-size:22px;font-weight:600;text-align:center;line-height:1.3}.abl .big{font-size:15px;font-weight:600}
+.sk{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--t2);height:20px}.sk b{width:26px;text-align:right;color:var(--t1)}
+.dot{width:13px;height:13px;border-radius:50%;border:1.5px solid var(--t3);flex:none;transition:.2s var(--spring)}.dot:hover{transform:scale(1.25);border-color:var(--ac)}.dot.on{background:var(--ac);border-color:var(--ac)}.dot.sq{border-radius:4px}.dot.bad.on{background:var(--dg);border-color:var(--dg)}
+.circ{text-align:center}.circ input,.circ b{display:block;width:56px;height:38px;border-radius:12px;margin:auto;text-align:center;font-weight:600;font-size:15px}
+.item{background:rgba(255,255,255,.045);border:1px solid var(--bd);border-radius:11px;padding:7px;margin-bottom:8px;transition:box-shadow .3s,border-color .3s,background .16s}.item:hover{border-color:var(--bd2)}.item .bd{margin-top:7px;display:grid;gap:7px}
+.item .nmi{font-weight:600}.add{width:100%;height:30px;border:1px dashed var(--bd2);border-radius:10px;color:var(--t3);transition:.16s var(--out)}.add:hover{color:var(--ac);border-color:var(--ac);background:rgba(94,232,210,.08)}
+.flash{animation:fl 1.6s var(--out)}@keyframes fl{0%,40%{border-color:var(--ac);box-shadow:0 0 0 3px rgba(94,232,210,.45),0 0 30px rgba(94,232,210,.4)}}
+.ln{min-width:18px;height:18px;padding:0 4px;border-radius:9px;border:1.5px solid var(--ac);color:var(--ac);font-size:10.5px;font-weight:700;display:inline-grid;place-items:center;flex:none;transition:.16s var(--spring)}.ln:hover{background:var(--ac);color:#062b26;transform:scale(1.18)}
+.tok{display:flex;flex-wrap:wrap;gap:4px;align-items:center;background:rgba(255,255,255,.05);border-radius:9px;padding:4px;min-height:32px}.tok input{flex:1;min-width:62px;width:62px;background:none;border:0;padding:2px 5px}.tot{font-weight:700;color:var(--ac);padding:0 6px;white-space:nowrap}
+.chip{display:inline-flex;align-items:center;gap:3px;background:rgba(94,232,210,.15);border-radius:7px;padding:2px 4px 2px 8px;font-size:12px;white-space:nowrap}.chip button{opacity:.55;padding:0 3px}.chip button:hover{opacity:1;color:var(--dg)}.chip.ty{background:rgba(196,100,77,.32)}
+.ctr{display:flex;align-items:center;gap:4px}.ctr b{min-width:24px;text-align:center}
+#pop{position:fixed;z-index:30;background:#22313c;border:1px solid var(--bd2);border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.5);padding:6px;width:270px;max-height:320px;overflow:auto;transform-origin:top;animation:pop .24s var(--spring)}@keyframes pop{from{opacity:0;transform:scale(.94) translateY(-4px)}}
+#pop .o{display:flex;width:100%;gap:8px;padding:6px 10px;border-radius:8px;text-align:left;align-items:center}#pop .o:hover,#pop .o.hi{background:var(--hov)}#pop .o small{color:var(--t3);margin-left:auto;white-space:nowrap}#pop .o.on{color:var(--ac)}#pop .o:disabled{opacity:.35;pointer-events:none}#pop input{margin-bottom:5px}#pop p{margin:6px 10px;color:var(--t3)}
+#conc{position:fixed;top:66px;right:20px;z-index:12;display:flex;align-items:center;gap:8px;padding:8px 8px 8px 14px;border-radius:99px;background:rgba(42,157,143,.88);border:1px solid var(--ac);box-shadow:0 8px 30px rgba(42,157,143,.5);font-weight:600}#conc.new{animation:pop .3s var(--spring)}
+#conc.hit{animation:sh .7s;background:#c4402a;border-color:var(--dg);box-shadow:0 0 50px 8px rgba(255,80,50,.75)}@keyframes sh{0%,100%{transform:none}15%,55%{transform:translateX(-11px) rotate(-2deg)}35%,75%{transform:translateX(11px) rotate(2deg)}}
+.dim{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:40;display:grid;place-items:center;animation:fd .16s}@keyframes fd{from{opacity:0}}.dlg{background:#263642;border:1px solid var(--bd2);border-radius:18px;padding:22px;width:min(420px,92vw);box-shadow:0 30px 80px rgba(0,0,0,.6);animation:pop .28s var(--spring)}.dlg h3{margin:0 0 8px;font-size:17px}.dlg p{color:var(--t2);margin:0 0 18px}.dlg .r{display:flex;gap:8px;justify-content:flex-end}
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:50;background:#22313c;border:1px solid var(--bd2);border-radius:99px;padding:9px 18px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+table{border-collapse:collapse;width:100%}td,th{padding:3px;text-align:center}th{font-size:11px;color:var(--t3);font-weight:500}.st input{padding:3px;min-width:24px}.st tr.cur{background:rgba(94,232,210,.13)}
+.camps{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px;max-width:1200px;margin:0 auto;padding:30px 24px}
+.camp{border-radius:18px;overflow:hidden;background:rgba(36,52,64,.6);border:1px solid var(--bd);transition:.25s var(--out);cursor:pointer;position:relative}.camp:hover{transform:translate(2px,-5px);box-shadow:0 20px 44px rgba(0,0,0,.4)}.camp .cv{height:150px;background:linear-gradient(135deg,#2a9d8f,#c4644d) center/cover;display:grid;place-items:center;font-size:46px;font-weight:700;color:rgba(255,255,255,.55)}.camp .in{padding:12px;display:flex;gap:6px;align-items:center}.camp input{font-weight:600;font-size:15px}
+.notes{display:grid;grid-template-columns:270px minmax(0,1fr);height:100%}.nl{border-right:1px solid var(--bd);padding:14px;overflow:auto;background:rgba(0,0,0,.14)}.nd{overflow:auto}.nit{display:block;width:100%;text-align:left;padding:8px 10px;border-radius:10px;margin-bottom:3px;transition:.16s var(--out)}.nit:hover{background:var(--hov);transform:translateX(2px)}.nit.on{background:rgba(94,232,210,.17)}.nit small{display:block;color:var(--t3)}mark{background:rgba(255,216,102,.35);color:inherit;border-radius:3px}
+.md{max-width:900px;margin:0 auto;padding:24px;display:grid;gap:12px}.md .ti{font-size:24px;font-weight:700}.md textarea{min-height:55vh;font:13.5px/1.65 "JetBrains Mono",monospace;padding:14px}.mdv{background:rgba(0,0,0,.15);border-radius:14px;padding:12px 20px;min-height:55vh;font-size:14.5px;line-height:1.65;overflow-wrap:anywhere}.mdv img{max-width:100%;border-radius:12px}.mdv a{color:var(--ac)}.mdv blockquote{border-left:3px solid var(--ac);margin:0;padding-left:14px;color:var(--t2)}.mdv code{background:var(--sunk);padding:1px 5px;border-radius:5px}.mdv pre{background:var(--sunk);padding:12px;border-radius:10px;overflow:auto}
+.tag{border-radius:99px;padding:3px 11px;font-size:12px;background:var(--hov);color:var(--t2)}.tag.on{background:rgba(94,232,210,.24);color:var(--t1)}.tags{display:flex;flex-wrap:wrap;gap:5px}
+.port{min-height:150px;border-radius:12px;background:rgba(255,255,255,.04) center/contain no-repeat;display:grid;place-items:center;color:var(--t3);width:100%;height:100%;border:1px dashed var(--bd2)}
+.kv{display:grid;grid-template-columns:90px 1fr;gap:5px 8px;align-items:center;color:var(--t2)}
+#bg{position:fixed;inset:-20px;z-index:-1;background:url(nocta.webp) center/cover}#bg.own::after{content:"";position:absolute;inset:0;background:rgba(14,22,28,.34)}
+.page{background:none;border:0;box-shadow:none;padding:0;border-radius:0}.page,.page .col,.page .two{gap:16px}
+.page>.full,.page .col>div:not(.two),.page .col>.two>div,#p6,.toc,.camp,.mdv,.nd .md textarea{position:relative;background:linear-gradient(155deg,rgba(255,255,255,.17),rgba(255,255,255,.045) 38%,rgba(255,255,255,.02) 65%,rgba(255,255,255,.09)),rgba(30,46,57,.36);backdrop-filter:blur(22px) saturate(1.8);border:1px solid rgba(255,255,255,.17);border-top-color:rgba(255,255,255,.42);border-left-color:rgba(255,255,255,.28);border-radius:18px;padding:13px;box-shadow:0 2px 5px rgba(0,0,0,.16),0 16px 38px rgba(0,0,0,.27),inset 0 1px 0 rgba(255,255,255,.18),inset 0 -14px 26px -14px rgba(0,0,0,.28)}
+.page>.full,.page .col>div:not(.two),.page .col>.two>div{transition:transform .32s var(--out),box-shadow .32s var(--out)}.page>.full:hover,.page .col>div:not(.two):hover,.page .col>.two>div:hover{transform:translateY(-2px);box-shadow:0 3px 7px rgba(0,0,0,.18),0 24px 52px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.26),inset 0 -14px 26px -14px rgba(0,0,0,.28)}
+.toc{position:sticky;padding:8px}.camp{padding:0}.box{background:rgba(10,18,24,.2)}.item{background:rgba(255,255,255,.07)}.page textarea,.page input{background:rgba(255,255,255,.075)}.page input:focus,.page textarea:focus{background:rgba(16,25,32,.72)}.tok input,.tok input:focus{background:none!important}
+.t2,.kv,.sk,.lab{text-shadow:0 1px 3px rgba(0,0,0,.35)}.lab,th,.toc button.s{color:#b4c6ca}h2{text-shadow:0 1px 4px rgba(0,0,0,.45)}header{background:rgba(30,46,57,.42)}.nl{background:rgba(20,32,40,.4);backdrop-filter:blur(22px) saturate(1.8)}
+@media(max-width:1150px){.c3{grid-template-columns:minmax(240px,1fr) minmax(0,1.5fr)}.c3>.col:last-child{grid-column:1/-1}}
+@media(max-width:820px){.c3,.c2,.c3e{grid-template-columns:minmax(0,1fr)}.toc{display:none}.notes{grid-template-columns:170px 1fr}.wrap{padding:10px}}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01s!important;transition:none!important}}
+</style></head><body><div id="bg"></div><div id="app"></div>
+<script>
+'use strict';
+const AB={str:'Strength',dex:'Dexterity',con:'Constitution',int:'Intelligence',wis:'Wisdom',cha:'Charisma'};
+const SK={str:['Athletics'],dex:['Acrobatics','Sleight of Hand','Stealth'],con:[],int:['Arcana','History','Investigation','Nature','Religion'],wis:['Animal Handling','Insight','Medicine','Perception','Survival'],cha:['Deception','Intimidation','Performance','Persuasion']};
+const TY=['Acid','Bludgeoning','Cold','Fire','Force','Lightning','Necrotic','Piercing','Poison','Psychic','Radiant','Slashing','Thunder','Healing'];
+const TAGS=['Location','NPC','Quest','Item','Faction','Lore','Session'];
+const ORD=['','1st','2nd','3rd','4th','5th','6th','7th','8th','9th'];
+const $=(q,r=document)=>r.querySelector(q),$$=(q,r=document)=>[...r.querySelectorAll(q)];
+const uid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const N=v=>{const n=parseInt(v,10);return isNaN(n)?0:n},sg=n=>(n<0?'−':'+')+Math.abs(n);
+const url=u=>{u=String(u||'').trim();if(!u)return'';if(!/^[a-z][a-z0-9+.-]*:/i.test(u))u='https://'+u;return/^https?:/i.test(u)?u:''};
+/* ---- storage (IndexedDB, local only) ---- */
+let idb;const store=(m,f)=>new Promise((ok,no)=>{const t=idb.transaction('kv',m),r=f(t.objectStore('kv'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)});
+const put=(k,v)=>store('readwrite',s=>s.put(v,k)),get=k=>store('readonly',s=>s.get(k)),del=k=>store('readwrite',s=>s.delete(k));
+const openDb=()=>new Promise((ok,no)=>{const r=indexedDB.open('nocta-sheets',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>{idb=r.result;ok()};r.onerror=()=>no(r.error)});
+const imgs={};let camps=[],C=null,ui={tab:'sheet',note:null,q:'',tag:'',edit:null,prev:false,table:false};
+async function loadImgs(ids){for(const i of ids)if(i&&!imgs[i])imgs[i]=await get('img:'+i)||''}
+let saveT,dirty=null;
+function save(){dirty=C;const s=$('#sv');if(s)s.textContent='Saving…';clearTimeout(saveT);saveT=setTimeout(flush,350)}
+async function flush(){clearTimeout(saveT);const c=dirty;if(!c)return;dirty=null;c.changed=Date.now();try{await put('camp:'+c.id,JSON.parse(JSON.stringify(c)));const s=$('#sv');if(s&&!dirty)s.textContent='Saved'}catch(e){dirty=dirty||c;const s=$('#sv');if(s)s.textContent='Not saved!';toast('Could not save: '+e.message+'. Export a backup!')}}
+addEventListener('visibilitychange',flush);addEventListener('pagehide',flush);
+/* ---- model ---- */
+const newSheet=()=>({name:'',cls:'',level:1,prof:'',ab:Object.fromEntries(Object.keys(AB).map(k=>[k,{score:10,save:false}])),skills:{},castAb:'',speed:'',initM:'',passive:'',
+ ac:[{id:uid(),n:'Unarmored',v:''},{id:uid(),n:'Armor 1',v:''},{id:uid(),n:'Armor 2',v:''}],senses:'',race:'',res:[],adv:[],dis:[],raceF:[],clsF:[],hp:{cur:'',max:'',temp:''},ds:{s:0,f:0},atk:[],otherAtk:'',
+ pTool:'',pWeapon:'',pArmor:'',rest:{short:'',long:'',slots:'long'},hd:{die:'',max:'',used:0},money:{pp:'',gp:'',ep:'',sp:'',cp:''},appearance:'',backstory:'',portrait:'',det:{},feat:'',lang:'',traits:'',bonds:'',ideals:'',flaws:'',allies:'',
+ carry:'',tw:'',tworth:'',magic:[],potions:[],valuables:'',comps:[],tools:[],poss:'',cantrips:[],spells:[],resources:[],table:{},used:[0,0,0,0,0,0,0,0,0,0],dc:'',satk:'',maxPrep:'',creatures:[],conc:null,links:[]});
+const newCamp=n=>({id:uid(),name:n,cover:'',created:Date.now(),sheet:newSheet(),notes:[]});
+const full=c=>{for(const s of[c.sheet,...c.notes.filter(n=>n.type==='sheet').map(n=>n.sheet)])for(const[k,v]of Object.entries(newSheet()))s[k]??=v;return c};
+const note=()=>ui.tab==='notes'&&C.notes.find(n=>n.id===ui.note);
+const S=()=>{const n=note();return n&&n.type==='sheet'?n.sheet:C.sheet};
+const root=()=>{const n=note();return n?(n.type==='sheet'?n.sheet:n):C.sheet};
+const at=(p,o=root())=>p.split('.').reduce((a,k)=>a?.[k],o);
+const setp=(p,v)=>{const k=p.split('.'),l=k.pop();k.reduce((a,x)=>a[x]??={},root())[l]=v};
+/* ---- undo ---- */
+let und=[],red=[],lk='',lt=0;
+function snap(key=''){const t=Date.now();if(key&&key===lk&&t-lt<1200){lt=t;return}lk=key;lt=t;und.push(JSON.stringify(C));if(und.length>150)und.shift();red=[]}
+function swap(a,b){if(!C||!a.length)return toast('Nothing left here');b.push(JSON.stringify(C));C=full(JSON.parse(a.pop()));const i=camps.findIndex(c=>c.id===C.id);camps[i]=C;lk='';closePop();render();save()}
+/* ---- maths ---- */
+const mod=k=>Math.floor((N(S().ab[k].score)-10)/2);
+const lvl=()=>Math.max(1,N(S().level));
+const prof=()=>S().prof!==''?N(S().prof):2+Math.floor((Math.min(20,lvl())-1)/4);
+const smod=()=>S().castAb?mod(S().castAb):0;
+const skill=(a,n)=>mod(a)+prof()*(S().skills[n]||0);
+const autoDc=()=>8+prof()+smod(),dc=()=>S().dc!==''?N(S().dc):autoDc();
+const slots=l=>{const t=S().table;for(let i=lvl();i>0;i--){const r=t[i];if(r&&r.some(v=>v!==''&&v!=null))return N(r[l])}return 0};
+const BL=[...Object.entries(AB).map(([k,n])=>({k:'ab',v:k,n:n+' mod',s:k.toUpperCase()})),{k:'prof',n:'Proficiency bonus',s:'Prof'},{k:'spell',n:'Spellcasting modifier',s:'Spell mod'},{k:'dc',n:'Spell save DC',s:'Save DC'},{k:'lvl',n:'Character level',s:'Level'}];
+const pv=p=>p.k==='flat'?N(p.v):p.k==='ab'?mod(p.v):p.k==='prof'?prof():p.k==='spell'?smod():p.k==='dc'?dc():p.k==='lvl'?lvl():0;
+const pn=p=>p.k==='flat'||p.k==='dice'?p.v:BL.find(b=>b.k===p.k&&b.v===p.v)?.s+' '+(p.k==='dc'||p.k==='lvl'?pv(p):sg(pv(p)));
+function tot(path){const ps=at(path)||[];if(!ps.length)return'';const d=ps.filter(p=>p.k==='dice').map(p=>p.v).join(' + '),n=ps.reduce((a,p)=>a+pv(p),0);if(d)return'= '+d+(n?' '+(n<0?'−':'+')+' '+Math.abs(n):'');return'= '+(ps.some(p=>p.k==='dc')?'DC '+n:sg(n))}
+function comp(k){const[a,b,c]=k.split(':');switch(a){case'mod':return sg(mod(b));case'save':return sg(mod(b)+(S().ab[b].save?prof():0));case'sk':return sg(skill(b,c));case'tot':return tot(b);case'init':return sg(mod('dex')+N(S().initM));case'max':return slots(+b);case'left':return Math.max(0,slots(+b)-N(S().used[b]))}}
+const AUTO={prof:()=>sg(prof()),dc:autoDc,satk:()=>sg(prof()+smod()),passive:()=>10+skill('wis','Perception')};
+function recalc(){$$('[data-c]').forEach(e=>{const v=String(comp(e.dataset.c));if(e.textContent!==v)e.textContent=v});$$('[data-auto]').forEach(e=>e.placeholder=AUTO[e.dataset.auto]());$$('.st tr[data-l]').forEach(r=>r.classList.toggle('cur',+r.dataset.l===lvl()))}
+/* ---- html helpers ---- */
+const inp=(p,ph='',x='')=>`<input data-b="${p}" value="${esc(at(p))}" placeholder="${esc(ph)}" ${x}>`;
+const num=(p,ph='',x='')=>inp(p,ph,'inputmode="numeric" style="text-align:center" '+x);
+const ta=(p,ph='')=>`<textarea data-b="${p}" placeholder="${esc(ph)}">${esc(at(p))}</textarea>`;
+const act=(a,x='')=>`data-a="${a}" data-x="${esc(x)}"`;
+const ib=(a,x,g,t,c='')=>`<button class="ib ${c}" ${act(a,x)} title="${t}" aria-label="${t}">${g}</button>`;
+const add=(l,k,t='+')=>`<button class="add" ${act('add',l+'|'+k)}>${t}</button>`;
+const lns=id=>S().links.filter(l=>l.a===id||l.b===id).map(l=>`<button class="ln" ${act('jump',(l.a===id?l.b:l.a))} data-ln="${l.n}" title="Go to linked entry (right-click removes the link)">${l.n}</button>`).join('');
+const tok=(p,ph)=>`<div class="tok">${(at(p)||[]).map((x,i)=>`<span class="chip">${esc(pn(x))}<button ${act('tdel',p+'|'+i)} aria-label="Remove">×</button></span>`).join('')}<input data-tok="${p}" placeholder="${ph}" autocomplete="off"><span class="tot" data-c="tot:${p}"></span></div>`;
+const types=p=>`<div class="tok">${(at(p)||[]).map((t,i)=>`<span class="chip ty">${esc(t)}<button ${act('tdel',p+'|'+i)} aria-label="Remove">×</button></span>`).join('')}<button class="btn sm" ${act('types',p)}>+ damage type</button></div>`;
+const sec=(id,t,x='')=>`<h2 id="s-${id}" data-toc="${t}">${t}<span class="sp"></span>${x}</h2>`;
+const fold=(p,o)=>ib('fold',p,o?'▾':'▸',o?'Collapse':'Expand');
+const F=(l,h)=>`<div><span class="lab">${l}</span>${h}</div>`;
+/* ---- sheet blocks ---- */
+const list=(l,f,k,t)=>`<div>${at(l).map((e,i)=>f(`${l}.${i}`,e,l,i)).join('')}${add(l,k,t)}</div>`;
+const attack=(p,e,l,i)=>`<div class="item" id="e-${e.id}"><div class="row">${fold(p,e.open)}<input class="nmi" data-b="${p}.name" data-lk="${e.id}" value="${esc(e.name)}" placeholder="Attack name" autocomplete="off">${e.open?'':`<span class="tot" data-c="tot:${p}.bonus"></span>`}${lns(e.id)}${ib('up',l+'|'+i,'↑','Move up')}${ib('rm',l+'|'+i,'×','Delete','x')}</div>${e.open?`<div class="bd">${F('Bonus or save DC',tok(p+'.bonus','6+ …'))}${F('Damage',tok(p+'.dmg','1d8+ …'))}${F('Damage type',types(p+'.types'))}${ta(p+'.txt','Effect, range, notes')}</div>`:''}</div>`;
+const spell=(p,e,l,i)=>`<div class="item" id="e-${e.id}"><div class="row" style="gap:4px">${fold(p,e.open)}<input class="nmi" data-b="${p}.name" value="${esc(e.name)}" placeholder="Spell name">${lns(e.id)}<button class="btn sm" ${act('use',e.id)}>Use</button></div>${e.open?`<div class="bd"><div class="row">${l==='spells'?`<button class="btn sm ${e.prep?'pri':''}" ${act('tog',p+'.prep')}>Prepared</button>`:''}<button class="btn sm ${e.conc?'pri':''}" ${act('tog',p+'.conc')}>Concentration</button><span style="flex:1"></span>${ib('link',e.id,'⚯','Link to another entry')}${ib('rm',l+'|'+i,'×','Delete','x')}</div>${F('Attack or save',tok(p+'.bonus','6+ …'))}${F('Damage / healing',tok(p+'.dmg','8d6+ …'))}${F('Damage type',types(p+'.types'))}${ta(p+'.txt','Notes: range, components, effect')}</div>`:(e.conc||e.prep||e.types.length)?`<div class="tags" style="margin:6px 0 0 28px">${e.prep?'<span class="chip" style="padding-right:8px">Prepared</span>':''}${e.conc?'<span class="chip" style="padding-right:8px">Concentration</span>':''}${e.types.map(t=>`<span class="chip ty" style="padding-right:8px">${esc(t)}</span>`).join('')}</div>`:''}</div>`;
+const feature=(p,e,l,i)=>{const u=url(e.link),ed=ui.edit===e.id;return`<div class="item" id="e-${e.id}"><div class="row" style="gap:3px">${u&&!ed?`<a class="nmi" style="flex:1;color:var(--ac);text-decoration:none;padding:5px 8px;overflow-wrap:anywhere" href="${esc(u)}" target="_blank" rel="noopener noreferrer" title="Open source">${esc(e.name||'Source')}</a>`:`<input class="nmi" data-b="${p}.name" value="${esc(e.name)}" placeholder="Heading">`}${lns(e.id)}${ib('edit',e.id,'✎','Edit heading and source link',ed?'on':'')}${ib('link',e.id,'⚯','Link to another entry')}${ib('rm',l+'|'+i,'×','Delete','x')}</div><div class="bd">${ed?inp(p+'.link','Source link (https://…)'):''}${ta(p+'.txt','Text')}</div></div>`};
+const line=(p,e,l,i)=>`<div class="row item" style="padding:3px;gap:2px" id="e-${e.id}">${inp(p+'.name','…')}${lns(e.id)}${ib('rm',l+'|'+i,'×','Delete','x')}</div>`;
+const thing=(p,e,l,i)=>`<div class="item" id="e-${e.id}"><div class="row" style="gap:3px"><input class="nmi" data-b="${p}.name" value="${esc(e.name)}" placeholder="Name">${lns(e.id)}${ib('link',e.id,'⚯','Link to another entry')}${ib('rm',l+'|'+i,'×','Delete','x')}</div><div class="bd">${l==='magic'||l==='potions'?ta(p+'.txt','Details'):''}<div class="row">${l==='potions'||l==='comps'?F('Amount',num(p+'.amount')):''}${F('Worth',num(p+'.worth'))}${l!=='potions'?F('Weight',num(p+'.weight')):''}${l==='magic'?`<button class="btn sm ${e.att?'pri':''}" style="margin-top:16px" ${act('tog',p+'.att')}>Attuned</button>`:''}</div></div></div>`;
+const counter=(p,m)=>`<span class="ctr">${ib('inc',p+'|-1|'+m,'−','Less')}<b>${N(at(p))}</b>${ib('inc',p+'|1|'+m,'+','More')}</span>`;
+const creature=(p,e,l,i)=>`<div class="box" id="e-${e.id}"><div class="row" style="margin-bottom:8px"><div class="tags" style="flex:1">${['Wild shape','Steed','Familiar','Companion'].map(t=>`<button class="tag ${e.type===t?'on':''}" ${act('put',p+'.type|'+t)}>${t}</button>`).join('')}</div>${lns(e.id)}${ib('link',e.id,'⚯','Link to another entry')}${ib('rm',l+'|'+i,'×','Delete','x')}</div><div class="two">${inp(p+'.name','Name')}${inp(p+'.species','Species')}</div><div style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:8px 0">${['AC','HP','Speed','Walk','Swim','Fly','STR','DEX','CON','INT','WIS','CHA'].map(k=>F(k,num(p+'.'+k))).join('')}</div><div class="two">${['Skills','Senses','Traits','Actions'].map(k=>F(k,ta(p+'.'+k))).join('')}</div></div>`;
+function sheetHtml(){const s=S(),lv=n=>`<div>${sec('l'+n,ORD[n]+' level')}${s.spells.map((e,i)=>e.lvl===n?spell('spells.'+i,e,'spells',i):'').join('')}${add('spells','spell'+n)}</div>`;
+const top=`<div class="full top">${F('Name',inp('name','Character name'))}${F('Class',inp('cls','Class'))}${F('Level',num('level'))}</div>`;
+const prep=s.spells.filter(e=>e.prep);
+return`<div class="wrap"><div class="sheet">
+<section class="page c3" id="p1">${top}
+<div class="col"><div>${sec('ab','Skills + abilities')}<div class="row" style="margin-bottom:10px"><span style="flex:1">Proficiency bonus</span><input data-b="prof" data-auto="prof" value="${esc(s.prof)}" style="width:62px;flex:none;text-align:center" title="Calculated from level. Type to override"></div>
+<div class="box" style="padding:0">${Object.keys(AB).map(k=>`<div class="abl ${s.castAb===k?'cast':''}"><div><input class="big" data-b="ab.${k}.score" value="${esc(s.ab[k].score)}" inputmode="numeric" style="text-align:center" aria-label="${AB[k]}"><div class="mod" data-c="mod:${k}"></div></div><div><div class="nm"><span style="flex:1">${AB[k]}</span><button class="tag ${s.castAb===k?'on':''}" style="font-size:10.5px;padding:1px 8px" ${act('cast',k)} title="Use as spellcasting ability">${s.castAb===k?'Spellcasting':'Spell'}</button></div>
+<div class="sk"><button class="dot sq ${s.ab[k].save?'on':''}" ${act('tog','ab.'+k+'.save')} aria-label="Proficient in ${AB[k]} saves"></button><span style="width:13px"></span><b data-c="save:${k}"></b> Saving throws</div>
+${SK[k].map(n=>`<div class="sk"><button class="dot ${s.skills[n]?'on':''}" ${act('skill',n+'|1')} title="Proficient" aria-label="${n} proficient"></button><button class="dot ${s.skills[n]>1?'on':''}" ${act('skill',n+'|2')} title="Expertise" aria-label="${n} expertise"></button><b data-c="sk:${k}:${n}"></b> ${n}</div>`).join('')}</div></div>`).join('')}</div></div>
+<div class="row"><span style="flex:1">Passive perception</span><input data-b="passive" data-auto="passive" value="${esc(s.passive)}" style="width:62px;flex:none;text-align:center"></div>
+<div class="box col" style="gap:8px">${F('Tool proficiencies',ta('pTool'))}${F('Weapon proficiencies',ta('pWeapon'))}${F('Armor proficiencies',ta('pArmor'))}</div>
+<div>${sec('money','Currency')}<div class="box kv">${[['pp','Platinum'],['gp','Gold'],['ep','Electrum'],['sp','Silver'],['cp','Copper']].map(([k,n])=>`<span>${n}</span>${num('money.'+k,'0')}`).join('')}</div></div></div>
+<div class="col"><div>${sec('ac','Armor class')}<div class="box">${s.ac.map((e,i)=>`<div class="row" style="margin-bottom:5px">${inp(`ac.${i}.n`,'Armor')}<input data-b="ac.${i}.v" value="${esc(e.v)}" placeholder="AC" style="flex:none;width:60px;text-align:center;font-weight:600">${ib('rm','ac|'+i,'×','Delete','x')}</div>`).join('')}${add('ac','ac')}</div></div>
+<div class="row" style="justify-content:space-around"><div class="circ"><span class="lab">Speed</span>${inp('speed','30')}</div><div class="circ"><span class="lab">Initiative</span><b class="box" style="padding:7px" data-c="init"></b></div><div class="circ"><span class="lab">Init. extra</span>${inp('initM','+0')}</div></div>
+<div class="two"><div>${sec('res','Resistances')}${list('res',line,'line')}</div><div>${sec('adv','Advantages')}${list('adv',line,'line')}</div><div style="grid-column:1/-1">${sec('dis','Disadvantages')}${list('dis',line,'line')}</div></div>
+<div>${sec('hp','Hit points')}<div class="box"><div class="row">${F('Current','<input data-b="hp.cur" data-hp value="'+esc(s.hp.cur)+'" inputmode="numeric" style="font-size:24px;font-weight:700;text-align:center">')}${F('Max',num('hp.max'))}${F('Temp',num('hp.temp'))}</div><div class="row" style="margin:9px 0"><input id="dmg" placeholder="Amount" inputmode="numeric" style="text-align:center"><button class="btn dgr" ${act('hp','-1')}>Damage</button><button class="btn" ${act('hp','1')}>Heal</button></div>
+<div class="row" style="color:var(--t2)"><span>Death saves</span><span style="flex:1"></span>Save ${[1,2,3].map(i=>`<button class="dot ${s.ds.s>=i?'on':''}" ${act('ds','s|'+i)} aria-label="Save ${i}"></button>`).join('')} &nbsp;Fail ${[1,2,3].map(i=>`<button class="dot bad ${s.ds.f>=i?'on':''}" ${act('ds','f|'+i)} aria-label="Fail ${i}"></button>`).join('')}</div></div></div>
+<div>${sec('atk','Attacks + cantrips',s.atk.length?`<button class="btn sm" ${act('foldall')}>${s.atk.some(a=>a.open)?'Collapse all':'Expand all'}</button>`:'')}${list('atk',attack,'atk','+ attack')}</div>
+<div>${sec('oatk','Other attacks')}${ta('otherAtk')}</div></div>
+<div class="col"><div>${sec('senses','Senses')}${ta('senses','Darkvision …')}</div>
+<div class="row"><span style="color:var(--t2)">Race</span>${inp('race','Race')}</div>
+<div class="two"><div>${sec('racef','Race features')}${list('raceF',feature,'feat')}</div><div>${sec('clsf','Class features')}${list('clsF',feature,'feat')}</div></div>
+<div>${sec('short','Benefits of a short rest',`<button class="btn sm" ${act('rest','short')}>Take short rest</button>`)}<div class="box"><div class="row" style="flex-wrap:wrap;margin-bottom:9px"><span style="color:var(--t2)">Spell slots refill on</span><div class="tags">${[['short','Short rest'],['long','Long rest'],['both','Both']].map(([k,n])=>`<button class="tag ${s.rest.slots===k?'on':''}" ${act('put','rest.slots|'+k)}>${n}</button>`).join('')}</div></div>${ta('rest.short')}
+<div class="row" style="margin-top:9px;align-items:end">${F('Hit dice',inp('hd.die','5d8'))}${F('Max',num('hd.max'))}${F('Used',`<div style="text-align:center;font-weight:700;padding:5px">${N(s.hd.used)}</div>`)}<button class="btn pri" ${act('hd','use')}>Use</button><button class="btn" ${act('hd','reset')}>Reset</button></div></div></div>
+<div>${sec('long','Benefits of a long rest',`<button class="btn sm" ${act('rest','long')} title="Sets HP to max and refills what is set to refill">Take long rest</button>`)}${ta('rest.long')}</div></div></section>
+
+<section class="page c2" id="p2"><div class="col"><div>${sec('look','Character appearance')}${ta('appearance')}</div><div>${sec('story','Character backstory')}${ta('backstory')}</div></div>
+<div class="col"><div>${sec('det','Character details')}<div class="two"><div class="box kv">${['Background','Alignment','Eyes','Hair','Skin','Age','Weight','Height'].map(k=>`<span>${k}</span>${inp('det.'+k)}`).join('')}</div><button class="port" ${act('portrait')} style="${s.portrait&&imgs[s.portrait]?`background-image:url(${imgs[s.portrait]})`:''}">${s.portrait?'':'+ Portrait'}</button></div></div>
+<div class="two"><div>${sec('feat','Additional features & traits')}${ta('feat')}</div><div>${sec('lang','Languages')}${ta('lang')}</div></div>
+<div class="two">${[['traits','Personality traits'],['bonds','Bonds'],['ideals','Ideals'],['flaws','Flaws']].map(([k,n])=>`<div>${sec(k,n)}${ta(k)}</div>`).join('')}</div><div>${sec('ally','Allies & organisations')}${ta('allies')}</div></div></section>
+
+<section class="page c3e" id="p3"><div class="full row">${F('Carrying capacity',inp('carry'))}${F('Total weight',inp('tw'))}${F('Total worth',inp('tworth'))}</div>
+<div class="col"><div>${sec('magic','Magic items')}${list('magic',thing,'thing')}</div></div><div class="col"><div>${sec('pot','Potions & scrolls')}${list('potions',thing,'thing')}</div><div>${sec('comp','Components')}${list('comps',thing,'thing')}</div></div><div class="col"><div>${sec('val','Valuables')}${ta('valuables')}</div><div>${sec('tools','Tools & equipment')}${list('tools',thing,'thing')}</div></div><div class="full">${sec('poss','Other possessions')}${ta('poss')}</div></section>
+
+<section class="page two" id="p4" style="gap:18px"><div class="col"><div>${sec('can','Cantrips')}${list('cantrips',spell,'spell0')}</div><div>${sec('prep','Spells prepared')}<div class="box tags">${prep.length?prep.map(e=>`<button class="tag" ${act('jump',e.id)}>${esc(e.name||'Unnamed')} · ${e.lvl}</button>`).join(''):'<span style="color:var(--t3)">Mark a spell below as prepared and it shows up here.</span>'}</div></div></div>
+<div class="col"><div>${sec('rsc','Resources')}${list('resources',(p,e,l,i)=>`<div class="item row" id="e-${e.id}">${inp(p+'.name','Name')}${lns(e.id)}<span class="lab" style="margin:0">Used</span>${counter(p+'.used',p+'.max')}<span class="lab" style="margin:0">Max</span><input data-b="${p}.max" value="${esc(e.max)}" inputmode="numeric" style="width:46px;flex:none;text-align:center">${ib('rm',l+'|'+i,'×','Delete','x')}</div>`,'rsc')}</div>
+<div class="two"><div>${sec('slots','Spell slots',ib('resetslots','','↺','Set all used to 0'))}<div class="box"><table><tr><th></th><th>Max</th><th>Used</th></tr>${[1,2,3,4,5,6,7,8,9].map(n=>`<tr><td><b>${n}</b></td><td data-c="max:${n}"></td><td><span style="display:inline-block">${counter('used.'+n,'#'+n)}</span></td></tr>`).join('')}</table></div></div>
+<div class="col" style="gap:9px"><div>${sec('sc','Spellcasting')}${F('Spellcasting ability',`<div class="box"><b>${AB[s.castAb]||'Pick one under abilities'}</b></div>`)}</div>${F('Spell save DC',`<input data-b="dc" data-auto="dc" value="${esc(s.dc)}">`)}${F('Spell attack bonus',`<input data-b="satk" data-auto="satk" value="${esc(s.satk)}">`)}${F('Max. spells prepared',inp('maxPrep'))}</div></div>
+<div>${sec('table','Slots per level',`<button class="btn sm" ${act('table')}>${ui.table?'Hide':'Edit table'}</button>`)}${ui.table?`<div class="box st"><div class="tags" style="margin-bottom:8px"><span style="color:var(--t3)">Fill in for me:</span>${[['full','Full caster'],['half','Half caster'],['pact','Warlock'],['none','Clear']].map(([k,n])=>`<button class="tag" ${act('preset',k)}>${n}</button>`).join('')}</div><table><tr><th>Level</th>${[1,2,3,4,5,6,7,8,9].map(n=>`<th>${ORD[n]}</th>`).join('')}</tr>${Array.from({length:20},(_,i)=>i+1).map(l=>`<tr data-l="${l}"><td>${l}</td>${[1,2,3,4,5,6,7,8,9].map(n=>`<td><input data-b="table.${l}.${n}" value="${esc(s.table[l]?.[n]??'')}" inputmode="numeric" style="text-align:center"></td>`).join('')}</tr>`).join('')}</table></div>`:''}</div></div></section>
+<section class="page c3e" id="p5"><div class="col">${lv(1)}${lv(2)}</div><div class="col">${lv(3)}${lv(4)}${lv(5)}</div><div class="col">${lv(6)}${lv(7)}${lv(8)}${lv(9)}</div></section>
+${s.creatures.length?`<section class="page" id="p6">${sec('cre','Creatures')}<div class="two">${s.creatures.map((e,i)=>creature('creatures.'+i,e,'creatures',i)).join('')}</div>${add('creatures','cre','+ creature')}</section>`:add('creatures','cre','+ creature feature')}
+<div style="height:30vh"></div></div>
+<nav class="toc" ${S().conc?`style="top:62px;margin-top:42px"`:""} aria-label="Contents">${[['ab','Abilities',0],['money','Currency',1],['ac','Armor class',1],['res','Resistances',1],['hp','Hit points',1],['atk','Attacks',1],['racef','Features',1],['short','Rests',1],['look','Character',0],['story','Backstory',1],['magic','Inventory',0],['tools','Equipment',1],['can','Spellcasting',0],['slots','Spell slots',1],...[1,2,3,4,5,6,7,8,9].filter(n=>n<2||s.spells.some(e=>e.lvl===n)||slots(n)).map(n=>['l'+n,ORD[n]+' level',1]),...(s.creatures.length?[['cre','Creatures',0]]:[])].map(([i,t,d])=>`<button class="${d?'s':''}" ${act('toc',i)}>${t}</button>`).join('')}</nav></div>`}
+/* ---- markdown ---- */
+function md(src){const inl=t=>{const keep=[];const k=h=>'\u0001'+(keep.push(h)-1)+'\u0002';t=t.replace(/`([^`]+)`/g,(_,c)=>k('<code>'+esc(c)+'</code>')).replace(/!\[([^\]]*)\]\(img:(\w+)\)/g,(_,a,i)=>k(imgs[i]?`<img alt="${esc(a)}" src="${imgs[i]}">`:'<i>image missing</i>')).replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,(m,a,u)=>url(u)?k(`<a target="_blank" rel="noopener noreferrer" href="${esc(url(u))}">${esc(a)}</a>`):m);
+t=esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\*(.+?)\*/g,'<i>$1</i>').replace(/~~(.+?)~~/g,'<s>$1</s>');return t.replace(/\u0001(\d+)\u0002/g,(_,i)=>keep[i])};
+let o='',li='',pre=null;const end=()=>{if(li){o+=`</${li}>`;li=''}};for(const l of String(src||'').split('\n')){if(/^```/.test(l)){if(pre===null){end();pre=''}else{o+=`<pre>${esc(pre)}</pre>`;pre=null}continue}if(pre!==null){pre+=l+'\n';continue}let m;
+if(m=l.match(/^(#{1,6})\s+(.*)/)){end();o+=`<h${m[1].length} style="all:revert;display:block;margin:.6em 0 .3em">${inl(m[2])}</h${m[1].length}>`}else if(m=l.match(/^\s*(?:[-*]|(\d+)\.)\s+(.*)/)){const t=m[1]?'ol':'ul';if(li!==t){end();o+=`<${t}>`;li=t}o+='<li>'+inl(m[2]).replace(/^\[( |x)\]/i,(_,x)=>x===' '?'☐':'☑')+'</li>'}else if(/^---+\s*$/.test(l)){end();o+='<hr>'}else if(m=l.match(/^>\s?(.*)/)){end();o+=`<blockquote>${inl(m[1])}</blockquote>`}else{end();o+=l.trim()?`<p style="margin:.4em 0">${inl(l)}</p>`:''}}
+end();if(pre!==null)o+=`<pre>${esc(pre)}</pre>`;return o}
+/* ---- notes ---- */
+const strs=o=>typeof o==='string'?[o]:o&&typeof o==='object'?Object.entries(o).flatMap(([k,v])=>/^(id|a|b|k|portrait|type|castAb)$/.test(k)?[]:strs(v)):[];
+const ntitle=n=>(n.type==='sheet'?n.sheet.name:n.title)||'Untitled';
+const ntext=n=>n.type==='sheet'?strs(n.sheet).filter(Boolean).join(' · ')+' '+n.tags.join(' '):[n.title,n.tags.join(' '),n.text.replace(/!\[[^\]]*\]\(img:\w+\)/g,'')].join(' · ');
+function hits(){const q=ui.q.trim().toLowerCase();return C.notes.filter(n=>(!ui.tag||n.tags.includes(ui.tag))&&(!q||ntext(n).toLowerCase().includes(q))).map(n=>{let sn='';if(q){const t=ntext(n),i=t.toLowerCase().indexOf(q);sn=esc(t.slice(Math.max(0,i-25),i))+'<mark>'+esc(t.slice(i,i+q.length))+'</mark>'+esc(t.slice(i+q.length,i+q.length+40))}return{n,sn}})}
+const nlist=()=>hits().map(({n,sn})=>`<button class="nit ${n.id===ui.note?'on':''}" ${act('open',n.id)}><b>${esc(ntitle(n))}</b><small>${sn||(n.type==='sheet'?'Character sheet':n.tags.map(esc).join(', ')||'Note')}</small></button>`).join('')||`<p style="color:var(--t3);padding:0 8px">${ui.q||ui.tag?'Nothing found.':'Add a teammate’s sheet or a note with +.'}</p>`;
+const allTags=()=>[...new Set([...TAGS,...C.notes.flatMap(n=>n.tags)])];
+function notesHtml(){const n=note(),used=[...new Set(C.notes.flatMap(x=>x.tags))];return`<div class="notes"><div class="nl"><div class="row" style="margin-bottom:10px"><input id="nq" value="${esc(ui.q)}" placeholder="Search all notes"><button class="btn pri" style="padding:0 12px" ${act('newnote')} aria-label="New note">+</button></div><div class="tags" style="margin-bottom:10px">${used.map(t=>`<button class="tag ${ui.tag===t?'on':''}" ${act('ftag',t)}>${esc(t)}</button>`).join('')}</div><div id="nlist">${nlist()}</div></div>
+<div class="nd" id="nd">${!n?'<div style="display:grid;place-items:center;height:100%;color:var(--t3)">Open a note or create one with +</div>':`<div class="row" style="padding:12px 20px 0;max-width:1500px;margin:0 auto"><div class="tags" style="flex:1">${allTags().map(t=>`<button class="tag ${n.tags.includes(t)?'on':''}" ${act('tag',t)}>${esc(t)}</button>`).join('')}<button class="tag" ${act('newtag')}>+ flag</button></div><button class="btn sm dgr" ${act('delnote')}>Delete</button></div>${n.type==='sheet'?sheetHtml():`<div class="md">${inp('title','Title','class="ti"')}<div class="row"><div class="seg"><button class="${ui.prev?'':'on'}" ${act('prev','')}>Write</button><button class="${ui.prev?'on':''}" ${act('prev','1')}>Read</button></div><button class="btn" ${act('mdimg')}>Insert image</button><button class="btn" ${act('mdsave')}>Save as .md</button></div>${ui.prev?`<div class="mdv">${md(n.text)}</div>`:ta('text','# Heading\n**bold**, *italic*, - list, [text](link)\nDrop or paste pictures here')}</div>`}`}</div></div>`}
+/* ---- render ---- */
+const setBg=()=>{const u=C&&imgs[C.bg],b=$('#bg');b.style.backgroundImage=u?`url(${u})`:'';b.classList.toggle('own',!!u)};
+let restoring=false;const scr=()=>$('#nd')||$('#main');
+function render(top=false){const a=document.activeElement,k=a?.dataset?.b?`[data-b="${a.dataset.b}"]`:a?.dataset?.tok?`[data-tok="${a.dataset.tok}"]`:a?.id==='nq'?'#nq':'',sel=k&&a.selectionStart,y=top?0:scr()?.scrollTop||0;
+setBg();if(!C){$('#app').innerHTML=`<header><h1>Campaigns</h1><span class="sp"></span><button class="btn" ${act('import')}>Open .dnd file</button><button class="btn pri" ${act('newcamp')}>New campaign</button></header><div id="main"><div class="camps">${camps.map(c=>`<div class="camp" ${act('camp',c.id)} tabindex="0"><div class="cv" style="${imgs[c.cover]?`background-image:url(${imgs[c.cover]})`:''}">${imgs[c.cover]?'':esc((c.name||'?')[0].toUpperCase())}</div><div class="in"><input data-cn="${c.id}" value="${esc(c.name)}" aria-label="Campaign name">${ib('cover',c.id,'▣','Choose cover image')}${ib('export',c.id,'⇩','Save as .dnd file')}${ib('delcamp',c.id,'×','Delete campaign','x')}</div></div>`).join('')}${camps.length?'':'<p style="color:var(--t2)">No campaign yet. Create one and start rolling.</p>'}</div></div>`;return}
+const s=S();$('#app').innerHTML=`<header><button class="btn" ${act('home')}>‹ Campaigns</button><h1>${esc(C.name)}</h1><div class="seg"><button class="${ui.tab==='sheet'?'on':''}" ${act('tab','sheet')}>Sheet</button><button class="${ui.tab==='notes'?'on':''}" ${act('tab','notes')}>Notes</button></div><span class="sp"></span><small id="sv" style="color:var(--t3)">Saved</small>${ib('undo','','↶','Undo (Ctrl+Z)')}${ib('redo','','↷','Redo (Ctrl+Shift+Z)')}<button class="btn" ${act('bg')}>Background</button><button class="btn" ${act('export',C.id)}>Export .dnd</button></header><div id="main" style="${ui.tab==='notes'?'overflow:hidden':''}">${ui.tab==='notes'?notesHtml():sheetHtml()}</div>${s.conc?`<div id="conc" class="${ui.lc===s.conc.id?"":"new"}"><span>Concentration: ${esc(s.conc.name||'Spell')}</span><span id="cdc"></span>${ib('unconc','','×','End concentration')}</div>`:''}`;
+ui.lc=s.conc?.id;recalc();grow();const sc=scr();sc.scrollTop=y;sc.addEventListener('scroll',spy,{passive:true});spy();
+if(k){const e=$(k);if(e){restoring=true;e.focus({preventScroll:true});try{e.setSelectionRange(sel,sel)}catch{}restoring=false}}}
+const FS=CSS.supports('field-sizing','content');function grow(){if(!FS)$$('textarea').forEach(t=>{t.style.height='auto';t.style.height=t.scrollHeight+2+'px'})}
+function spy(){const bs=$$('.toc button');if(!bs.length)return;const top=scr().getBoundingClientRect().top+90;let cur=bs[0],by=-1e9;for(const b of bs){const e=$('#s-'+b.dataset.x);if(!e)continue;const y=e.getBoundingClientRect().top-top;if(y<=0&&y>by){by=y;cur=b}}bs.forEach(b=>b.classList.toggle('on',b===cur))}
+const go=(e,bl='center')=>{if(!e)return;e.scrollIntoView({behavior:'smooth',block:bl});const c=e.closest('.item')||e;c.classList.remove('flash');void c.offsetWidth;c.classList.add('flash')};
+/* ---- popover, dialog, toast ---- */
+let popA=null;function closePop(){$('#pop')?.remove();popA=null}
+function pop(el,html){closePop();const p=document.createElement('div');p.id='pop';p.innerHTML=html;document.body.append(p);popA=el;const r=el.getBoundingClientRect();p.style.left=Math.max(8,Math.min(r.left,innerWidth-280))+'px';const h=Math.min(320,p.offsetHeight);p.style.top=(r.bottom+h+8>innerHeight&&r.top>h+8?r.top-h-5:Math.min(r.bottom+5,innerHeight-h-8))+'px';return p}
+function pick(el,items,cb,{search=true,keep=false,empty='Nothing found.'}={}){const p=pop(el,(search?'<input placeholder="Search…">':'')+'<div></div>'),box=p.lastChild,q=search&&p.firstChild;const draw=()=>{const s=(q?q.value:'').toLowerCase();const f=items().filter(i=>i.n.toLowerCase().includes(s));box.innerHTML=f.map((i,x)=>`<button class="o ${i.on?'on':''}" data-i="${x}" ${i.off?'disabled':''}>${esc(i.n)}<small>${esc(i.s||'')}</small></button>`).join('')||`<p>${empty}</p>`;box.onclick=e=>{const b=e.target.closest('.o');if(!b)return;const it=f[b.dataset.i];if(keep){cb(it);if($('#pop')===p)draw()}else{closePop();cb(it)}}};draw();if(q){q.oninput=draw;q.onkeydown=e=>{if(e.key==='Enter')$('.o:not(:disabled)',box)?.click()}}return p}
+function ask(t,x,yes,cb,inputv){const d=document.createElement('div');d.className='dim';d.innerHTML=`<div class="dlg" role="dialog" aria-modal="true"><h3>${esc(t)}</h3>${x?`<p>${esc(x)}</p>`:''}${inputv!=null?`<input value="${esc(inputv)}" style="margin-bottom:16px">`:''}<div class="r"><button class="btn">Cancel</button><button class="btn pri">${esc(yes)}</button></div></div>`;document.body.append(d);const[no,ok]=$$('button',d),i=$('input',d),end=y=>{d.remove();if(y)cb(i?.value)};no.onclick=()=>end(0);ok.onclick=()=>end(1);d.onpointerdown=e=>{if(e.target===d)end(0)};d.onkeydown=e=>{e.stopPropagation();if(e.key==='Escape')end(0);if(e.key==='Enter'&&e.target!==no){e.preventDefault();end(1)}};(i||ok).focus();i?.select()}
+let tT;function toast(t){$('#toast')?.remove();const d=document.createElement('div');d.id='toast';d.setAttribute('role','status');d.textContent=t;document.body.append(d);clearTimeout(tT);tT=setTimeout(()=>d.remove(),3500)}
+/* ---- images & files ---- */
+const choose=(acc,cb)=>{const i=document.createElement('input');i.type='file';i.accept=acc;i.onchange=()=>i.files[0]&&cb(i.files[0]);i.click()};
+async function addImg(f,max=1600){try{const b=await createImageBitmap(f),k=Math.min(1,max/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=b.width*k;c.height=b.height*k;c.getContext('2d').drawImage(b,0,0,c.width,c.height);const id=uid();imgs[id]=c.toDataURL('image/webp',.88);await put('img:'+id,imgs[id]);return id}catch(e){toast('That picture could not be read');return null}}
+const dl=(n,t,m)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:m}));a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9e3)};
+const imgIds=c=>[...new Set([c.cover,c.bg,c.sheet.portrait,...c.notes.flatMap(n=>n.type==='sheet'?[n.sheet.portrait]:[...n.text.matchAll(/\(img:(\w+)\)/g)].map(m=>m[1]))].filter(Boolean))];
+async function insImg(f,t){if(!note()||note().type!=='md')return;const pos=t?.selectionStart??note().text.length,id=await addImg(f);if(!id)return;const n=note();snap();n.text=n.text.slice(0,pos)+`\n![${f.name.replace(/[\[\]\n]/g,'')}](img:${id})\n`+n.text.slice(pos);render();save()}
+/* ---- linking ---- */
+const LK=[['spells','Spell'],['cantrips','Cantrip'],['atk','Attack'],['raceF','Race feature'],['clsF','Class feature'],['magic','Magic item'],['potions','Potion / scroll'],['tools','Equipment'],['comps','Component'],['resources','Resource'],['res','Resistance'],['adv','Advantage'],['dis','Disadvantage'],['creatures','Creature']];
+const entries=()=>LK.flatMap(([l,s])=>S()[l].filter(e=>e.name).map(e=>({n:e.name,s,e,l})));
+const byId=id=>LK.flatMap(([l])=>S()[l]).find(e=>e.id===id);
+function linkPop(el,id){pick(el,()=>entries().filter(x=>x.e.id!==id&&!S().links.some(l=>l.a===id&&l.b===x.e.id||l.b===id&&l.a===x.e.id)),x=>{snap();const me=byId(id),s=S(),isA=s.atk.includes(me);s.links.push({n:s.links.reduce((m,l)=>Math.max(m,l.n),0)+1,a:id,b:x.e.id});if(isA||!me.name)me.name=x.n;if(isA)for(const k of['bonus','dmg','types'])if(!me[k].length&&x.e[k]?.length)me[k]=JSON.parse(JSON.stringify(x.e[k]));render();save()},{empty:'No named entries to link yet.'})}
+/* ---- token fields ---- */
+function tokPop(el){const p=el.dataset.tok,q=el.value.trim().toLowerCase(),it=BL.filter(b=>!q||(b.n+' '+b.s).toLowerCase().includes(q));if(!it.length)return closePop();const o=pop(el,it.map((b,i)=>`<button class="o" data-i="${i}">${b.n}<small>${b.k==='dc'||b.k==='lvl'?pv(b):sg(pv(b))}</small></button>`).join(''));o.onmousedown=e=>e.preventDefault();o.onclick=e=>{const b=e.target.closest('.o');if(b){const{k,v}=it[b.dataset.i];pushTok(p,v?{k,v}:{k})}}}
+function pushTok(p,x){snap();if(!at(p))setp(p,[]);at(p).push(x);const y=scr().scrollTop;closePop();render();scr().scrollTop=y;save();const e=$(`[data-tok="${p}"]`);restoring=true;e.focus({preventScroll:true});restoring=false;tokPop(e)}
+const parseTok=v=>{v=v.replace(/\s/g,'').replace('−','-');return/^[+-]?\d{1,4}$/.test(v)?{k:'flat',v:String(+v)}:/^\d{0,3}d\d{1,3}$/i.test(v)?{k:'dice',v:(v[0].toLowerCase()==='d'?'1':'')+v.toLowerCase()}:null};
+function commitTok(e){const v=parseTok(e.value.replace(/\+\s*$/,''));if(v){e.value='';pushTok(e.dataset.tok,v);return true}}
+/* A campaign from a .dnd file: picked here, or opened by nocta-sheet through a script in the cache */
+async function openDnd(d){if(d?.format!=='nocta-sheets'||!d.campaign?.sheet)return toast('This is not a .dnd campaign file');
+ const take=async()=>{try{for(const[k,v]of Object.entries(d.images||{}))if(/^\w+$/.test(k)&&/^data:image\/[\w+.-]+;base64,[\w+/=]+$/.test(v)){imgs[k]=v;await put('img:'+k,v)}
+  const c={...newCamp('Imported'),...d.campaign};if(!/^\w+$/.test(c.id))c.id=uid();c.sheet={...newSheet(),...c.sheet};c.notes=(c.notes||[]).map(n=>n.type==='sheet'?{...n,sheet:{...newSheet(),...n.sheet}}:n);
+  await put('camp:'+c.id,c);const i=camps.findIndex(x=>x.id===c.id);i<0?camps.push(c):camps[i]=c;A.camp(null,c.id);toast('Opened '+(c.name||'campaign'))}catch(e){toast('Could not open the file: '+e.message)}};
+ await flush();const old=camps.find(c=>c.id===d.campaign.id);if(!old)return take();
+ const a=old.changed||0,b=d.campaign.changed||0;ask(`“${old.name}” is already here`,`The version in the file is ${b>a?'newer than':b<a?'OLDER than':'as old as'} the one on this computer. Replace it?`,'Replace',take)}
+/* Another window may have changed the same campaign: take its version before this one goes on */
+addEventListener('focus',async()=>{if(!idb||dirty)return;const ks=await store('readonly',s=>s.getAllKeys());for(const k of ks)if(String(k).startsWith('camp:')){const c=full(await get(k)),i=camps.findIndex(x=>x.id===c.id);if(i<0){camps.push(c);if(!C)render()}else if((c.changed||0)>(camps[i].changed||0)&&!dirty){camps[i]=c;if(C?.id===c.id){C=c;und=[];red=[];await loadImgs(imgIds(c))}if(!C||C===c)render()}}});
+/* ---- actions ---- */
+const FULL=[0,'2','3','42','43','432','433','4331','4332','43331','43332','433321','433321','4333211','4333211','43332111','43332111','433321111','433331111','433332111','433332211'];
+const rowOf=s=>['',...String(s).split('')];
+const entry={line:()=>({name:''}),ac:()=>({n:'',v:''}),feat:()=>({name:'',link:'',txt:''}),thing:()=>({name:'',txt:'',amount:'',worth:'',weight:'',att:false}),rsc:()=>({name:'',max:'',used:0}),atk:()=>({name:'',open:true,bonus:[],dmg:[],types:[],txt:''}),cre:()=>({type:'',name:'',species:''})};
+const ch=f=>{snap();f(S());render();save()};
+function hurt(n){const p=$('#conc');if(!p||n<=0)return;p.classList.remove('hit');void p.offsetWidth;p.classList.add('hit');$('#cdc').textContent=`CON save DC ${Math.max(10,Math.floor(n/2))}`;clearTimeout(hurt.t);hurt.t=setTimeout(()=>{const q=$('#conc');if(q){q.classList.remove('hit');$('#cdc').textContent=''}},2600)}
+const A={
+ camp(el,id){C=camps.find(c=>c.id===id);und=[];red=[];ui={tab:'sheet',note:null,q:'',tag:'',edit:null,prev:false,table:false};loadImgs(imgIds(C)).then(()=>render(true))},
+ async home(){await flush();C=null;render(true)},
+ newcamp(){ask('New campaign','','Create',async v=>{const c=newCamp(v.trim()||'New campaign');camps.push(c);await put('camp:'+c.id,c);A.camp(null,c.id)},'')},
+ delcamp(el,id){const c=camps.find(c=>c.id===id);ask(`Delete “${c.name}”?`,'The sheet and all notes of this campaign are gone for good.','Delete',async()=>{await del('camp:'+id);camps=camps.filter(x=>x!==c);render()})},
+ cover(el,id){choose('image/*',async f=>{const i=await addImg(f);if(!i)return;const c=camps.find(c=>c.id===id);c.cover=i;await put('camp:'+id,c);render()})},
+ async export(el,id){await flush();const c=camps.find(c=>c.id===id),ids=imgIds(c);await loadImgs(ids);dl((c.name||'campaign').replace(/[^\p{L}\p{N} _-]/gu,'')+'.dnd',JSON.stringify({format:'nocta-sheets',version:1,campaign:c,images:Object.fromEntries(ids.map(i=>[i,imgs[i]]))}),'application/json')},
+ import(){choose('.dnd,.json',async f=>{let d;try{d=JSON.parse(await f.text())}catch{return toast('This is not a .dnd campaign file')}openDnd(d)})},
+ tab(el,t){ui.tab=t;render(true)},undo(){swap(und,red)},redo(){swap(red,und)},
+ toc(el,i){$('#s-'+i)?.scrollIntoView({behavior:'smooth',block:'start'})},
+ jump(el,id){go($('#e-'+id))},
+ add(el,l,k){let id;ch(s=>{const e=k.startsWith('spell')?{name:'',open:true,bonus:[],dmg:[],types:[],txt:'',conc:false,prep:false,lvl:+k.slice(5)}:entry[k]();e.id=id=uid();s[l].push(e)});const e=$('#e-'+id+' input');e?.focus({preventScroll:true});$('#e-'+id)?.scrollIntoView({block:'nearest',behavior:'smooth'})},
+ rm(el,l,i){ch(s=>{const[e]=s[l].splice(i,1);s.links=s.links.filter(x=>x.a!==e.id&&x.b!==e.id)});toast('Deleted. Ctrl+Z brings it back')},
+ up(el,l,i){if(+i)ch(s=>s[l].splice(i-1,0,s[l].splice(i,1)[0]))},
+ fold(el,p){at(p).open=!at(p).open;render();save()},foldall(){const o=!S().atk.some(a=>a.open);S().atk.forEach(a=>a.open=o);render();save()},
+ tog(el,p){ch(()=>setp(p,!at(p)))},put(el,p,v){ch(()=>setp(p,v))},
+ skill(el,n,v){ch(s=>s.skills[n]=s.skills[n]===+v?+v-1:+v)},cast(el,k){ch(s=>s.castAb=s.castAb===k?'':k)},ds(el,k,i){ch(s=>s.ds[k]=s.ds[k]===+i?i-1:+i)},
+ edit(el,id){ui.edit=ui.edit===id?null:id;render();if(ui.edit)$(`#e-${id} [data-b$=".link"]`)?.focus({preventScroll:true})},
+ link(el,id){linkPop(el,id)},
+ tdel(el,p,i){ch(()=>at(p).splice(i,1))},
+ types(el,p){const o=pick(el,()=>TY.map(n=>({n,on:(at(p)||[]).includes(n),s:(at(p)||[]).includes(n)?'✓':''})),x=>{snap();if(!at(p))setp(p,[]);const a=at(p),i=a.indexOf(x.n);i<0?a.push(x.n):a.splice(i,1);render();save()},{keep:true});$('input',o).focus({preventScroll:true})},
+ inc(el,p,d,m){const v=N(at(p))+ +d,mx=m[0]==='#'?slots(+m.slice(1)):at(m)===''?Infinity:N(at(m));if(v<0)return;if(+d>0&&v>mx)return toast('All used up');ch(()=>setp(p,v))},
+ resetslots(){ch(s=>s.used=s.used.map(()=>0))},
+ hd(el,a){if(a==='reset')return ch(s=>s.hd.used=0);const h=S().hd;if(h.max!==''&&N(h.used)>=N(h.max))return toast('No hit dice left');ch(s=>s.hd.used=N(s.hd.used)+1)},
+ rest(el,k){const s=S(),r=s.rest.slots===k||s.rest.slots==='both';ch(s=>{if(r)s.used=s.used.map(()=>0);if(k==='long'){if(s.hp.max!=='')s.hp.cur=s.hp.max;s.ds={s:0,f:0}}});toast((k==='long'?'Long rest: HP full':'Short rest')+(r?', spell slots refilled':', spell slots unchanged')+'. Ctrl+Z undoes it')},
+ hp(el,d){const n=Math.abs(N($('#dmg').value));if(!n)return $('#dmg').focus();ch(s=>{if(d<0){const t=Math.min(N(s.hp.temp),n);if(t)s.hp.temp=String(N(s.hp.temp)-t);s.hp.cur=String(Math.max(0,N(s.hp.cur)-n+t))}else s.hp.cur=String(s.hp.max===''?N(s.hp.cur)+n:Math.min(N(s.hp.max),N(s.hp.cur)+n))});if(d<0)hurt(n)},
+ use(el,id){const e=byId(id),run=l=>{const go=()=>{ch(s=>{if(l)s.used[l]=N(s.used[l])+1;if(e.conc)s.conc={id:e.id,name:e.name}});toast(`${e.name||'Spell'} cast${l?` with a ${ORD[l]} level slot`:''}`)};if(e.conc&&S().conc)ask('Concentration active. Overwrite?',`You are concentrating on ${S().conc.name||'a spell'}. Casting ${e.name||'this spell'} ends it.`,'Overwrite',go);else go()};if(!e.lvl)return run(0);
+  const hi=Math.max(0,...[1,2,3,4,5,6,7,8,9].filter(slots)),o=[];for(let l=e.lvl;l<=hi;l++){const m=slots(l);if(m)o.push({n:`Level ${l}`,s:`${Math.max(0,m-N(S().used[l]))} of ${m} left`,l,off:N(S().used[l])>=m})}
+  if(!o.length)o.push({n:'No slots set for this level',off:true});o.push({n:'Without a slot',s:'ritual, item',l:0});pick(el,()=>o,x=>run(x.l),{search:false})},
+ unconc(){ch(s=>s.conc=null)},table(){ui.table=!ui.table;render()},
+ preset(el,k){ch(s=>{s.table={};if(k!=='none')for(let l=1;l<=20;l++){if(k==='full')s.table[l]=rowOf(FULL[l]);if(k==='half')s.table[l]=l>1?rowOf(FULL[Math.ceil(l/2)]):['','0'];if(k==='pact'){const r=['','','','','',''];r[Math.min(5,Math.ceil(l/2))]=String(l<2?1:l<11?2:l<17?3:4);s.table[l]=r}}if(k==='pact')s.rest.slots='both'})},
+ bg(el){pick(el,()=>[{n:'Choose a picture…',k:1},{n:'Nocta wallpaper',on:!C.bg}],x=>{if(!x.k){snap();C.bg='';render();return save()}choose('image/*',async f=>{const i=await addImg(f,2560);if(i){snap();C.bg=i;render();save()}})},{search:false})},
+ portrait(){choose('image/*',async f=>{const i=await addImg(f);if(i)ch(s=>s.portrait=i)})},
+ newnote(el){pick(el,()=>[{n:'Character sheet',s:'teammate',k:'sheet'},{n:'Note',s:'Markdown',k:'md'}],x=>{snap();const n=x.k==='sheet'?{id:uid(),type:'sheet',tags:[],sheet:newSheet()}:{id:uid(),type:'md',title:'',tags:ui.tag?[ui.tag]:[],text:''};C.notes.unshift(n);ui.note=n.id;ui.q='';ui.prev=false;render(true);save();$(x.k==='sheet'?'[data-b="name"]':'[data-b="title"]')?.focus()},{search:false})},
+ open(el,id){ui.note=id;const q=ui.q.trim().toLowerCase();render(true);if(!q)return;const f=$$('#nd [data-b]').find(e=>e.value.toLowerCase().includes(q));if(f){if(f.tagName==='TEXTAREA'){const i=f.value.toLowerCase().indexOf(q);f.focus({preventScroll:true});f.setSelectionRange(i,i+q.length);const h=f.getBoundingClientRect();scr().scrollTop+=h.top-160+h.height*(i/f.value.length)}else go(f)}},
+ delnote(){snap();C.notes=C.notes.filter(n=>n.id!==ui.note);ui.note=null;render();save();toast('Deleted. Ctrl+Z brings it back')},
+ tag(el,t){snap();const g=note().tags,i=g.indexOf(t);i<0?g.push(t):g.splice(i,1);render();save()},
+ newtag(){ask('New flag','','Add',v=>{v=v.trim();if(v&&!note().tags.includes(v)){snap();note().tags.push(v);render();save()}},'')},
+ ftag(el,t){ui.tag=ui.tag===t?'':t;render()},prev(el,v){ui.prev=!!v;render()},
+ mdimg(){const t=$('[data-b="text"]'),p=t?.selectionStart;choose('image/*',f=>insImg(f,t&&{selectionStart:p}))},
+ mdsave(){const n=note();dl((n.title||'note').replace(/[^\p{L}\p{N} _-]/gu,'')+'.md',(n.tags.length?`---\ntags: [${n.tags.join(', ')}]\n---\n`:'')+`# ${n.title}\n\n`+n.text.replace(/\(img:(\w+)\)/g,(_,i)=>`(${imgs[i]||''})`),'text/markdown')}
+};
+/* ---- events ---- */
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||(b.dataset.a==='camp'&&e.target.closest('input')))return;A[b.dataset.a](b,...b.dataset.x.split('|'))});
+document.addEventListener('contextmenu',e=>{const b=e.target.closest('.ln');if(b){e.preventDefault();ch(s=>s.links=s.links.filter(l=>l.n!==+b.dataset.ln))}});
+document.addEventListener('pointerdown',e=>{if($('#pop')&&!e.target.closest('#pop')&&e.target!==popA)closePop()});
+document.addEventListener('wheel',e=>{if($('#pop')&&!e.target.closest('#pop'))closePop()},{passive:true});
+let hp0=0;
+const openFor=t=>{if(restoring)return;if(t.dataset?.lk)linkPop(t,t.dataset.lk);else if(t.dataset?.tok)tokPop(t)};
+document.addEventListener('focusin',e=>{const t=e.target;if('hp'in t.dataset)hp0=N(t.value);openFor(t);if(!t.closest('#pop')&&t!==popA)closePop()});
+document.addEventListener('mousedown',e=>{const t=e.target;if(t===document.activeElement&&!$('#pop'))openFor(t)});
+document.addEventListener('change',e=>{const t=e.target;if('hp'in t.dataset){const d=hp0-N(t.value);hp0=N(t.value);hurt(d)}});
+document.addEventListener('input',e=>{const t=e.target,b=t.dataset.b;
+ if(t.id==='nq'){ui.q=t.value;$('#nlist').innerHTML=nlist();return}
+ if(t.dataset.cn){const c=camps.find(c=>c.id===t.dataset.cn);c.name=t.value;put('camp:'+c.id,c);return}
+ if(t.dataset.tok){if(/\+\s*$/.test(t.value)&&commitTok(t))return;return tokPop(t)}
+ if(!b)return;if(t.dataset.lk)closePop();snap('t:'+b);if(b.startsWith('table.')){const l=b.split('.')[1];S().table[l]??=['']}setp(b,t.value);
+ if(b.endsWith('.name')){const s=S(),en=at(b.slice(0,-5));if(s.conc&&s.conc.id===en.id)s.conc.name=t.value}
+ recalc();if(!FS&&t.tagName==='TEXTAREA')grow();if(ui.tab==='notes'&&(b==='name'||b==='title'))$('#nlist').innerHTML=nlist();save()});
+document.addEventListener('keydown',e=>{const t=e.target,m=e.ctrlKey||e.metaKey;
+ if(m&&C&&!t.closest('#pop,.dlg')&&t.id!=='nq'){const k=e.key.toLowerCase();if(k==='z'||k==='y'){e.preventDefault();k==='y'||e.shiftKey?A.redo():A.undo();return}if(k==='s'){e.preventDefault();flush().then(()=>toast('Saved'))}}
+ if(e.key==='Escape')closePop();
+ if(t.dataset?.tok){if(e.key==='Enter'){if(!commitTok(t))$('#pop .o')?.click()}else if(e.key==='Backspace'&&!t.value&&at(t.dataset.tok)?.length){const p=t.dataset.tok;ch(()=>at(p).pop())}}
+ else if(t.id==='dmg'&&e.key==='Enter')A.hp(null,-1);else if(t.classList?.contains('camp')&&e.key==='Enter')t.click();});
+document.addEventListener('focusout',e=>{const t=e.target;if(t.dataset?.tok&&t.value&&t.isConnected){const v=parseTok(t.value);if(v&&!restoring)setTimeout(()=>{if(t.isConnected&&t.value&&document.activeElement!==t){t.value='';snap();if(!at(t.dataset.tok))setp(t.dataset.tok,[]);at(t.dataset.tok).push(v);render();save()}},150)}});
+document.addEventListener('paste',e=>{const f=[...e.clipboardData.files].find(f=>f.type.startsWith('image/'));if(f&&C&&note()?.type==='md'){e.preventDefault();insImg(f,$('[data-b="text"]'))}});
+document.addEventListener('dragover',e=>e.preventDefault());document.addEventListener('drop',e=>{const f=[...e.dataTransfer.files].find(f=>f.type.startsWith('image/'));if(e.dataTransfer.files.length)e.preventDefault();if(f&&C&&note()?.type==='md')insImg(f,$('[data-b="text"]'))});
+(async()=>{try{await openDb();navigator.storage?.persist?.();const ks=await store('readonly',s=>s.getAllKeys());for(const k of ks)if(String(k).startsWith('camp:'))camps.push(full(await get(k)));camps.sort((a,b)=>a.created-b.created);await loadImgs(camps.map(c=>c.cover));render();const o=decodeURIComponent(location.hash.slice(1));if(/^file:\/\/\/.*\/nocta\/sheet\/[0-9a-f]{32}\.js$/.test(o)){history.replaceState(null,'',location.pathname);const s=document.createElement('script');s.src=o;s.onerror=()=>toast('Could not open the file');document.head.append(s)}}catch(e){document.body.textContent='Local storage is not available: '+e}})();
+</script></body></html>

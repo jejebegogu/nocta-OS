@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-nocta-dnd">
+    <comment>D&amp;D campaign</comment>
+    <comment xml:lang="de">D&amp;D-Kampagne</comment>
+    <glob pattern="*.dnd"/>
+    <icon name="nocta-sheet"/>
+  </mime-type>
+</mime-info>
