@@ -1247,3 +1247,7 @@ auf NVIDIA weiter die Meldung; das gilt auch für Azahar als AppImage (dort Vulk
   oder `sudo update-initramfs -u`. Die Frage zeigt an, welche gilt.
 - Passwort ändern geht nur im Terminal: `sudo cryptsetup luksChangeKey <Partition>`. Einen Wiederherstellungsschlüssel gibt es nicht.
 - Auf echter Hardware noch nicht geprüft.
+
+## KI-SHEETS-001 · Charakterbögen (Qt): Grenzen der ersten Fassung (D-235, 2026-12-30)
+- Keine Rechtschreibprüfung in Textfeldern (die kam in der HTML-Fassung von Chromium).
+- Noch nicht im Nocta-Update, nur als einzelnes Paket. Am echten PC ungeprüft: Gefühl von Mausrad und Touchpad, Auswahlfenster von „Dateien“.

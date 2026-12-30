@@ -19,6 +19,41 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-30 · Charakterbögen nativ: Point Buy und Suche (D-235)
+- Point-Buy-Rechner: 160 Einträge mit Untermenü für Subraces, eigene Rasse, Standard- und eigene Kosten, im Fenster verschiebbar.
+- Suche mit Strg+F: Treffer markiert, Zähler, vor und zurück, zugeklappte Einträge gehen auf.
+- Formeln in Zahlenfeldern, Hinweis mit Herkunft, Spellcasting focus, Schaden „situational“, Angriff und Rettungswurf zugleich, Range bei Attacken, Schadensarten magical oder nonmagical, Subclass features, Extra Attack, mehr Effects samt eigenen, Speicherort beim Export wählbar.
+- Geprüft mit echten Klicks in `tests/system/sheets_native.qml`. Am echten PC noch offen.
+
+### 2026-12-30 · Charakterbögen als eigene Qt-App (D-235)
+- `nocta-sheets` kann alles aus der HTML-Fassung ohne Chromium und liest `.dnd` vollständig ein. Einzelnes Paket über `packaging/sheets-deb.sh`.
+- Geprüft: 80 Rechenwerte gleich, Klicktest unter Qt 6.4 und 6.8, installiertes Paket unter Wayland. Am echten PC noch offen.
+
+### 2026-12-30 · Charakterbögen für D&D (D-234)
+- Neue App `nocta-sheet`: Bogen im Aufbau des PDFs, Attacken und Zauber mit Bausteinen, Slots, Konzentration, Verlinkungen mit Nummern,
+  Kampagnen mit Bild, Notizen mit Suche, `.dnd`-Dateien.
+- Dazu: Bei offener Kette verlinkt ein Klick auf einen Eintrag im Bogen. Senses ist eine Liste (alter Text wird übernommen), Einträge lassen sich
+  hineinziehen oder über die Zahl einfügen. Subrace mit eigenen Features. Eigenes Rechtsklick-Menü; Umschalt+Rechtsklick zeigt die Rechtschreibhilfe.
+- Link-Nummern gehören zur Quelle (dort blau, an den Zielen türkis), alte Links werden umnummeriert. Vulnerabilities verdoppeln nach dem
+  Halbieren; Advantages und Disadvantages gelten nur für Würfe (Saves, Checks, Both).
+- Jedes Feld ist als Quelle wählbar; Hit Dice pro Level, Max rechnet mit; zu langer Text läuft durch.
+- PDF-Export (`pdf.js`, gedruckt vom Helfer `open-link` mit eigenem Chromium ohne Fenster): Websites, Nummern und lange Texte sind im PDF
+  Sprünge. Spells haben Casting time, Range, Components, Duration; Attack roll oder Saving throw samt DC. Alignment zum Anklicken.
+- Zug wie in BG3: Action, Bonus action und Reaction als Pillen, „Use“ verbraucht sie, „End turn“ füllt sie auf. Schaden je Level (`1d10 lvl1`).
+- Effects bei Spells und Attacken („Prone on fail“, „Push 10 ft on fail“), anklickbar oder getippt.
+- Schaden je Slot-Level (`+1d12 each lvl`), „Use“ zeigt ihn je Slot. Concentration nennt ihre Herkunft und geht von Hand.
+- Bedingte Resistances, Vulnerabilities, Immunities, Advantages und Disadvantages: an, solange ein Spell läuft, oder von Hand; aus ist ausgegraut und zählt nicht. „Nonmagical“ im Namen gilt nicht bei „magical“ Schaden.
+- Folgeaktion (Heat Metal): Spells, Attacken und Features geben eine Aktion, solange sie laufen; oben mit „Use“, Schaden nach dem gewirkten Slot.
+- Export: PDF ging nach einem Update nicht, weil Chromium den alten Hintergrundteil behielt; er heißt jetzt nach seinem Inhalt. PDF und .dnd speichert der Helfer, mit eigener Meldung statt Chromiums Download-Hinweis.
+- Point Buy (`pointbuy.js`, Rassen in `races.js` von dnd5e.wikidot.com): Standard-Kosten oder eigene, 160 Rassen oder eine eigene, schreibt die
+  fertigen Werte in den Bogen. Stand in `pb` am Bogen, Test `tests/system/sheet_pointbuy.js`.
+- Rechnungen in Zahlenfeldern (`formula.js`, „8+prof+wis“), Erklärung beim Überfahren (`why.js`), Feld Spellcasting focus. Test `tests/system/sheet_formeln.js`.
+- Attacken: Einträge beim Tippen verknüpfen, Situational damage (`sit`), Attack roll und Saving throw zusammen (`roll: both`, `dc`, `when`), Range, magical/nonmagical (`mag`), Cover bei Effects. Test `tests/system/sheet_attacken.js`.
+- Subclass features (`subclass`, `sclF`, verschiebbar aus Class features) und Extra Attack (`apa`, `turn.xa`), gleicher Test.
+- Export .dnd, .md und PDF fragt nach Ort und Namen (`showSaveFilePicker`); das PDF holt die Seite in Stücken vom Helfer ab.
+- Nachweis: `node tests/system/sheet.js` klickt alles in Chromium durch, `tests/system/test_sheet.sh` prüft Starter und Einzeldatei. Fenster,
+  .dnd-Aufruf und Links unter X11, die App-Kennung unter Weston. Im Nocta-Compositor und auf echter Hardware nicht gesehen.
+
 ### 2026-12-30 · Zoom unter 100 % ist zurück und klar (D-233)
 - Meldung vom Haupt-PC: Auf dem zweiten Bildschirm ist alles zu groß, auch Browser-Tabs, und der Zoom ging nur noch größer.
 - 50 bis 90 % sind wieder wählbar. Apps zeichnen dafür doppelt so fein, das Bild wird genau halbiert. Die Einstellungen

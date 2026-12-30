@@ -1,0 +1,64 @@
+#!/bin/sh
+# Charakterbögen (D-234): eine Seite von der Platte in einem eigenen Fenster. Chromium zeichnet sie nur; das Profil
+# gehört allein dieser App, Browserdaten löschen in Umbra trifft die Kampagnen also nicht.
+# Eine Seite darf keine beliebigen Dateien lesen, aber Skripte aus file:// laden. Deshalb wird eine geöffnete
+# Kampagne (.dnd) erst als JSON geprüft und dann als Aufruf openDnd({...}) in den Cache gelegt.
+#   nocta-sheet [kampagne.dnd]
+set -eu
+here=$(cd "${0%/*}/.." && pwd)
+# Vorab als einzelne Datei installiert (packaging/sheet-datei.sh) und inzwischen in Nocta enthalten? Dann aufräumen.
+if [ "$here" != /usr ] && [ -x /usr/bin/nocta-sheet ] && [ "$here" = "$HOME/.local" ]; then
+    rm -rf "$here/share/nocta/sheet"
+    rm -f "$here/share/applications/nocta-sheet.desktop" "$here/share/icons/hicolor/scalable/apps/nocta-sheet.svg" \
+        "$here/share/mime/packages/nocta-dnd.xml" "$here/bin/nocta-sheet"
+    update-mime-database "$here/share/mime" 2>/dev/null || true
+    exec /usr/bin/nocta-sheet "$@"
+fi
+t() { case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in de*) echo "$1" ;; *) echo "$2" ;; esac; }
+browser=${UMBRA_CHROMIUM:-chromium}
+if ! command -v "$browser" >/dev/null; then
+    echo "nocta-sheet: Chromium fehlt (sudo apt install chromium)" >&2
+    notify-send -a Nocta "$(t "Charakterbögen können nicht starten" "Character Sheets can't start")" \
+        "$(t "Das Paket chromium fehlt." "The chromium package is missing.")" 2>/dev/null || true
+    exit 1
+fi
+url="file://$here/share/nocta/sheet/index.html"
+if [ $# -gt 0 ]; then
+    cache="${XDG_CACHE_HOME:-$HOME/.cache}/nocta/sheet"
+    if ! name=$(python3 -I - "$1" "$cache" <<'P'
+import json, os, pathlib, sys, time, uuid
+os.umask(0o077)
+cache = pathlib.Path(sys.argv[2])
+cache.mkdir(parents=True, exist_ok=True)
+for old in cache.glob("*.js"):
+    if time.time() - old.stat().st_mtime > 3600:
+        old.unlink(missing_ok=True)
+data = json.loads(pathlib.Path(sys.argv[1]).read_text("utf-8"))
+if not isinstance(data, dict) or data.get("format") != "nocta-sheets":
+    sys.exit("keine Kampagne")
+out = cache / f"{uuid.uuid4().hex}.js"
+out.write_text(f"openDnd({json.dumps(data)})")
+print(out.resolve().as_uri())
+P
+    ); then
+        echo "nocta-sheet: $1 ist keine .dnd-Kampagne" >&2
+        notify-send -a "$(t "Charakterbögen" "Character Sheets")" "$(t "Datei lässt sich nicht öffnen" "Can't open the file")" \
+            "$(t "Das ist keine .dnd-Kampagne, oder sie ist beschädigt." "This is not a .dnd campaign, or it is damaged.")" 2>/dev/null || true
+        exit 1
+    fi
+    url="$url#$name"
+fi
+profile="${XDG_DATA_HOME:-$HOME/.local/share}/nocta/charakterboegen"
+if [ ! -e "$profile/Default/Preferences" ]; then
+    mkdir -p "$profile/Default"
+    chmod 700 "$profile"
+    # Fensterrahmen von Nocta statt von Chromium
+    echo '{"browser":{"custom_chrome_frame":false},"credentials_enable_service":false}' >"$profile/Default/Preferences"
+fi
+# Links gehen über eine kleine Erweiterung an den Standardbrowser
+mkdir -p "$profile/NativeMessagingHosts"
+cat >"$profile/NativeMessagingHosts/de.nocta.sheet.json" <<J
+{"name":"de.nocta.sheet","description":"Links","path":"$here/share/nocta/sheet/open-link","type":"stdio","allowed_origins":["chrome-extension://mpckphhjgbcpiajmlgfkaafbpelkeeec/"]}
+J
+exec "$browser" --user-data-dir="$profile" --no-first-run --no-default-browser-check --allow-browser-signin=false \
+    --load-extension="$here/share/nocta/sheet/links" --app="$url"

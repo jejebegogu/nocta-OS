@@ -74,6 +74,9 @@ runs:
     - name: Umgehung für RTX-50-Karten in Spielen (D-196)
       shell: bash
       run: tests/system/test_game_env.sh
+    - name: Charakterbögen, Starter und Einzeldatei (D-234)
+      shell: bash
+      run: tests/system/test_sheet.sh
     - name: Eigene Suche von Umbra in Debian, mit Umstellen im echten Chromium (D-154)
       shell: bash
       run: |
@@ -90,7 +93,7 @@ runs:
       env:
         QT_QPA_PLATFORM: offscreen
       run: |
-        for app in settings files tasks build-view store notes polkit-agent installer; do
+        for app in settings files tasks build-view store notes sheets polkit-agent installer; do
           cmake -S apps/$app -B build/$app && cmake --build build/$app -j"$(nproc)"
           (cd build/$app && ctest --output-on-failure)
         done

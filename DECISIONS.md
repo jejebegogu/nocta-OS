@@ -2698,6 +2698,43 @@ Updates laufen weiter über PackageKit und apt.
 Anleitungen und Skripte erwarten apts Verhalten); apt ersetzen (nicht möglich, Nala baut darauf auf).
 **Folgen:** Nalas Verlauf (`nala history`) kennt nur, was über Nala lief.
 
+## D-235 · 2026-12-30 · angenommen · Charakterbögen als eigene Qt-App
+**Kontext:** Der Nutzer will ausdrücklich kein Chromium-Fenster, und seine Daten sollen mitkommen.
+**Entscheidung:** `nocta-sheets` (`apps/sheets`) ist C++ und QML ohne WebEngine. `Model.js` enthält alle Regeln, die QML-Dateien zeichnen nur.
+Gespeichert wird je Kampagne eine JSON-Datei in `~/.local/share/nocta/sheets`, Bilder in `bilder/`, der erste Stand jedes Tages in `alt/` (14 Stück).
+- *Umzug:* über `.dnd`, dasselbe Format wie D-234, in beide Richtungen. Liegt eine Datei in Downloads, bietet die leere Startseite sie an.
+- *Neben der HTML-Fassung:* anderer Name, eigener Ordner. Das Paket löscht nichts von ihr.
+- *PDF:* `QPdfWriter` kann keine Links innerhalb der Datei. `pdf.cpp` hängt sie als Nachtrag an (incremental update), geprüft mit Qt 6.4 und 6.8.
+- *Point Buy:* Regeln in `Model.js`, Rassen aus derselben `races.js` wie die HTML-Fassung (CMake nimmt sie ins Programm auf), Stand in `sheet.pb`.
+  Der Rechner schwebt im Fenster und gehört zu seinem Bogen; erst „Apply“ schreibt, als ein Undo-Schritt.
+- *Formeln:* Zahlenfelder speichern den getippten Text („8+prof+wis“), `calc()` in `Model.js` rechnet beim Lesen. Fehler und Kreisbezüge zählen
+  wie ein leeres Feld. Dieselbe Auswertung liefert die Zeilen „Teil, Wert, Herkunft“ für den Hinweis unter der Maus.
+- *Angriffe:* `roll` kann „both“ sein (Save DC dann in `dc`), `when` kennzeichnet Würfe, die nur manchmal gelten, `sit` ist Schaden zum Dazuschalten.
+  `mag` sagt je Schadensart, ob sie magisch ist; ohne Angabe gilt Zauber magisch, der Rest nicht.
+- *Extra Attack:* `apa` („Attacks per action“, leer = 1), `turn.xa` zählt die Angriffe, die nach der ersten Action noch frei sind. Mit Zaubern verknüpfte Attacken zählen nicht. Sie zeigen den Grad des Zaubers, „Use“ zaubert ihn: Slot wählen, Concentration, Kosten der Attacke.
+- *Subclass:* `subclass` und Liste `sclF`. Verschieben zwischen den Feature-Kästen behält die Kennung, damit Links halten.
+- *Suche (Strg+F):* `Find.qml` läuft über die gezeichneten Texte und legt Marken darüber. Qt kennt für `Text` keine Zeichenpositionen,
+  deshalb rechnet ein unsichtbares `TextEdit` mit denselben Maßen.
+- *Paket:* `packaging/sheets-deb.sh` baut es einzeln, gegen Qt 6.4, läuft ab da aufwärts.
+**Alternativen:** Qt WebEngine (verworfen: wäre wieder Chromium).
+**Folgen:** Nur englisch wie D-234; der Test auf `qsTr()` lässt `apps/sheets` deshalb aus. `tests/system/sheets_native.js` vergleicht jeden Rechenwert mit der HTML-Fassung, solange es beide gibt. Die HTML-Fassung kann weg,
+sobald der Nutzer umgezogen ist.
+
+## D-234 · 2026-12-30 · angenommen · Charakterbögen als Seite im eigenen Chromium-Fenster
+**Kontext:** Der Nutzer brauchte sofort einen D&D-Charakterbogen, aufgebaut wie sein PDF, mit Kampagnen und Notizen, auf mehreren Rechnern
+und ohne auf ein Nocta-Update zu warten.
+**Entscheidung:** `nocta-sheet` öffnet `/usr/share/nocta/sheet/index.html` mit Chromium im App-Fenster. Chromium zeichnet nur; das Profil
+`~/.local/share/nocta/charakterboegen` gehört allein der App, Browserdaten in Umbra löschen trifft es nicht. Gespeichert wird in IndexedDB.
+- *.dnd-Dateien:* JSON mit Kampagne und Bildern (`format: nocta-sheets`). Eine Seite darf keine fremden Dateien lesen, deshalb prüft
+  `nocta-sheet` das JSON und legt es als Skript `openDnd({…})` in den Cache. Gibt es die Kampagne schon, fragt die App mit Hinweis, welche neuer ist.
+- *Links:* Die kleine Erweiterung `sheet/links` reicht sie über `open-link` an xdg-open, also an den Standardbrowser.
+- *Vorab als Datei:* `packaging/sheet-datei.sh` baut eine Datei, die sich nach `~/.local` installiert. Sobald `/usr/bin/nocta-sheet` da ist,
+  räumt sie sich beim Start selbst weg. Beide nehmen dasselbe Profil.
+**Alternativen:** Qt/QML wie die anderen Apps (verworfen: hätte den Abend nicht mehr erreicht, und der Bogen ist ein langes Formular);
+Electron (verworfen: rund 100 MB für dasselbe Chromium).
+**Folgen:** Die Oberfläche ist nur Englisch, wie der Bogen selbst (Ausnahme von D-160). Neue Felder in `newSheet()` eintragen, `full()` ergänzt
+sie in alten Kampagnen.
+
 ## D-232 · 2026-12-29 · angenommen · Einstellungen: eigene Seite „Aussehen“ mit Reitern
 **Kontext:** Der Nutzer wünscht sich einen eigenen Tab fürs Aussehen. Die Schalter lagen verstreut: Mauszeiger unter „Eingabe &
 Geräte“, Körnung und Farbschema unter „Anzeige“, Hintergrund und Animationen als eigene Seiten weit unten.

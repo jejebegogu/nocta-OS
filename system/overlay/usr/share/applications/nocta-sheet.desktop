@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Character Sheets
+Name[de]=Charakterbögen
+Comment=D&D character sheets, campaigns and notes, stored on this computer
+Comment[de]=D&D-Charakterbögen, Kampagnen und Notizen, auf diesem Rechner gespeichert
+Keywords=dnd;d&d;dungeons;dragons;character;sheet;campaign;rpg;charakterbogen;kampagne;rollenspiel;
+Exec=nocta-sheet %f
+Icon=nocta-sheet
+StartupWMClass=chrome-__usr_share_nocta_sheet_index.html-Default
+Terminal=false
+Categories=Game;RolePlaying;Utility;
+MimeType=application/x-nocta-dnd;
