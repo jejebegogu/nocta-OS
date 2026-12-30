@@ -58,7 +58,7 @@ await p.hover('[data-b="race"]');await at2('#srcb');await p.screenshot({path:SHO
 assert.equal(await nl(),l0+1);assert(await p.isVisible('#pop'));assert(await p.isVisible(R0+'.lkd'));assert.equal(await ev('S().raceF.at(-1).open'),false);
 await at2(R0+' a[href]');assert.equal(await nl(),l0);assert.equal(c.pages().length,2);
 await p.mouse.wheel(0,200);await p.waitForTimeout(150);assert(await p.isVisible('#pop'));await p.keyboard.press('Escape');assert.equal(await p.locator('.lk,#pop').count(),0);
-await p.hover('[data-b="race"]');await at2('#srcb');await at2('[data-b="name"]');assert.equal(await p.locator('.lk,#pop').count(),0);assert.equal(await nl(),l0);
+await p.hover('[data-b="race"]');await at2('#srcb');await at2('header h1');assert.equal(await p.locator('.lk,#pop').count(),0);assert.equal(await nl(),l0);
 await ev('addEventListener("contextmenu",e=>window.cm=e.defaultPrevented)');await p.click('h1',{button:'right'});assert.equal(await ev('cm'),true);assert.equal(await p.locator('#pop').count(),0);
 await p.click('[data-b="name"]',{button:'right'});assert(await p.isVisible('#pop.menu >> text=Paste'));await p.screenshot({path:SHOTS+'/menue.png'});await p.click('#pop >> text=Select all');await p.keyboard.type('Mira');assert.equal(await v('[data-b=name]'),'Mira');
 // Senses: ziehen, über die Kette einfügen, Menü an der Zahl, altes Textfeld übernehmen
@@ -78,6 +78,9 @@ assert.deepEqual(await ev('(()=>{const k=JSON.stringify([S().vul,S().dis,S().res
 const IM='[data-b="imm.0.name"]',im=await v(IM),sl=()=>p.locator(IM).evaluate(e=>[e.scrollLeft,e.scrollWidth-e.clientWidth]);
 await ev('S().imm[0].name="Nonmagical bludgeoning, piercing";render()');await p.waitForFunction(q=>{const e=document.querySelector(q);return e.scrollLeft>5},IM);await p.waitForFunction(q=>{const e=document.querySelector(q),d=e.scrollWidth-e.clientWidth;if(e.scrollLeft>=d-1)window.end=1;return window.end&&e.scrollLeft<d-5},IM,{timeout:15000});
 await p.click(IM);await p.keyboard.press('Home');await p.waitForTimeout(100);const s0=(await sl())[0];await p.waitForTimeout(1800);assert.equal((await sl())[0],s0);await p.keyboard.press('Escape');await ev('document.activeElement.blur();S().imm[0].name='+JSON.stringify(im)+';render()');
+// Hit dice pro Level: Max rechnet mit, von Hand geht vor
+await p.fill('[data-b="hd.die"]','1d10');assert.equal(await p.getAttribute('[data-b="hd.max"]','placeholder'),await v('[data-b=level]'));await ev('window.HU=S().hd.used;S().hd.used=lvl();render()');await p.click('[data-a=hd][data-x=use]');assert.equal(await ev('S().hd.used===lvl()'),true);await p.fill('[data-b="hd.max"]','99');await p.click('[data-a=hd][data-x=use]');assert.equal(await ev('S().hd.used===lvl()+1'),true);
+await ev('S().hd={die:"",max:"",used:HU};render()');
 // Eine Nummer je Quelle: Acid und Fire türkis 2, Igneous Origin blau 2; wird Fire selbst angehängt, bekommt es dazu eine neue blaue Nummer
 const L0=await ev('JSON.stringify(S().links)');
 assert.equal(await ev('(()=>{const c=newCamp("x"),s=c.sheet;delete s.linkV;s.raceF=[{id:"t",name:"T"},{id:"i",name:"I"}];s.res=[{id:"a",name:"Acid"},{id:"f",name:"Fire"}];s.links=[{n:1,a:"f:race",b:"t"},{n:2,a:"a",b:"i"},{n:3,a:"i",b:"f"}];full(c);full(c);return s.links.map(l=>l.n+l.a+">"+l.b).join()})()'),'1f:race>t,2a>i,2f>i');
@@ -88,6 +91,14 @@ const num=id=>ev(`[...document.querySelectorAll('#e-${id} .ln')].map(b=>(b.match
 assert.deepEqual([await num('ig'),await num('ac'),await num('fi'),await T('.srcs .ln:not(.src)')],['blau1','1','blau2,1','2']);await p.screenshot({path:SHOTS+'/nummern.png'});
 await p.click('#e-ig .ln.src');assert.deepEqual(await p.locator('#pop .o').allTextContents(),['Acid','Fire']);await p.keyboard.press('Escape');
 await p.click('#e-ac .ln',{button:'right'});await p.click('#pop >> text=Make this one the source');assert.equal(await num('ac'),'blau3');
+// Auch ein festes Feld kann Quelle sein: per Klick im Bogen und über die Suche
+await ev('S().links=[];render();scr().scrollTop=0');await p.hover('[data-b=race]');await at2('#srcb');await p.screenshot({path:SHOTS+'/felder.png'});await at2('[data-b=level]');assert.equal(await ev('S().links.map(l=>l.a+">"+l.b).join()'),'f:race>f:level');assert(await p.isVisible('.srcs .ln.src'));
+await p.fill('#pop input:not([data-web])','arcana');await p.click('#pop .o >> text=Arcana');assert.equal(await ev('S().links[1].b+S().links[1].n'),'f:skills.Arcana2');await p.keyboard.press('Escape');await p.waitForTimeout(300);
+assert.deepEqual(await ev('fieldSrc().filter(x=>!x.n||/undefined|[.]/.test(x.n)&&x.n!=="Max. spells prepared").map(x=>x.e.id)'),[]);assert.equal(await ev("new Set(fieldSrc().map(x=>x.n)).size===fieldSrc().length"),true);
+// Slots per level: Überschrift, Zeile und einzelne Zahl nehmen Quellen an und sind selbst welche
+await ev('window.UT=ui.table;ui.table=true;S().links=[];render()');for(const f of ['table','table.10']){await p.hover(`[data-f="${f}"]`,{force:true});await at2('#srcb');await p.locator('#pop input:not([data-web])').fill('Tremorsight');await p.click('#pop .o');await p.keyboard.press('Escape');await p.waitForTimeout(300)}
+await p.hover('[data-b="table.10.5"]');await at2('#srcb');await p.keyboard.type('a.b/c');await at2('[data-f="table.3"]');await p.keyboard.press('Escape');await p.waitForTimeout(400);await p.locator('[data-f="table"]').scrollIntoViewIfNeeded();await p.screenshot({path:SHOTS+'/tabelle.png'});
+assert.equal(await ev('S().links.map(l=>l.n+l.a).join()+S().links[2].b+S().src["table.10.5"]'),'1f:table,1f:table.10,2f:table.10.5f:table.3a.b/c');await ev('ui.table=false;render();A.jump(null,"f:table.10.5")');assert(await p.isVisible('[data-b="table.10.5"]'));await ev('ui.table=UT;delete S().src["table.10.5"]');
 await ev('S().links='+L0+';S().raceF.pop();render()');
 await ev('ch(s=>{for(const l of ["raceF","senses"])dropNode(s,s[l].pop().id)})');
 const [d]=await Promise.all([p.waitForEvent('download'),p.click('text=Export')]);await d.saveAs(DIR+'/kampagne.dnd');await p.click('text=‹ Campaigns');const [f3]=await Promise.all([p.waitForEvent('filechooser'),p.click('text=Open .dnd')]);await f3.setFiles(DIR+'/kampagne.dnd');await p.waitForSelector('text=is already here');await p.click('.dlg .pri');await p.waitForTimeout(400);await p.click('text=‹ Campaigns');assert.equal(await p.locator('.camp').count(),1);

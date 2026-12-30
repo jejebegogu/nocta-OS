@@ -26,6 +26,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
   hineinziehen oder über die Zahl einfügen. Subrace mit eigenen Features. Eigenes Rechtsklick-Menü; Umschalt+Rechtsklick zeigt die Rechtschreibhilfe.
 - Link-Nummern gehören zur Quelle (dort blau, an den Zielen türkis), alte Links werden umnummeriert. Vulnerabilities verdoppeln nach dem
   Halbieren; Advantages und Disadvantages gelten nur für Würfe (Saves, Checks, Both).
+- Jedes Feld ist als Quelle wählbar; Hit Dice pro Level, Max rechnet mit; zu langer Text läuft durch.
 - Nachweis: `node tests/system/sheet.js` klickt alles in Chromium durch, `tests/system/test_sheet.sh` prüft Starter und Einzeldatei. Fenster,
   .dnd-Aufruf und Links unter X11, die App-Kennung unter Weston. Im Nocta-Compositor und auf echter Hardware nicht gesehen.
 
