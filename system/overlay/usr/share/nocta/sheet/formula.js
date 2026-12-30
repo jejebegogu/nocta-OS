@@ -110,16 +110,16 @@ function fxPopup(el) {
   };
 }
 document.addEventListener("focusin", (e) => { const p = e.target.dataset?.b; if (C && fxField(p) && e.target.closest(".sheet")) { const n = e.target.selectionStart, all = e.target.selectionEnd > n; fxPaint(e.target); if (e.target.classList.contains("fxv") && !restoring) all ? e.target.select() : e.target.setSelectionRange(e.target.value.length, e.target.value.length); } });
-document.addEventListener("focusout", (e) => { const p = e.target.dataset?.b; if (C && fxField(p)) setTimeout(() => { if (C && e.target.isConnected) { fxPaint(e.target); if (popA === e.target) closePop(); } }); });
+document.addEventListener("focusout", (e) => { const p = e.target.dataset?.b; if (C && (fxField(p) || e.target.dataset?.lk)) setTimeout(() => { if (C && e.target.isConnected) { if (fxField(p)) fxPaint(e.target); if (popA === e.target) closePop(); } }); });
 document.addEventListener("keydown", (e) => {
   const t = e.target;
-  if (!C || !fxField(t.dataset?.b)) return;
+  if (!C || (!fxField(t.dataset?.b) && !t.dataset?.lk)) return;
   const o = popA === t ? $$("#pop .o") : [];
   if (o.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
     e.preventDefault();
     fxAt = (fxAt + (e.key === "ArrowDown" ? 1 : -1) + o.length + (fxAt < 0 && e.key === "ArrowUp" ? 1 : 0)) % o.length;
     o.forEach((x, i) => x.classList.toggle("hi", i === fxAt)); o[fxAt].scrollIntoView({ block: "nearest" });
   } else if (e.key === "Enter" || (e.key === "Tab" && fxAt >= 0)) {
-    if (o.length && (fxAt >= 0 || fxOwn(t.dataset.b, t.value)?.err)) { e.preventDefault(); o[Math.max(0, fxAt)].click(); } else if (e.key === "Enter") t.blur();
+    if (o.length && (fxAt >= 0 || (!t.dataset.lk && fxOwn(t.dataset.b, t.value)?.err))) { e.preventDefault(); o[Math.max(0, fxAt)].click(); } else if (e.key === "Enter") t.blur();
   }
 });

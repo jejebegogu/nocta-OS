@@ -49,9 +49,10 @@ const whyChip = (p) => {
   return p.k === "dice" ? ["Dice", p.v, at] : ["Number", sg(fxInt(p.v)), at];
 };
 const whyTot = (path) => {
-  const e = path.endsWith(".bonus") ? at(path.slice(0, -6)) : null, ps = grown(at(path) || [], own(path));
+  const e = path.endsWith(".bonus") ? at(path.slice(0, -6)) : null, o = own(path), ps = grown(at(path) || [], o);
+  if (/\.dc$/.test(path) && !ps.length) return [whyChip({ k: "dc" })];
   if (!ps.length && e?.roll) return e.roll === "save" ? [whyChip({ k: "dc" })] : "mat" in e ? [whyChip({ k: "satk" })] : [];
-  return ps.map(whyChip);
+  return [...ps.map(whyChip), ...(/^\w+\.\d+\.dmg$/.test(path) ? sitOn(o).flatMap((x) => grown(x.dmg, o).map((y) => { const r = whyChip(y); return [sitT(x), r[0] === "Dice" || r[0] === "Number" ? r[1] : r[0] + " " + r[1], "situational"]; })) : [])];
 };
 
 // Kopf, Wert und Zeilen zu einer Quelle oder einem Ziel (Knoten wie in links)
@@ -71,7 +72,7 @@ function whyNode(n) {
 }
 function whyAt(p, h) {
   const v = at(p);
-  if (/\.(bonus|dmg)$/.test(p) && Array.isArray(v)) return { h, v: tot(p).replace("= ", ""), rows: whyTot(p) };
+  if (/\.(bonus|dmg|dc)$/.test(p) && Array.isArray(v)) return { h, v: tot(p).replace("= ", ""), rows: whyTot(p) };
   if (v !== null && typeof v === "object") return { h, v: "", rows: [] };
   if (p === "castAb") return { h, v: AB[v] || "none", rows: [] };
   if (/^ab\.\w+\.score$/.test(p)) h = AB[p.split(".")[1]] + " score";
@@ -95,7 +96,9 @@ function whyOf(t) {
   if (a === "save") return [c, whyNode(`f:ab.${k}.save`)];
   if (a === "sk") return [c, whyNode("f:skills." + n)];
   if (a === "init") return [c, whyNode("f:init")];
-  if (a === "tot" || a === "hit") { const p = a === "hit" ? k + ".bonus" : k; return c.textContent ? [c, { h: /dmg$/.test(p) ? "Damage" : at(p.slice(0, -6))?.roll === "save" ? "Saving throw" : "To hit", v: c.textContent.replace("= ", ""), rows: whyTot(p) }] : null; }
+  if (a === "dmg") return [c, { h: "Damage", v: c.textContent, rows: whyTot(k + ".dmg") }];
+  if (a === "hit" && at(k)?.roll === "both") return c.textContent ? [c, { h: "Attack roll and saving throw", v: "", rows: [["To hit", tot(k + ".bonus").replace("= ", ""), whyMini(whyTot(k + ".bonus"))], [(at(k).sv.toUpperCase() + " save").trim(), tot(k + ".dc").replace("= ", ""), whyMini(whyTot(k + ".dc"))]] }] : null;
+  if (a === "tot" || a === "hit") { const p = a === "hit" ? k + ".bonus" : k; return c.textContent ? [c, { h: /dmg$/.test(p) ? "Damage" : /\.dc$/.test(p) || at(p.slice(0, -6))?.roll === "save" ? "Saving throw" : "To hit", v: tot(p).replace("= ", ""), rows: whyTot(p) }] : null; }
   if (a === "max") return [c, { h: ORD[k] + " level slots", v: slots(+k), rows: [], p: `Slots per level table, level ${lvl()}` }];
   if (a === "left") return [c, { h: ORD[k] + " level slots left", v: comp("left:" + k), rows: [], p: `${slots(+k)} − ${N(S().used[k])} used` }];
   const b = t.closest("[data-b]");
