@@ -193,6 +193,14 @@ ColumnLayout {
         const want = (m.ui || 1) * dens(n) / dens(m.name)
         return (o.ui_steps || []).reduce((a, b) => Math.abs(b - want) < Math.abs(a - want) ? b : a, 1)
     }
+    // Dasselbe für den Zoom: Text und Fenster in echt so groß wie auf dem Hauptbildschirm
+    function matchZoom(n) {
+        const m = outs.find(o => o.primary), o = outByName(n)
+        if (!m || !o || m.name === n || !mmOf(n) || !mmOf(m.name)) return 0
+        const dens = (x) => sizeOf(x).h * (outByName(x).scale || 1) / mmOf(x).h
+        const want = (m.scale || 1) * dens(n) / dens(m.name)
+        return (o.scales || []).reduce((a, b) => Math.abs(b - want) < Math.abs(a - want) ? b : a, 1)
+    }
     function overlaps(a, b) { return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h }
 
     // Bildschirm `n` an die nächstgelegene Kante eines anderen setzen (gewünschte Lage x, y).
@@ -530,11 +538,13 @@ ColumnLayout {
             subtitle: d.dirty || d.trialLeft > 0 ? qsTr("Erst die Änderungen übernehmen oder verwerfen.")
                 : qsTr("Größe von Text, Fenstern, Leiste und Dock") + (d.outs.length > 1 ? qsTr(" auf diesem Bildschirm.") : ".")
             NSelect {
+                readonly property real same: d.matchZoom(d.sel)
                 enabled: !d.dirty && d.trialLeft === 0
                 // Kein Wert, bei dem kaum noch etwas auf den Bildschirm passt (und man nicht zurückfindet)
                 model: (one.o.scales || []).filter(s => s === 1 || s === one.o.scale
                         || Math.min(one.p.mode.width, one.p.mode.height) / s >= 600)
-                    .map(s => ({ value: String(s), label: Math.round(s * 100) + " %" + (s === 1 ? qsTr("  (normal)") : "") }))
+                    .map(s => ({ value: String(s), label: Math.round(s * 100) + " %"
+                        + (s === same ? qsTr("  (wie Hauptbildschirm)") : s === 1 ? qsTr("  (normal)") : "") }))
                 current: String(one.o.scale || 1)
                 onPicked: (v) => d.setZoom(d.sel, v)
             }

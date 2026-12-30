@@ -1167,6 +1167,9 @@ fn window_gets_the_zoom_of_its_screen_and_stays_there() {
     let w = window_by_title(&c, "Zoom");
     assert_eq!((w["maximized"].as_bool(), xy(&w)), (Some(true), ((512 + g) as i64, (tb + g) as i64)));
     assert_eq!(st.preferred, 120);
+    // Unter 100 % zeichnen Apps doppelt so fein (75 % → 150 %), das Bild wird genau halbiert (D-233)
+    set("HEADLESS-2", 0.75);
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == full(1067, 600) && s.preferred == 180);
 }
 
 #[test]
