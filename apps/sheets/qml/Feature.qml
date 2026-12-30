@@ -34,13 +34,13 @@ Entry {
             property alias website: wf
             spacing: 7
             Row { anchors.right: parent.right; spacing: 3
-                Btn { readonly property var to: M.PARTNER[c.list]; visible: !!to; small: true; text: to ? "Move to " + to[1] : ""; onHit: M.moveTo(c.key, to[0]) }
                 Icon { name: "link"; tip: "Add a link: website or another entry"; onHit: Doc.top.linkMenu(c.key, c) }
                 Icon { name: "x"; danger: true; tip: "Delete"; onHit: M.remove(c.list, c.key) } }
             Field { id: wf; visible: c.editing; width: parent.width; label: "Website"; path: c.path + ".link"; placeholder: "https://…"; noNode: true; onEnter: { M.ui.edit = null; Doc.srev++ } }
             Area { width: parent.width; path: c.path + ".txt"; placeholder: "Text" }
             Labeled { visible: c.list !== "senses"; width: parent.width; label: "Use as"; Costs { width: parent.width; path: c.path + ".act"; current: { Doc.srev; return c.e.gone ? "" : M.costOf(c.e, c.list) } } }
             FollowUp { visible: c.list !== "senses"; width: parent.width; path: c.path }
+            Btn { readonly property var to: M.PARTNER[c.list]; visible: !!to; small: true; text: to ? "Move to " + to[1] : ""; onHit: M.moveTo(c.key, to[0]) }
         }
     }
 }
