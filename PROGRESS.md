@@ -22,7 +22,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 ### 2026-12-30 · Charakterbögen nativ: Point Buy und Suche (D-235)
 - Point-Buy-Rechner: 160 Einträge mit Untermenü für Subraces, eigene Rasse, Standard- und eigene Kosten, im Fenster verschiebbar.
 - Suche mit Strg+F: Treffer markiert, Zähler, vor und zurück, zugeklappte Einträge gehen auf.
-- Formeln in Zahlenfeldern, Hinweis mit Herkunft, Spellcasting focus, Schaden „situational“, Angriff und Rettungswurf zugleich, Range bei Attacken, Schadensarten magical oder nonmagical, Subclass features, Extra Attack.
+- Formeln in Zahlenfeldern, Hinweis mit Herkunft, Spellcasting focus, Schaden „situational“, Angriff und Rettungswurf zugleich, Range bei Attacken, Schadensarten magical oder nonmagical, Subclass features, Extra Attack, mehr Effects samt eigenen.
 - Geprüft mit echten Klicks in `tests/system/sheets_native.qml`. Am echten PC noch offen.
 
 ### 2026-12-30 · Charakterbögen als eigene Qt-App (D-235)

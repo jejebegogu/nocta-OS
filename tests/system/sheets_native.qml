@@ -83,6 +83,9 @@ Item {
             k = toks("atk.#at3.fx"); click(k); write("prone on fail"); keyClick(Qt.Key_Return); wait(80); compare(M.fxT(M.S().atk[2].fx[0]), "Prone on fail"); keyClick(Qt.Key_Escape)
             k = toks("atk.#at3.fx"); click(k); write("ful"); compare(pop().rows.map(r => r.n), ["Total cover"]); click(row("Total cover")); wait(80); compare(M.S().atk[2].fx.map(M.fxT), ["Prone on fail", "Total cover"]); keyClick(Qt.Key_Escape); M.drop("atk.#at3.fx", 1)
             compare(["full", "Full cover on fail", "3/4", "1/2 cover", "half", "prone"].map(v => M.fxT(M.fxFrom(v).x)), ["Total cover", "Total cover on fail", "Three-quarters cover", "Half cover", "Half damage", "Prone"]); compare(M.fxHits("cover").length, 3)
+            compare(["burnt", "on fire", "burned on fail", "Slowed", "bleed"].map(v => M.fxT(M.fxFrom(v).x)), ["Burning", "Burning", "Burning on fail", "Speed reduced", "Bleeding"])
+            k = toks("atk.#at3.fx"); click(k); write("burnt"); compare(pop().rows.map(r => r.n), ["Burning"]); keyClick(Qt.Key_A, Qt.ControlModifier); write("Covered in moss"); keyClick(Qt.Key_Return); wait(80); compare(M.fxT(M.S().atk[2].fx[1]), "Covered in moss"); keyClick(Qt.Key_Escape); wait(50)
+            k = toks("atk.#at3.fx"); click(k); write("moss"); compare(pop().rows.map(r => [r.n, r.s]), [["Covered in moss", "your own"]]); keyClick(Qt.Key_Escape); keyClick(Qt.Key_A, Qt.ControlModifier); keyClick(Qt.Key_Backspace); keyClick(Qt.Key_Escape); while (M.S().atk[2].fx.length > 1) M.drop("atk.#at3.fx", 1)
 
             // ---- Links: Kette, Klick auf einen Eintrag im Bogen, mit Strg mehrere, Website ----
             const links = M.S().links.length

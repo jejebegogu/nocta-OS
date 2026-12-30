@@ -22,10 +22,15 @@ var MONEY = [["pp", "Platinum"], ["gp", "Gold"], ["ep", "Electrum"], ["sp", "Sil
 var BEAST = ["AC", "HP", "Speed", "Walk", "Swim", "Fly", "STR", "DEX", "CON", "INT", "WIS", "CHA"]
 var BEASTTXT = ["Skills", "Senses", "Traits", "Actions"]
 var ON = ["Saving throws", "Ability checks", "Both"]
-var FX = ["Prone", "Restrained", "Grappled", "Frightened", "Charmed", "Poisoned", "Blinded", "Deafened", "Incapacitated", "Stunned", "Paralyzed", "Petrified", "Unconscious", "Invisible", "Exhaustion", "Half damage", "No damage", "Push", "Pull", "Difficult terrain", "Speed halved", "Speed 0", "No reactions", "Disadvantage on next attack", "Half cover", "Three-quarters cover", "Total cover"]
+var FX = ["Prone", "Restrained", "Grappled", "Frightened", "Charmed", "Poisoned", "Blinded", "Deafened", "Incapacitated", "Stunned", "Paralyzed", "Petrified", "Unconscious", "Invisible", "Exhaustion",
+    "Burning", "Bleeding", "Dazed", "Silenced", "Cursed", "Asleep", "Disarmed", "Banished", "Turned", "Half damage", "No damage", "Push", "Pull", "Difficult terrain", "Speed halved", "Speed 0", "Speed reduced", "No healing", "Max HP reduced", "AC reduced", "No reactions",
+    "Disadvantage on next attack", "Disadvantage on saving throws", "Disadvantage on ability checks", "Advantage on attacks against it", "Half cover", "Three-quarters cover", "Total cover"]
 // Hinweis in der Vorschlagsliste und andere Namen, unter denen man danach sucht
-var FXS = { "Half cover": "+2 AC and DEX saves", "Three-quarters cover": "+5 AC and DEX saves", "Total cover": "cannot be targeted directly" }
-var FXA = { "Half cover": ["1/2 cover"], "Three-quarters cover": ["3/4 cover", "three quarters cover"], "Total cover": ["full cover"] }
+var FXS = { "Burning": "damage each turn", "Bleeding": "damage each turn", "Half cover": "+2 AC and DEX saves", "Three-quarters cover": "+5 AC and DEX saves", "Total cover": "cannot be targeted directly" }
+var FXA = {
+    "Burning": ["burn", "burnt", "burned", "on fire", "ignited"], "Bleeding": ["bleed"], "Silenced": ["mute"], "Cursed": ["curse"], "Asleep": ["sleep", "sleeping"], "Push": ["pushed", "knocked back"], "Pull": ["pulled"],
+    "Speed reduced": ["slow", "slowed"], "No healing": ["cannot regain hit points"],
+    "Half cover": ["1/2 cover"], "Three-quarters cover": ["3/4 cover", "three quarters cover"], "Total cover": ["full cover"] }
 var SG = {
     time: ["1 action", "1 bonus action", "1 reaction", "1 minute", "10 minutes", "1 hour", "8 hours"],
     range: ["Self", "Touch", "5 feet", "30 feet", "60 feet", "90 feet", "120 feet", "150 feet", "1 mile", "Sight", "Unlimited"],
@@ -689,6 +694,13 @@ const WH = { fail: "on fail", success: "on success", hit: "on hit" }
 const far = n => /^(push|pull)$/i.test(n)
 const fxT = x => x.n + (x.d ? " " + x.d + " ft" : "") + (x.w ? " " + WH[x.w] : "")
 const fxNames = f => [f.toLowerCase()].concat(FXA[f] || [])
+// Selbst Geschriebenes aus allen Bögen, damit man es kein zweites Mal tippt
+function fxOwn() {
+    const o = []
+    for (const c of camps) for (const s of [c.sheet].concat(c.notes.map(n => n.sheet))) if (s) for (const l of [s.atk, s.spells, s.cantrips]) for (const e of l || []) for (const x of e.fx || [])
+        if (x.n && FX.indexOf(x.n) < 0 && !o.some(n => n.toLowerCase() === x.n.toLowerCase())) o.push(x.n)
+    return o
+}
 function parseFx(v) {
     let s = v.trim(), w = "", d = ""
     const m = /[\s,(]+(?:on|if)\s+(?:an?\s+|the\s+)?(?:target\s+)?(fail|success|succe|save[ds]?$|hit)[a-z]*(?:\s+(?:save|saving throw))?\)?$/i.exec(s)
@@ -696,15 +708,15 @@ function parseFx(v) {
     const f = /^(push|pull)(?:ed|s)?\s+(?:up to\s+)?(\d{1,3})\s*(?:ft\.?|feet|foot|')?$/i.exec(s)
     if (f) { s = f[1]; d = f[2] }
     if (!s) return null
-    const n = FX.find(x => fxNames(x).indexOf(s.toLowerCase()) >= 0)
+    const n = FX.concat(fxOwn()).find(x => fxNames(x).indexOf(s.toLowerCase()) >= 0)
     return { n: n || s.charAt(0).toUpperCase() + s.slice(1), d: d, w: w }
 }
-function fxHits(v) { const q = v.trim().toLowerCase(); return ranked(FX.filter(f => fxNames(f).some(n => n.indexOf(q) >= 0)), f => fxNames(f).some(n => n.indexOf(q) === 0) ? 0 : 1) }
+function fxHits(v) { const q = v.trim().toLowerCase(); return ranked(FX.concat(fxOwn()).filter(f => fxNames(f).some(n => n.indexOf(q) >= 0)), f => fxNames(f).some(n => n.indexOf(q) === 0) ? 0 : 1) }
 // Was Enter aus der Eingabe macht; ask: nachfragen, wie weit und wann
 function fxFrom(v) {
     const x = parseFx(v), h = fxHits(v)
     if (!x) return null
-    if (FX.indexOf(x.n) < 0 && !x.w && h.length && fxNames(h[0]).some(n => n.indexOf(v.trim().toLowerCase()) === 0)) x.n = h[0]
+    if (FX.concat(fxOwn()).indexOf(x.n) < 0 && !x.w && h.length && fxNames(h[0]).some(n => n.indexOf(v.trim().toLowerCase()) === 0)) x.n = h[0]
     const ask = far(x.n) && !x.d
     if (ask) x.d = "5"
     return { x: x, ask: ask }

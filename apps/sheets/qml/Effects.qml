@@ -5,7 +5,7 @@ Chips {
     id: b
     readonly property var list: { Doc.srev; return Doc.open && M.at(path) || [] }
     busy: inp.input.activeFocus
-    function hint() { const a = M.fxHits(inp.text).map(n => ({ n: n, s: M.FXS[n] || "" })); if (a.length) Doc.top.hint(b, a, r => add({ n: r.n, d: M.far(r.n) ? "5" : "", w: "" }, true)); else Doc.top.closePop() }
+    function hint() { const a = M.fxHits(inp.text).map(n => ({ n: n, s: M.FXS[n] || (M.FX.indexOf(n) < 0 ? "your own" : "") })); if (a.length) Doc.top.hint(b, a, r => add({ n: r.n, d: M.far(r.n) ? "5" : "", w: "" }, true)); else Doc.top.closePop() }
     function add(x, ask) { inp.text = ""; Doc.top.closePop(); M.push(path, x); if (ask && !x.w) Qt.callLater(() => edit(list.length - 1)); else inp.input.forceActiveFocus() }
     function edit(i) { const c = rep.itemAt(i); if (c) Doc.top.effectMenu(c, path, i) }
     Repeater { id: rep; model: b.list; Chip { required property var modelData; required property int index; text: M.fxT(modelData); tone: "#ffbe5c"; strength: 0.2; clickable: true; onHit: b.edit(index); onClose: M.drop(b.path, index) } }
