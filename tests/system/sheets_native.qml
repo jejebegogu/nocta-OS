@@ -242,7 +242,9 @@ Item {
 
             // ---- Ausgabe ----
             win.home(); wait(200); const r = store.write(store.target("test", "dnd"), "x"); verify(r.file); verify(store.write("/gibt/es/nicht.dnd", "x").error)
-            M.open("vollcamp1"); wait(100); const pdf = store.pdf(Pdf.make(), store.target("Bogen", "pdf")); verify(pdf.file, pdf.error)
+            M.open("vollcamp1"); wait(100); const pdf = store.pdf(Pdf.make(), store.target("Bogen", "pdf")); verify(pdf.file, pdf.error); verify(!pdf.note, pdf.note)
+            // Bild als Letztes auf der Seite, danach kein Link: So brach der Export beim Nutzer ab
+            { const im = store.imageUrl(M.S().portrait); verify(im); const q = store.pdf({ title: "x", head: "x", cards: [{ title: "Bild", rows: [], img: im }], ends: [1, 2].map(i => ({ title: "T" + i, rows: [{ text: true, h: "Wort ".repeat(3000) + "<a href=\"https://example.org\">x</a>" }] })) }, store.target("Bild", "pdf")); verify(q.file && !q.note, q.error || q.note) }
             win.exportCamp("vollcamp1"); for (let i = 0; i < 40 && win.placing; i++) wait(50); verify(!win.placing, "saved"); win.exportPdf(); for (let i = 0; i < 40 && win.placing; i++) wait(50); wait(900)
             console.log("DONE")
         }

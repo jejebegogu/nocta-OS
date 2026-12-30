@@ -193,10 +193,13 @@ QVariantMap Store::write(const QString &path, const QString &text) {
 }
 
 QVariantMap Store::pdf(const QVariantMap &doc, const QString &path) {
-    const QString why = writePdf(doc, path);
+    QString note;
+    const QString why = writePdf(doc, path, &note);
     if (!why.isEmpty()) return {{"error", why}};
     if (!qEnvironmentVariableIsSet("NOCTA_SHEETS_TEST")) QDesktopServices::openUrl(QUrl::fromLocalFile(path));
-    return said(path);
+    QVariantMap r = said(path);
+    if (!note.isEmpty()) r.insert("note", note);
+    return r;
 }
 
 void Store::showFolder(const QString &path) { QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath())); }

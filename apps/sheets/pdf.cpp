@@ -166,23 +166,37 @@ QString annotate(const QString &path, const Sheet &s) {
     if (!f.open(QIODevice::ReadOnly)) return f.errorString();
     QByteArray pdf = f.readAll();
     f.close();
-    const QString t = QString::fromLatin1(pdf);
-    static const QRegularExpression obj("(?:^|\\n)(\\d+) 0 obj\\s*<<(.*?)>>\\s*endobj", QRegularExpression::DotMatchesEverythingOption), kids("/Kids\\s*\\[(.*?)\\]", QRegularExpression::DotMatchesEverythingOption),
-        ref("(\\d+) 0 R"), ann("/Annots (\\d+) 0 R"), start("startxref\\s+(\\d+)\\s+%%EOF\\s*$"), trailer("trailer\\s*<<(.*?)>>\\s*startxref", QRegularExpression::DotMatchesEverythingOption), size("/Size (\\d+)");
-    QList<int> pages, annots;
-    QHash<int, int> of;
-    for (auto it = obj.globalMatch(t); it.hasNext();) {
-        const auto m = it.next();
-        if (!m.captured(2).contains(QRegularExpression("/Type\\s*/Page\\b"))) continue;
-        const auto a = ann.match(m.captured(2));
-        if (a.hasMatch()) of.insert(m.captured(1).toInt(), a.captured(1).toInt());
+    // Objekte über das Verzeichnis der Datei (xref) finden. Den Inhalt zu durchsuchen geht schief: In Bildern steht alles Mögliche,
+    // und ein Bild direkt vor einer Seite verdeckte deren Eintrag
+    static const QRegularExpression start("startxref\\s+(\\d+)\\s+%%EOF\\s*$"), type("/Type\\s*/(Pages|Page)\\b"), kids("/Kids\\s*\\[([^\\]]*)\\]"), ref("(\\d+) 0 R"), ann("/Annots\\s+(\\d+) 0 R"),
+        root("/Root\\s+(\\d+) 0 R"), tree("/Pages\\s+(\\d+) 0 R");
+    const auto st = start.match(QString::fromLatin1(pdf.right(200)));
+    const qint64 at0 = st.hasMatch() ? st.captured(1).toLongLong() : -1;
+    if (at0 < 0 || at0 >= pdf.size() || pdf.mid(at0, 4) != "xref") return "no index";
+    const qsizetype tp = pdf.indexOf("trailer", at0), td = pdf.indexOf("<<", tp), te = pdf.lastIndexOf(">>");
+    if (tp < 0 || td < 0 || te < td) return "no trailer";
+    QHash<int, qint64> offs;
+    const QList<QByteArray> tab = pdf.mid(at0 + 4, tp - at0 - 4).simplified().split(' '); // „erstes Anzahl“, dann je „Stelle Nummer n|f“
+    for (qsizetype i = 0; i + 1 < tab.size();) {
+        const int first = tab[i].toInt(), n = tab[i + 1].toInt();
+        i += 2;
+        for (int k = 0; k < n && i + 2 < tab.size(); ++k, i += 3) if (tab[i + 2] == "n") offs.insert(first + k, tab[i].toLongLong());
     }
-    const auto k = kids.match(t), st = start.match(t);
-    QRegularExpressionMatch tr;
-    for (auto it = trailer.globalMatch(t); it.hasNext();) tr = it.next();
-    if (!k.hasMatch() || !st.hasMatch() || !tr.hasMatch()) return "unexpected PDF layout";
-    for (auto it = ref.globalMatch(k.captured(1)); it.hasNext();) { const int n = it.next().captured(1).toInt(); pages << n; annots << of.value(n); }
-    if (pages.size() != s.page + 1 || annots.contains(0)) return "unexpected PDF pages";
+    const auto dict = [&](int n) { // Text eines Objekts ohne seinen Datenstrom
+        const qint64 a = offs.value(n, -1);
+        if (a < 0 || a >= pdf.size()) return QString();
+        const qsizetype e = pdf.indexOf("endobj", a), q = pdf.indexOf("stream", a);
+        return QString::fromLatin1(pdf.mid(a, (q > 0 && q < e ? q : e) - a));
+    };
+    const QByteArray trailer = pdf.mid(td + 2, te - td - 2);
+    QList<int> pages, annots, todo{tree.match(dict(root.match(QString::fromLatin1(trailer)).captured(1).toInt())).captured(1).toInt()};
+    for (int guard = 0; !todo.isEmpty() && guard < 100000; ++guard) { // Seitenbaum von vorn nach hinten
+        const int n = todo.takeFirst();
+        const QString d = dict(n), what = type.match(d).captured(1);
+        if (what == "Page") { pages << n; annots << ann.match(d).captured(1).toInt(); }
+        else if (what == "Pages") { int k = 0; for (auto it = ref.globalMatch(kids.match(d).captured(1)); it.hasNext();) todo.insert(k++, it.next().captured(1).toInt()); }
+    }
+    if (pages.size() != s.page + 1 || annots.contains(0)) return QString("%1 of %2 pages").arg(pages.size() - annots.count(0)).arg(s.page + 1);
 
     QByteArray add = pdf.endsWith('\n') ? "" : "\n", xref = "xref\n";
     for (int i = 0; i < pages.size(); ++i) {
@@ -203,7 +217,7 @@ QString annotate(const QString &path, const Sheet &s) {
         xref += QByteArray::number(annots[i]) + " 1\n" + at + " 00000 n \n";
     }
     const qint64 x = pdf.size() + add.size();
-    QByteArray tl = tr.captured(1).toLatin1().trimmed();
+    QByteArray tl = trailer.trimmed();
     tl.replace(QRegularExpression("/Prev \\d+").match(tl).captured().toLatin1(), "");
     add += xref + "trailer\n<<\n" + tl + "\n/Prev " + st.captured(1).toLatin1() + "\n>>\nstartxref\n" + QByteArray::number(x) + "\n%%EOF\n";
     QSaveFile o(path);
@@ -212,7 +226,7 @@ QString annotate(const QString &path, const Sheet &s) {
 }
 } // namespace
 
-QString writePdf(const QVariantMap &doc, const QString &path) {
+QString writePdf(const QVariantMap &doc, const QString &path, QString *note) {
     {
         QFile probe(path);
         if (!probe.open(QIODevice::WriteOnly)) return probe.errorString();
@@ -322,5 +336,8 @@ QString writePdf(const QVariantMap &doc, const QString &path) {
         }
     }
     s.p.end();
-    return annotate(path, s);
+    // Das PDF ist jetzt fertig. Klappt nur das Anhängen der Links nicht, bleibt es so, wie es ist
+    const QString why = annotate(path, s);
+    if (!why.isEmpty() && note) *note = why;
+    return {};
 }

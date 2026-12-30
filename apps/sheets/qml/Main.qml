@@ -123,7 +123,7 @@ Window {
     property var placing: null
     function place(name, ext, then) { if (placing) return toast("The save window is already open"); placing = then; store.place(name, ext) }
     Connections { target: store; function onPlaced(path) { const f = win.placing; win.placing = null; if (path && f) f(path) } }
-    function saved(r) { if (r.error) toast("Could not save: " + r.error, 9000); else toast("Saved as " + r.file, 9000, ["Open folder", () => store.showFolder(r.path)]) }
+    function saved(r) { if (r.error) toast("Could not save: " + r.error, 9000); else toast("Saved as " + r.file + (r.note ? ", but without clickable links (" + r.note + ")" : ""), 9000, ["Open folder", () => store.showFolder(r.path)]) }
     function exportCamp(id) {
         Doc.flush()
         const c = M.camps.find(c => c.id === id), images = {}, lost = []
