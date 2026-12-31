@@ -2767,3 +2767,24 @@ zwischen 145 und 151 (mehr ist schärfer).
 **Alternativen:** Chromium seinen echten Wert geben (verworfen: nur bei passenden Fenstergrößen scharf); eigener Filter in der
 Grafikkarte für alle Bilder (verworfen: großer Eingriff in den Zeichenweg für wenig Gewinn).
 **Folgen:** Auf so einem Bildschirm rechnet die Grafikkarte etwa das Vierfache an Bildpunkten für Fenster. Grenzen: KI-COMP-006.
+
+## D-235 · 2026-12-31 · angenommen · Strom sparen: Energiemodus und Bereitschaft im Akkubetrieb
+**Kontext:** Der Nutzer meldet, dass der Akku nicht lange hält. Gefunden: (1) Kein Dienst für Energiemodi, der Prozessor lief im
+Akkubetrieb wie am Netzteil. (2) Unbenutzt ging nach 10 Minuten nur der Bildschirm aus, der Rechner blieb wach, bis der Akku leer
+war; „Bei Inaktivität“ in den Einstellungen wirkte nie (D-042). (3) Verpasst logind das Zuklappen (KI-POWER-001), läuft der
+Laptop zugeklappt weiter. Nicht schuld ist die Oberfläche im Leerlauf: Compositor, Leiste, Dock und Widgets brauchen zusammen
+rund 1 % eines Kerns und zeichneten in 20 s ein Bild (Release-Bau, headless-gles, ohne echte Hardware).
+**Entscheidung:**
+- `power-profiles-daemon` gehört zum System. „Ausgeglichen“ taktet ab Version 0.21 im Akkubetrieb von selbst sparsamer (EPP
+  `balance_power`). Unter 20 % hält nocta-sounds, das Akku und Netzteil ohnehin verfolgt, „Sparsam“ fest; einstellbar bis „immer im
+  Akkubetrieb“. Wählt der Nutzer selbst einen Modus, gilt der.
+- Im Akkubetrieb geht der Bildschirm nach 5 Minuten aus, nach 15 Minuten kommt die Bereitschaft; am Netzteil bleibt sie aus.
+  „Nie“ und kürzere Zeiten aus der alten Datei gelten weiter. Läuft Ton oder Video, oder sperrt ein Programm, bleibt der Rechner wach.
+- Ist der Deckel eine Minute zu und der Rechner wach, löst der Compositor die Bereitschaft selbst aus, aber nur, wenn sie in
+  logind eingestellt ist, höchstens fünfmal. D-159 hatte das verworfen, weil zwei Stellen entscheiden; hier entscheidet weiter
+  die Einstellung.
+- `power.idle_action` und `power.idle_minutes` entfallen, sie hatten nie eine Wirkung.
+**Alternativen:** TLP (verworfen: beißt sich mit power-profiles-daemon, greift tief in Geräte ein); „Sparsam“ immer im Akkubetrieb
+(verworfen als Vorgabe: Das Gerät ruckelte gerade erst, bleibt aber wählbar); Ruhezustand nach der Bereitschaft (offen: braucht
+Auslagerung auf die Platte, Nocta nutzt nur zram).
+**Folgen:** KI-POWER-002.

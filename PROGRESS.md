@@ -19,6 +19,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-31.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2026-12-31 · Strom sparen am Laptop (D-235)
+- Energiemodus (power-profiles-daemon), unter 20 % Akku von selbst „Sparsam“; Bereitschaft nach 15 Minuten ohne Eingabe im Akkubetrieb; zugeklappt und
+  noch wach: Bereitschaft wird nachgeholt. Einstellungen → Energie zeigt Watt, Restzeit und Akkuzustand.
+- Nachweis: `an_unused_laptop_goes_to_sleep_on_battery`, `an_unused_laptop_stays_awake_with_charger_or_sound`,
+  `a_closed_laptop_goes_to_sleep_even_if_logind_missed_it` mit nachgestelltem Akku und systemctl; Umschalten von Hand gegen den echten Dienst.
+  Am Gerät noch ungemessen (KI-POWER-002).
+
 ### 2026-12-30 · Zoom unter 100 % ist zurück und klar (D-233)
 - Meldung vom Haupt-PC: Auf dem zweiten Bildschirm ist alles zu groß, auch Browser-Tabs, und der Zoom ging nur noch größer.
 - 50 bis 90 % sind wieder wählbar. Apps zeichnen dafür doppelt so fein, das Bild wird genau halbiert. Die Einstellungen

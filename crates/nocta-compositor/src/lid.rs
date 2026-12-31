@@ -1,6 +1,7 @@
 //! Laptopdeckel (D-159): Zuklappen schaltet den eingebauten Bildschirm sofort aus.
 //!
-//! Schlafen legt den Rechner logind (`HandleLidSwitch`, Einstellungen → Energie). Darauf verlässt
+//! Schlafen legt den Rechner logind (`HandleLidSwitch`, Einstellungen → Energie); bleibt das aus, holt
+//! Nocta es nach einer Minute nach (`sleep.rs`, D-235). Darauf verlässt
 //! sich der Bildschirm nicht: logind kann die Bereitschaft auslassen (Sperrfrist nach Start und
 //! Aufwachen, „Nichts tun“), und der Kernel kann sie abbrechen. Dunkel muss es trotzdem sein.
 //!
@@ -26,8 +27,10 @@ const SETTLE: Duration = Duration::from_millis(700);
 /// So viele Tastendrücke in `KEYS_WITHIN` schalten auch gegen ACPI ein (Sensor hängt)
 const KEYS: usize = 3;
 const KEYS_WITHIN: Duration = Duration::from_secs(2);
-/// Danach steht im Protokoll, dass der Rechner trotz geschlossenem Deckel nicht schläft
+/// Ist der Deckel so lange zu und der Rechner noch wach, hat logind ihn nicht schlafen gelegt
 const AWAKE: Duration = Duration::from_secs(60);
+/// So oft wird das nachgeholt; danach liegt es nicht an der Meldung
+const TRIES: u32 = 5;
 
 /// Name eines eingebauten Bildschirms?
 pub fn is_builtin(name: &str) -> bool {
@@ -43,8 +46,10 @@ pub struct Sensor {
     keys: Vec<Instant>,
     /// Per Hand eingeschaltet, obwohl ACPI „zu“ sagt: gilt, bis der Deckel einmal als offen galt
     overruled: bool,
-    /// Seit wann zu; None, sobald es im Protokoll steht
+    /// Seit wann zu bzw. seit dem letzten Versuch; None, sobald nichts mehr versucht wird
     closed_at: Option<Instant>,
+    tries: u32,
+    awake: Duration,
 }
 
 fn read(file: &Path) -> u8 {
@@ -76,7 +81,9 @@ impl Sensor {
                 tracing::warn!("Deckelstand wird nicht nachgelesen: {e}");
             }
         }
-        Sensor { file, seen, differs_since: None, keys: Vec::new(), overruled: false, closed_at: None }
+        // Kürzer nur für Tests
+        let awake = std::env::var("NOCTA_LID_AWAKE_SECS").ok().and_then(|s| s.parse().ok()).map_or(AWAKE, Duration::from_secs);
+        Sensor { file, seen, differs_since: None, keys: Vec::new(), overruled: false, closed_at: None, tries: 0, awake }
     }
 
     /// Jetzt nachsehen: zu? None = kein ACPI-Deckel
@@ -106,6 +113,7 @@ impl Nocta {
             self.lid_closed = closed;
             self.lid.overruled = false;
             self.lid.closed_at = closed.then(Instant::now);
+            self.lid.tries = 0;
             self.lid_changed();
         }
     }
@@ -130,10 +138,23 @@ impl Nocta {
         } else if self.lid.differs_since.get_or_insert_with(Instant::now).elapsed() >= SETTLE {
             self.apply_lid(closed, "ACPI");
         }
-        if self.lid.closed_at.is_some_and(|t| t.elapsed() >= AWAKE) {
-            self.lid.closed_at = None;
-            tracing::info!("Deckel seit einer Minute zu, der Rechner schläft nicht");
+        if self.lid.closed_at.is_some_and(|t| t.elapsed() >= self.lid.awake) {
+            // Mit weiterem Bildschirm oder umgeklappt ist wach sein richtig, in Prüfläufen auch
+            let wanted = self.idle.lid_dark && self.tablet.folded != Some(true) && std::env::var_os("NOCTA_IDLE").is_none_or(|v| v != "0");
+            tracing::info!(versuch = self.lid.tries, "Deckel zu, der Rechner schläft nicht");
+            let again = wanted && self.lid.tries < TRIES;
+            self.lid.closed_at = again.then(Instant::now);
+            if again {
+                self.lid.tries += 1;
+                self.sleep.lid();
+            }
         }
+    }
+
+    /// Aufgewacht und immer noch zu (von selbst, in der Tasche): wieder schlafen legen
+    pub fn lid_woke(&mut self) {
+        self.lid.closed_at = self.lid_closed.then(Instant::now);
+        self.lid.tries = 0;
     }
 
     /// Deckel hat sich geändert

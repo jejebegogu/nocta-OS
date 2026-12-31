@@ -64,7 +64,8 @@
 //! nocta-ctl folders path screenshots|reports → nur der Pfad, der Ordner ist dann da (ensure: als JSON)
 //! nocta-ctl folders set screenshots|reports ORDNER | reset screenshots|reports
 //! nocta-ctl report status              → zeichnet die Grafikkarte oder der Prozessor? (JSON)
-//! nocta-ctl idle [screen_off=SEK] [lock=SEK] → Leerlauf lesen bzw. setzen (0 = nie)
+//! nocta-ctl idle [screen_off|lock|suspend|battery_screen_off|battery_suspend=SEK …] → Leerlauf lesen bzw. setzen (0 = nie)
+//! nocta-ctl power [profile=power-saver|balanced|performance] [saver_below=PROZENT] → Energiemodus (D-235), Antwort als JSON
 //! nocta-ctl night [JSON]                 → Nachtlicht lesen bzw. setzen ({"on","temperature",
 //!                                         "from","to"} oder "schedule": null), Antwort als JSON
 
@@ -107,7 +108,10 @@ fn main() {
                 "volume": s.volume.as_ref().map(|v| json!({"level": v.level, "muted": v.muted})),
                 "brightness": s.brightness,
                 "wifi": s.wifi.as_ref().map(|w| json!({"enabled": w.enabled, "ssid": w.ssid})),
-                "battery": s.battery.as_ref().map(|b| json!({"percent": b.percent, "charging": b.charging})),
+                "battery": s.battery.as_ref().map(|b| {
+                    let d = nocta_shell::power::draw(&control::sys_root()).unwrap_or_default();
+                    json!({"percent": b.percent, "charging": b.charging, "watts": d.watts, "minutes": d.minutes, "health": d.health})
+                }),
                 "dnd": notify::dnd(),
                 "update_check": nocta_shell::updates::load().check,
                 // Skalierung des Hauptbildschirms; null ohne Compositor
@@ -380,9 +384,9 @@ fn main() {
             for kv in rest {
                 let parsed = kv.split_once('=').and_then(|(k, v)| v.parse::<u64>().ok().map(|n| (k, n)));
                 match parsed {
-                    Some((k @ ("screen_off" | "lock"), n)) => req[k] = json!(n),
+                    Some((k @ ("screen_off" | "lock" | "suspend" | "battery_screen_off" | "battery_suspend"), n)) => req[k] = json!(n),
                     _ => {
-                        eprintln!("Aufruf: nocta-ctl idle [screen_off=SEK] [lock=SEK]");
+                        eprintln!("Aufruf: nocta-ctl idle [screen_off|lock|suspend|battery_screen_off|battery_suspend=SEK …]");
                         std::process::exit(2);
                     }
                 }
@@ -397,6 +401,33 @@ fn main() {
                     false
                 }
             }
+        }
+        ["power", rest @ ..] => {
+            use nocta_shell::power;
+            let mut error = None;
+            for kv in rest {
+                let r = match kv.split_once('=') {
+                    Some(("profile", p)) if power::PROFILES.contains(&p) => power::set_profile(p),
+                    Some(("saver_below", n)) if n.parse::<u32>().is_ok_and(|n| n <= 100) => {
+                        power::set_saver_below(n.parse().unwrap()).map_err(|e| e.to_string())
+                    }
+                    _ => {
+                        eprintln!("Aufruf: nocta-ctl power [profile=power-saver|balanced|performance] [saver_below=0…100]");
+                        std::process::exit(2);
+                    }
+                };
+                error = error.or(r.err());
+            }
+            let now = power::profile();
+            println!(
+                "{}",
+                json!({
+                    "ok": error.is_none(), "error": error,
+                    "profile": now.as_ref().map(|p| &p.0), "profiles": now.as_ref().map(|p| &p.1),
+                    "saver_below": power::saver_below(),
+                })
+            );
+            error.is_none()
         }
         ["night", rest @ ..] => {
             let mut req = json!({"cmd": "night_light"});

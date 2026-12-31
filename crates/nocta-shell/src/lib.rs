@@ -45,6 +45,7 @@ pub mod pages;
 pub mod pam;
 pub mod picker;
 pub mod player;
+pub mod power;
 pub mod report;
 pub mod reveal;
 pub mod savedirs;

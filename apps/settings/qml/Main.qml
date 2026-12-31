@@ -901,14 +901,47 @@ Window {
                         const r = ctl.run(["idle", key + "=" + v])
                         if (r.ok) cfg = r
                     }
+                    readonly property bool laptop: !!win.st.battery
                     NRow {
-                        title: qsTr("Bildschirm ausschalten")
+                        visible: idleGroup.laptop
+                        title: qsTr("Bildschirm ausschalten (Akku)")
+                        subtitle: qsTr("Ohne Eingabe im Akkubetrieb")
+                        NSelect {
+                            enabled: !!idleGroup.cfg.ok
+                            model: idleGroup.choices
+                            current: idleGroup.cfg.ok ? String(idleGroup.cfg.battery_screen_off) : ""
+                            onPicked: (v) => idleGroup.set("battery_screen_off", v)
+                        }
+                    }
+                    NRow {
+                        visible: idleGroup.laptop
+                        title: qsTr("Bereitschaft (Akku)")
+                        subtitle: qsTr("Ohne Eingabe im Akkubetrieb. Bei Ton oder Video bleibt der Rechner wach.")
+                        NSelect {
+                            enabled: !!idleGroup.cfg.ok
+                            model: idleGroup.choices
+                            current: idleGroup.cfg.ok ? String(idleGroup.cfg.battery_suspend) : ""
+                            onPicked: (v) => idleGroup.set("battery_suspend", v)
+                        }
+                    }
+                    NRow {
+                        title: idleGroup.laptop ? qsTr("Bildschirm ausschalten (Netzteil)") : qsTr("Bildschirm ausschalten")
                         subtitle: idleGroup.cfg.ok ? qsTr("nach dieser Zeit ohne Eingabe") : qsTr("Nur innerhalb der Nocta-Sitzung einstellbar")
                         NSelect {
                             enabled: !!idleGroup.cfg.ok
                             model: idleGroup.choices
                             current: idleGroup.cfg.ok ? String(idleGroup.cfg.screen_off) : ""
                             onPicked: (v) => idleGroup.set("screen_off", v)
+                        }
+                    }
+                    NRow {
+                        title: idleGroup.laptop ? qsTr("Bereitschaft (Netzteil)") : qsTr("Bereitschaft")
+                        subtitle: qsTr("Legt den Rechner nach dieser Zeit ohne Eingabe schlafen, außer bei Ton oder Video")
+                        NSelect {
+                            enabled: !!idleGroup.cfg.ok
+                            model: idleGroup.choices
+                            current: idleGroup.cfg.ok ? String(idleGroup.cfg.suspend) : ""
+                            onPicked: (v) => idleGroup.set("suspend", v)
                         }
                     }
                     NRow {
@@ -924,12 +957,56 @@ Window {
                     }
                 }
                 NGroup {
+                    id: powerGroup
+                    title: qsTr("Strom sparen")
+                    objectName: "Energie" // Seite für die Suche (D-097)
+                    visible: win.here === "Energie" && !!cfg.profile
+                    property var cfg: ({})
+                    readonly property bool shown: win.here === "Energie"
+                    onShownChanged: if (shown) cfg = ctl.run(["power"])
+                    function set(key, v) { cfg = ctl.run(["power", key + "=" + v]) }
+                    NRow {
+                        title: qsTr("Energiemodus")
+                        subtitle: qsTr("„Ausgeglichen“ taktet im Akkubetrieb von selbst sparsamer")
+                        divider: !!win.st.battery
+                        NSelect {
+                            model: [
+                                { value: "power-saver", label: qsTr("Sparsam") }, { value: "balanced", label: qsTr("Ausgeglichen") },
+                                { value: "performance", label: qsTr("Leistung") }
+                            ].filter((m) => (powerGroup.cfg.profiles || []).indexOf(m.value) >= 0)
+                            current: powerGroup.cfg.profile || ""
+                            onPicked: (v) => powerGroup.set("profile", v)
+                        }
+                    }
+                    NRow {
+                        visible: !!win.st.battery
+                        title: qsTr("Automatisch „Sparsam“")
+                        subtitle: qsTr("Hält länger, der Prozessor ist dafür langsamer. Endet am Netzteil.")
+                        divider: false
+                        NSelect {
+                            model: [
+                                { value: "0", label: qsTr("Nie") }, { value: "20", label: qsTr("Unter 20 %") },
+                                { value: "50", label: qsTr("Unter 50 %") }, { value: "100", label: qsTr("Immer im Akkubetrieb") }
+                            ]
+                            current: String(powerGroup.cfg.saver_below)
+                            onPicked: (v) => powerGroup.set("saver_below", v)
+                        }
+                    }
+                }
+                NGroup {
                     title: qsTr("Akku")
                     objectName: "Energie" // Seite für die Suche (D-097)
                     visible: win.here === "Energie"
                     NRow {
                         title: qsTr("Akku"); divider: false
-                        subtitle: !win.st.battery ? qsTr("Kein Akku gefunden") : (win.st.battery.charging ? qsTr("Wird geladen") : qsTr("Entlädt"))
+                        subtitle: !win.st.battery ? qsTr("Kein Akku gefunden") : parts(win.st.battery).join(" · ")
+                        function parts(b) {
+                            const p = [b.charging ? qsTr("Wird geladen") : qsTr("Entlädt")]
+                            if (b.watts) p.push(Number(b.watts).toLocaleString(Qt.locale(), "f", 1) + " W")
+                            if (b.minutes) p.push(qsTr("noch etwa %1 h %2 min").arg(Math.floor(b.minutes / 60)).arg(b.minutes % 60))
+                            if (b.health) p.push(qsTr("fasst noch %1 % vom Neuzustand").arg(b.health))
+                            return p
+                        }
                         Text {
                             visible: !!win.st.battery
                             text: win.st.battery ? win.st.battery.percent + " %" : ""
