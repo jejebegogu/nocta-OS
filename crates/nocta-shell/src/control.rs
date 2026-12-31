@@ -157,9 +157,14 @@ pub fn read_battery(root: &Path) -> Option<Battery> {
     })
 }
 
+/// Wurzel für sysfs; `NOCTA_SYS_ROOT` stellt Akku und Helligkeit zum Ausprobieren nach
+pub fn sys_root() -> PathBuf {
+    std::env::var_os("NOCTA_SYS_ROOT").map_or_else(|| PathBuf::from("/"), PathBuf::from)
+}
+
 /// Aktuellen Zustand aller vorhandenen Backends lesen.
 pub fn read() -> State {
-    let root = Path::new("/");
+    let root = &sys_root();
     State {
         volume: run("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"]).as_deref().and_then(parse_wpctl),
         apps: crate::audio::graph()

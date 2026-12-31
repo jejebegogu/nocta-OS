@@ -199,7 +199,13 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
         Some("idle") => {
             let mut c = state.idle.config;
             let mut changed = false;
-            for (key, slot) in [("screen_off", &mut c.screen_off), ("lock", &mut c.lock)] {
+            for (key, slot) in [
+                ("screen_off", &mut c.screen_off),
+                ("lock", &mut c.lock),
+                ("suspend", &mut c.suspend),
+                ("battery_screen_off", &mut c.battery_screen_off),
+                ("battery_suspend", &mut c.battery_suspend),
+            ] {
                 if let Some(v) = req.get(key) {
                     match v.as_u64() {
                         Some(n) => {
@@ -220,7 +226,9 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
             }
             json!({
                 "ok": true,
-                "screen_off": c.screen_off, "lock": c.lock,
+                "screen_off": c.screen_off, "lock": c.lock, "suspend": c.suspend,
+                "battery_screen_off": c.battery_screen_off, "battery_suspend": c.battery_suspend,
+                "on_battery": state.sleep.on_battery(),
                 "idle_seconds": state.idle.last_activity.elapsed().as_secs_f64(),
                 "inhibited": state.idle.inhibited(),
                 "screen_is_off": state.idle.screen_off,

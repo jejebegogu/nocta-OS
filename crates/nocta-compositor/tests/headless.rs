@@ -3066,6 +3066,116 @@ fn the_real_lid_state_wins_over_lost_and_wrong_reports() {
     let _ = std::fs::remove_file(&file);
 }
 
+/// Nachgestelltes System für die Bereitschaft (D-235): Akku, Netzteil und die Programme, die Nocta fragt
+struct FakeLaptop {
+    dir: std::path::PathBuf,
+    envs: Vec<(&'static str, String)>,
+}
+
+impl FakeLaptop {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("nocta-laptop-{name}-{}", std::process::id()));
+        let l = FakeLaptop {
+            envs: vec![
+                ("PATH", format!("{}:{}", dir.join("bin").display(), std::env::var("PATH").unwrap())),
+                ("NOCTA_POWER_SUPPLY", dir.join("power").display().to_string()),
+                ("NOCTA_LID_STATE", dir.join("lid").display().to_string()),
+                ("NOCTA_LID_AWAKE_SECS", "1".into()),
+                ("NOCTA_HEADLESS_NAMES", "eDP-1".into()),
+            ],
+            dir,
+        };
+        l.put("power/BAT1/type", "Battery");
+        l.put("power/ACAD/type", "Mains");
+        l.put("power/ACAD/online", "0");
+        l.put("lid", "state: open");
+        l.logind("suspend", "");
+        l.sound("idle");
+        l.script("systemctl", &format!("echo \"$@\" >> {}", l.dir.join("log").display()));
+        l
+    }
+    fn put(&self, f: &str, text: &str) {
+        let p = self.dir.join(f);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, format!("{text}\n")).unwrap();
+    }
+    fn script(&self, name: &str, body: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        self.put(&format!("bin/{name}"), &format!("#!/bin/sh\n{body}"));
+        std::fs::set_permissions(self.dir.join("bin").join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    fn logind(&self, lid: &str, blocked: &str) {
+        self.script("busctl", &format!("printf 's \"{lid}\"\\ns \"\"\\ns \"{blocked}\"\\n'"));
+    }
+    fn sound(&self, state: &str) {
+        let node = format!(r#"[{{"info":{{"state":"{state}","props":{{"node.name":"spotify","media.class":"Stream/Output/Audio"}}}}}}]"#);
+        self.script("pw-dump", &format!("echo '{node}'"));
+    }
+    fn start(&self, name: &str) -> Compositor {
+        let envs: Vec<_> = self.envs.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        start_backend_env(name, "headless", "800x600", &envs)
+    }
+    fn log(&self) -> String {
+        std::fs::read_to_string(self.dir.join("log")).unwrap_or_default()
+    }
+    /// Bis zu 8 s warten, bis sich der Rechner schlafen legen will
+    fn suspends(&self) -> bool {
+        let end = Instant::now() + Duration::from_secs(8);
+        while Instant::now() < end && self.log().is_empty() {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        self.log().starts_with("suspend --check-inhibitors=yes")
+    }
+}
+
+impl Drop for FakeLaptop {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+fn an_unused_laptop_goes_to_sleep_on_battery() {
+    let l = FakeLaptop::new("idle");
+    let c = l.start("sleep-idle");
+    let r = ipc(&c, serde_json::json!({"cmd": "idle", "suspend": 0, "battery_screen_off": 1, "battery_suspend": 2, "save": false}));
+    assert_eq!(r["on_battery"], true, "{r}");
+    wait_screen(&c, true, "im Akkubetrieb gilt die eigene Zeit");
+    assert!(l.suspends(), "{}", l.log());
+}
+
+#[test]
+fn an_unused_laptop_stays_awake_with_charger_or_sound() {
+    for (name, online, sound, blocked) in [("mains", "1", "idle", ""), ("sound", "0", "running", ""), ("block", "0", "idle", "sleep")] {
+        let l = FakeLaptop::new(name);
+        l.put("power/ACAD/online", online);
+        l.sound(sound);
+        l.logind("suspend", blocked);
+        let c = l.start(&format!("sleep-{name}"));
+        ipc(&c, serde_json::json!({"cmd": "idle", "battery_suspend": 1, "save": false}));
+        std::thread::sleep(Duration::from_millis(2500));
+        assert_eq!(l.log(), "", "{name}");
+    }
+}
+
+/// logind hat das Zuklappen verpasst: Nocta holt die Bereitschaft nach, wenn sie eingestellt ist (KI-POWER-001)
+#[test]
+fn a_closed_laptop_goes_to_sleep_even_if_logind_missed_it() {
+    let l = FakeLaptop::new("lid");
+    let c = l.start("sleep-lid");
+    l.put("lid", "state: closed");
+    wait_screen(&c, true, "Deckel zu");
+    assert!(l.suspends(), "{}", l.log());
+
+    let l = FakeLaptop::new("lid-ignore");
+    l.logind("ignore", "");
+    let c = l.start("sleep-lid-ignore");
+    l.put("lid", "state: closed");
+    wait_screen(&c, true, "Deckel zu");
+    std::thread::sleep(Duration::from_millis(2500));
+    assert_eq!(l.log(), "", "„Nichts tun“ bleibt");
+}
+
 #[test]
 fn closing_the_lid_moves_everything_to_the_external_screen() {
     let c = start_backend_env("lid-two", "headless", "800x600,640x480", &[("NOCTA_HEADLESS_NAMES", "eDP-1,HDMI-A-1")]);

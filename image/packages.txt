@@ -66,6 +66,8 @@ bluez
 libspa-0.2-bluetooth
 # Akkus von Maus, Tastatur und Kopfhörern in der Leiste (auch Logitech), Schlüsselbund für den Kalender
 upower
+# Energiemodus, im Akkubetrieb sparsamer (D-235)
+power-profiles-daemon
 libsecret-tools
 # Automatische Sicherheitsupdates, SSH (aus), komprimierter Arbeitsspeicher (an/aus über nocta-sysconf)
 unattended-upgrades

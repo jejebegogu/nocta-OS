@@ -157,11 +157,16 @@ fn main() {
             std::thread::park();
         }
     });
-    let root = Path::new("/");
+    let root = &control::sys_root();
     let (mut mains, mut warned) = (on_mains(root), false);
     let mut last: Option<(bool, Instant)> = None;
+    let mut saver = nocta_shell::power::Saver::default();
+    let mut wanted = nocta_shell::power::saver_below();
+    let mut looked = None::<Instant>;
+    // Ohne Akku gibt es nichts zu sparen und keine Einstellung zu verfolgen
+    let wait = Duration::from_secs(if control::read_battery(root).is_some() { 5 } else { 60 });
     loop {
-        match rx.recv_timeout(Duration::from_secs(60)) {
+        match rx.recv_timeout(wait) {
             Ok(line) => {
                 if let Some(add) = usb_event(&line) {
                     // Ein Hub meldet viele Geräte auf einmal: ein Klang je Richtung und Sekunde
@@ -173,9 +178,17 @@ fn main() {
                     continue;
                 }
             }
-            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Timeout) => {
+                // Der Akku reicht im Minutentakt, eine geänderte Einstellung soll gleich gelten
+                let below = nocta_shell::power::saver_below();
+                if below == wanted && looked.is_some_and(|t| t.elapsed() < Duration::from_secs(60)) {
+                    continue;
+                }
+                wanted = below;
+            }
             Err(RecvTimeoutError::Disconnected) => return,
         }
+        looked = Some(Instant::now());
         let m = on_mains(root);
         if let (Some(a), Some(b)) = (mains, m) {
             if a != b {
@@ -185,6 +198,7 @@ fn main() {
         mains = m;
         if let Some(b) = control::read_battery(root) {
             let plugged = b.charging || mains == Some(true);
+            saver.update(!plugged, b.percent);
             if !plugged && b.percent <= LOW && !warned {
                 warned = true;
                 warn_battery(b.percent);

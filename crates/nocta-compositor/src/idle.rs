@@ -3,7 +3,8 @@
 //! über idle-inhibit-v1 an. Dazu ext-idle-notify-v1 für Leerlauf-Dienste von Apps.
 //!
 //! Einstellungen in `~/.config/nocta/idle` (Sekunden, 0 = aus):
-//! `screen_off=600` und `lock=0`. `NOCTA_IDLE=0` schaltet beides ab (Prüfläufe). Änderbar per IPC `{"cmd":"idle", "screen_off":…, "lock":…}`.
+//! `screen_off=600`, `lock=0`, `suspend=0` und im Akkubetrieb `battery_screen_off=300`, `battery_suspend=900` (D-235).
+//! `NOCTA_IDLE=0` schaltet alles ab (Prüfläufe). Änderbar per IPC `{"cmd":"idle", "screen_off":…, …}`.
 
 use crate::state::Nocta;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -21,11 +22,19 @@ pub struct IdleConfig {
     pub screen_off: u64,
     /// Sekunden bis zur Sperre (0 = nie)
     pub lock: u64,
+    /// Sekunden bis zur Bereitschaft am Netzteil (0 = nie)
+    pub suspend: u64,
+    /// Dasselbe im Akkubetrieb
+    pub battery_screen_off: u64,
+    pub battery_suspend: u64,
 }
+
+/// Akkubetrieb: So viel früher geht der Bildschirm von Haus aus aus
+const BATTERY_SCREEN_OFF: u64 = 300;
 
 impl Default for IdleConfig {
     fn default() -> Self {
-        IdleConfig { screen_off: 600, lock: 0 }
+        IdleConfig { screen_off: 600, lock: 0, suspend: 0, battery_screen_off: BATTERY_SCREEN_OFF, battery_suspend: 900 }
     }
 }
 
@@ -38,22 +47,30 @@ fn config_path() -> Option<PathBuf> {
 
 pub fn parse(text: &str) -> IdleConfig {
     let mut c = IdleConfig::default();
+    let mut own_battery = false;
     for line in text.lines() {
         let Some((k, v)) = line.split_once('=') else { continue };
         let Ok(v) = v.trim().parse::<u64>() else { continue };
         match k.trim() {
             "screen_off" => c.screen_off = v,
             "lock" => c.lock = v,
+            "suspend" => c.suspend = v,
+            "battery_suspend" => c.battery_suspend = v,
+            "battery_screen_off" => (c.battery_screen_off, own_battery) = (v, true),
             _ => {}
         }
+    }
+    // Datei von vor D-235: „nie“ und kürzere Zeiten gelten auch im Akkubetrieb
+    if !own_battery {
+        c.battery_screen_off = c.screen_off.min(BATTERY_SCREEN_OFF);
     }
     c
 }
 
 pub fn load() -> IdleConfig {
-    // Tests und Prüfläufe: NOCTA_IDLE=0 schaltet beides ab
+    // Tests und Prüfläufe: NOCTA_IDLE=0 schaltet alles ab
     if std::env::var("NOCTA_IDLE").is_ok_and(|v| v == "0") {
-        return IdleConfig { screen_off: 0, lock: 0 };
+        return IdleConfig { screen_off: 0, lock: 0, suspend: 0, battery_screen_off: 0, battery_suspend: 0 };
     }
     config_path().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| parse(&t)).unwrap_or_default()
 }
@@ -63,7 +80,11 @@ pub fn save(c: IdleConfig) -> std::io::Result<()> {
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d)?;
     }
-    std::fs::write(p, format!("screen_off={}\nlock={}\n", c.screen_off, c.lock))
+    let text = format!(
+        "screen_off={}\nlock={}\nsuspend={}\nbattery_screen_off={}\nbattery_suspend={}\n",
+        c.screen_off, c.lock, c.suspend, c.battery_screen_off, c.battery_suspend
+    );
+    std::fs::write(p, text)
 }
 
 /// Leerlaufzustand im Compositor
@@ -121,6 +142,12 @@ impl Nocta {
     }
 
     fn idle_tick(&mut self) {
+        if self.sleep.woke() {
+            tracing::info!("aufgewacht");
+            self.lid_woke();
+            // Auch die Ein/Aus-Taste weckt: Bild an und Leerlauf von vorn
+            self.note_activity();
+        }
         self.lid_tick();
         if self.idle.screen_off && self.idle.off_failed {
             crate::drm::screens_off(self);
@@ -133,15 +160,20 @@ impl Nocta {
         }
         let idle = self.idle.last_activity.elapsed();
         let c = self.idle.config;
+        let (screen_off, suspend) =
+            if self.sleep.on_battery() { (c.battery_screen_off, c.battery_suspend) } else { (c.screen_off, c.suspend) };
         if c.lock > 0 && idle >= Duration::from_secs(c.lock) && !self.idle.locked_this_idle {
             self.idle.locked_this_idle = true;
             tracing::info!("Leerlauf: sperren");
             self.spawn_locker();
         }
-        if c.screen_off > 0 && idle >= Duration::from_secs(c.screen_off) && !self.idle.screen_off {
+        if screen_off > 0 && idle >= Duration::from_secs(screen_off) && !self.idle.screen_off {
             self.idle.screen_off = true;
             tracing::info!("Leerlauf: Bildschirm aus");
             crate::drm::screens_off(self);
+        }
+        if suspend > 0 && idle >= Duration::from_secs(suspend) {
+            self.sleep.idle();
         }
     }
 }
@@ -186,7 +218,11 @@ mod tests {
     #[test]
     fn parses_config_and_keeps_defaults() {
         assert_eq!(parse(""), IdleConfig::default());
-        assert_eq!(parse("screen_off=30\nlock=60\n"), IdleConfig { screen_off: 30, lock: 60 });
-        assert_eq!(parse("lock=x\nscreen_off = 0"), IdleConfig { screen_off: 0, lock: 0 });
+        let old = |screen_off, lock| IdleConfig { screen_off, lock, battery_screen_off: screen_off, ..Default::default() };
+        assert_eq!(parse("screen_off=30\nlock=60\n"), old(30, 60), "kürzer gilt auch im Akkubetrieb");
+        assert_eq!(parse("lock=x\nscreen_off = 0"), old(0, 0), "„nie“ bleibt nie");
+        assert_eq!(parse("screen_off=3600\nlock=0\n").battery_screen_off, BATTERY_SCREEN_OFF);
+        let c = parse("screen_off=0\nbattery_screen_off=60\nbattery_suspend=0\nsuspend=1800");
+        assert_eq!((c.screen_off, c.battery_screen_off, c.battery_suspend, c.suspend), (0, 60, 0, 1800));
     }
 }

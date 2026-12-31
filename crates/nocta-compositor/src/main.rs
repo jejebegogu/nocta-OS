@@ -63,6 +63,7 @@ mod screencopy;
 mod screenshot;
 mod scroll;
 mod shortcuts;
+mod sleep;
 mod snap;
 mod sound;
 mod state;

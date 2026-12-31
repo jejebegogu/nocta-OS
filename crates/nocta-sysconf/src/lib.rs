@@ -168,24 +168,6 @@ pub const SETTINGS: &[Setting] = &[
         backend: Backend::Logind("HandleSuspendKey"),
     },
     Setting {
-        key: "power.idle_action",
-        group: "Energie",
-        label: "Bei Inaktivität",
-        help: "Was das System tut, wenn es so lange unbenutzt war wie unten eingestellt.",
-        kind: Kind::Choice(ACTIONS),
-        default: "ignore",
-        backend: Backend::Logind("IdleAction"),
-    },
-    Setting {
-        key: "power.idle_minutes",
-        group: "Energie",
-        label: "Inaktiv nach",
-        help: "Minuten ohne Eingabe, nach denen die Aktion bei Inaktivität greift.",
-        kind: Kind::Int { min: 1, max: 1440, unit: "min" },
-        default: "30",
-        backend: Backend::Logind("IdleActionSec"),
-    },
-    Setting {
         key: "session.kill_user_processes",
         group: "Sitzung",
         label: "Programme beim Abmelden beenden",
@@ -1084,12 +1066,12 @@ mod tests {
             assert_eq!(get(s), "poweroff");
             apply(s, "lock").unwrap();
             assert_eq!(get(s), "lock");
-            apply(find("power.idle_minutes").unwrap(), "15").unwrap();
+            apply(find("power.suspend_key").unwrap(), "hibernate").unwrap();
             let text = std::fs::read_to_string(root.join("etc/systemd/logind.conf.d/50-nocta.conf")).unwrap();
             assert!(text.contains("[Login]\n"));
             assert!(text.contains("HandleLidSwitch=lock\n"));
-            assert!(text.contains("IdleActionSec=15min\n"));
-            assert_eq!(get(find("power.idle_minutes").unwrap()), "15");
+            assert!(text.contains("HandleSuspendKey=hibernate\n"));
+            assert_eq!(get(find("power.suspend_key").unwrap()), "hibernate");
             // Ein später sortiertes Drop-in gewinnt (wie bei systemd)
             std::fs::write(root.join("etc/systemd/logind.conf.d/90-admin.conf"), "[Login]\nHandleLidSwitch=ignore\n").unwrap();
             assert_eq!(get(s), "ignore");
@@ -1100,7 +1082,6 @@ mod tests {
     fn rejects_invalid_values() {
         with_root(|_| {
             assert!(apply(find("power.lid_switch").unwrap(), "explode").is_err());
-            assert!(apply(find("power.idle_minutes").unwrap(), "0").is_err());
             assert!(apply(find("memory.swappiness").unwrap(), "300").is_err());
             assert!(apply(find("system.hostname").unwrap(), "-böse name").is_err());
             assert!(apply(find("system.timezone").unwrap(), "../../etc/shadow").is_err());

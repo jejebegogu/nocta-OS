@@ -808,8 +808,7 @@ RTX 5070 Ti ungeprüft. Spiele selbst sind nirgends geprüft.
 Bildschirm aus, Sperre nach Leerlauf, idle-inhibit, xdg-activation und keyboard-shortcuts-inhibit
 sind in `tests/everyday.rs` mit echtem Wayland-Client geprüft (die Tests schlagen ohne die
 jeweilige Funktion fehl); DPMS-aus und wieder an auf virtio-gpu prüft der VM-Test (`idle=ok`).
-Offen: Einstellungsseite in „Einstellungen“ fehlt (nur Datei und IPC), Bereitschaft nach
-Leerlauf (`power.idle_action`) wirkt nicht, weil Nocta logind keinen Leerlauf meldet, X11-Spiele
+Bereitschaft nach Leerlauf gibt es seit D-235. Offen: X11-Spiele
 halten den Bildschirm nicht an (Xwayland kennt idle-inhibit nicht; nur Wayland-Apps und Apps mit
 Portal), presentation-time fehlt noch. Auf echten Monitoren ungeprüft.
 
@@ -1193,6 +1192,15 @@ Den Bildschirm schaltet Nocta beim Zuklappen selbst aus (D-159, D-185), geprüft
 ACPI-Stand; dass ein spätes VBlank nicht wieder einschaltet, zeigt nur ein echtes Gerät. Warum der
 Rechner am Gerät nicht in Bereitschaft geht, obwohl logind so eingestellt ist, ist offen. Der Abschnitt „Deckel und
 Bereitschaft“ im Fehlerbericht (Einstellungen → System) soll es zeigen. Beim Aufwachen wird nicht gesperrt.
+Seit D-235 holt Nocta die Bereitschaft nach einer Minute nach, falls logind das Zuklappen verpasst hat. Bricht der Kernel sie ab, hilft das nicht.
+
+## KI-POWER-002 · Akkulaufzeit am Framework Laptop 12 ungemessen (2026-12-31)
+Energiemodus und Bereitschaft (D-235) sind mit dem echten power-profiles-daemon (0.21, ohne Prozessortreiber) und nachgestelltem
+Akku geprüft, der Gewinn am Gerät nicht gemessen. Einstellungen → Energie zeigt jetzt Watt, Restzeit und Akkuzustand, der
+Fehlerbericht den Abschnitt „Stromverbrauch“.
+Laut einem Bericht im Framework-Forum verliert das Gerät auch in der Bereitschaft 3 bis 5 % je Stunde, weil die Firmware (BIOS 03.07 bis 03.09)
+die SSD nicht schlafen lässt: https://community.frame.work/t/85433. Die Abhilfe dort ist ein eigenes Kernelmodul auf eigene
+Gefahr; Nocta baut es nicht ein.
 
 ## KI-AUDIO-003 · Knackender Ton unter Last: Wirkung am Haupt-PC offen (2026-12-27)
 Es knackte auch noch mit dem Update, das rtkit bringt (D-167). Dazu kommt ein größerer Tonpuffer (D-195). Im Container sind die
