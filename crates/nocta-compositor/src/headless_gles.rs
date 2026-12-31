@@ -44,7 +44,7 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta, size: (i32, i3
     state.backend = Backend::HeadlessGles(Box::new(HeadlessGlesBackend { renderer, target, damage, output, size }));
 
     event_loop.handle().insert_source(Timer::from_duration(Duration::from_millis(16)), |_, _, state| {
-        if state.needs_redraw {
+        if state.needs_redraw | crate::gpu_glass::due() {
             render_frame(state);
         }
         state.space.refresh();

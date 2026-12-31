@@ -1643,6 +1643,21 @@ ignorieren Treiber und Lader ihre Umgebungsvariablen), Shader-Cache ohne Obergre
 die Platte).
 **Folgen:** `limits.d` erlaubt jedem lokalen Benutzer Echtzeit-Stufe 1. KI-PERF-001.
 
+## D-234 · 2026-12-31 · angenommen · Bewegung hinter Glas kostet nur noch zehn Bilder je Sekunde
+**Kontext:** Der Framework Laptop 12 wurde heiß und ruckelte, die Leiste zeigte 95 % GPU, vorn lag ein großes Fenster, dahinter
+weitere Apps. Nachgestellt: Bewegt sich ein ganz verdecktes Fenster, entstand das Glas des großen Fensters davor bei jedem Bild
+neu (60 von 60 Bildern), samt allem, was darunter liegt. D-139 bremst verdeckte Fenster nur unter einem Vollbild.
+**Entscheidung:** Ändert sich hinter einer Scheibe nur Inhalt, bleibt ihr Glas unter Fenstern bis zu 100 ms und unter
+Shell-Flächen bis zu 50 ms stehen; danach zeichnet der Taktgeber den letzten Stand nach (`gpu_glass::due`). Ändern sich Lage,
+Größe, Anzahl oder Deckkraft, entsteht es sofort neu, damit Verschieben und Animationen flüssig bleiben. Fenster, die ganz unter dem Glas
+eines anderen liegen, bekommen Frame-Callbacks nur in diesem Takt; ausgenommen sind geteilte Fenster und offene Vorschauen
+(Umschalter, Karussell, Dock). Die Scheibe meldet sich als deckend, darunter wird nichts mehr doppelt gezeichnet.
+**Alternativen:** Verdeckte Fenster ganz anhalten (verworfen: Durch Titelleiste und durchsichtige Apps scheinen sie noch
+durch und würden sichtbar einfrieren) oder nur einmal je Sekunde wie unter Vollbild (verworfen: ruckelt sichtbar, und manche
+App könnte dabei den Ton verschlucken).
+**Folgen:** Video hinter Glas läuft dort mit zehn Bildern je Sekunde. Das CPU-Glas ohne Grafikkarte bleibt, wie es war. Auf echter Hardware
+noch nicht gemessen.
+
 ## D-140 · 2026-12-25 · angenommen · Standard-Terminal ist das Nocta-Terminal, foot nur Rückfall
 **Kontext:** Überall ging foot auf: Strg+Y bzw. Super+Eingabe, Dock, Starter (foot hieß dort
 „Terminal“) und die Installer aus dem App-Center. Wunsch: das eigene Terminal.

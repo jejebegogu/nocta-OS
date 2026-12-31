@@ -845,6 +845,45 @@ where
     )
 }
 
+/// Glasscheibe: innerhalb der Rundung deckend. Was ganz dahinter liegt, muss niemand zeichnen; es
+/// steckt schon weichgezeichnet im Glas.
+fn pane_element<R>(
+    renderer: &R,
+    tex: &(R::TextureId, smithay::backend::renderer::element::Id),
+    loc: Point<i32, Logical>,
+    size: Size<i32, Logical>,
+    scale: f64,
+    radius: f32,
+) -> smithay::backend::renderer::element::texture::TextureRenderElement<R::TextureId>
+where
+    R: Renderer,
+    R::TextureId: Clone + 'static,
+{
+    use smithay::backend::renderer::Texture;
+    let (w, h) = (tex.0.width() as i32, tex.0.height() as i32);
+    // Zwei Punkte Luft für die weiche Kante und gebrochene Skalierung
+    let (edge, r) = (2, (radius * scale as f32).ceil() as i32 + 2);
+    let solid = [(edge, r), (r, edge)]
+        .into_iter()
+        .filter(|(x, y)| w > 2 * x && h > 2 * y)
+        .map(|(x, y)| Rectangle::new((x, y).into(), (w - 2 * x, h - 2 * y).into()))
+        .collect();
+    let alpha = ELEMENT_ALPHA.with(|a| a.get());
+    smithay::backend::renderer::element::texture::TextureRenderElement::from_static_texture(
+        tex.1.clone(),
+        renderer.context_id(),
+        loc.to_f64().to_physical(Scale::from(scale)),
+        tex.0.clone(),
+        1,
+        Transform::Normal,
+        (alpha < 1.0).then_some(alpha),
+        Some(Rectangle::from_size((w as f64, h as f64).into())),
+        Some(size),
+        Some(solid),
+        Kind::Unspecified,
+    )
+}
+
 /// Wie `corner_elements`, aber ganz auf der GPU. None: Renderer kann es nicht → CPU-Weg.
 pub fn gpu_corner_elements<R>(
     renderer: &mut R,
@@ -1015,7 +1054,12 @@ where
     };
     let rp = r as i32;
     let corner = if rp > 0 && full_h >= rp && size.w >= 2 * rp { ph(rp) } else { 0 };
-    let req = crate::gpu_glass::Request { pane, levels: crate::gpu_glass::levels_for(t.blur.radius_window as f32 * scale as f32), corner };
+    let req = crate::gpu_glass::Request {
+        pane,
+        levels: crate::gpu_glass::levels_for(t.blur.radius_window as f32 * scale as f32),
+        corner,
+        hold: crate::gpu_glass::HOLD_WINDOW,
+    };
     let out = renderer.gpu_glass(scene, phys, scale, window.user_data(), &req)?;
 
     // Chrom ohne Glasgrund: hängt nur von Titel, Zustand und Größe ab
@@ -1070,7 +1114,7 @@ where
         .into_iter()
         .map(NoctaElement::Memory)
         .collect();
-    below.push(NoctaElement::Texture(texture_element(renderer, &out.pane, pos, (size.w, full_h).into(), scale)));
+    below.push(NoctaElement::Texture(pane_element(renderer, &out.pane, pos, (size.w, full_h).into(), scale, r)));
     Some((above, below))
 }
 
@@ -1141,7 +1185,12 @@ where
         grain: nocta_design::look::look().window_grain(),
         grain_scale: k as f32 / s,
     };
-    let req = crate::gpu_glass::Request { pane, levels: crate::gpu_glass::levels_for((t.blur.radius_panel / 2) as f32 * s), corner: 0 };
+    let req = crate::gpu_glass::Request {
+        pane,
+        levels: crate::gpu_glass::levels_for((t.blur.radius_panel / 2) as f32 * s),
+        corner: 0,
+        hold: crate::gpu_glass::HOLD_SHELL,
+    };
     let out = renderer.gpu_glass(scene, phys, scale, owner, &req)?;
 
     owner.insert_if_missing(|| RefCell::new(LayerGlass::default()));
@@ -1167,7 +1216,7 @@ where
     if let Some(g) = &c.glass {
         v.extend(element(renderer, loc, g, scale, "Shell-Glas").map(NoctaElement::Memory));
     }
-    v.push(NoctaElement::Texture(texture_element(renderer, &out.pane, loc, size, scale)));
+    v.push(NoctaElement::Texture(pane_element(renderer, &out.pane, loc, size, scale, radius)));
     if let Some(s) = shadow.0.borrow().as_ref() {
         v.extend(s.element(renderer, loc, scale, "Shell-Schatten"));
     }

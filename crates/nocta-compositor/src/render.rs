@@ -627,7 +627,8 @@ impl SceneCapture for GlesRenderer {
         let (part, key) = scene_part(elements, area, scale);
         let mut req = *req;
         (req.pane.x, req.pane.y) = (req.pane.x - area.loc.x, req.pane.y - area.loc.y);
-        crate::gpu_glass::run(self, &cache, key, (area.size.w, area.size.h), &req, |r| {
+        let layout = layout_key(&part, (area.size.w, area.size.h), scale);
+        crate::gpu_glass::run(self, &cache, (key, layout), (area.size.w, area.size.h), &req, |r| {
             let _w = crate::watchdog::enter(crate::watchdog::Stage::Glass);
             GLASS_CAPTURES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             gles_scene_texture(r, &part, (area.size.w, area.size.h), scale, clear_color())
@@ -754,6 +755,18 @@ pub fn scene_key<E: smithay::backend::renderer::element::Element>(elements: &[E]
         (s.loc.x.to_bits(), s.loc.y.to_bits(), s.size.w.to_bits(), s.size.h.to_bits(), e.alpha().to_bits()).hash(&mut h);
     }
     h.finish().max(1)
+}
+
+/// Nur die Lage einer Elementliste: bleibt gleich, solange sich bloß Inhalte ändern
+fn layout_key<E: smithay::backend::renderer::element::Element>(elements: &[E], size: (i32, i32), scale: f64) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (size, scale.to_bits(), elements.len()).hash(&mut h);
+    for e in elements {
+        let g = e.geometry(Scale::from(scale));
+        (g.loc.x, g.loc.y, g.size.w, g.size.h, e.alpha().to_bits()).hash(&mut h);
+    }
+    h.finish()
 }
 
 /// Szene hinter `owner` liefern: aus dem Cache, wenn der Schlüssel passt, sonst neu aufnehmen.
@@ -1370,7 +1383,7 @@ pub fn send_frames(state: &Nocta, output: &Output) {
     state.screencopy.rendered(output);
     let time = state.start_time.elapsed();
     let (hidden, windows) = split_hidden(state, output);
-    for window in &windows {
+    for window in windows.iter().filter(|w| !behind_glass(state, w)) {
         window.send_frame(output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
     }
     if let Some((icon, _)) = state.dnd.icon() {
@@ -1383,6 +1396,49 @@ pub fn send_frames(state: &Nocta, output: &Output) {
     for layer in smithay::desktop::layer_map_for_output(output).layers() {
         if !(hidden.is_some() && under_windows(layer)) {
             layer.send_frame(output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
+        }
+    }
+}
+
+/// Liegt das Fenster ganz unter dem Glas eines anderen? Davon scheint nur Weichgezeichnetes durch.
+/// Nicht, solange es anderswo zu sehen ist: in einer Vorschau, im Umschalter oder geteilt.
+fn behind_glass(state: &Nocta, window: &smithay::desktop::Window) -> bool {
+    let shown = state.switcher.is_some() || state.carousel.is_some() || state.dock_preview.is_some();
+    if shown || state.capture.windows().any(|w| w == window) {
+        return false;
+    }
+    let rect = |w: &smithay::desktop::Window| {
+        let loc = state.space.element_location(w)?;
+        Some((decorations::visual_rect(w, loc), loc))
+    };
+    let Some((mut mine, loc)) = rect(window) else { return false };
+    let mut all = window.bbox_with_popups();
+    all.loc += loc - window.geometry().loc;
+    // Schatten im Puffer (Client-Dekoration) zählt nicht, offene Menüs schon
+    if window.toplevel().is_some_and(|t| PopupManager::popups_for_surface(t.wl_surface()).next().is_some()) {
+        mine = mine.merge(all.to_f64());
+    }
+    state.space.elements().skip_while(|w| *w != window).skip(1).any(|w| {
+        let d = decorations::WindowData::get(w);
+        d.placed.get()
+            && d.anim.get().is_none()
+            && decorations::has_frame(w)
+            && !decorations::is_fullscreen(w)
+            && rect(w).is_some_and(|(r, _)| r.contains_rect(mine))
+    })
+}
+
+/// Fenster unter Glas im Takt des Glases (`HOLD_WINDOW`) weiterzeichnen lassen: Mehr sähe niemand,
+/// und jedes ihrer Bilder kostete sonst Grafikleistung.
+pub fn send_glass_frames(state: &Nocta) {
+    if state.idle.screen_off {
+        return;
+    }
+    let time = state.start_time.elapsed();
+    for output in state.space.outputs() {
+        let (_, windows) = split_hidden(state, output);
+        for window in windows.iter().filter(|w| behind_glass(state, w)) {
+            window.send_frame(output, time, Some(std::time::Duration::ZERO), |_, _| Some(output.clone()));
         }
     }
 }

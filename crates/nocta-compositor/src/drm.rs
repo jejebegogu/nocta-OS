@@ -269,7 +269,7 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta) -> Result<(), 
     // Taktgeber: zeichnet Bildschirme ohne ausstehendes Bild, wenn sich etwas geändert hat
     event_loop.handle().insert_source(Timer::from_duration(Duration::from_millis(16)), |_, _, state| {
         recover_lost_vblank(state);
-        if state.needs_redraw {
+        if state.needs_redraw | crate::gpu_glass::due() {
             render_all(state);
         }
         state.space.refresh();

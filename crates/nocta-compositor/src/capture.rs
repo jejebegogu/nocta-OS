@@ -92,7 +92,7 @@ impl CaptureState {
         }
     }
 
-    fn windows(&self) -> impl Iterator<Item = &Window> {
+    pub fn windows(&self) -> impl Iterator<Item = &Window> {
         self.sessions.iter().filter(|s| !s.stopped).filter_map(|s| match &s.target {
             Target::Window(w) => Some(w),
             _ => None,

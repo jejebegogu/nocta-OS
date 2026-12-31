@@ -1,6 +1,6 @@
 # PROGRESS – Tatsächlicher Entwicklungsstand
 
-Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
+Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-31.
 
 ## Überblick
 | Bereich | Stand | Nachweis |
@@ -26,6 +26,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-29.
 - Nachweis: `small_zoom_is_drawn_twice_as_large`, `size_of_bar_and_dock_becomes_the_zoom_again`,
   `window_gets_the_zoom_of_its_screen_and_stays_there`; Chromium, Einstellungen, Leiste, Dock und Startmenü bei 75 %
   mit GPU-Zeichenweg (Software-Treiber) verglichen. Am Haupt-PC noch ungesehen.
+
+### 2026-12-31 · Bewegung hinter Fenstern lastet die Grafik nicht mehr aus (D-234)
+- Meldung vom Framework Laptop 12: heiß, ruckelt, 95 % GPU mit Penumbra vorn und mehreren Apps dahinter.
+- Das Glas eines Fensters entsteht höchstens zehnmal je Sekunde neu, wenn sich dahinter nur Inhalt bewegt; ganz verdeckte
+  Fenster zeichnen nur noch in diesem Takt.
+- Nachweis: `gles_motion_behind_glass_is_cheap_and_still_arrives` (Software-Treiber). Ob die Last am Laptop dadurch sinkt,
+  ist noch ungemessen, ebenso, welche App sie ausgelöst hat.
 
 ### 2026-12-29 · Einstellungen: Seite „Aussehen“ (D-232)
 - Hintergrund, Farben & Glas, Mauszeiger und Animationen liegen als Reiter auf einer Seite. Die Suche nennt Seite und Reiter, und die
