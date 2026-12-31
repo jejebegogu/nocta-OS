@@ -233,6 +233,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             TimeoutAction::ToDuration(every)
         })?;
     }
+    {
+        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+        event_loop.handle().insert_source(Timer::from_duration(gpu_glass::HOLD_WINDOW), |_, _, state: &mut Nocta| {
+            render::send_glass_frames(state);
+            TimeoutAction::ToDuration(gpu_glass::HOLD_WINDOW)
+        })?;
+    }
     if let Some(path) = &opts.ipc {
         ipc::init(&mut event_loop, path)?;
         // SAFETY: single-threaded; Kindprozesse (Shell) finden den IPC-Socket über NOCTA_IPC.

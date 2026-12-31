@@ -62,7 +62,7 @@ pub fn init(event_loop: &mut EventLoop<Nocta>, state: &mut Nocta, sizes: &[(i32,
     state.backend = Backend::Headless(Box::new(HeadlessBackend { renderer, screens, plugs, frames: 0 }));
 
     event_loop.handle().insert_source(Timer::from_duration(Duration::from_millis(16)), |_, _, state| {
-        if state.needs_redraw {
+        if state.needs_redraw | crate::gpu_glass::due() {
             if let Err(e) = render_headless(state) {
                 tracing::error!("Rendern fehlgeschlagen: {e}");
             }

@@ -967,6 +967,59 @@ fn gles_gpu_glass_shows_window_behind() {
     }
 }
 
+/// Bewegt sich hinter einem Fenster etwas, wird dessen Glas höchstens zehnmal je Sekunde neu gerechnet
+/// statt bei jedem Bild (D-234). Der letzte Stand kommt trotzdem an, und ein ganz verdecktes Fenster
+/// zeichnet nur noch in diesem Takt weiter. Ohne EGL übersprungen.
+#[test]
+fn gles_motion_behind_glass_is_cheap_and_still_arrives() {
+    let probe = Command::new(env!("CARGO_BIN_EXE_nocta-compositor"))
+        .args(["--backend", "headless-gles", "--socket", "nocta-gles-probe5", "-c", "true", "--exit-with-command"])
+        .env("XDG_RUNTIME_DIR", std::env::temp_dir())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    if !probe.success() {
+        eprintln!("ÜBERSPRUNGEN: headless-gles nicht verfügbar");
+        return;
+    }
+    let c = start_backend("hold", "headless-gles", "800x600");
+    let (cn, mut q, mut s, back) = open_resizable(&c.runtime, &c.socket, "Hinten", 0xFFFF0000);
+    let (fcn, mut fq, mut fs, front) = open_resizable(&c.runtime, &c.socket, "Vorn", 0x00000000);
+    let count = |k: &str| ipc(&c, serde_json::json!({"cmd": "stats"}))[k].as_u64().unwrap();
+    let settle = || std::thread::sleep(Duration::from_millis(1200)); // Öffnen-Animation, letzte Aufnahme
+
+    // Halb verdeckt: Das hintere Fenster läuft im vollen Takt, das Glas davor nicht
+    settle();
+    let (glass, begun) = (count("glass_captures"), Instant::now());
+    for i in 0..40 {
+        back.paint(&cn, &mut q, &mut s, (W, H), |_, _| if i % 2 == 0 { 0xFF0000FF } else { 0xFFFF0000 });
+    }
+    back.paint(&cn, &mut q, &mut s, (W, H), |_, _| 0xFF00FF00);
+    let allowed = begun.elapsed().as_millis() as u64 / 100 + 2;
+    let used = count("glass_captures") - glass;
+    assert!(used >= 2 && used <= allowed, "Glas {used}-mal neu, erlaubt {allowed}");
+    std::thread::sleep(Duration::from_millis(300));
+    let shot = c.runtime.join("hold.png");
+    assert_eq!(ipc(&c, serde_json::json!({"cmd": "screenshot", "path": shot}))["ok"], true);
+    let (x, y) = xy(&window_by_title(&c, "Vorn"));
+    let p = pixel(shot.to_str().unwrap(), x as u32 + 120, y as u32 + 80);
+    assert!(p[1] > p[0].saturating_add(40) && p[1] > p[2].saturating_add(30), "zuletzt gezeichnetes Grün fehlt im Glas: {p:?}");
+
+    // Ganz verdeckt: höchstens zehn Bilder je Sekunde
+    front.toplevel.set_maximized();
+    fcn.flush().unwrap();
+    roundtrip_until(&fcn, &mut fq, &mut fs, |s| s.configured_size.0 > 700);
+    let (w, h) = fs.configured_size;
+    front.draw(&fcn, &mut fq, &mut fs, w, h);
+    settle();
+    let begun = Instant::now();
+    for _ in 0..8 {
+        back.draw(&cn, &mut q, &mut s, W, H);
+    }
+    assert!(begun.elapsed() > Duration::from_millis(600), "verdecktes Fenster läuft zu schnell: {:?}", begun.elapsed());
+}
+
 /// Glas-Tabs von Umbra (D-145): Die Rahmenfarbe des Browserthemas wird oben im Fenster zu Glas, die
 /// Seite darunter bleibt unverändert. Ein anderes Thema und andere Apps bleiben ganz deckend.
 #[test]

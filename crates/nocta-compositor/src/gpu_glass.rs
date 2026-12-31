@@ -9,6 +9,7 @@ use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexProgram, GlesTexture, Uniform, UniformName, UniformType};
 use smithay::backend::renderer::{Bind, Frame, Offscreen, Renderer};
 use smithay::utils::{Buffer as BufferCoord, Rectangle, Size, Transform};
+use std::time::{Duration, Instant};
 
 /// Gemeinsamer Kopf: smithay ersetzt `//_DEFINES_` und erwartet `tex`, `alpha`, `v_coords`.
 pub(crate) const HEAD: &str = r#"#version 100
@@ -588,6 +589,27 @@ pub fn programs(r: &mut GlesRenderer) -> Option<Programs> {
     }
 }
 
+/// Glas unter einem Fenster: so grob weichgezeichnet, dass zehn Bilder je Sekunde reichen
+pub const HOLD_WINDOW: Duration = Duration::from_millis(100);
+/// Leiste, Dock, Menüs: weniger weich und klein, daher öfter
+pub const HOLD_SHELL: Duration = Duration::from_millis(50);
+
+thread_local! {
+    /// Dann wartet ein zurückgehaltenes Glas auf seinen neuesten Stand
+    static DUE: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// Muss gezeichnet werden, weil zurückgehaltenes Glas jetzt dran ist? (Taktgeber der Backends)
+pub fn due() -> bool {
+    DUE.with(|d| {
+        let now = d.get().is_some_and(|t| Instant::now() >= t);
+        if now {
+            d.set(None);
+        }
+        now
+    })
+}
+
 /// Was ein Glas-Element von der GPU braucht
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Request {
@@ -596,6 +618,8 @@ pub struct Request {
     pub levels: u32,
     /// Kantenlänge der Ecken-Flicken unten (Szenenpixel), 0 = keine
     pub corner: i32,
+    /// Bewegt sich dahinter nur Inhalt (ein Video, eine Animation), so lange bleibt das Glas stehen
+    pub hold: Duration,
 }
 
 /// Fertige Texturen samt stabiler Element-Ids (neu nur, wenn sich der Inhalt ändert)
@@ -636,22 +660,25 @@ impl<C: Default> PerOutput<C> {
 /// Zwischenspeicher je Fenster bzw. Shell-Fläche (in deren user_data)
 pub struct Cache<T> {
     scene: Option<(u64, T)>,
+    /// Lage der Elemente dahinter (`render::layout_key`) und Zeitpunkt der letzten Aufnahme
+    taken: Option<(u64, Instant)>,
     blurred: Option<((u64, u32), T, (i32, i32))>,
     out: Option<((u64, Request), (T, smithay::backend::renderer::element::Id), CornerTex<T>)>,
 }
 
 impl<T> Default for Cache<T> {
     fn default() -> Self {
-        Self { scene: None, blurred: None, out: None }
+        Self { scene: None, taken: None, blurred: None, out: None }
     }
 }
 
 /// GPU-Glas für eine Szene (Schlüssel `key`, aus render::scene_key) erzeugen bzw. aus dem Cache.
-/// `draw_scene` zeichnet die Szene in eine Textur, falls sie neu ist.
+/// `draw_scene` zeichnet die Szene in eine Textur, falls sie neu ist. Hat sich bei gleicher Lage
+/// (`layout`) nur Inhalt geändert, höchstens einmal je `req.hold`; den letzten Stand holt `due` nach.
 pub fn run(
     r: &mut GlesRenderer,
     cache: &std::cell::RefCell<Cache<GlesTexture>>,
-    key: u64,
+    (mut key, layout): (u64, u64),
     size: (i32, i32),
     req: &Request,
     draw_scene: impl FnOnce(&mut GlesRenderer) -> Option<GlesTexture>,
@@ -659,9 +686,17 @@ pub fn run(
     use smithay::backend::renderer::element::Id;
     let progs = programs(r)?;
     let mut c = cache.borrow_mut();
+    if let (Some((k, _)), Some((l, at))) = (&c.scene, c.taken) {
+        let next = at + req.hold;
+        if *k != key && l == layout && Instant::now() < next {
+            key = *k;
+            DUE.with(|d| d.set(Some(d.get().map_or(next, |t| t.min(next)))));
+        }
+    }
     if c.scene.as_ref().is_none_or(|(k, _)| *k != key) {
         let t = draw_scene(r)?;
         c.scene = Some((key, t));
+        c.taken = Some((layout, Instant::now()));
         c.blurred = None;
     }
     let scene = c.scene.as_ref()?.1.clone();
