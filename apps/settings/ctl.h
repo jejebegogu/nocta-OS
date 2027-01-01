@@ -4,11 +4,13 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QObject>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QPointer>
 #include <QProcess>
 #include <QDir>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QUrl>
 #include <QVariantMap>
 #include <memory>
@@ -17,18 +19,31 @@ class Ctl : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantMap state READ state NOTIFY stateChanged)
     Q_PROPERTY(bool available READ available NOTIFY stateChanged)
+    Q_PROPERTY(bool loading READ loading NOTIFY stateChanged)
 public:
     using QObject::QObject;
     QVariantMap state() const { return m_state; }
     bool available() const { return m_available; }
+    bool loading() const { return m_loading; } // noch nie eine Antwort
 
-    // Zustand neu lesen (synchron, nocta-ctl braucht wenige Millisekunden)
+    // Zustand neu lesen und darauf warten, höchstens 3 s. Dauert es länger, kommt er nach
+    // (stateChanged); der letzte bekannte Zustand bleibt so lange stehen (D-237).
     Q_INVOKABLE void refresh() {
-        QProcess p;
-        p.start(program(), {"state"});
-        m_available = p.waitForFinished(3000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
-        m_state = m_available ? QJsonDocument::fromJson(p.readAllStandardOutput()).toVariant().toMap() : QVariantMap{};
-        emit stateChanged();
+        // Eine laufende Abfrage hat vielleicht noch den alten Wert gelesen
+        if (QProcess *old = m_reader) {
+            m_reader = nullptr;
+            old->disconnect(this);
+            connect(old, &QProcess::finished, old, &QObject::deleteLater);
+            old->kill();
+        }
+        read();
+        if (QPointer<QProcess> p = m_reader) p->waitForFinished(3000);
+    }
+    // Regelmäßige Abfrage, ohne das Fenster aufzuhalten. Immer nur eine zugleich, und danach viermal so
+    // lange Pause, wie sie gedauert hat: Ein gebremster Rechner hätte sonst nur noch damit zu tun (D-237).
+    Q_INVOKABLE void poll() {
+        if (m_reader || (m_idle.isValid() && m_idle.elapsed() < 4 * m_took)) return;
+        read();
     }
     // Wert setzen, danach Zustand neu lesen; false, wenn das Backend es ablehnt
     Q_INVOKABLE bool set(const QString &key, const QString &value) {
@@ -168,12 +183,40 @@ signals:
     void asked(const QString &tag, const QVariantMap &what);
 
 private:
+    void read() {
+        auto *p = m_reader = new QProcess(this);
+        m_clock.start();
+        const auto finish = [this, p](bool ok) {
+            if (m_reader != p) return;
+            m_reader = nullptr;
+            m_took = m_clock.elapsed();
+            m_idle.start();
+            m_available = ok;
+            m_loading = false;
+            m_state = ok ? QJsonDocument::fromJson(p->readAllStandardOutput()).toVariant().toMap() : QVariantMap{};
+            p->deleteLater();
+            emit stateChanged();
+        };
+        connect(p, &QProcess::finished, this, [finish](int code, QProcess::ExitStatus how) {
+            finish(how == QProcess::NormalExit && code == 0);
+        });
+        connect(p, &QProcess::errorOccurred, this, [finish](QProcess::ProcessError e) {
+            if (e == QProcess::FailedToStart) finish(false);
+        });
+        // Hängt nocta-ctl ganz, käme sonst nie wieder ein neuer Zustand
+        QTimer::singleShot(30000, p, [p] { p->kill(); });
+        p->start(program(), {"state", "settings"});
+    }
     static QString program() {
         const QString env = qEnvironmentVariable("NOCTA_CTL");
         return env.isEmpty() ? QStringLiteral("nocta-ctl") : env;
     }
     QVariantMap m_state;
     bool m_available = false;
+    bool m_loading = true;
     QProcess *m_player = nullptr;
+    QProcess *m_reader = nullptr; // laufendes „nocta-ctl state“
+    QElapsedTimer m_clock, m_idle; // seit Beginn der Abfrage, seit Ende der letzten
+    qint64 m_took = 0;
     QHash<QString, QPointer<QProcess>> m_talks;
 };

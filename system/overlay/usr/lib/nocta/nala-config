@@ -1,5 +1,5 @@
 #!/bin/sh
-# „nala upgrade“ holt auch Updates, die neue Pakete mitbringen (D-237). Ab Werk überspringt nala sie und meldet
+# „nala upgrade“ holt auch Updates, die neue Pakete mitbringen (D-242). Ab Werk überspringt nala sie und meldet
 # „All packages are up to date“. Ändert /etc/nala/nala.conf genau einmal: Wer danach zurückstellt, behält das.
 # Aufruf aus dem postinst und beim Bau des Abbilds; anderes Wurzelverzeichnis mit: nala-config VERZ
 set -eu

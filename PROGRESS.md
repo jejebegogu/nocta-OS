@@ -19,6 +19,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2027-01-01 · Einstellungen lasten den Prozessor nicht mehr aus (D-237)
+- Meldung vom Framework Laptop 12: 100 % Last, Einstellungen gehen nicht auf, 14 Fenster offen. Ursache: Endlosschleife im
+  Zeiger-Raster unter „Aussehen“, mit Qt 6.8.2 nachgestellt (10 s Laufzeit: 9,9 s Rechenzeit, jetzt 0,5 s und danach Ruhe).
+- Einstellungen öffnen nur noch ein Fenster, der Zustand kommt im Hintergrund, der Fehlerbericht nennt Takt und Hitze.
+- Nachweis: 16 Seiten einzeln mit Qt 6.8.2 im headless Compositor gemessen; vier gleichzeitige Starts ergeben ein Fenster, auch nach
+  Absturz und bei hängendem erstem Fenster; Tests in `heat.rs`. Am Laptop noch unbestätigt.
+
 ### 2027-01-01 · Battlemap für D&D (D-236)
 - Neue App `nocta-battlemap`: DM-Fenster und Party-Fenster, Inventar mit Ordnern und Gruppen, Raster und Bewegung in ft, Nebel in Ebenen,
   Wände, Türen und Räume mit Licht, Zauberflächen, Status-Ringe, HP, Initiative, Notizen, Laserpointer, GIMP-Import, `.battlemap`-Dateien.
@@ -26,12 +33,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
   Party-Fenster auf einem nachgestellten zweiten Bildschirm. Große Map (6000×4000, 72 Tokens): Pinselstrich unter 1 ms, Schaden 13 ms.
   Am Fernseher und am Laptop noch ungesehen (KI-BATTLE-001).
 
-### 2027-01-01 · Nala übersieht keine Nocta-Updates mehr (D-237)
+### 2027-01-01 · Nala übersieht keine Nocta-Updates mehr (D-242)
 - Meldung des Nutzers: Das App-Center bot Nocta 0.190 an, `sudo nala upgrade` meldete „All packages are up to date“.
 - Ursache: Das Update brachte ein neues Paket mit (power-profiles-daemon). Ab Werk lässt nala solche Updates stumm aus.
 - Nachgestellt mit nala 0.16.0 und zwei Testpaketen: vorher dieselbe Meldung, mit der Änderung wird beides installiert. Wer den
   Schalter zurückstellt, behält das. Am Laptop noch ungesehen.
-
 
 ### 2026-12-31 · Strom sparen am Laptop (D-235)
 - Energiemodus (power-profiles-daemon), unter 20 % Akku von selbst „Sparsam“; Bereitschaft nach 15 Minuten ohne Eingabe im Akkubetrieb; zugeklappt und

@@ -18,10 +18,12 @@ Window {
     // (erst nach dem ersten Bild umschalten; direkt in onCompleted stürzt Qt 6.4 unter Wayland ab)
     Timer {
         running: startPage !== ""; interval: 1
-        onTriggered: {
-            win.go(startPage)
-            if (startFind !== "") { jumpTimer.target = qsTr(startFind); jumpTimer.tries = 0; jumpTimer.restart() }
-        }
+        onTriggered: win.open(startPage, startFind)
+    }
+    // Auch für einen zweiten Start, der hierher weitergereicht wird (D-237); leer = Seite bleibt
+    function open(page, find) {
+        if (page !== "") go(page)
+        if (find !== "") { jumpTimer.target = qsTr(find); jumpTimer.tries = 0; jumpTimer.restart() }
     }
     readonly property var st: ctl.state
     readonly property var sys: st.system || ({})
@@ -167,7 +169,7 @@ Window {
         onTriggered: {
             const row = win.findRow(content, target)
             // erst springen, wenn das Layout die Zeile platziert hat (beim Start bis zu ~3 s)
-            if (!row || row.width <= 0) { if (++tries < 50) restart(); return }
+            if (!row || row.width <= 0) { if (ctl.loading || ++tries < 50) restart(); return }
             const pos = row.mapToItem(content, 0, 0)
             flick.contentY = Math.max(0, Math.min(pos.y + content.y - flick.height / 3, flick.contentHeight - flick.height))
             flash.x = pos.x + Theme.spacingXl - 4; flash.y = pos.y + content.y - 2
@@ -188,7 +190,10 @@ Window {
     }
     NumberAnimation { id: revealAnim; target: flick; property: "contentY"; duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut }
 
-    Timer { interval: 2000; running: true; repeat: true; onTriggered: ctl.refresh() }
+    // Wer gerade woanders arbeitet, schaut nicht auf Regler: Dann reicht ein Blick alle 15 s (D-237)
+    readonly property bool front: Qt.application.state === Qt.ApplicationActive
+    onFrontChanged: if (front) ctl.poll()
+    Timer { interval: win.front ? 2000 : 15000; running: true; repeat: true; onTriggered: ctl.poll() }
 
     Item { id: overlayRoot; anchors.fill: parent; z: 10 }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
@@ -399,7 +404,7 @@ Window {
                 spacing: Theme.spacingLg
 
                 Text { // Backend fehlt komplett
-                    visible: !ctl.available
+                    visible: !ctl.available && !ctl.loading
                     Layout.fillWidth: true; wrapMode: Text.Wrap
                     text: qsTr("nocta-ctl ist nicht erreichbar – ohne das Backend kann hier nichts angezeigt werden.")
                     color: Theme.colorDanger; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
