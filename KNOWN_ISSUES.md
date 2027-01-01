@@ -1224,8 +1224,8 @@ auf NVIDIA weiter die Meldung; das gilt auch für Azahar als AppImage (dort Vulk
 - Umblättern biegt die Seite nur mit OpenGL, sonst schiebt es sie weg.
 - Eingefügte PDF-Seiten stehen im exportierten PDF als Bild (220 dpi), ihr Text ist dort nicht mehr auswählbar. Die
   Papierstruktur kommt nicht mit ins PDF.
-- Zwei Notizbücher nebeneinander: Rückgängig gilt bei demselben Notizbuch für beide Seiten gemeinsam. Beim Verschieben einer Auswahl
-  sieht die andere Seite erst das Ergebnis. Nach dem Schließen merkt sich die App nicht, was nebeneinander offen war.
+- Mehrere Notizbücher nebeneinander: Rückgängig gilt bei demselben Notizbuch für alle Flächen gemeinsam. Beim Verschieben einer Auswahl
+  sehen die anderen erst das Ergebnis. Nach dem Schließen merkt sich die App nicht, was nebeneinander offen war.
 - Getippter Text läuft nicht auf die nächste Seite weiter. Kein Export für Goodnotes, kein Abgleich zwischen Geräten.
 
 ## KI-NOTES-002 · Penumbra: Rechnen aus der Handschrift (2026-12-26)

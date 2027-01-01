@@ -812,7 +812,7 @@ void NoteCanvas::touchEvent(QTouchEvent *e) {
         }
     } else if (removed && m_touch == Touch::Zoom && live.size() == 1) {
         m_touch = Touch::Pan;
-        m_settle.start();
+        m_settle.start(130);
     }
     if (m_fingers.isEmpty()) m_touch = Touch::None;
 }

@@ -19,6 +19,14 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2027-01-01 · Penumbra: leichter zoomen, bis zu sechs Notizbücher (D-174)
+- Meldung vom Laptop: Zoomen ruckelt manchmal mit zwei Notizbüchern. Nachgestellt mit zwei Bögen als PNG: Die Werkzeugleiste malte ihr Glas
+  bei jedem Bild neu und hielt dabei die Oberfläche an, und beim Herauszoomen entstanden Kacheln in der alten, zu feinen Auflösung.
+- Nachweis: Glas malen 2,2 statt jetzt 0,7 ms und höchstens 20-mal je Sekunde, unnötige Kacheln 41 statt jetzt 0 je Geste, Warten auf den
+  Abgleich im Mittel 13,5 statt jetzt 8 ms (Software-OpenGL). Test `zoomStaysLight`. Auf dem Laptop ungemessen.
+- Bis zu sechs Notizbücher in einem Fenster, als Kacheln oder mit Reitern hintereinander; geprüft mit vier in 1920×1200 und dreien in
+  1200×1920. Dasselbe Notizbuch in einem zweiten Penumbra wird abgelehnt (Test `oneWindowPerNotebook`).
+
 ### 2027-01-01 · Penumbra: `<…=>` rechnet auch Kästchen an Kästchen (D-175)
 - Meldung vom Laptop mit Bild: `<68-19=>` auf einem Charakterbogen (eingefügtes PNG) tat nichts, `68-19=` schon. Nachgestellt: Stand
   rechts daneben Tinte, etwa im Nachbarkästchen, brach das Lesen ohne Meldung ab. Die Regel schützt ein Ergebnis, das neben das = soll; bei
