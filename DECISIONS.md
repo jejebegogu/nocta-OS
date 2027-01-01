@@ -1851,6 +1851,15 @@ Auftrag leert die VM ihren Dateicache; die freien Seiten gibt sie über `free-pa
 herunterfahren (verworfen: der Runner in ihr nimmt die Aufträge an).
 **Grenzen:** Während eines Baus belegt die VM weiter bis zur Hälfte des Arbeitsspeichers.
 
+## D-257 · 2027-01-01 · angenommen · Updates haben am PC Vorrang vor Tests
+**Kontext:** Der PC macht nur einen Auftrag zugleich. Lief gerade ein Test (knapp 14 Minuten), gab ein Update nach 10
+Minuten auf und wurde bei GitHub gebaut, obwohl der PC kurz danach frei war. Das kostete den Nutzer rund 40 Minuten.
+**Entscheidung:** Wartet ein Update, bricht `warten.sh` wartende Tests und solche unter acht Minuten Laufzeit ab; die macht
+GitHub dann selbst. Ältere Tests laufen zu Ende. Das Update wartet höchstens 25 Minuten auf den PC, geht der aus, übernimmt
+GitHub sofort.
+**Alternativen:** Zwei Aufträge zugleich (verworfen in D-199: doppelte Last auf dem PC). Nur länger warten (verworfen: das
+Update käme bis zu 14 Minuten später).
+
 ## D-151 · 2026-12-25 · angenommen · Der Bau-Helfer läuft in einer VM unter Nocta
 **Kontext:** Der PC des Nutzers startet Nocta neben Windows. Der Nutzer möchte den Bau-Helfer aus D-149
 lieber unter Nocta und in einer VM.

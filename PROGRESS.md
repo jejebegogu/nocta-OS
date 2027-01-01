@@ -515,6 +515,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 - Nachweis: Test mit ersetztem Programm; `pc-bau-test.yml` misst den Speicher der VM und prüft die Spielpause mit echtem
   systemd.
 
+### 2027-01-01 · Updates drängeln sich am PC vor Tests (D-257)
+- Ein laufender Test schickt ein Update nicht mehr zu GitHub, obwohl der PC an ist.
+- Nachweis: `warten.sh` mit nachgestelltem GitHub: junger Test wird abgebrochen, fast fertiger abgewartet, PC geht aus.
+
 ### 2026-12-26 · Desktop-Widget „Nocta-Bau“ (D-162)
 - Zeigt, ob die Bau-VM läuft, welche Änderung sie baut, Schritt und Dauer, danach das Ergebnis. Pausieren, Weitermachen
   und der Lauf bei GitHub per Knopf. Starter in der App-Übersicht heißen jetzt auch englisch.

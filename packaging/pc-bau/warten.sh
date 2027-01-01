@@ -12,11 +12,12 @@ REPO="${NOCTA_BAU_REPO:-jejebegogu/nocta-bau}"
 TAKT="${NOCTA_BAU_TAKT:-10}"   # Sekunden zwischen zwei Abfragen
 case "$ART" in
     # So lange darf ein Auftrag liegen bleiben, bevor GitHub übernimmt, und so lange darf er laufen
-    bau) START_FRIST="${NOCTA_BAU_START_FRIST:-600}" FRIST="${NOCTA_BAU_FRIST:-3600}" NAME=Bau ;;
+    bau) START_FRIST="${NOCTA_BAU_START_FRIST:-1500}" FRIST="${NOCTA_BAU_FRIST:-3600}" NAME=Bau ;;
     test | mitlesen) START_FRIST="${NOCTA_BAU_START_FRIST:-240}" FRIST="${NOCTA_BAU_FRIST:-2400}" NAME=Test ;;
     *) echo "Aufruf: warten.sh bau SHA ZIEL | test SHA | mitlesen SHA" >&2; exit 2 ;;
 esac
-RUN=""
+RUN="" weg=" "
+TEST_FAST_FERTIG="${NOCTA_BAU_TEST_FAST_FERTIG:-480}"   # Sekunden; ein Test dauert knapp 14 Minuten
 
 github_macht() {
     echo "::notice::GitHub macht es selbst: $1"
@@ -32,6 +33,15 @@ pc_an() {
 finde() {   # neuester Lauf, dessen Titel $1 enthält
     gh api "repos/$REPO/actions/runs?event=workflow_dispatch&per_page=50" \
         --jq "[.workflow_runs[] | select(.display_title | contains(\"$1\"))][0].id // empty" 2>/dev/null
+}
+
+vorrang() {   # Updates gehen vor: Tests abbrechen, die GitHub dann selbst macht. Was fast fertig ist, darf zu Ende laufen
+    local id
+    for id in $(gh api "repos/$REPO/actions/runs?per_page=30" --jq ".workflow_runs[] | select((.display_title | startswith(\"Test \"))
+        and (.status == \"queued\" or .status == \"pending\" or (.status == \"in_progress\" and now - (.run_started_at | fromdateiso8601) < $TEST_FAST_FERTIG))) | .id" 2>/dev/null); do
+        [[ "$id" =~ ^[0-9]+$ && "$weg" != *" $id "* ]] || continue
+        gh api -X POST "repos/$REPO/actions/runs/$id/cancel" >/dev/null 2>&1 && weg+="$id " && echo "Test $id macht Platz, GitHub übernimmt ihn"
+    done
 }
 
 [[ -n "${GH_TOKEN:-}" ]] || github_macht "der PC ist nicht eingerichtet (Secret NOCTA_BAU_TOKEN fehlt)"
@@ -77,7 +87,11 @@ while :; do
         in_progress*)
             if pc_an; then aus=0; else aus=$((aus + 1)); fi
             [[ $aus -lt 4 ]] || github_macht "der PC ist mittendrin ausgegangen" ;;
-        *) [[ $((SECONDS - anfang)) -lt $START_FRIST ]] || github_macht "der PC hat den Auftrag nicht angenommen" ;;
+        *)
+            if pc_an; then aus=0; else aus=$((aus + 1)); fi
+            [[ $aus -lt 4 ]] || github_macht "der PC ist ausgegangen, bevor er anfing"
+            [[ "$ART" != bau || -z "$RUN" ]] || vorrang
+            [[ $((SECONDS - anfang)) -lt $START_FRIST ]] || github_macht "der PC hat den Auftrag nicht angenommen" ;;
     esac
     [[ $((SECONDS - anfang)) -lt $FRIST ]] || github_macht "der PC braucht zu lange"
 done
