@@ -34,6 +34,8 @@ pub enum Widget {
     Cpu,
     /// Auslastung der Grafikkarte (`gpu.rs`)
     Gpu,
+    /// Temperatur des Prozessors (`heat.rs`)
+    CpuTemp,
     Media,
     Power,
     Tray,
@@ -49,7 +51,7 @@ pub enum Widget {
 }
 
 impl Widget {
-    pub const ALL: [Widget; 16] = [
+    pub const ALL: [Widget; 17] = [
         Widget::Title,
         Widget::Island,
         Widget::Clock,
@@ -62,6 +64,7 @@ impl Widget {
         Widget::Agenda,
         Widget::Shot,
         Widget::Cpu,
+        Widget::CpuTemp,
         Widget::Gpu,
         Widget::Media,
         Widget::Power,
@@ -78,6 +81,7 @@ impl Widget {
             Widget::Battery => "battery",
             Widget::Cpu => "cpu",
             Widget::Gpu => "gpu",
+            Widget::CpuTemp => "cputemp",
             Widget::Media => "media",
             Widget::Power => "power",
             Widget::Tray => "tray",
@@ -100,6 +104,7 @@ impl Widget {
             Widget::Battery => tr("Eingebauter Akku"),
             Widget::Cpu => tr("CPU und RAM"),
             Widget::Gpu => tr("GPU"),
+            Widget::CpuTemp => tr("CPU-Temperatur"),
             Widget::Media => tr("Medien"),
             Widget::Power => tr("Ein/Aus"),
             Widget::Tray => tr("Statussymbole"),
@@ -238,7 +243,8 @@ impl Config {
     /// `left=title` / `center=clock` / `right=wifi,volume,battery,date`; Unbekanntes wird übergangen.
     /// Fehlt eine Zeile ganz, gilt dort der Standard (ältere Dateien bleiben gültig). Dateien ohne
     /// `v=2` stammen aus der Zeit vor Insel und Geräte-Akkus, solche mit `v=2` aus der vor dem
-    /// Bildschirmfoto, solche mit `v=3` aus der vor der GPU: Sie bekommen das Fehlende einmal dazu.
+    /// Bildschirmfoto, solche mit `v=3` aus der vor der GPU,
+    /// solche mit `v=4` aus der vor der CPU-Temperatur: Sie bekommen das Fehlende einmal dazu.
     pub fn parse(s: &str) -> Config {
         let mut c = Config::default();
         let version = s.lines().find_map(|l| l.trim().strip_prefix("v=")?.parse::<u32>().ok()).unwrap_or(1);
@@ -275,11 +281,15 @@ impl Config {
         if let Some((s, i)) = c.find(Widget::Cpu).filter(|_| version < 4 && c.find(Widget::Gpu).is_none()) {
             c.place(Widget::Gpu, s, i + 1);
         }
+        // … und die Temperatur direkt dahinter
+        if let Some((s, i)) = c.find(Widget::Cpu).filter(|_| version < 5 && c.find(Widget::CpuTemp).is_none()) {
+            c.place(Widget::CpuTemp, s, i + 1);
+        }
         c
     }
 
     pub fn format(&self) -> String {
-        let head = std::iter::once(format!("v=4\nautohide={}\n", if self.autohide { "on" } else { "off" }));
+        let head = std::iter::once(format!("v=5\nautohide={}\n", if self.autohide { "on" } else { "off" }));
         head.chain(
             Section::ALL
                 .into_iter()
@@ -338,6 +348,8 @@ pub struct Model {
     pub load: Option<Load>,
     /// Auslastung der Grafikkarte in Prozent
     pub gpu: Option<u32>,
+    /// Temperatur des Prozessors in °C
+    pub cpu_temp: Option<i32>,
     pub media: Option<Media>,
     /// Statussymbole fremder Apps: RGBA (vormultipliziert) in TRAY_PX×TRAY_PX
     pub tray: Vec<Vec<u8>>,
@@ -370,6 +382,15 @@ pub fn battery_color(percent: u32, charging: bool, normal: Color) -> Color {
         _ if charging => t.color("success"),
         0..=crate::power::CRITICAL => t.color("danger"),
         ..=crate::power::LOW => t.color("warning"),
+        _ => normal,
+    }
+}
+
+/// Farbe der Prozessortemperatur: gelb ab 85 °C, rot ab 95 °C (dort bremsen sich viele Prozessoren), sonst `normal`
+pub fn heat_color(celsius: i32, normal: Color) -> Color {
+    match celsius {
+        95.. => tokens().color("danger"),
+        85.. => tokens().color("warning"),
         _ => normal,
     }
 }
@@ -484,6 +505,7 @@ fn natural(w: Widget, m: &Model) -> f32 {
         }
         Widget::Cpu => m.load.as_ref().map_or(0.0, |l| text::measure(&load_text(l), size, Weight::Medium)),
         Widget::Gpu => m.gpu.map_or(0.0, |g| text::measure(&gpu_text(g), size, Weight::Medium)),
+        Widget::CpuTemp => m.cpu_temp.map_or(0.0, |c| text::measure(&temp_text(c), size, Weight::Medium)),
         Widget::Media => {
             m.media.as_ref().map_or(0.0, |md| (16.0 + gap + text::measure(&media_label(md), size, Weight::Medium)).min(MEDIA_MAX))
         }
@@ -521,6 +543,11 @@ fn load_text(l: &Load) -> String {
 
 fn gpu_text(percent: u32) -> String {
     tf!("GPU {} %", "GPU {}%", percent)
+}
+
+fn temp_text(celsius: i32) -> String {
+    // Mit „CPU“ davor: Hinter „RAM 3 %“ wäre eine nackte Gradzahl mehrdeutig
+    format!("CPU {celsius} °C")
 }
 
 /// Ein Baustein vor dem Anordnen: was, Nummer im Bereich, Breite, nur Name
@@ -936,6 +963,10 @@ pub fn draw(
             Widget::Gpu => {
                 cv.text(&gpu_text(m.gpu.unwrap()), size, Weight::Medium, x, cy, secondary);
             }
+            Widget::CpuTemp => {
+                let c = m.cpu_temp.unwrap();
+                cv.text(&temp_text(c), size, Weight::Medium, x, cy, heat_color(c, secondary));
+            }
             Widget::Media => {
                 let md = m.media.as_ref().unwrap();
                 glyph_play(&mut cv, x, cy, md.playing, primary);
@@ -1006,6 +1037,7 @@ pub fn preview(w: Widget, zoom: f32) -> tiny_skia::Pixmap {
         battery: Some(Battery { percent: 80, charging: false }),
         load: Some(Load { cpu: 12, mem_used_kb: 4, mem_total_kb: 10 }),
         gpu: Some(30),
+        cpu_temp: Some(52),
         media: Some(Media { title: tr("Musik").into(), artist: String::new(), playing: true }),
         tray: vec![icon("A"), icon("B")],
         island: 64.0,
@@ -1112,11 +1144,15 @@ mod tests {
         assert_eq!(Config::parse(&d.format()), d);
         assert!(d.find(Widget::Wifi).is_some() && d.find(Widget::Battery).is_some() && d.find(Widget::Volume).is_some());
         let c = Config::parse("v=2\nleft=title,cpu,wifi\nright=power,unbekannt,power\n");
-        assert_eq!(c.left, vec![Widget::Title, Widget::Cpu, Widget::Gpu, Widget::Wifi]);
+        assert_eq!(c.left, vec![Widget::Title, Widget::Cpu, Widget::CpuTemp, Widget::Gpu, Widget::Wifi]);
         let mut g = Config::parse(&c.format());
         g.remove(Widget::Gpu);
         assert_eq!(Config::parse(&g.format()), g, "einmal entfernt bleibt entfernt");
         assert!(Config::parse("v=3\nleft=title\n").find(Widget::Gpu).is_none(), "ohne CPU auch keine GPU");
+        let mut t = Config::parse("v=4\nleft=cpu,gpu\nright=date\n");
+        assert_eq!(t.left, vec![Widget::Cpu, Widget::CpuTemp, Widget::Gpu], "Temperatur kommt einmal neben die CPU");
+        t.remove(Widget::CpuTemp);
+        assert_eq!(Config::parse(&t.format()), t, "einmal entfernt bleibt entfernt");
         assert_eq!(c.center, vec![Widget::Clock, Widget::Island], "fehlende Zeile: Standard");
         assert_eq!(c.right, vec![Widget::Shot, Widget::Power, Widget::Power], "Unbekanntes fällt weg, Doppeltes bleibt");
         let mut c = Config::default();
@@ -1147,6 +1183,13 @@ mod tests {
         let shown =
             |folded| layout(900, &Config::default(), &Model { folded, ..Model::default() }).iter().any(|s| s.widget == Widget::Shot);
         assert!(shown(true) && !shown(false));
+    }
+
+    #[test]
+    fn hot_processor_changes_color() {
+        let n = tokens().color("text-secondary");
+        let t = tokens();
+        assert_eq!([84, 85, 94, 95].map(|c| heat_color(c, n)), [n, t.color("warning"), t.color("warning"), t.color("danger")]);
     }
 
     #[test]
@@ -1288,6 +1331,7 @@ mod tests {
             battery: Some(Battery { percent: 64, charging: false }),
             load: Some(Load { cpu: 12, mem_used_kb: 4_000_000, mem_total_kb: 16_000_000 }),
             gpu: Some(37),
+            cpu_temp: Some(88),
             media: Some(Media { title: "Nachtlied".into(), artist: "Lagune".into(), playing: true }),
             tray: vec![[200u8, 40, 40, 255].repeat((TRAY_PX * TRAY_PX) as usize); 2],
             island: 0.0,
@@ -1309,6 +1353,7 @@ mod tests {
                 Widget::Shot,
                 Widget::Tray,
                 Widget::Cpu,
+                Widget::CpuTemp,
                 Widget::Gpu,
                 Widget::Wifi,
                 Widget::Volume,
@@ -1318,7 +1363,7 @@ mod tests {
             ],
         };
         let (w, h) = (1900, 30);
-        let img = render((w, h), 1.0, &cfg, &m, &[((Section::Right, 6), 1.0)], 3.0).into_argb();
+        let img = render((w, h), 1.0, &cfg, &m, &[((Section::Right, 7), 1.0)], 3.0).into_argb();
         if let Some(p) = std::env::var_os("NOCTA_DUMP_BAR") {
             let f = std::fs::File::create(p).unwrap();
             let mut e = png::Encoder::new(f, w as u32, h as u32);
@@ -1330,7 +1375,7 @@ mod tests {
             e.write_header().unwrap().write_image_data(&rgba).unwrap();
         }
         let slots = layout(w, &cfg, &m);
-        assert_eq!(slots.len(), 15);
+        assert_eq!(slots.len(), 16);
         let tray = slots.iter().find(|s| s.widget == Widget::Tray).unwrap();
         assert_eq!(tray_index(tray, 2, tray.x0 as f64 + 3.0), Some(0));
         assert_eq!(tray_index(tray, 2, tray.x1 as f64 - 3.0), Some(1));

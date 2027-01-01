@@ -1729,6 +1729,7 @@
 "dd.MM.yyyy, HH:mm": "d MMM yyyy, HH:mm",
 "feste Lücke": "fixed gap",
 "füllt das gestreckte Dock": "fills the stretched dock",
+"gelb ab 85 °C, rot ab 95 °C": "yellow from 85 °C, red from 95 °C",
 "gelöscht": "erased",
 "in %1 Tokens teilen": "split into %1 tokens",
 "kopiert": "copied",
