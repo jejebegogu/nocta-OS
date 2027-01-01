@@ -1,4 +1,8 @@
 {
+"Warnung bei 25 %": "Warning at 25%",
+"Warnung bei 10 %": "Warning at 10%",
+"Meldung, sobald der Akku gelb wird": "Notification when the battery turns yellow",
+"Meldung, sobald der Akku rot wird, auch bei „Nicht stören“": "Notification when the battery turns red, even in “Do not disturb”",
 "  (empfohlen)": "  (recommended)",
 "  (normal)": "  (normal)",
 "  ▴ Änderungen": " ▴ Changes",

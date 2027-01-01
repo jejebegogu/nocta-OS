@@ -19,6 +19,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2027-01-01 · Akkuwarnung bei 25 % und 10 % (D-253)
+- Gelb ab 25 %, rot ab 10 %, je eine Meldung, einzeln abschaltbar. Nachweis: `each_threshold_warns_once_and_can_be_turned_off`,
+  `battery_colors_follow_the_limits`; Meldungen und Schalter mit nachgestelltem Akku im Compositor angesehen.
+
 ### 2027-01-01 · Penumbra: leichter zoomen, bis zu sechs Notizbücher (D-174)
 - Meldung vom Laptop: Zoomen ruckelt manchmal mit zwei Notizbüchern. Nachgestellt mit zwei Bögen als PNG: Die Werkzeugleiste malte ihr Glas
   bei jedem Bild neu und hielt dabei die Oberfläche an, und beim Herauszoomen entstanden Kacheln in der alten, zu feinen Auflösung.

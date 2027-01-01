@@ -2915,3 +2915,11 @@ Einstellungen → Netzwerk zeigt „Keine IPv4-Adresse“ mit „Neu anfragen“
 
 Verworfen: `ipv4.may-fail=no` oder `ipv4.required-timeout` für alle Netze. Beides hilft nur beim Verbinden, nicht beim
 Verlust danach, und ersteres sperrt reine IPv6-Netze aus.
+
+## D-253 · 2027-01-01 · angenommen · Akku gelb ab 25 %, rot ab 10 %, je eine Warnung
+**Kontext:** Wunsch: Ab 25 % gelb, ab 10 % rot, dazu jeweils eine Meldung, beide einzeln abschaltbar. Die Farben galten bisher erst
+unter 25 und unter 10 %, gewarnt wurde einmal bei 15 %, die Einstellungen färbten ab 15 % rot.
+**Entscheidung:** Leiste, Kontrollzentrum, Einstellungen und Warnung teilen die Grenzen 25 und 10 (`power.rs`), jeweils einschließlich.
+Jede Schwelle meldet sich einmal, bis das Netzteil steckt oder der Akku mehr als 3 Punkte darüber liegt. Die Warnung bei 10 % ist
+dringend und kommt auch bei „Nicht stören“. Schalter unter Einstellungen → Energie (`warn_low`, `warn_critical`).
+**Alternativen:** Frei wählbare Prozentwerte (verworfen: nicht gewünscht, und Farbe und Meldung könnten auseinanderlaufen).

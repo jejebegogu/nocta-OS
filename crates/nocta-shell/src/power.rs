@@ -2,7 +2,8 @@
 //!
 //! Im Modus „Ausgeglichen“ taktet der Dienst im Akkubetrieb von selbst sparsamer. Darunter, bei wenig Akku oder auf
 //! Wunsch immer im Akkubetrieb, hält Nocta „Sparsam“ fest, solange das Netzteil fehlt. Wer selbst
-//! einen Modus wählt, hebt das auf. Einstellung in `~/.config/nocta/power`: `saver_below=20` (Prozent, 0 = nie, 100 = immer).
+//! einen Modus wählt, hebt das auf. Einstellung in `~/.config/nocta/power`: `saver_below=20` (Prozent, 0 = nie, 100 = immer),
+//! dazu die Akkuwarnungen `warn_low=1` und `warn_critical=1` (D-253).
 
 use std::path::Path;
 use zbus::blocking::Connection;
@@ -15,20 +16,85 @@ pub const PROFILES: [&str; 3] = ["power-saver", "balanced", "performance"];
 const NAME: &str = "org.freedesktop.UPower.PowerProfiles";
 const PATH: &str = "/org/freedesktop/UPower/PowerProfiles";
 
-fn parse(text: &str) -> u32 {
-    let v = text.lines().find_map(|l| l.trim().strip_prefix("saver_below=")?.trim().parse().ok());
-    v.filter(|n| *n <= 100).unwrap_or(SAVER_BELOW)
+/// Bis hier ist der Akku gelb bzw. rot, und hier kommt die Warnung (D-253)
+pub const LOW: u32 = 25;
+pub const CRITICAL: u32 = 10;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Config {
+    pub saver_below: u32,
+    pub warn_low: bool,
+    pub warn_critical: bool,
 }
 
-pub fn saver_below() -> u32 {
-    let f = crate::config_dir().map(|d| d.join("power"));
-    parse(&f.and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default())
+impl Default for Config {
+    fn default() -> Self {
+        Config { saver_below: SAVER_BELOW, warn_low: true, warn_critical: true }
+    }
 }
 
-pub fn set_saver_below(percent: u32) -> std::io::Result<()> {
-    let d = crate::config_dir().ok_or_else(|| std::io::Error::other("kein Konfigurationsordner"))?;
-    std::fs::create_dir_all(&d)?;
-    std::fs::write(d.join("power"), format!("saver_below={}\n", percent.min(100)))
+impl Config {
+    fn parse(text: &str) -> Config {
+        let mut c = Config::default();
+        for (k, v) in text.lines().filter_map(|l| l.split_once('=')) {
+            c.set(k.trim(), v.trim());
+        }
+        c
+    }
+
+    /// Einen Wert setzen; false bei unbekanntem Namen oder Wert
+    pub fn set(&mut self, key: &str, value: &str) -> bool {
+        let on = match value {
+            "1" => Some(true),
+            "0" => Some(false),
+            _ => None,
+        };
+        match (key, on, value.parse::<u32>()) {
+            ("warn_low", Some(on), _) => self.warn_low = on,
+            ("warn_critical", Some(on), _) => self.warn_critical = on,
+            ("saver_below", _, Ok(n)) if n <= 100 => self.saver_below = n,
+            _ => return false,
+        }
+        true
+    }
+
+    pub fn load() -> Config {
+        let f = crate::config_dir().map(|d| d.join("power"));
+        Config::parse(&f.and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default())
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        let d = crate::config_dir().ok_or_else(|| std::io::Error::other("kein Konfigurationsordner"))?;
+        std::fs::create_dir_all(&d)?;
+        let (low, critical) = (self.warn_low as u8, self.warn_critical as u8);
+        std::fs::write(d.join("power"), format!("saver_below={}\nwarn_low={low}\nwarn_critical={critical}\n", self.saver_below))
+    }
+}
+
+/// Wann gewarnt wird: je Schwelle einmal, bis das Netzteil steckt oder der Akku wieder deutlich darüber liegt
+#[derive(Default)]
+pub struct Warner {
+    low: bool,
+    critical: bool,
+}
+
+impl Warner {
+    /// Überschrittene Schwelle, für die jetzt eine Warnung fällig ist
+    pub fn check(&mut self, plugged: bool, percent: u32, c: &Config) -> Option<u32> {
+        let crossed = |done: &mut bool, at: u32| {
+            if plugged || percent > at + 3 {
+                *done = false;
+            }
+            !plugged && percent <= at && !std::mem::replace(done, true)
+        };
+        // Beide merken, auch ausgeschaltete: Einschalten warnt nicht nachträglich
+        let (low, critical) = (crossed(&mut self.low, LOW), crossed(&mut self.critical, CRITICAL));
+        if critical && c.warn_critical {
+            Some(CRITICAL)
+        } else {
+            (low && c.warn_low).then_some(LOW)
+        }
+    }
 }
 
 /// Soll „Sparsam“ gelten? Beim Steigen etwas Abstand, damit es an der Grenze nicht hin und her springt.
@@ -71,8 +137,8 @@ pub struct Saver {
 }
 
 impl Saver {
-    pub fn update(&mut self, on_battery: bool, percent: u32) {
-        let want = wants_saver(on_battery, percent, saver_below(), self.on);
+    pub fn update(&mut self, on_battery: bool, percent: u32, below: u32) {
+        let want = wants_saver(on_battery, percent, below, self.on);
         if want == self.on {
             return;
         }
@@ -140,7 +206,7 @@ pub fn draw(root: &Path) -> Option<Draw> {
 /// Fürs Protokoll im Fehlerbericht: alles, was über den Verbrauch entscheidet
 pub fn report() -> String {
     let mut out = format!("{:?}\n", draw(Path::new("/")));
-    out += &format!("Modus: {:?}, sparsam unter {} %\n", profile(), saver_below());
+    out += &format!("Modus: {:?}, sparsam unter {} %\n", profile(), Config::load().saver_below);
     let mut files: Vec<String> = ["energy_performance_preference", "scaling_governor", "scaling_driver"]
         .iter()
         .map(|f| format!("/sys/devices/system/cpu/cpu0/cpufreq/{f}"))
@@ -168,11 +234,31 @@ mod tests {
 
     #[test]
     fn saver_follows_battery_and_setting() {
-        assert_eq!((parse(""), parse("saver_below=0\n"), parse("saver_below=700")), (SAVER_BELOW, 0, SAVER_BELOW));
+        let below = |t| Config::parse(t).saver_below;
+        assert_eq!((below(""), below("saver_below=0\n"), below("saver_below=700")), (SAVER_BELOW, 0, SAVER_BELOW));
+        let c = Config::parse("saver_below=50\nwarn_critical=0\nwarn_low=x\n");
+        assert_eq!(c, Config { saver_below: 50, warn_low: true, warn_critical: false });
         assert!(wants_saver(true, 19, 20, false) && !wants_saver(true, 20, 20, false));
         assert!(wants_saver(true, 22, 20, true) && !wants_saver(true, 23, 20, true), "Abstand beim Steigen");
         assert!(!wants_saver(false, 5, 100, true), "am Netzteil nie");
         assert!(wants_saver(true, 100, 100, false) && !wants_saver(true, 1, 0, false));
+    }
+
+    #[test]
+    fn each_threshold_warns_once_and_can_be_turned_off() {
+        let run = |c: &Config, steps: &[(bool, u32)]| {
+            let mut w = Warner::default();
+            steps.iter().filter_map(|(plugged, p)| w.check(*plugged, *p, c)).collect::<Vec<_>>()
+        };
+        let both = Config::default();
+        let down = [30, 26, 25, 24, 26, 25, 11, 10, 9, 11, 10, 3].map(|p| (false, p));
+        assert_eq!(run(&both, &down), [25, 10]);
+        assert_eq!(run(&Config { warn_critical: false, ..both }, &down), [25]);
+        assert_eq!(run(&Config { warn_low: false, ..both }, &down), [10]);
+        assert_eq!(run(&Config { warn_low: false, warn_critical: false, ..both }, &down), [0; 0]);
+        assert_eq!(run(&both, &[(false, 8)]), [10], "beim Start schon leer: nur eine Meldung");
+        assert_eq!(run(&both, &[(false, 25), (true, 25), (false, 25)]), [25, 25], "nach dem Laden wieder scharf");
+        assert_eq!(run(&both, &[(true, 5)]), [0; 0]);
     }
 
     #[test]

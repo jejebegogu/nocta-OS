@@ -7,7 +7,7 @@
 //! `sounds::MAX_HOLD`. Ohne Klang gibt der Dienst sofort frei.
 
 use nocta_i18n::{tf, tr};
-use nocta_shell::{control, sounds};
+use nocta_shell::{control, power, sounds};
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -17,8 +17,6 @@ use zbus::blocking::{Connection, MessageIterator, Proxy};
 
 const LOGIN: &str = "org.freedesktop.login1";
 const MANAGER: &str = "org.freedesktop.login1.Manager";
-/// Unter diesem Stand (ohne Netzteil) kommt einmal die Akkuwarnung, über `LOW + 5` ist sie wieder scharf
-const LOW: u32 = 15;
 
 /// Zeitpunkt des letzten Aufwachens (s seit 1970): Danach melden sich alle USB-Geräte neu
 static WOKE: AtomicU64 = AtomicU64::new(0);
@@ -112,12 +110,21 @@ fn usb_event(line: &str) -> Option<bool> {
     }
 }
 
-fn warn_battery(percent: u32) {
+fn warn_battery(percent: u32, critical: bool) {
     // Ton allein sagt nichts; die Mitteilung erklärt ihn und bringt ihn über den Hinweis gleich mit
     let _ = Command::new("notify-send")
-        .args(["-a", tr("Energie"), "-i", "battery-caution", "-u", "critical", "-h", "string:sound-name:battery-low"])
         .args([
-            tr("Akku fast leer"),
+            "-a",
+            tr("Energie"),
+            "-i",
+            "battery-caution",
+            "-u",
+            if critical { "critical" } else { "normal" },
+            "-h",
+            "string:sound-name:battery-low",
+        ])
+        .args([
+            if critical { tr("Akku fast leer") } else { tr("Akku wird schwach") },
             &tf!("Noch {percent} %. Bitte das Netzteil anschließen.", "{percent}% left. Please connect the charger."),
         ])
         .status();
@@ -158,10 +165,11 @@ fn main() {
         }
     });
     let root = &control::sys_root();
-    let (mut mains, mut warned) = (on_mains(root), false);
+    let mut mains = on_mains(root);
+    let mut warner = power::Warner::default();
     let mut last: Option<(bool, Instant)> = None;
-    let mut saver = nocta_shell::power::Saver::default();
-    let mut wanted = nocta_shell::power::saver_below();
+    let mut saver = power::Saver::default();
+    let mut cfg = power::Config::load();
     let mut looked = None::<Instant>;
     // Ohne Akku gibt es nichts zu sparen und keine Einstellung zu verfolgen
     let wait = Duration::from_secs(if control::read_battery(root).is_some() { 5 } else { 60 });
@@ -180,11 +188,11 @@ fn main() {
             }
             Err(RecvTimeoutError::Timeout) => {
                 // Der Akku reicht im Minutentakt, eine geänderte Einstellung soll gleich gelten
-                let below = nocta_shell::power::saver_below();
-                if below == wanted && looked.is_some_and(|t| t.elapsed() < Duration::from_secs(60)) {
+                let now = power::Config::load();
+                if now == cfg && looked.is_some_and(|t| t.elapsed() < Duration::from_secs(60)) {
                     continue;
                 }
-                wanted = below;
+                cfg = now;
             }
             Err(RecvTimeoutError::Disconnected) => return,
         }
@@ -198,12 +206,9 @@ fn main() {
         mains = m;
         if let Some(b) = control::read_battery(root) {
             let plugged = b.charging || mains == Some(true);
-            saver.update(!plugged, b.percent);
-            if !plugged && b.percent <= LOW && !warned {
-                warned = true;
-                warn_battery(b.percent);
-            } else if plugged || b.percent > LOW + 5 {
-                warned = false;
+            saver.update(!plugged, b.percent, cfg.saver_below);
+            if let Some(at) = warner.check(plugged, b.percent, &cfg) {
+                warn_battery(b.percent, at == power::CRITICAL);
             }
         }
     }

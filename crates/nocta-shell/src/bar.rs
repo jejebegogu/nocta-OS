@@ -363,13 +363,13 @@ const TICKER_MIN: f32 = 70.0;
 const TICKER_GAP: f32 = 56.0;
 pub const TICKER_SPEED: f32 = 30.0;
 
-/// Farbe eines Akkustands: rot unter 10 %, gelb unter 25 %, grün beim Laden, sonst `normal`
+/// Farbe eines Akkustands: rot ab 10 %, gelb ab 25 % abwärts, grün beim Laden, sonst `normal`
 pub fn battery_color(percent: u32, charging: bool, normal: Color) -> Color {
     let t = tokens();
     match percent {
         _ if charging => t.color("success"),
-        0..=9 => t.color("danger"),
-        10..=24 => t.color("warning"),
+        0..=crate::power::CRITICAL => t.color("danger"),
+        ..=crate::power::LOW => t.color("warning"),
         _ => normal,
     }
 }
@@ -1237,7 +1237,7 @@ mod tests {
         let t = tokens();
         let n = t.color("text-primary");
         for (p, want) in
-            [(100, n), (25, n), (24, t.color("warning")), (10, t.color("warning")), (9, t.color("danger")), (0, t.color("danger"))]
+            [(100, n), (26, n), (25, t.color("warning")), (11, t.color("warning")), (10, t.color("danger")), (0, t.color("danger"))]
         {
             assert_eq!(battery_color(p, false, n), want, "{p} %");
         }
