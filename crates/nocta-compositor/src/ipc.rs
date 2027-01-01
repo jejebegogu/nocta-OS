@@ -602,7 +602,9 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
         // Testhilfe wie `pointer`: Finger `id` auf/bewegen/ab. Mit "panel": true sind x/y Anteile
         // (0…1) der ungedrehten Panelfläche, wie sie der Touchscreen meldet.
         Some("touch") => {
-            let time = state.start_time.elapsed().as_millis() as u32;
+            // "time" (ms) legt den Zeitpunkt fest, damit Tests nicht vom Tempo des Rechners abhängen
+            let now = state.start_time.elapsed().as_millis() as u32;
+            let time = req.get("time").and_then(Value::as_u64).map_or(now, |t| t as u32);
             let slot = Some(req.get("id").and_then(Value::as_u64).unwrap_or(0) as u32).into();
             let pos = match (req.get("x").and_then(Value::as_f64), req.get("y").and_then(Value::as_f64)) {
                 (Some(x), Some(y)) if req.get("panel").and_then(Value::as_bool) == Some(true) => state.map_builtin((x, y)),
