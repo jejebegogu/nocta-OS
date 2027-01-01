@@ -1025,9 +1025,19 @@ fn keyboard_can_be_resized_and_reset() {
     assert_eq!(rect(), [last[0] - 50.0, last[1], last[2] + 50.0, last[3]]);
     // Einmal antippen ändert nichts, zweimal stellt zurück
     let r = rect();
-    tap(&c, r[0] + r[2] / 2.0, r[1] + 12.0);
+    let tap_at = |time: u32| {
+        for action in ["down", "up"] {
+            ipc(&c, json!({"cmd": "touch", "id": 0, "action": action, "x": r[0] + r[2] / 2.0, "y": r[1] + 12.0, "time": time}));
+        }
+    };
+    tap_at(10_000);
     assert_eq!(rect(), r);
-    tap(&c, r[0] + r[2] / 2.0, r[1] + 12.0);
+    // Zu langsam für doppelt
+    tap_at(10_500);
+    assert_eq!(rect(), r);
+    // Es zählt die Zeit der Berührung, nicht wann der Compositor dazu kommt
+    std::thread::sleep(Duration::from_millis(500));
+    tap_at(10_700);
     assert_eq!(rect(), first);
     assert!(!saved().contains("osk_wide="), "{}", saved());
 }
