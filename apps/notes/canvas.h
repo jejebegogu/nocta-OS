@@ -13,6 +13,7 @@
 #include "shape.h"
 #include <QBasicTimer>
 #include <QElapsedTimer>
+#include <QLockFile>
 #include <QPointer>
 #include <QQuickItem>
 #include <QThreadPool>
@@ -296,6 +297,8 @@ private:
     using Tiles = QHash<Key, Tile>;
     QRect tilePixels(const Page &p, const Key &k, double scale) const;
     void requestTiles();
+    bool zooming() const; // Maßstab ändert sich gerade, scharfe Kacheln kommen erst danach
+    void requestWhole();
     void invalidate(int page, const QRectF &rect); // auf allen Flächen, die das Notizbuch zeigen
     void appended(int page, const ElementPtr &e);
     void repaint(int page, const QRectF &rect);    // nur auf dieser
@@ -391,6 +394,7 @@ private:
 
     // Ein Notizbuch gibt es nur einmal, auch wenn zwei Flächen es zeigen: gleicher Inhalt, gleicher Verlauf
     struct Open {
+        std::unique_ptr<QLockFile> lock; // vor dem Notizbuch: fällt erst, wenn es gespeichert ist
         std::unique_ptr<Notebook> book;
         QVector<Command> undo, redo;
         QVector<NoteCanvas *> views;
@@ -409,6 +413,8 @@ private:
     int m_current = 0;
 
     Tiles m_tiles, m_oldTiles;
+    QHash<const Page *, Tile> m_whole; // jede sichtbare Seite ganz und grob: liegt beim Zoomen darunter, wo Kacheln fehlen
+    int m_wholeGen = 0;
     double m_scale = 0, m_oldScale = 0; // Gerätepixel je mm
     int m_running = 0;
     QHash<QPoint, LiveTile> m_live;

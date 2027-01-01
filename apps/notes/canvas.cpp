@@ -3,7 +3,9 @@
 #include "curl.h"
 #include "i18n.h"
 #include <QClipboard>
+#include <QCryptographicHash>
 #include <QCursor>
+#include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QMimeData>
@@ -19,6 +21,7 @@
 namespace {
 constexpr int kTile = 512;  // Gerätepixel
 constexpr int kLive = 256;
+constexpr int kWhole = 1100;  // längere Kante der groben Seite
 constexpr double kEnd = 110; // Platz unter der letzten Seite (Pixel) für „Seite anfügen“
 constexpr qint64 kHoldMs = 420, kGrabMs = 200;
 double len(QPointF p) { return std::hypot(p.x(), p.y()); }
@@ -91,9 +94,15 @@ QString NoteCanvas::openNotebook(const QString &dir, bool) {
     const QString key = QFileInfo(dir).canonicalFilePath();
     m_open = s_open.value(key).lock();
     if (!m_open) {
+        // Ein zweites Penumbra mit demselben Notizbuch schriebe die Seiten des ersten über. Die Sperre endet mit dem Programm.
+        const QString run = qEnvironmentVariable("XDG_RUNTIME_DIR", QDir::tempPath());
+        auto lock = std::make_unique<QLockFile>(run + "/nocta-notes-" + QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Sha1).toHex().left(16) + ".lock");
+        lock->setStaleLockTime(0);
+        if (!lock->tryLock(0) && lock->error() == QLockFile::LockFailedError) return nocta::tr("Das Notizbuch ist schon in einem anderen Fenster offen.");
         auto book = Notebook::open(dir, &error);
         if (!book) return error;
         m_open = std::make_shared<Open>();
+        m_open->lock = std::move(lock);
         m_open->book = std::move(book);
         s_open.insert(key, m_open);
     }
@@ -122,6 +131,8 @@ void NoteCanvas::closeNotebook() {
     saveNow();
     m_tiles.clear();
     m_oldTiles.clear();
+    m_whole.clear();
+    m_wholeGen++;
     m_running = 0;
     m_laser.clear();
     m_turning = {};
@@ -368,7 +379,7 @@ void NoteCanvas::zoomAt(QPointF s, double factor) {
     const QPointF doc = toDoc(s);
     m_zoom = z;
     m_off = doc - s / z;
-    m_settle.start();
+    m_settle.start(m_touch == Touch::Zoom ? 260 : 130); // mit den Fingern auf dem Blatt geht es meist gleich weiter
     viewMoved();
 }
 
@@ -396,7 +407,8 @@ void NoteCanvas::settle() {
     if (std::abs(s - m_scale) > 1e-6) {
         bool usable = false;
         for (const Tile &t : std::as_const(m_tiles)) usable |= !t.img.isNull();
-        if (usable) {
+        // Ist die neue Auflösung noch nicht fertig, deckt die alte weiter mehr ab
+        if (usable && (m_running == 0 || m_oldTiles.isEmpty())) {
             m_oldTiles.swap(m_tiles);
             m_oldScale = m_scale;
         }
@@ -498,9 +510,42 @@ QRect NoteCanvas::tilePixels(const Page &p, const Key &k, double scale) const {
     return t & QRect(0, 0, qMax(1, qRound(p.style.size.width() * scale)), qMax(1, qRound(p.style.size.height() * scale)));
 }
 
+bool NoteCanvas::zooming() const { return m_settle.isActive() && std::abs(m_zoom * dpr() - m_scale) > 1e-6; }
+
+// Ganze Seiten grob, wenn sonst nichts zu tun ist
+void NoteCanvas::requestWhole() {
+    if (!m_book || m_down || m_edit || m_floating || infinite() || m_running > 0) return;
+    const auto [a, b] = visiblePages();
+    const int from = qMax(0, a - 1), to = qMin(pageCount() - 1, b + 1);
+    m_whole.removeIf([&](auto it) {
+        for (int i = from; i <= to; i++) if (m_book->pages[i].get() == it.key()) return false;
+        return true;
+    });
+    for (int i = from; i <= to; i++) {
+        const Page *page = m_book->pages[i].get();
+        Tile &t = m_whole[page];
+        if (t.pending || t.have == t.epoch) continue;
+        t.pending = true;
+        const double scale = kWhole / std::max(page->style.size.width(), page->style.size.height());
+        m_pool.start([this, page, scale, gen = m_wholeGen, epoch = t.epoch, snap = m_book->snap(i)] {
+            const QImage img = render::image(snap, {{0, 0}, snap.style.size}, scale);
+            QMetaObject::invokeMethod(this, [this, page, gen, epoch, img] {
+                const auto it = m_whole.find(page);
+                if (gen != m_wholeGen || it == m_whole.end()) return;
+                it->pending = false;
+                it->img = img;
+                it->imgRev++;
+                it->have = epoch;
+                if (zooming()) update();
+            }, Qt::QueuedConnection);
+        }, -1);
+    }
+}
+
 void NoteCanvas::requestTiles() {
     if (!m_book || m_scale <= 0 || width() <= 0) return;
     const auto [a, b] = visiblePages();
+    if (zooming() && !infinite()) return requestWhole(); // in der alten Auflösung wären sie gleich wieder überholt
     // Etwas mehr als sichtbar, damit beim Scrollen nichts nachlädt
     const double my = height() * 0.45 / m_zoom, mx = 60 / m_zoom;
     const QRectF view(m_off - QPointF(mx, my), QSizeF(width() / m_zoom + 2 * mx, height() / m_zoom + 2 * my));
@@ -568,7 +613,10 @@ void NoteCanvas::tileDone(const Key &k, int gen, int epoch, const QImage &img) {
         update();
     }
     requestTiles();
-    if (m_running == 0) m_oldTiles.clear();
+    if (m_running == 0) {
+        m_oldTiles.clear();
+        requestWhole();
+    }
 }
 
 void NoteCanvas::invalidate(int page, const QRectF &rect) {
@@ -584,6 +632,7 @@ void NoteCanvas::repaint(int page, const QRectF &rect) {
     const QRectF px((rect.x() - 0.6) * m_scale, (rect.y() - 0.6) * m_scale, (rect.width() + 1.2) * m_scale, (rect.height() + 1.2) * m_scale);
     for (auto it = m_tiles.begin(); it != m_tiles.end(); ++it)
         if (it.key().page == p && QRectF(it.key().x * kTile, it.key().y * kTile, kTile, kTile).intersects(px)) it->epoch++;
+    if (const auto it = m_whole.find(p); it != m_whole.end()) it->epoch++;
     m_oldTiles.clear();
     requestTiles();
 }
@@ -608,6 +657,7 @@ void NoteCanvas::stamp(int page, const ElementPtr &e) {
         t.imgRev++;
         if (current) t.have = t.epoch;
     }
+    if (const auto it = m_whole.find(p.get()); it != m_whole.end()) it->epoch++;
     m_oldTiles.clear();
     requestTiles();
     emit painted();
@@ -840,6 +890,16 @@ QSGNode *NoteCanvas::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
                 fill(QRectF(x - half, y - 0.75, 2 * half, 1.5).intersected(view), QColor(255, 255, 255, 90), scene);
             }
         }
+        if (!m_floating && !m_edit)
+            for (int i = a; i <= b; i++) {
+                const auto it = m_whole.constFind(m_book->pages[i].get());
+                if (it == m_whole.cend() || it->img.isNull()) continue;
+                // Auch ohne Knoten bleibt die Textur, sonst lüde jede neue Geste sie wieder hoch
+                QSGTexture *t = texture("g" + QString::number(quintptr(it.key()), 16), it->img, it->imgRev, true);
+                if (crisp && m_running == 0) continue;
+                const QRectF r(toScreen(pageOrigin(i)), m_book->pages[i]->style.size * m_zoom);
+                if (r.intersects(view)) imageNode(t, r, false, scene);
+            }
         // Der Maßstab ändert sich beim Zoomen, die Knoten tragen ihn dann nur gestreckt
         if (!m_oldTiles.isEmpty()) drawTiles(m_oldTiles, m_oldScale, QStringLiteral("a%1:").arg(m_oldScale), false);
         drawTiles(m_tiles, m_scale, QStringLiteral("a%1:").arg(m_scale), crisp);

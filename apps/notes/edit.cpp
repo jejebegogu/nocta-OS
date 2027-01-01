@@ -532,6 +532,8 @@ void NoteCanvas::apply(const Command &c, bool forward) {
                 return std::none_of(m_book->pages.cbegin(), m_book->pages.cend(), [&](const PagePtr &p) { return p.get() == it.key().page; });
             });
             v->m_oldTiles.clear();
+            v->m_whole.clear();
+            v->m_wholeGen++;
             v->m_turning = {};
             v->layoutPages();
             const int same = indexOf(at[i].first);
@@ -561,6 +563,8 @@ void NoteCanvas::apply(const Command &c, bool forward) {
             v->m_running = 0;
             v->m_tiles.clear();
             v->m_oldTiles.clear();
+            v->m_whole.clear();
+            v->m_wholeGen++;
             v->layoutPages();
             v->viewMoved();
             emit v->pagesChanged();
