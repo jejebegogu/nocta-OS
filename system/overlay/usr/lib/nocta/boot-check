@@ -476,7 +476,7 @@ wlan_check() {
         mkdir -p /run/NetworkManager/conf.d
         printf '[connection-nocta-probe]\nmatch-device=type:wifi\nipv4.dhcp-timeout=4\nipv6.ra-timeout=4\n' > /run/NetworkManager/conf.d/99-nocta-probe.conf
         nmcli general reload conf >/dev/null 2>&1
-        # Netz aus der Liste (D-237): Ein falsches Passwort wird schnell als falsch gemeldet und bleibt nicht
+        # Netz aus der Liste (D-238): Ein falsches Passwort wird schnell als falsch gemeldet und bleibt nicht
         # gespeichert, das nächste zählt für sich, und „Vergessen“ löscht jedes Profil des Netzes
         w_t=$(date +%s)
         w_no=$(echo falschfalsch | timeout 80 nocta-ctl wifi connect NoctaProbe 2>&1)

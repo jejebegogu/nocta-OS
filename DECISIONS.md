@@ -2793,7 +2793,7 @@ rund 1 % eines Kerns und zeichneten in 20 s ein Bild (Release-Bau, headless-gles
 Auslagerung auf die Platte, Nocta nutzt nur zram).
 **Folgen:** KI-POWER-002.
 
-## D-237 · 2027-01-01 · angenommen · WLAN-Passwörter gehen direkt an NetworkManager, nicht über nmcli --ask
+## D-238 · 2027-01-01 · angenommen · WLAN-Passwörter gehen direkt an NetworkManager, nicht über nmcli --ask
 
 Gemeldet: Nach einem Tippfehler stand im WLAN-Passwort altes und neues zusammen („zügichZügich“), „Vergessen“ tat
 nichts Sichtbares, alles dauerte lange. Ursachen: `nmcli --ask dev wifi connect` lässt bei falschem Passwort das Profil
