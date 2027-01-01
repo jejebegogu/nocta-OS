@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-nocta-battlemap">
+    <comment>Battlemap</comment>
+    <comment xml:lang="de">Battlemap</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.battlemap"/>
+  </mime-type>
+</mime-info>

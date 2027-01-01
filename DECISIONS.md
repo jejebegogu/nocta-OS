@@ -2792,3 +2792,20 @@ rund 1 % eines Kerns und zeichneten in 20 s ein Bild (Release-Bau, headless-gles
 (verworfen als Vorgabe: Das Gerät ruckelte gerade erst, bleibt aber wählbar); Ruhezustand nach der Bereitschaft (offen: braucht
 Auslagerung auf die Platte, Nocta nutzt nur zram).
 **Folgen:** KI-POWER-002.
+
+## D-236 · 2027-01-01 · angenommen · Battlemap für D&D als eigene native App
+**Kontext:** Der Nutzer leitet D&D mit einem Fernseher am Laptop und will Maps, Tokens und Nebel zeigen, ohne dass die Party sieht, was
+verborgen ist. Seine bisherigen Maps liegen als GIMP-Dateien mit rund 60 Tokens vor.
+**Entscheidung:** `apps/battlemap` (Qt/QML, kein HTML). Ein Programm, zwei Fenster über demselben Zustand: das DM-Fenster und das
+Party-Fenster, das von selbst auf den zweiten Bildschirm geht.
+- Was die Party nicht sehen darf, kommt gar nicht erst in ihr Modell (`MapScene` mit `party`): versteckte Tokens, Notizen, Zahlen und
+  Namen der Gegner. Nebel ist für sie deckend schwarz, für den DM halb durchsichtig.
+- Nebel ist je Ebene eine Graustufen-Maske (höchstens 2048 Punkte). Ein Raum ist eine Nebelebene mit Umriss aus Wänden; „Adaptive
+  FOW“ nimmt daraus weg, was Tokens mit Licht an Wänden und geschlossenen Türen vorbei sehen. Gesehenes bleibt offen.
+- HP, Status und Tempo gehören zum Token im Inventar und gelten auf allen Maps.
+- `.battlemap` ist ein Zip mit `battlemap.json` und allen Bildern. Der laufende Stand sichert sich zusätzlich von selbst.
+- GIMP-Dateien liest ein eigener Leser (`xcf.cpp`, v0 bis 3.x, RLE und zlib, Gruppen, Masken). Liegen mehrere Tokens auf einer Ebene, werden sie an
+  den durchsichtigen Stellen getrennt.
+**Alternativen:** HTML im Chromium-Fenster (vom Nutzer abgelehnt); GIMP oder ImageMagick zum Einlesen aufrufen (verworfen: groß,
+ImageMagick kann neuere Dateien nicht); Wegsuche um Wände beim Ziehen (verworfen: der DM entscheidet, wo es langgeht).
+**Folgen:** `qt6-image-formats-plugins` gehört zum System (WebP). Grenzen: KI-BATTLE-001.
