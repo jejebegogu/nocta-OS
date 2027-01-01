@@ -3,8 +3,9 @@
 //! Bausteine und ihre Bereiche stehen in `~/.config/nocta/panel` (siehe `bar::Config`); die Datei
 //! wird bei jeder Änderung neu gelesen, die Einstellungen schreiben sie ebenfalls. Rechtsklick auf
 //! die Leiste öffnet ein Menü (Layer-Fläche `nocta-panel-menu`); „Leiste anpassen“ macht die
-//! Bausteine greifbar und zeigt darunter den Vorrat (`nocta-panel-edit`, D-215). Systemwerte (WLAN, Lautstärke, Akku, Auslastung, Medien) liest ein
-//! eigener Faden alle 2 s, damit langsame Werkzeuge (`nmcli`, `wpctl`) die Leiste nicht bremsen.
+//! Bausteine greifbar und zeigt darunter den Vorrat (`nocta-panel-edit`, D-215). Systemwerte (WLAN, Lautstärke, Akku, Auslastung, Medien) lesen
+//! eigene Fäden je Quelle alle 2 s: Ein Werkzeug, das nicht antwortet (`nmcli`, `wpctl`), hält weder die
+//! Leiste noch die anderen Werte auf.
 //! Jeder Bildschirm bekommt eine eigene Leiste.
 //!
 //! Der Baustein „Insel“ lebt auf einer eigenen Fläche über der Leiste (Namensraum `nocta-island`,
@@ -315,52 +316,74 @@ fn listen(tx: channel::Sender<Msg>) {
     });
 }
 
-/// Hintergrundfaden: alle 2 s Systemwerte lesen (nur für belegte Bausteine)
-fn spawn_sys(sys: Arc<Mutex<Sys>>, tray: Option<Arc<nocta_shell::tray::Host>>) {
-    std::thread::spawn(move || {
-        let bus = nocta_shell::mpris::connect();
-        let mut power = None;
-        let gpu = nocta_shell::gpu::Meter::spawn();
-        let bolt = nocta_shell::bolt::Watch::spawn();
-        let mut last_cpu: Option<(u64, u64)> = None;
-        loop {
-            let cfg = Config::load();
-            let used = |w: Widget| cfg.find(w).is_some();
-            let mut s = Sys::default();
-            if used(Widget::Wifi) || used(Widget::Volume) || used(Widget::Battery) {
-                let c = control::read();
-                s.wifi = c.wifi;
-                s.volume = c.volume;
-                s.battery = c.battery;
-            }
-            if used(Widget::Cpu) {
-                let now = std::fs::read_to_string("/proc/stat").ok().as_deref().and_then(bar::parse_stat);
-                let cpu = match (last_cpu, now) {
-                    (Some((a0, t0)), Some((a1, t1))) if t1 > t0 => Some(((a1 - a0) * 100 / (t1 - t0)) as u32),
-                    _ => None,
-                };
-                last_cpu = now;
-                let mem = std::fs::read_to_string("/proc/meminfo").ok().as_deref().and_then(bar::parse_mem);
-                if let (Some(cpu), Some((used, total))) = (cpu, mem) {
-                    s.load = Some(Load { cpu, mem_used_kb: used, mem_total_kb: total });
-                }
-            }
-            s.gpu = gpu.percent(used(Widget::Gpu));
-            if used(Widget::Media) {
-                s.media = bus.as_ref().and_then(nocta_shell::mpris::current);
-            }
-            if let Some(h) = tray.as_ref().filter(|_| used(Widget::Tray)) {
-                let hidden = nocta_shell::tray::hidden();
-                (s.tray_hidden, s.tray) = h.read(bar::TRAY_PX).into_iter().partition(|t| hidden.contains(&t.id));
-            }
-            let direct = bolt.devices(used(Widget::Devices));
-            if used(Widget::Devices) {
-                power = power.or_else(devices::connect);
-                s.devices = nocta_shell::bolt::merge(power.as_ref().map(devices::read).unwrap_or_default(), direct);
-            }
-            *sys.lock().unwrap() = s;
-            std::thread::sleep(Duration::from_secs(2));
+/// Eine Quelle für Systemwerte: eigener Faden, alle 2 s. `read` liest und legt nur die eigenen Werte ab.
+/// Hängt eine Quelle oder stürzt sie ab, laufen die anderen weiter.
+fn source(name: &'static str, sys: &Arc<Mutex<Sys>>, mut read: impl FnMut(&dyn Fn(Widget) -> bool, &Mutex<Sys>) + Send + 'static) {
+    let sys = sys.clone();
+    std::thread::spawn(move || loop {
+        let cfg = Config::load();
+        let used = |w: Widget| cfg.find(w).is_some();
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| read(&used, &sys))).is_err() {
+            eprintln!("nocta-panel: Quelle „{name}“ ist abgestürzt und wird weiter versucht");
         }
+        std::thread::sleep(Duration::from_secs(2));
+    });
+}
+
+/// Hintergrundfäden für die Systemwerte (nur für belegte Bausteine)
+fn spawn_sys(sys: Arc<Mutex<Sys>>, tray: Option<Arc<nocta_shell::tray::Host>>) {
+    // Nur Dateien des Kernels: antwortet immer
+    let gpu = nocta_shell::gpu::Meter::spawn();
+    let mut last_cpu: Option<(u64, u64)> = None;
+    source("Prozessor", &sys, move |used, sys| {
+        let mut load = None;
+        if used(Widget::Cpu) {
+            let now = std::fs::read_to_string("/proc/stat").ok().as_deref().and_then(bar::parse_stat);
+            let cpu = match (last_cpu, now) {
+                (Some((a0, t0)), Some((a1, t1))) if t1 > t0 => Some(((a1 - a0) * 100 / (t1 - t0)) as u32),
+                _ => None,
+            };
+            last_cpu = now;
+            let mem = std::fs::read_to_string("/proc/meminfo").ok().as_deref().and_then(bar::parse_mem);
+            if let (Some(cpu), Some((used, total))) = (cpu, mem) {
+                load = Some(Load { cpu, mem_used_kb: used, mem_total_kb: total });
+            }
+        }
+        let gpu = gpu.percent(used(Widget::Gpu));
+        let battery = used(Widget::Battery).then(control::read_files).and_then(|c| c.battery);
+        let mut s = sys.lock().unwrap();
+        (s.load, s.gpu, s.battery) = (load, gpu, battery);
+    });
+    source("Netzwerk und Ton", &sys, |used, sys| {
+        let c = (used(Widget::Wifi) || used(Widget::Volume)).then(control::read_basic).unwrap_or_default();
+        let mut s = sys.lock().unwrap();
+        (s.wifi, s.volume) = (c.wifi, c.volume);
+    });
+    let mut bus = None;
+    source("Medien", &sys, move |used, sys| {
+        if used(Widget::Media) && bus.is_none() {
+            bus = nocta_shell::mpris::connect();
+        }
+        let media = bus.as_ref().filter(|_| used(Widget::Media)).and_then(nocta_shell::mpris::current);
+        sys.lock().unwrap().media = media;
+    });
+    source("Statussymbole", &sys, move |used, sys| {
+        let hidden = nocta_shell::tray::hidden();
+        let items = tray.as_ref().filter(|_| used(Widget::Tray)).map(|h| h.read(bar::TRAY_PX)).unwrap_or_default();
+        let (gone, shown) = items.into_iter().partition(|t| hidden.contains(&t.id));
+        let mut s = sys.lock().unwrap();
+        (s.tray_hidden, s.tray) = (gone, shown);
+    });
+    let bolt = nocta_shell::bolt::Watch::spawn();
+    let mut power = None;
+    source("Geräte", &sys, move |used, sys| {
+        let direct = bolt.devices(used(Widget::Devices));
+        let mut found = Vec::new();
+        if used(Widget::Devices) {
+            power = power.take().or_else(devices::connect);
+            found = nocta_shell::bolt::merge(power.as_ref().map(devices::read).unwrap_or_default(), direct);
+        }
+        sys.lock().unwrap().devices = found;
     });
 }
 

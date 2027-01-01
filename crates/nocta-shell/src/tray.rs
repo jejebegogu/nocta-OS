@@ -175,7 +175,7 @@ impl Host {
     fn services(&self) -> Vec<String> {
         match &self.own {
             Some(l) => l.lock().unwrap().clone(),
-            None => zbus::blocking::Proxy::new(&self.conn, WATCHER, WATCHER_PATH, WATCHER)
+            None => crate::mpris::uncached(&self.conn, WATCHER, WATCHER_PATH, WATCHER)
                 .ok()
                 .and_then(|p| p.get_property::<Vec<String>>("RegisteredStatusNotifierItems").ok())
                 .unwrap_or_default(),
@@ -390,19 +390,19 @@ fn scale(src: &Pixmap, size: u32) -> Pixmap {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
 
     /// Eigener Bus für einen Test
-    struct TestBus {
+    pub(crate) struct TestBus {
         daemon: std::process::Child,
         addr: String,
     }
 
     impl TestBus {
-        fn start() -> Option<TestBus> {
+        pub(crate) fn start() -> Option<TestBus> {
             use std::io::BufRead;
             let Ok(mut daemon) = std::process::Command::new("dbus-daemon")
                 .args(["--session", "--nofork", "--print-address=1"])
@@ -419,7 +419,7 @@ mod tests {
         }
 
         /// Mit Frist, damit ein Fehler den Test scheitern statt hängen lässt
-        fn builder(&self) -> Builder<'_> {
+        pub(crate) fn builder(&self) -> Builder<'_> {
             Builder::address(self.addr.as_str()).unwrap().method_timeout(Duration::from_secs(20))
         }
     }

@@ -126,8 +126,7 @@ pub fn parse_dump(text: &str) -> Graph {
 }
 
 fn run(prog: &str, args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new(prog).args(args).stderr(std::process::Stdio::null()).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    crate::tool::output(std::process::Command::new(prog).args(args), std::time::Duration::from_secs(3))
 }
 
 /// Lautstärke eines Knotens (`id` oder `@DEFAULT_AUDIO_SINK@`).

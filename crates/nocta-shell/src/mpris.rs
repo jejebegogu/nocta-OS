@@ -28,8 +28,24 @@ pub(crate) fn players(c: &zbus::blocking::Connection) -> Vec<String> {
     v
 }
 
+/// Proxy ohne Eigenschafts-Cache. Mit ihm wartet `get_property` ohne jede Frist, wenn die Gegenseite schweigt:
+/// zbus füllt den Cache an `method_timeout` vorbei.
+pub(crate) fn uncached<'a>(
+    c: &zbus::blocking::Connection,
+    dest: &str,
+    path: &'a str,
+    iface: &'a str,
+) -> zbus::Result<zbus::blocking::Proxy<'a>> {
+    zbus::blocking::proxy::Builder::new(c)
+        .destination(dest.to_string())?
+        .path(path)?
+        .interface(iface)?
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
+}
+
 fn proxy<'a>(c: &'a zbus::blocking::Connection, name: &'a str) -> Option<zbus::blocking::Proxy<'a>> {
-    zbus::blocking::Proxy::new(c, name.to_string(), PATH, PLAYER).ok()
+    uncached(c, name, PATH, PLAYER).ok()
 }
 
 /// Titel und Interpret aus den MPRIS-Metadaten
@@ -73,4 +89,38 @@ pub fn play_pause(c: &zbus::blocking::Connection, name: &str) -> bool {
 /// Nächster (`"Next"`) bzw. vorheriger (`"Previous"`) Titel
 pub fn skip(c: &zbus::blocking::Connection, name: &str, method: &str) -> bool {
     proxy(c, name).is_some_and(|p| p.call_method(method, &()).is_ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Ein Player, der nie antwortet, hält nur bis zur Frist auf, und der nächste kommt zum Zug
+    #[test]
+    fn a_silent_player_does_not_block() {
+        use std::time::{Duration, Instant};
+        struct Player(bool);
+        #[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
+        impl Player {
+            #[zbus(property)]
+            async fn playback_status(&self) -> String {
+                if self.0 {
+                    std::future::pending::<()>().await;
+                }
+                "Playing".into()
+            }
+        }
+        let Some(bus) = crate::tray::tests::TestBus::start() else { return };
+        let serve = |name: &str, hangs| {
+            bus.builder().serve_at(PATH, Player(hangs)).and_then(|b| b.name(format!("{PREFIX}{name}"))).and_then(|b| b.build()).unwrap()
+        };
+        let _a = serve("a_stumm", true);
+        let _b = serve("b_munter", false);
+        let c = bus.builder().method_timeout(Duration::from_secs(1)).build().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let t = Instant::now();
+        std::thread::spawn(move || tx.send(current(&c)));
+        let found = rx.recv_timeout(Duration::from_secs(15)).expect("hängt am stummen Player");
+        assert_eq!(found.map(|f| f.1.title).as_deref(), Some("b_munter"), "nach {:?}", t.elapsed());
+    }
 }
