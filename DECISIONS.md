@@ -2793,7 +2793,7 @@ rund 1 % eines Kerns und zeichneten in 20 s ein Bild (Release-Bau, headless-gles
 Auslagerung auf die Platte, Nocta nutzt nur zram).
 **Folgen:** KI-POWER-002.
 
-## D-236 · 2027-01-01 · angenommen · „nala upgrade“ nimmt Updates mit neuen Paketen mit
+## D-237 · 2027-01-01 · angenommen · „nala upgrade“ nimmt Updates mit neuen Paketen mit
 **Kontext:** Bekommt nocta-desktop eine neue Abhängigkeit, zeigt das App-Center das Update, `nala upgrade` aber meldet „All packages
 are up to date“. Ab Werk verhält es sich wie `apt-get upgrade`, installiert also nichts Neues, und verschweigt das Zurückgehaltene.
 **Entscheidung:** `/usr/lib/nocta/nala-config` stellt im postinst einmalig `full_upgrade = true` in `/etc/nala/nala.conf`. Danach
