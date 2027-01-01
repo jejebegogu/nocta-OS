@@ -321,6 +321,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
   KI-PE-078.
 - Nachweis: Tests `software_graphics`, `text_layout` und `office_start` in 64 und 32 Bit. Auf dem echten PC noch ungesehen.
 
+### 2027-01-01 · Penumbra: zwei Notizbücher hintereinander
+- Wunsch des Nutzers (Bild vom Laptop, hochkant): eins hinter das andere schieben, versetzt sichtbar, oben per Knopf oder
+  Wischen nach vorn holen. Gemerkt wird die Anordnung für quer und hochkant getrennt.
+- Ein Blatt, das vorher ganz ins Fenster passte, wird beim Verkleinern nicht mehr abgeschnitten. „Alles auf einen Stapel“ bei
+  den Vokabeln hat sein Symbol wieder.
+- Nachweis: `behindTakesNoPenAndStaysWhole`, in der App quer und hochkant mit Stift, Finger und Maus. Am Gerät noch ungesehen.
+
 ### 2027-01-01 · Penumbra: Scrollleiste wandert, Wischen gleich nach dem Schreiben
 - Meldungen des Nutzers: Die rechte Hand scrollte über die Scrollleiste, und nach dem Schreiben ließ sich das Blatt 2 bis 3 s
   nicht schieben. Die Sperre galt je Finger bis zum Abheben, und eine liegende Hand sperrte alle anderen mit.
