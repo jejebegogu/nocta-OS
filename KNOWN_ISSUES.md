@@ -1007,6 +1007,7 @@ Treiber, Sprache/Tastatur im Rundgang (macht heute der Installer).
   Eigenschaft gar nicht (die meisten Browser), fehlt sie.
 - GPU-Auslastung (D-220) ist mit nachgestellter NVML-Bibliothek und nachgestellten sysfs/proc-Dateien geprüft, nicht mit
   echten Karten. Bei Intel zählen nur Programme des angemeldeten Nutzers, deren fdinfo lesbar ist.
+- CPU-Temperatur (D-254) ist mit nachgestellten sysfs-Dateien geprüft, nicht mit echten Fühlern. In VMs fehlt sie meist.
 - Akkustände verbundener Geräte kommen von UPower, am Logi-Bolt-Empfänger von Nocta selbst (D-216). Letzteres ist nur mit
   nachgestellten Antworten geprüft. Schläft die Maus beim Anmelden, erscheint sie nach der ersten Bewegung, spätestens
   15 s danach. Geräte, die nirgends etwas melden, fehlen.

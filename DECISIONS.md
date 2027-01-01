@@ -2921,6 +2921,14 @@ Einstellungen → Netzwerk zeigt „Keine IPv4-Adresse“ mit „Neu anfragen“
 Verworfen: `ipv4.may-fail=no` oder `ipv4.required-timeout` für alle Netze. Beides hilft nur beim Verbinden, nicht beim
 Verlust danach, und ersteres sperrt reine IPv6-Netze aus.
 
+## D-254 · 2027-01-01 · angenommen · CPU-Temperatur als eigener Baustein der Leiste
+**Kontext:** Wunsch: eine CPU-Temperatur in der oberen Leiste.
+**Entscheidung:** Eigener Baustein `cputemp` („CPU 52 °C“), gelb ab 85 °C, rot ab 95 °C, Klick öffnet den Task-Manager. Wer CPU und RAM
+zeigt, bekommt ihn einmalig direkt daneben (`v=5` in `~/.config/nocta/panel`). Gelesen wird alle 2 s aus sysfs, nur solange der
+Baustein liegt: `k10temp`/`zenpower` (AMD), `coretemp` (Intel), sonst die Zone `x86_pkg_temp`. Fehlen alle, bleibt der Baustein leer.
+**Alternativen:** In „CPU und RAM“ einbauen (verworfen: einzeln nicht abschaltbar); irgendeine Temperaturzone anzeigen (verworfen:
+`acpitz` ist oft das Mainboard, das wäre eine falsche Zahl).
+
 ## D-253 · 2027-01-01 · angenommen · Akku gelb ab 25 %, rot ab 10 %, je eine Warnung
 **Kontext:** Wunsch: Ab 25 % gelb, ab 10 % rot, dazu jeweils eine Meldung, beide einzeln abschaltbar. Die Farben galten bisher erst
 unter 25 und unter 10 %, gewarnt wurde einmal bei 15 %, die Einstellungen färbten ab 15 % rot.
