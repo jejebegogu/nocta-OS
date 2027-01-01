@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Battlemap
+GenericName=Battle maps for D&D
+GenericName[de]=Battlemaps für D&D
+Comment=Show maps, tokens and fog of war to your party on a TV
+Comment[de]=Maps, Tokens und Nebel für die Party auf dem Fernseher zeigen
+Keywords=dnd;d&d;dungeons;dragons;battlemap;map;token;fog;vtt;rpg;rollenspiel;nebel;karte;
+Exec=nocta-battlemap %f
+Icon=nocta-battlemap
+Categories=Game;RolePlaying;Utility;
+MimeType=application/x-nocta-battlemap;

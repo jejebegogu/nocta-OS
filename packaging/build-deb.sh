@@ -63,7 +63,7 @@ Version: $VERSION
 Architecture: amd64
 Maintainer: Nocta <nocta@localhost>
 Installed-Size: $SIZE
-Depends: network-manager, wpasupplicant, wireless-regdb, bluez, libspa-0.2-bluetooth, power-profiles-daemon, greetd, fish, foot, seatd, qt6-svg-plugins, upower, libsecret-tools, dconf-gsettings-backend, appstream, xdg-desktop-portal, pipewire, wireplumber, rtkit, swh-plugins, libpipewire-0.3-0t64, libpoppler-qt6-3t64, libarchive13t64, python3
+Depends: network-manager, wpasupplicant, wireless-regdb, bluez, libspa-0.2-bluetooth, power-profiles-daemon, greetd, fish, foot, seatd, qt6-svg-plugins, qt6-image-formats-plugins, upower, libsecret-tools, dconf-gsettings-backend, appstream, xdg-desktop-portal, pipewire, wireplumber, rtkit, swh-plugins, libpipewire-0.3-0t64, libpoppler-qt6-3t64, libarchive13t64, python3
 Recommends: nala, ffmpeg, chromium, chromium-l10n, chromium-sandbox
 Section: x11
 Priority: optional
