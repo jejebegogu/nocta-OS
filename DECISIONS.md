@@ -2205,6 +2205,11 @@ Antippen öffnet, Hochschieben schließt.
 kommt nicht an laufende Fensterinhalte und nicht nahtlos aus der Geste heraus).
 **Folgen:** Alt+Tab behält seine Karte. KI-INPUT-010.
 
+**Nachtrag 2027-01-01:** Am Framework Laptop 12 ging es nicht auf: Halten verlangte Stillstand auf 9 px, dort 1,2 mm, und
+Loslassen davor brach ab. Jetzt öffnet auch das Loslassen, sobald der Finger weit genug oben ist (11 % der Höhe, höchstens
+18 mm). Ruhen darf 3 mm wandern, der Streifen unten ist 6 mm hoch. Maße in Millimetern, weil ein Finger überall gleich groß
+ist. Über der Bildschirmtastatur bleibt es bei 20 px. Ist das Dock versteckt, holt ein schneller Wisch weiter das Dock.
+
 ## D-228 · 2026-12-29 · angenommen · Penumbra auch für Android, aus demselben Quelltext
 **Kontext:** Der Nutzer will Penumbra als APK auf dem Galaxy Tab S10 Ultra und dem S26 Ultra.
 **Entscheidung:** Qt für Android baut `apps/notes` unverändert mit; eigen sind nur die Ränder zum System.
