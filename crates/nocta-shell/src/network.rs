@@ -161,21 +161,20 @@ pub fn state_json(scan: Scan) -> Value {
     let known: Vec<String> = profiles().into_iter().map(|p| p.ssid).collect();
     let list = parse_wifi_list(&list, &known);
     // Kabel: Geräte vom Typ ethernet mit Zustand
-    let wired = run(&["-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"])
-        .map(|t| {
-            t.lines()
-                .map(split_terse)
-                .filter(|f| f.len() >= 4 && f[1] == "ethernet")
-                .map(|f| json!({"device": f[0], "connected": f[2].starts_with("connected") || f[2].starts_with("verbunden"), "connection": f[3]}))
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+    let devices = run(&["-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"]).unwrap_or_default();
+    let wired: Vec<Value> = devices
+        .lines()
+        .map(split_terse)
+        .filter(|f| f.len() >= 4 && f[1] == "ethernet")
+        .map(|f| json!({"device": f[0], "connected": f[2].starts_with("connected") || f[2].starts_with("verbunden"), "connection": f[3]}))
+        .collect();
     json!({
         "enabled": radio.trim() == "enabled",
         "device": wifi_device(&run(&["-t", "-f", "TYPE,STATE", "device"]).unwrap_or_default()),
         "networks": list.iter().map(|n| json!({"ssid": n.ssid, "signal": n.signal, "security": n.security, "active": n.active, "known": n.known, "enterprise": enterprise(&n.security)})).collect::<Vec<_>>(),
         "wired": wired,
         "portal": portal(false),
+        "no_ipv4": crate::wifi::ipv4_missing(&devices),
         "prefer": crate::wifi::prefer().id(),
         "link": crate::wifi::link().id(),
         "primary": primary(),

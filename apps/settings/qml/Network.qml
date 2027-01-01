@@ -18,6 +18,8 @@ ColumnLayout {
     property bool scanning: false
     property string problem: ""       // warum es keine Daten gibt; leer = noch keine Antwort
     property int misses: 0            // Abfragen hintereinander ohne Daten
+    property int lacking: 0           // Abfragen hintereinander ohne IPv4-Adresse; gleich nach dem Verbinden normal
+    property string renewError: ""
     property var pending: null        // neue Liste, die auf das Schließen des Passwortfelds wartet
     property var errors: ({})         // SSID → Meldung
     readonly property bool on: !!wifi && wifi.enabled
@@ -53,7 +55,7 @@ ColumnLayout {
     onDetailsChanged: if (pending) show(pending)
     // Eine einzelne missglückte Abfrage wirft die Anzeige nicht weg, erst die zweite in Folge
     function take(r) {
-        if (r.networks !== undefined) { misses = 0; problem = ""; show(r); return }
+        if (r.networks !== undefined) { misses = 0; problem = ""; lacking = r.no_ipv4 ? lacking + 1 : 0; show(r); return }
         misses++;
         problem = r.error || qsTr("NetworkManager antwortet nicht");
         if (misses > 1) { pending = null; wifi = null }
@@ -97,6 +99,9 @@ ColumnLayout {
             } else if (tag.startsWith("wifi-forget:")) {
                 page.fail(tag.slice(12), r.ok ? "" : (r.error || qsTr("Vergessen fehlgeschlagen")));
                 page.peek();
+            } else if (tag === "wifi-renew") {
+                page.renewError = r.ok ? "" : r.error;
+                page.peek();
             } else if (tag.startsWith("wifi-")) {
                 page.peek();
             }
@@ -136,6 +141,18 @@ ColumnLayout {
             subtitle: qsTr("Internet gibt es hier erst nach der Anmeldung im Browser.")
             divider: false
             TextButton { primary: true; text: qsTr("Anmeldeseite öffnen"); onClicked: ctl.runAsync("wifi-portal-open", ["wifi", "portal", "open"]) }
+        }
+    }
+
+    // Verbunden, aber nur mit IPv6 (D-252)
+    NGroup {
+        visible: page.lacking > 1
+        Layout.fillWidth: true
+        NRow {
+            title: qsTr("Keine IPv4-Adresse")
+            subtitle: page.renewError || qsTr("Der Router hat keine vergeben. Manche Seiten, zum Beispiel GitHub, sind so nicht erreichbar. Nocta fragt von selbst weiter.")
+            divider: false
+            TextButton { text: qsTr("Neu anfragen"); onClicked: ctl.runAsync("wifi-renew", ["wifi", "renew"]) }
         }
     }
 
