@@ -138,6 +138,13 @@ impl Nocta {
         }
     }
 
+    /// Hält gerade ein Programm die Maus fest oder eingesperrt (für IPC und Tests)?
+    pub fn pointer_held(&self) -> bool {
+        let Some(pointer) = self.seat.get_pointer() else { return false };
+        let Some(focus) = pointer.current_focus() else { return false };
+        with_pointer_constraint(&focus, &pointer, |c| c.is_some_and(|c| c.is_active()))
+    }
+
     /// Darf diese Fläche die Maus halten? Nur mit Tastaturfokus: Sonst finge die nächste Bewegung
     /// über einem Spiel, das man mit Alt+Tab verlassen hat, die Maus gleich wieder ein. Umschalter,
     /// Startmenü samt Dock und die Nachfrage zum hängenden Spiel brauchen sie ebenfalls frei.
