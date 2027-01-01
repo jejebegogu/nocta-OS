@@ -251,6 +251,7 @@ struct Sys {
     battery: Option<control::Battery>,
     load: Option<Load>,
     gpu: Option<u32>,
+    cpu_temp: Option<i32>,
     media: Option<(String, Media)>,
     tray: Vec<nocta_shell::tray::Item>,
     /// Ausgeblendete Symbole laufender Apps
@@ -322,6 +323,8 @@ fn spawn_sys(sys: Arc<Mutex<Sys>>, tray: Option<Arc<nocta_shell::tray::Host>>) {
         let mut power = None;
         let gpu = nocta_shell::gpu::Meter::spawn();
         let bolt = nocta_shell::bolt::Watch::spawn();
+        // Zum Ausprobieren ohne Messfühler: Ordner mit nachgestelltem sys/class/hwmon
+        let root = std::env::var_os("NOCTA_SENSOR_ROOT").map_or_else(|| "/".into(), std::path::PathBuf::from);
         let mut last_cpu: Option<(u64, u64)> = None;
         loop {
             let cfg = Config::load();
@@ -346,6 +349,9 @@ fn spawn_sys(sys: Arc<Mutex<Sys>>, tray: Option<Arc<nocta_shell::tray::Host>>) {
                 }
             }
             s.gpu = gpu.percent(used(Widget::Gpu));
+            if used(Widget::CpuTemp) {
+                s.cpu_temp = nocta_shell::heat::cpu_celsius(&root);
+            }
             if used(Widget::Media) {
                 s.media = bus.as_ref().and_then(nocta_shell::mpris::current);
             }
@@ -378,6 +384,7 @@ impl Panel {
             battery: s.battery,
             load: s.load,
             gpu: s.gpu,
+            cpu_temp: s.cpu_temp,
             media: s.media.map(|(_, m)| m),
             tray: s.tray.iter().map(|t| t.icon.clone().unwrap_or_else(|| tray_fallback(&t.title))).collect(),
             island: 0.0,
@@ -963,7 +970,7 @@ impl Panel {
             Widget::Clock | Widget::Date => toggle("nocta-notifications"),
             Widget::Shot => self.screenshot(i),
             Widget::Wifi | Widget::Volume | Widget::Battery => toggle("nocta-control"),
-            Widget::Cpu | Widget::Gpu => {
+            Widget::Cpu | Widget::CpuTemp | Widget::Gpu => {
                 nocta_shell::live::spawn("nocta-tasks", &[]);
             }
             Widget::Media => {

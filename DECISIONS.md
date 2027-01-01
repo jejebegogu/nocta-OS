@@ -2214,6 +2214,11 @@ Antippen öffnet, Hochschieben schließt.
 kommt nicht an laufende Fensterinhalte und nicht nahtlos aus der Geste heraus).
 **Folgen:** Alt+Tab behält seine Karte. KI-INPUT-010.
 
+**Nachtrag 2027-01-01:** Am Framework Laptop 12 ging es nicht auf: Halten verlangte Stillstand auf 9 px, dort 1,2 mm, und
+Loslassen davor brach ab. Jetzt öffnet auch das Loslassen, sobald der Finger weit genug oben ist (11 % der Höhe, höchstens
+18 mm). Ruhen darf 3 mm wandern, der Streifen unten ist 6 mm hoch. Maße in Millimetern, weil ein Finger überall gleich groß
+ist. Über der Bildschirmtastatur bleibt es bei 20 px. Ist das Dock versteckt, holt ein schneller Wisch weiter das Dock.
+
 ## D-228 · 2026-12-29 · angenommen · Penumbra auch für Android, aus demselben Quelltext
 **Kontext:** Der Nutzer will Penumbra als APK auf dem Galaxy Tab S10 Ultra und dem S26 Ultra.
 **Entscheidung:** Qt für Android baut `apps/notes` unverändert mit; eigen sind nur die Ränder zum System.
@@ -2924,6 +2929,14 @@ Einstellungen → Netzwerk zeigt „Keine IPv4-Adresse“ mit „Neu anfragen“
 
 Verworfen: `ipv4.may-fail=no` oder `ipv4.required-timeout` für alle Netze. Beides hilft nur beim Verbinden, nicht beim
 Verlust danach, und ersteres sperrt reine IPv6-Netze aus.
+
+## D-254 · 2027-01-01 · angenommen · CPU-Temperatur als eigener Baustein der Leiste
+**Kontext:** Wunsch: eine CPU-Temperatur in der oberen Leiste.
+**Entscheidung:** Eigener Baustein `cputemp` („CPU 52 °C“), gelb ab 85 °C, rot ab 95 °C, Klick öffnet den Task-Manager. Wer CPU und RAM
+zeigt, bekommt ihn einmalig direkt daneben (`v=5` in `~/.config/nocta/panel`). Gelesen wird alle 2 s aus sysfs, nur solange der
+Baustein liegt: `k10temp`/`zenpower` (AMD), `coretemp` (Intel), sonst die Zone `x86_pkg_temp`. Fehlen alle, bleibt der Baustein leer.
+**Alternativen:** In „CPU und RAM“ einbauen (verworfen: einzeln nicht abschaltbar); irgendeine Temperaturzone anzeigen (verworfen:
+`acpitz` ist oft das Mainboard, das wäre eine falsche Zahl).
 
 ## D-253 · 2027-01-01 · angenommen · Akku gelb ab 25 %, rot ab 10 %, je eine Warnung
 **Kontext:** Wunsch: Ab 25 % gelb, ab 10 % rot, dazu jeweils eine Meldung, beide einzeln abschaltbar. Die Farben galten bisher erst

@@ -19,6 +19,36 @@ fn name(p: &Path) -> String {
     p.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
+/// Temperatur des Prozessors in °C. Nur Fühler, die sicher im Prozessor sitzen: AMD `k10temp`/`zenpower`, Intel
+/// `coretemp`, sonst die Zone `x86_pkg_temp`. Ohne einen davon kein Wert statt der Temperatur irgendeines Bauteils.
+pub fn cpu_celsius(root: &Path) -> Option<i32> {
+    let milli = |p: &Path| read(p)?.parse::<i32>().ok();
+    for chip in children(&root.join("sys/class/hwmon")) {
+        // Der Gesamtwert des Chips; Tdie ist bei AMD der echte, Tctl trägt bei manchen Modellen einen Aufschlag
+        let wanted: &[&str] = match read(&chip.join("name")).as_deref() {
+            Some("k10temp" | "zenpower") => &["Tdie", "Tctl"],
+            Some("coretemp") => &["Package id 0"],
+            _ => continue,
+        };
+        let inputs: Vec<(String, PathBuf)> = children(&chip)
+            .into_iter()
+            .filter_map(|f| {
+                let stem = name(&f).strip_prefix("temp")?.strip_suffix("_label")?.to_string();
+                Some((read(&f)?, chip.join(format!("temp{stem}_input"))))
+            })
+            .collect();
+        let whole = wanted.iter().find_map(|w| inputs.iter().find(|(l, _)| l == w).and_then(|(_, p)| milli(p)));
+        // Ältere Modelle nennen nur einzelne Kerne oder gar keine Namen
+        let hottest = || inputs.iter().filter(|(l, _)| l.starts_with("Core")).filter_map(|(_, p)| milli(p)).max();
+        if let Some(t) = whole.or_else(hottest).or_else(|| milli(&chip.join("temp1_input"))) {
+            return Some((t as f32 / 1000.0).round() as i32);
+        }
+    }
+    let zones = children(&root.join("sys/class/thermal"));
+    let zone = zones.iter().find(|z| read(&z.join("type")).as_deref() == Some("x86_pkg_temp"))?;
+    Some((milli(&zone.join("temp"))? as f32 / 1000.0).round() as i32)
+}
+
 pub fn report() -> String {
     // Erst die Werte lesen: top braucht selbst eine Sekunde und weckt den Prozessor
     let out = sensors(Path::new("/"));
@@ -119,6 +149,41 @@ mod tests {
             assert!(t.contains(want), "{want} fehlt in {t}");
         }
         assert!(t.contains("card1 gt0 throttle_reason_prochot: 1") && t.contains("card1 gt0 rps_act_freq_mhz: 100"), "{t}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn processor_temperature_comes_from_the_processor() {
+        let root = std::env::temp_dir().join(format!("nocta-cputemp-{}", std::process::id()));
+        let put = |f: &str, v: &str| {
+            let p = root.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, format!("{v}\n")).unwrap();
+        };
+        // SSD und Mainboard zählen nicht
+        put("sys/class/hwmon/hwmon0/name", "nvme");
+        put("sys/class/hwmon/hwmon0/temp1_input", "41000");
+        put("sys/class/thermal/thermal_zone0/type", "acpitz");
+        put("sys/class/thermal/thermal_zone0/temp", "16800");
+        assert_eq!(cpu_celsius(&root), None);
+        put("sys/class/thermal/thermal_zone1/type", "x86_pkg_temp");
+        put("sys/class/thermal/thermal_zone1/temp", "50000");
+        assert_eq!(cpu_celsius(&root), Some(50));
+        // Framework 12: Intel
+        put("sys/class/hwmon/hwmon3/name", "coretemp");
+        put("sys/class/hwmon/hwmon3/temp2_label", "Core 0");
+        put("sys/class/hwmon/hwmon3/temp2_input", "71000");
+        assert_eq!(cpu_celsius(&root), Some(71));
+        put("sys/class/hwmon/hwmon3/temp1_label", "Package id 0");
+        put("sys/class/hwmon/hwmon3/temp1_input", "73000");
+        assert_eq!(cpu_celsius(&root), Some(73));
+        // Ryzen: Tctl, einzelne Chiplets (Tccd) nicht
+        put("sys/class/hwmon/hwmon2/name", "k10temp");
+        put("sys/class/hwmon/hwmon2/temp1_label", "Tctl");
+        put("sys/class/hwmon/hwmon2/temp1_input", "62625");
+        put("sys/class/hwmon/hwmon2/temp3_label", "Tccd1");
+        put("sys/class/hwmon/hwmon2/temp3_input", "48000");
+        assert_eq!(cpu_celsius(&root), Some(63));
         std::fs::remove_dir_all(root).unwrap();
     }
 

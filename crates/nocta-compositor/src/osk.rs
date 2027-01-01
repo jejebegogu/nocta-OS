@@ -62,7 +62,7 @@ const MAX_H: f32 = 0.6;
 /// So nah an der Mitte rastet die verschobene Tastatur dort ein
 const SNAP: i32 = 16;
 /// Zweimal kurz angetippt: Größe zurücksetzen
-const DOUBLE_TAP: Duration = Duration::from_millis(400);
+const DOUBLE_TAP_MS: u32 = 400;
 /// Ruht der Finger beim Ziehen so lange, wird die Tastatur wieder scharf gezeichnet
 const SHARPEN: Duration = Duration::from_millis(120);
 const GAP: f32 = 6.0;
@@ -161,8 +161,9 @@ pub struct Osk {
     resized: Option<Instant>,
     /// Größe, in der das gemerkte Bild gezeichnet ist
     drawn: Cell<Size<i32, Logical>>,
-    /// Griffleiste zuletzt angetippt
-    grip_tap: Option<Instant>,
+    /// Griffleiste zuletzt angetippt, Zeit des Ereignisses: Hängt der Compositor kurz, zählt trotzdem,
+    /// wie schnell der Finger war
+    grip_tap: Option<u32>,
     /// Stift zuletzt am Bildschirm
     pen_seen: Option<Instant>,
     switch_cache: RefCell<Option<Cache>>,
@@ -324,11 +325,11 @@ impl Nocta {
     }
 
     /// Griffleiste losgelassen: Größe behalten, zweimal angetippt zurück zur Vorgabe
-    fn osk_grip_up(&mut self, s: Sizing) {
+    fn osk_grip_up(&mut self, s: Sizing, time: u32) {
         self.needs_redraw = true;
         if s.sideways.is_none() {
-            if self.osk.grip_tap.take().is_none_or(|t| t.elapsed() > DOUBLE_TAP) {
-                self.osk.grip_tap = Some(Instant::now());
+            if self.osk.grip_tap.take().is_none_or(|t| time.wrapping_sub(t) > DOUBLE_TAP_MS) {
+                self.osk.grip_tap = Some(time);
                 return;
             }
             let Some(geo) = self.osk_output().and_then(|o| self.space.output_geometry(&o)) else { return };
@@ -627,7 +628,7 @@ impl Nocta {
             return;
         }
         if let Some(s) = self.osk.sizing.take_if(|s| s.slot == slot) {
-            self.osk_grip_up(s);
+            self.osk_grip_up(s, time);
             return;
         }
         if self.osk.pressed.as_ref().is_some_and(|p| p.0 == slot) {

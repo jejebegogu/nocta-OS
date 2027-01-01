@@ -19,6 +19,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2027-01-01 · CPU-Temperatur in der Leiste (D-254)
+- Eigener Baustein neben „CPU und RAM“, gelb ab 85 °C, rot ab 95 °C, entfernbar und verschiebbar wie alle anderen.
+- Nachweis: `processor_temperature_comes_from_the_processor`, `hot_processor_changes_color`, `config_roundtrip_place_and_defaults`;
+  die Leiste im headless-Compositor mit nachgestellten Fühlern angesehen. Echte Fühler (Ryzen, Framework 12) stehen aus.
+
 ### 2027-01-01 · Akkuwarnung bei 25 % und 10 % (D-253)
 - Gelb ab 25 %, rot ab 10 %, je eine Meldung, einzeln abschaltbar. Nachweis: `each_threshold_warns_once_and_can_be_turned_off`,
   `battery_colors_follow_the_limits`; Meldungen und Schalter mit nachgestelltem Akku im Compositor angesehen.
@@ -1750,3 +1755,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 - Fehlt einer Verbindung die gewohnte IPv4-Adresse, fragt Nocta sie neu an, zeigt es unter Netzwerk und im Fehlerbericht
   (D-252). Nachweis: echter NetworkManager 1.46 mit stummem DHCP-Server, kurzer und langer Ausfall heilen von allein;
   Erkennung als Unit-Test, Anzeige headless. Über Funk und am Framework Laptop 12 unbestätigt (KI-NET-003).
+
+### Dia-Karussell ging am Laptop nicht auf (2027-01-01)
+- Loslassen weit genug oben öffnet jetzt auch, Zittern beim Halten stört nicht mehr (Nachtrag zu D-231). Nachweis: Test
+  `shaky_finger_opens_the_carousel`, hochkant mit den Maßen des Framework Laptop 12; mit dem alten Stand scheitert er.

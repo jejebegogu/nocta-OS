@@ -1007,6 +1007,7 @@ Treiber, Sprache/Tastatur im Rundgang (macht heute der Installer).
   Eigenschaft gar nicht (die meisten Browser), fehlt sie.
 - GPU-Auslastung (D-220) ist mit nachgestellter NVML-Bibliothek und nachgestellten sysfs/proc-Dateien geprüft, nicht mit
   echten Karten. Bei Intel zählen nur Programme des angemeldeten Nutzers, deren fdinfo lesbar ist.
+- CPU-Temperatur (D-254) ist mit nachgestellten sysfs-Dateien geprüft, nicht mit echten Fühlern. In VMs fehlt sie meist.
 - Akkustände verbundener Geräte kommen von UPower, am Logi-Bolt-Empfänger von Nocta selbst (D-216). Letzteres ist nur mit
   nachgestellten Antworten geprüft. Schläft die Maus beim Anmelden, erscheint sie nach der ersten Bewegung, spätestens
   15 s danach. Geräte, die nirgends etwas melden, fehlen.
@@ -1059,8 +1060,8 @@ Grenzen: Bei Chromium/Electron und X11-Programmen erscheint die Tastatur nicht v
 im Starter ebenso. Wischen vom Bildschirmrand holt nur verstecktes Dock und Leiste. Mehrere Touchscreens gehen alle auf das eingebaute Display.
 
 ## KI-INPUT-010 · Dia-Karussell: am Gerät ungeprüft (2026-12-29)
-D-231 ist nur headless mit nachgestellten Fingern und mit Software-Grafik geprüft. Offen auf dem Framework Laptop 12: ob der
-Finger am unteren Rand zuverlässig als Hochwischen ankommt, ob die Haltezeit passt und ob die Drehung flüssig läuft.
+D-231 ist nur headless mit nachgestellten Fingern und mit Software-Grafik geprüft. Am Framework Laptop 12 kommt das Hochwischen an, es ging dort
+aber beim Loslassen wieder zu (Nutzer, 2027-01-01; behoben, am Gerät noch unbestätigt). Offen: ob die Drehung flüssig läuft.
 Grenzen: Gruppen nebeneinander eingerasteter Fenster (D-144) erscheinen als einzelne Dias.
 Das erste Öffnen nach dem Start braucht für Schrift und Symbole einmalig rund 100 bis 150 ms (gemessen in der Testumgebung). Ohne
 Grafikkarte ruckelt die Drehung (dort rund 90 ms je Bild).
