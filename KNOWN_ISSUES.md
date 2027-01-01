@@ -1214,6 +1214,8 @@ auf NVIDIA weiter die Meldung; das gilt auch für Azahar als AppImage (dort Vulk
 ## KI-NOTES-001 · Penumbra: erster Umfang (2026-12-26)
 - Geprüft mit nachgestelltem Stift, Fingern und Maus, headless und ohne Grafikchip. Am Framework Laptop 12 noch nicht:
   Schreibgefühl, Handballen, Stifttasten, Zeigerbild und Schreibgeräusch müssen sich dort zeigen.
+- Ein Finger, der aufsetzt, während der Stift noch knapp über dem Blatt schwebt, zählt bis zum Abheben nicht (der Compositor
+  lässt ihn weg).
 - Umblättern biegt die Seite nur mit OpenGL, sonst schiebt es sie weg.
 - Eingefügte PDF-Seiten stehen im exportierten PDF als Bild (220 dpi), ihr Text ist dort nicht mehr auswählbar. Die
   Papierstruktur kommt nicht mit ins PDF.

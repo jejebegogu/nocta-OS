@@ -402,17 +402,48 @@ private slots:
         QVERIFY(std::abs(pos() - was) < 1e-6);
         QTest::touchEvent(m_win.get(), m_touch).release(2, QPoint(600, 440));
         near(false);
-        // Gleich nach dem Schreiben zählt die Hand nicht
+        // Gleich nach dem Schreiben zählt die Hand nicht: sie setzt auf und rutscht nur etwas
         stroke({300, 300}, {500, 300});
-        swipe(3, {520, 420}, -120);
+        QVERIFY(m_c->palmAt({520, 420}));
+        QTest::qWait(150);
+        swipe(3, {520, 420}, -24);
         QVERIFY(std::abs(pos() - was) < 1e-6);
-        QCOMPARE(items().size(), 1);
+        // Die Hand liegt noch da und rutscht dann weit, aber langsam
+        QTest::touchEvent(m_win.get(), m_touch).press(3, QPoint(520, 420));
+        for (int i = 1; i <= 15; i++) { QTest::touchEvent(m_win.get(), m_touch).move(3, QPoint(520, 420 - i * 2)); QTest::qWait(30); }
+        for (int i = 1; i <= 15; i++) { QTest::touchEvent(m_win.get(), m_touch).move(3, QPoint(520, 390 - i * 4)); QTest::qWait(10); }
+        QVERIFY(std::abs(pos() - was) < 1e-6);
+        // Und obwohl sie liegt, schiebt ein Wisch der anderen Hand sofort
+        QTest::qWait(160);
+        stroke({300, 320}, {500, 320});
+        QTest::qWait(200);
+        QTest::touchEvent(m_win.get(), m_touch).move(3, QPoint(520, 330)).press(7, QPoint(250, 500));
+        for (int i = 1; i <= 8; i++) { QTest::touchEvent(m_win.get(), m_touch).move(3, QPoint(520, 330)).move(7, QPoint(250, 500 - i * 15)); QTest::qWait(5); }
+        QVERIFY(pos() > was + 0.01);
+        // Kommt der Stift gleich danach, war es doch die Hand
+        near(true);
+        QVERIFY(std::abs(pos() - was) < 1e-6);
+        near(false);
+        QTest::touchEvent(m_win.get(), m_touch).release(3, QPoint(520, 330)).release(7, QPoint(250, 380));
+        // Zwei Finger auseinander zoomen auch gleich nach dem Schreiben
+        stroke({300, 340}, {500, 340});
+        QTest::qWait(150);
+        const double zoom = m_c->property("zoomPercent").toDouble();
+        QTest::touchEvent(m_win.get(), m_touch).press(8, QPoint(300, 500)).press(9, QPoint(360, 500));
+        for (int i = 1; i <= 8; i++) { QTest::touchEvent(m_win.get(), m_touch).move(8, QPoint(300 - i * 8, 500)).move(9, QPoint(360 + i * 8, 500)); QTest::qWait(5); }
+        QTest::touchEvent(m_win.get(), m_touch).release(8, QPoint(236, 500)).release(9, QPoint(424, 500));
+        QVERIFY(m_c->property("zoomPercent").toDouble() > zoom * 1.05);
+        m_c->zoomTo(zoom);
+        m_c->scrollToFraction(was);
+        QTest::qWait(300);
+        const double rest = pos();
+        QCOMPARE(items().size(), 3);
         // Drei Berührungen sind eine Hand
         QTest::qWait(1500);
         QTest::touchEvent(m_win.get(), m_touch).press(4, QPoint(300, 500)).press(5, QPoint(360, 500)).press(6, QPoint(420, 520));
         for (int i = 1; i < 8; i++) QTest::touchEvent(m_win.get(), m_touch).move(4, QPoint(300, 500 - i * 12)).move(5, QPoint(360, 500 - i * 12)).move(6, QPoint(420, 520 - i * 12));
         QTest::touchEvent(m_win.get(), m_touch).release(4, QPoint(300, 416)).release(5, QPoint(360, 416)).release(6, QPoint(420, 436));
-        QVERIFY(std::abs(pos() - was) < 1e-6);
+        QVERIFY(std::abs(pos() - rest) < 1e-6);
     }
     void slidesPastTheEdge() {
         m_c->openNotebook(book());

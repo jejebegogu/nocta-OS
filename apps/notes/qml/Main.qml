@@ -28,6 +28,7 @@ Window {
         note: { fill: "#ffe98a" },
         split: { wide: "row", tall: "column", ratio: 0.5 },
         lasso: { rect: false }, laser: { trail: true, seconds: 1.5, color: "#ff463c" },
+        rail: "left",
         bar: { position: "top", at: 0.5, order: ["gel", "fountain", "ballpoint", "fineliner", "highlighter", "eraser", "lasso", "text", "note", "image", "ruler", "geo", "laser", "hand"], hidden: [] },
         wheel: [{ tool: "gel", color: "#1f3a93", width: 0.6 }, { tool: "gel", color: "#c0392b", width: 0.6 }, { tool: "highlighter", color: "#ffe14d", width: 5 }, { tool: "eraser", width: 4 },
             { tool: "lasso" }, { tool: "fountain", color: "#1c2733", width: 0.8 }, { tool: "highlighter", color: "#7fe3ff", width: 5 }, { tool: "fineliner", color: "#1c2733", width: 0.4 }]

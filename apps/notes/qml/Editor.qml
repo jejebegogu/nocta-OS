@@ -116,7 +116,7 @@ Item {
             if (!open || editing || selected || e.covered || !k.text || k.text < " " || k.text === "\u007f" || (k.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) return
             e.app.choose("text"); typeText(k.text); k.accepted = true
         }
-        covers: [colors, paper, settings, adding, more, exporting, fonts, vocab, pipette, sums.card, sums.pill, typing, strip, frame.tools, addPill, scroll, panel, panel.penbar.menu].concat(e.app.covers)
+        covers: [colors, paper, settings, adding, more, exporting, fonts, vocab, pipette, sums.card, sums.pill, typing, strip, frame.tools, addPill, rail.grip, panel, panel.penbar.menu].concat(e.app.covers)
         onMessage: (t) => e.app.say(t)
         onMathCard: (line, box) => sums.show(line, box)
         onDecimalSignChanged: if (decimalSign !== e.app.cfg.decimalSign) e.app.set({ decimalSign: decimalSign })
@@ -172,6 +172,7 @@ Item {
             x: (canvas.width - width) / 2; y: canvas.endY + 34
             icon: "plus"; label: qsTr("Seite anfügen"); onClicked: canvas.addPage(canvas.pageCount - 1)
         }
+        ScrollRail { id: rail; canvas: canvas; app: e.app; panel: panel }
         Panel {
             id: panel
             opacity: e.barHere ? 1 : 0; visible: opacity > 0
@@ -181,17 +182,6 @@ Item {
         }
         PageStrip { id: strip; canvas: canvas; onPaper: (p) => paper.start(p) }
 
-        Item { // Schnellscroller am Rand
-            id: scroll
-            visible: canvas.scrollSize < 0.995 && !canvas.infinite; opacity: sm.containsMouse || sm.pressed ? 1 : 0.55
-            anchors { right: parent.right; top: parent.top; bottom: parent.bottom; topMargin: 6; bottomMargin: 44 } width: 18
-            readonly property real grip: Math.max(44, canvas.scrollSize * height)
-            Rectangle { x: 8; width: sm.pressed ? 8 : 5; radius: width / 2; height: scroll.grip; color: sm.pressed ? Theme.colorAccent : "#B08FA4A9"
-                y: (scroll.height - scroll.grip) * Math.min(1, canvas.scrollPosition / Math.max(0.0001, 1 - canvas.scrollSize)) }
-            MouseArea { id: sm; anchors.fill: parent; hoverEnabled: true; preventStealing: true
-                function go(m) { canvas.scrollToFraction(Math.max(0, Math.min(1, (m.y - scroll.grip / 2) / Math.max(1, scroll.height - scroll.grip))) * (1 - (canvas.horizontal ? 0 : canvas.scrollSize))) }
-                onPressed: (m) => go(m); onPositionChanged: (m) => { if (pressed) go(m) } }
-        }
         Item { // Seitenzahl unten rechts
             Glass { canvas: canvas; radius: 14 }
             readonly property bool pushed: panel.y + panel.height > parent.height - 48 && panel.x + panel.width > parent.width - width - 40 // Leiste liegt in der Ecke

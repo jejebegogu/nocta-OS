@@ -18,7 +18,7 @@ constexpr int kEraserSwapMs = 90;    // so schnell setzt niemand neu an
 constexpr int kEraserAwayMs = 5000;
 constexpr int kGrabMs = 190;      // Bild halten = greifen
 constexpr double kSnapStart = 26, kSnapEnd = 18; // Pixel: so nah rastet eine gehaltene Linie an einem Ende ein
-constexpr qint64 kPalmUndo = 450; // so lange vor dem Stift kann die Hand gelandet sein
+constexpr qint64 kPalmUndo = 450, kSwipeUndo = 1200; // so lange vor dem Stift kann die Hand gelandet sein
 double len(QPointF p) { return std::hypot(p.x(), p.y()); }
 double dot(QPointF a, QPointF b) { return a.x() * b.x() + a.y() * b.y(); }
 QPointF rot(QPointF p, double deg) {
@@ -28,7 +28,7 @@ QPointF rot(QPointF p, double deg) {
 double pixelsPerCm(const QQuickItem *i) {
     const QScreen *s = i->window() ? i->window()->screen() : nullptr;
     const double dpi = s ? s->physicalDotsPerInch() : 96;
-    return qBound(20.0, dpi / 2.54, 120.0);
+    return qBound(20.0, (dpi < 60 ? 96 : dpi) / 2.54, 120.0); // manche Bildschirme verraten ihre Größe nicht
 }
 } // namespace
 
@@ -48,16 +48,16 @@ bool NoteCanvas::eventFilter(QObject *o, QEvent *e) {
         m_palm.near = true;
         // Die Hand war schneller als der Stift: ihr Schubser zählt nicht
         if (m_palm.mode && (m_touch == Touch::Pan || m_touch == Touch::Zoom || m_touch == Touch::Pending)) {
-            if (m_touch != Touch::Pending && m_clock.elapsed() - m_touchStart < kPalmUndo) {
+            if (m_touch != Touch::Pending && m_clock.elapsed() - m_touchStart < (m_late ? kSwipeUndo : kPalmUndo)) {
                 m_zoom = m_touchZoom;
                 m_off = m_touchOff;
                 m_beyond = m_touchBeyond;
                 m_settle.start();
                 viewMoved();
             }
-            m_touch = Touch::Dead;
             m_waiting = false;
             m_hold.stop();
+            fingersAreHand();
         }
         m_fling = {};
         return false;
@@ -131,7 +131,7 @@ bool NoteCanvas::eventFilter(QObject *o, QEvent *e) {
     }
     if (tip && !m_palm.down && !side) {
         if (m_down) pointerUp(ms, true); // Finger oder Maus war gerade dran
-        if (m_touch != Touch::None) m_touch = Touch::Dead;
+        fingersAreHand();
         forceActiveFocus();
         m_pen = true;
         m_palm.down = true;
@@ -615,6 +615,34 @@ bool NoteCanvas::event(QEvent *e) {
 
 // ---- Finger ----
 
+// Was jetzt aufliegt, zählt bis zum Abheben nicht. Ein neuer Finger daneben schon, auch wenn die Hand liegen bleibt
+void NoteCanvas::fingersAreHand() {
+    if (m_touch == Touch::Turn) finishTurn(false);
+    for (Finger &f : m_fingers) f.dead = true;
+    m_touch = Touch::None;
+}
+
+bool NoteCanvas::palmAt(QPointF p) const { return !m_elsewhere && m_palm.rejects(p, m_clock.elapsed(), pixelsPerCm(this)); }
+
+// Kurz nach dem Schreiben gilt jeder Finger erst als Hand. Zieht einer zügig los oder gehen zwei auseinander, war es keine
+bool NoteCanvas::swipedAnyway(qint64 now, double cm) {
+    QVector<Finger *> fresh;
+    bool sliding = false;
+    for (Finger &f : m_fingers) {
+        if (!f.dead) return false;
+        if (now - f.ms < 400) fresh << &f;
+        else sliding |= now - f.moved < 150; // die ganze Hand ist unterwegs
+    }
+    if (sliding || fresh.isEmpty() || fresh.size() > 2) return false;
+    const qint64 since = now - fresh[0]->ms;
+    const double way = fresh.size() == 1 ? len(fresh[0]->last - fresh[0]->start)
+        : std::abs(len(fresh[0]->last - fresh[1]->last) - len(fresh[0]->start - fresh[1]->start));
+    if (fresh.size() == 1 && m_fingerDraw) return false; // ein Finger schriebe hier
+    if (!m_palm.isSwipe(way, since, now, cm)) return false;
+    for (Finger *f : std::as_const(fresh)) f->dead = false;
+    return true;
+}
+
 void NoteCanvas::touchEvent(QTouchEvent *e) {
     e->accept();
     if (!m_book) return;
@@ -625,11 +653,15 @@ void NoteCanvas::touchEvent(QTouchEvent *e) {
     for (const auto &pt : e->points()) {
         const QPointF p = pt.position();
         if (pt.state() == QEventPoint::Pressed) {
-            Finger f{p, p, now, m_palm.rejects(p, now, cm) || (m_down && m_pen)};
+            // Wer schon schiebt, darf den zweiten Finger zum Zoomen dazunehmen
+            const bool going = (m_touch == Touch::Pan || m_touch == Touch::Zoom) && !m_palm.near;
+            Finger f{p, p, now, (m_palm.rejects(p, now, cm) && !going) || (m_down && m_pen)};
+            f.rest = p;
             m_fingers[pt.id()] = f;
             added |= !f.dead;
         } else if (m_fingers.contains(pt.id())) {
             Finger &f = m_fingers[pt.id()];
+            if (len(p - f.rest) > 6) { f.rest = p; f.moved = now; }
             f.last = p;
             if (pt.state() == QEventPoint::Released) {
                 removed |= !f.dead;
@@ -638,6 +670,8 @@ void NoteCanvas::touchEvent(QTouchEvent *e) {
             }
         }
     }
+    const bool late = !added && !removed && m_touch == Touch::None && swipedAnyway(now, cm);
+    added |= late;
     QVector<Finger> live;
     for (const Finger &f : std::as_const(m_fingers)) if (!f.dead) live << f;
     if (m_palm.isHand(int(live.size())) && m_touch != Touch::Object) {
@@ -665,7 +699,8 @@ void NoteCanvas::touchEvent(QTouchEvent *e) {
         m_travel = {};
         m_touchZoom = m_zoom;
         m_velocity = {};
-        m_downPos = live[0].last;
+        m_downPos = live[0].start;
+        m_late = late;
         m_touch = Touch::Pending;
         if (m_turning.active) m_touch = Touch::Dead;
         else if (m_ruler && rulerContains(m_downPos)) {

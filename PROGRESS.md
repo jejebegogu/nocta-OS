@@ -307,6 +307,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-31.
   KI-PE-078.
 - Nachweis: Tests `software_graphics`, `text_layout` und `office_start` in 64 und 32 Bit. Auf dem echten PC noch ungesehen.
 
+### 2027-01-01 · Penumbra: Scrollleiste wandert, Wischen gleich nach dem Schreiben
+- Meldungen des Nutzers: Die rechte Hand scrollte über die Scrollleiste, und nach dem Schreiben ließ sich das Blatt 2 bis 3 s
+  nicht schieben. Die Sperre galt je Finger bis zum Abheben, und eine liegende Hand sperrte alle anderen mit.
+- Scrollleiste links oder rechts (`qml/ScrollRail.qml`), nur am Griff. Zügiges Wischen hebt die Sperre auf (`palm.h`).
+- Nachweis: `fingerMovesPalmDoesNot`, dazu in der App mit Stift und Fingern über die IPC. Am Gerät noch ungesehen.
+
 ### 2026-12-30 · Penumbra: zwei Notizbücher nebeneinander
 - Knopf „Daneben öffnen“ in der Kopfzeile: anderes Notizbuch oder dasselbe noch einmal. Bei demselben erscheint jeder Strich schon
   beim Schreiben auf beiden Seiten, jede steht an ihrer eigenen Stelle.
