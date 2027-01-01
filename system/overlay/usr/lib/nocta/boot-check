@@ -491,7 +491,7 @@ wlan_check() {
         w_forget=$(nocta-ctl wifi forget NoctaProbe 2>&1)
         w_rest=$(nmcli -t -f NAME connection show | grep -c '^NoctaProbe')
         log "NOCTA-DRM-LOG: wlanpasswort: falsch=$w_no nach=${w_t}s behalten=$w_kept richtig=$w_yes alt=$w_stale vergessen=$w_forget rest=$w_rest"
-        echo "$w_no" | grep -q 'Passwort stimmt nicht' && [ "$w_t" -lt 40 ] && [ "$w_kept" = 0 ] && echo "$w_yes" | grep -q 'keine Adresse' \
+        echo "$w_no" | grep -q 'Das Passwort stimmt' && [ "$w_t" -lt 23 ] && [ "$w_kept" = 0 ] && echo "$w_yes" | grep -q 'keine Adresse' \
             && echo "$w_stale" | grep -q '"password":true' && echo "$w_forget" | grep -q '"ok":true' && [ "$w_rest" = 0 ] && msg="$msg wlanpasswort=ok"
         nmcli connection modify nocta-probe-ap 802-11-wireless.ssid NoctaVersteckt 802-11-wireless.hidden yes 2>>/run/nocta-wlan.log
         nmcli -w 20 connection up nocta-probe-ap >/dev/null 2>>/run/nocta-wlan.log

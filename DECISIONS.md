@@ -2807,4 +2807,7 @@ ohne Versuch ab. Scheitert ein gespeichertes Netz am Passwort, klappt das Feld a
 Inhalt markiert, Tippen ersetzt ihn. Profile gehören zu einem Netz nach SSID, nicht nach Name: „Vergessen“ löscht
 auch „Heim 1“. Ein eigener Hotspot gleichen Namens bleibt. Nach Änderungen zeigt die Seite sofort den Zustand.
 
-Grenze: Bei reinem WPA3 meldet NetworkManager ein falsches Passwort erst nach seiner eigenen Wartezeit (rund 25 s).
+Mit WPA3, auch gemischt mit WPA2, erkennt NetworkManager ein falsches Passwort nicht: Es wartet 25 s und meldet „Netz nicht
+gefunden“ (im Boot-Test gemessen). Bei gutem Empfang (ab 40 %) bricht Nocta deshalb nach 15 s ohne Anmeldung ab und
+sagt, dass das Passwort wahrscheinlich nicht stimmt; bei schwachem nennt es auch den Empfang. Für ein schon gespeichertes
+Netz bleibt es bei der Wartezeit von NetworkManager.

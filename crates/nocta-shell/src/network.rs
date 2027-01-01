@@ -274,7 +274,9 @@ fn activate_known(ssid: &str, p: &Profile) -> Outcome {
         Ok(o) => (false, explain(&String::from_utf8_lossy(&o.stderr))),
         Err(_) => (false, tr("nmcli nicht gefunden").into()),
     };
-    let password = !ok && (message == tr(WRONG_PASSWORD) || message == tr(NOT_FOUND_OR_REFUSED));
+    // Das Netz steht in der Liste, am Namen liegt es also nicht
+    let message = if message == tr(NOT_FOUND_OR_REFUSED) { tr(WRONG_OR_WEAK).to_string() } else { message };
+    let password = !ok && (message == tr(WRONG_PASSWORD) || message == tr(WRONG_OR_WEAK));
     Outcome { ok, message, password }
 }
 
@@ -483,6 +485,13 @@ fn property<T: TryFrom<zbus::zvariant::OwnedValue>>(c: &zbus::blocking::Connecti
 }
 
 const WRONG_PASSWORD: &str = "Das Passwort stimmt nicht. Groß- und Kleinschreibung zählt.";
+const LIKELY_WRONG: &str = "Das Passwort stimmt wahrscheinlich nicht. Groß- und Kleinschreibung zählt.";
+const WRONG_OR_WEAK: &str = "Keine Verbindung. Das Passwort stimmt nicht, oder der Empfang ist zu schwach.";
+/// Ab dieser Signalstärke (Prozent) liegt ein Fehlschlag kaum am Empfang
+const GOOD_SIGNAL: u8 = 40;
+/// So lange darf die Anmeldung bei gutem Empfang dauern, sonst stimmt das Passwort nicht. Mit WPA3 sagt
+/// NetworkManager das nicht selbst, es wartet 25 s und meldet dann „Netz nicht gefunden“ (Boot-Test)
+const SIGN_IN_LIMIT: Duration = Duration::from_secs(15);
 const NOT_FOUND_OR_REFUSED: &str = "Netz nicht gefunden oder Passwort falsch. Beim Namen zählt auch Groß- und Kleinschreibung.";
 
 /// Warum die Verbindung nicht zustande kam (NMDeviceStateReason)
@@ -581,19 +590,26 @@ fn try_join(j: &Join, listed: bool) -> Result<(), Outcome> {
         }
     });
 
+    let strength = ap.as_ref().map(|a| a.strength);
+    let limit = strength.filter(|s| *s >= GOOD_SIGNAL && j.security == Security::Personal).map(|_| SIGN_IN_LIMIT);
     let target = ap.map_or_else(|| OwnedObjectPath::try_from("/").unwrap(), |a| a.path);
     let (profile, active): (OwnedObjectPath, OwnedObjectPath) = bus
         .call_method(Some(NM), NM_PATH, Some(NM), "AddAndActivateConnection", &(settings, dev, target))
         .and_then(|m| m.body().deserialize())
         .map_err(call)?;
     let uuid: Option<String> = property(&bus, active.as_str(), NM_ACTIVE, "Uuid");
-    let result = wait_connected(&states, || property::<u32>(&bus, active.as_str(), NM_ACTIVE, "State") == Some(2));
+    let result = wait_connected(&states, limit, || property::<u32>(&bus, active.as_str(), NM_ACTIVE, "State") == Some(2));
     if let Err(reason) = result {
         let _ = bus.call_method(Some(NM), &profile, Some(NM_PROFILE), "Delete", &());
         return Err(match reason {
             Some(r) => Outcome {
                 ok: false,
-                message: reason_text(r, j.security),
+                message: match (r, strength) {
+                    (11 | 53, Some(s)) if j.security == Security::Personal => {
+                        tr(if s >= GOOD_SIGNAL { LIKELY_WRONG } else { WRONG_OR_WEAK }).into()
+                    }
+                    _ => reason_text(r, j.security),
+                },
                 password: j.security != Security::Open && matches!(r, 7..=11 | 53),
             },
             None => Outcome::failed(tr("Zeitüberschreitung beim Verbinden.")),
@@ -613,16 +629,28 @@ fn outdated(all: Vec<Profile>, ssid: &str, keep: &str) -> Vec<OwnedObjectPath> {
 }
 
 /// Wartet auf „verbunden“ (100). Fehler: Grund aus „fehlgeschlagen“ (120), `None` bei Zeitablauf.
-/// Trennen der vorigen Verbindung (110, 30) zählt nicht als Fehlschlag.
-fn wait_connected(states: &std::sync::mpsc::Receiver<(u32, u32, u32)>, connected: impl Fn() -> bool) -> Result<(), Option<u32>> {
+/// Trennen der vorigen Verbindung (110, 30) zählt nicht als Fehlschlag. `limit`: So lange darf die Anmeldung
+/// am Funknetz dauern (alles vor 70, „Adresse holen“), danach gilt sie als gescheitert (Grund 53).
+fn wait_connected(
+    states: &std::sync::mpsc::Receiver<(u32, u32, u32)>,
+    limit: Option<Duration>,
+    connected: impl Fn() -> bool,
+) -> Result<(), Option<u32>> {
     let end = Instant::now() + JOIN_TIMEOUT;
     let mut started = false;
+    let mut signing_in: Option<Instant> = None;
     while Instant::now() < end {
+        if limit.zip(signing_in).is_some_and(|(l, since)| since.elapsed() >= l) {
+            return Err(Some(53));
+        }
         match states.recv_timeout(Duration::from_millis(500)) {
             Ok((100, _, _)) if started => return Ok(()),
             Ok((120, _, reason)) => return Err(Some(reason)),
             Ok((30, old, reason)) if started && old != 110 => return Err(Some(reason)),
-            Ok((40..=90, _, _)) => started = true,
+            Ok((state @ 40..=90, _, _)) => {
+                started = true;
+                signing_in = if state < 70 { signing_in.or(Some(Instant::now())) } else { None };
+            }
             Ok(_) => {}
             Err(_) if connected() => return Ok(()),
             Err(_) => {}
@@ -791,10 +819,13 @@ mod tests {
         let run = |states: &[(u32, u32, u32)]| {
             let (tx, rx) = std::sync::mpsc::channel();
             states.iter().for_each(|s| tx.send(*s).unwrap());
-            wait_connected(&rx, || false)
+            wait_connected(&rx, Some(Duration::ZERO), || false)
         };
-        assert_eq!(run(&[(110, 100, 60), (30, 110, 60), (40, 30, 0), (50, 40, 0), (100, 90, 0)]), Ok(()), "altes Netz zuerst getrennt");
-        assert_eq!(run(&[(40, 30, 0), (60, 50, 0), (120, 60, 7)]), Err(Some(7)));
+        assert_eq!(run(&[(110, 100, 60), (30, 110, 60), (70, 60, 0), (100, 90, 0)]), Ok(()), "altes Netz zuerst getrennt");
+        let (tx, rx) = std::sync::mpsc::channel();
+        [(40, 30, 0), (60, 50, 0), (120, 60, 7)].iter().for_each(|s| tx.send(*s).unwrap());
+        assert_eq!(wait_connected(&rx, Some(SIGN_IN_LIMIT), || false), Err(Some(7)));
+        assert_eq!(run(&[(40, 30, 0), (50, 40, 0), (70, 50, 0), (100, 90, 0)]), Err(Some(53)), "Anmeldung dauert zu lange");
         assert!(reason_text(7, Security::Enterprise).contains("Benutzername"));
         assert!(reason_text(53, Security::Open).contains("Reichweite"));
         assert!(reason_text(53, Security::Personal).contains("Passwort"), "falsches Passwort meldet auch 53");
