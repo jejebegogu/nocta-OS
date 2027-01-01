@@ -19,6 +19,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2027-01-01 · Bildschirmtastatur in der Größe ziehbar (D-238)
+- Ecken und Griff oben an der Tastatur ändern Breite, Höhe und Platz, quer und hochkant getrennt gemerkt; doppelt antippen stellt zurück.
+- Nachweis: `keyboard_can_be_resized_and_reset` (Finger und Maus gegen den headless Compositor), Rechentests in `osk.rs`, Bilder in
+  1200×1920 und 1920×1200. Am Laptop noch ungesehen.
+
 ### 2027-01-01 · Einstellungen lasten den Prozessor nicht mehr aus (D-237)
 - Meldung vom Framework Laptop 12: 100 % Last, Einstellungen gehen nicht auf, 14 Fenster offen. Ursache: Endlosschleife im
   Zeiger-Raster unter „Aussehen“, mit Qt 6.8.2 nachgestellt (10 s Laufzeit: 9,9 s Rechenzeit, jetzt 0,5 s und danach Ruhe).

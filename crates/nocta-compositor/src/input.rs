@@ -584,6 +584,9 @@ impl Nocta {
     fn pointer_to(&mut self, pos: Point<f64, Logical>, time: u32) {
         self.pointer_location = pos;
         self.pointer_fx.motion(pos);
+        if self.osk_swallow {
+            self.osk_motion(None, pos);
+        }
         let frozen = self.is_frozen();
         if !frozen {
             self.switch_pointer_motion(pos);

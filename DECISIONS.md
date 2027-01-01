@@ -2827,3 +2827,18 @@ Layout gaben sich endlos neue Werte, auch wenn die Seite nicht offen war. Jeder 
 - Der Fehlerbericht nennt Takt, Temperaturen, Drosselgründe und die zwölf fleißigsten Programme.
 **Alternativen:** D-Bus-Aktivierung für das eine Fenster (verworfen: braucht Dienstdatei und QtDBus für denselben Zweck).
 **Folgen:** Seiten mit eigener Abfrage (Ton, Bildschirme) warten weiter kurz auf `nocta-ctl`.
+
+## D-238 · 2027-01-01 · angenommen · Bildschirmtastatur in der Größe ziehbar
+**Kontext:** Der Nutzer findet die feste Größe am Framework Laptop 12 (hochkant, mit Touch) grausam und will sie ändern können.
+**Entscheidung:**
+- Über den Tasten liegt eine Griffleiste. Die oberen Ecken ziehen Breite und Höhe, der Griff in der Mitte zieht die Höhe oder schiebt
+  die Tastatur zur Seite (die erste Richtung entscheidet, in der Mitte rastet sie ein). Doppelt antippen stellt die Vorgabe her.
+  Geht mit Finger, Stift und Maus.
+- Der untere Rand bleibt stehen. Höchstens 60 % der Bildschirmhöhe, mindestens 340 Punkte breit. Schrift und Symbole wachsen mit.
+- Quer und hochkant haben je eine eigene Größe, gespeichert als Anteile in `~/.config/nocta/touch` (`osk_wide`, `osk_tall`).
+- Fenster passen sich erst beim Loslassen an, sonst müssten Apps bei jedem Bild neu zeichnen. Solange gezogen wird, streckt der
+  Compositor das fertige Bild; ruht der Finger 120 ms, zeichnet er scharf nach.
+- Der Schatten schwebender Kacheln entsteht wie bei Fenstern aus einem kleinen gestreckten Bild (Tastatur: 65 ms auf 31 ms).
+**Alternativen:** Regler in den Einstellungen (verworfen: man sieht die Tastatur dabei nicht); frei schwebend mitten im Bild
+(verworfen: Fenster machen nur unten Platz).
+**Folgen:** Die Tastatur ist in der Vorgabe 18 Punkte höher. KI-INPUT-003.
