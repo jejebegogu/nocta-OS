@@ -24,6 +24,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 - Nachweis: `apps_open_the_way_they_were_left`, `x11_apps_open_the_way_they_were_left` (xterm); echtes Penumbra (Qt 6.4) headless:
   maximiert geschlossen, wieder geöffnet, vom ersten Bild an maximiert; zurückgeholt wieder 1180×800. Am Gerät noch ungesehen.
 
+### 2027-01-01 · Einstellungen lasten den Prozessor nicht mehr aus (D-237)
+- Meldung vom Framework Laptop 12: 100 % Last, Einstellungen gehen nicht auf, 14 Fenster offen. Ursache: Endlosschleife im
+  Zeiger-Raster unter „Aussehen“, mit Qt 6.8.2 nachgestellt (10 s Laufzeit: 9,9 s Rechenzeit, jetzt 0,5 s und danach Ruhe).
+- Einstellungen öffnen nur noch ein Fenster, der Zustand kommt im Hintergrund, der Fehlerbericht nennt Takt und Hitze.
+- Nachweis: 16 Seiten einzeln mit Qt 6.8.2 im headless Compositor gemessen; vier gleichzeitige Starts ergeben ein Fenster, auch nach
+  Absturz und bei hängendem erstem Fenster; Tests in `heat.rs`. Am Laptop noch unbestätigt.
+
 ### 2027-01-01 · Battlemap für D&D (D-236)
 - Neue App `nocta-battlemap`: DM-Fenster und Party-Fenster, Inventar mit Ordnern und Gruppen, Raster und Bewegung in ft, Nebel in Ebenen,
   Wände, Türen und Räume mit Licht, Zauberflächen, Status-Ringe, HP, Initiative, Notizen, Laserpointer, GIMP-Import, `.battlemap`-Dateien.

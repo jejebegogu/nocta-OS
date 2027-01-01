@@ -673,7 +673,7 @@ wirksam (Lauf zu 9459a2b, `sysconf3=ok`; der Fehlschlag davor lag an der Messung
 Port 22); die Gruppe „Updates“ hat noch keine eigene Seite und erscheint unter „Leistung“. Jede Änderung
 fragt über pkexec nach dem Administrator-Passwort (Administratoren in aktiver Sitzung nicht, D-020);
 die Abfrage zeigt `nocta-polkit-agent` (D-022), der mit der Sitzung startet (D-022). Zustand wird alle
-2 s über `nocta-ctl state` gelesen (Polling, vgl. KI-SHELL-002). Steuerelemente haben noch keine
+2 s (15 s, solange ein anderes Fenster vorn ist) über `nocta-ctl state settings` gelesen (Polling, vgl. KI-SHELL-002). Steuerelemente haben noch keine
 eigenen `Accessible.name`-Texte (Bildschirmleser lesen nur die Qt-Standardrollen).
 
 ## KI-APPS-002 · Dateien: erster Umfang

@@ -25,8 +25,10 @@ Item {
     readonly property var order: ["default", "pointer", "text", "grab", "grabbing", "wait", "progress", "move", "ew-resize", "ns-resize", "nwse-resize", "nesw-resize", "not-allowed", "crosshair"]
     function refresh() { ctl.runAsync("cursor-list", ["cursor-list"]) }
     function assign(role, source) { error = ""; ctl.runAsync("cursor-role", ["cursor-role", role, source]) }
-    onStampChanged: refresh()
-    Component.onCompleted: refresh()
+    // Die Bilder entstehen erst, wenn jemand hinschaut
+    onStampChanged: if (visible) refresh()
+    onVisibleChanged: if (visible) refresh()
+    Component.onCompleted: if (visible) refresh()
 
     Layout.fillWidth: true
     implicitHeight: col.implicitHeight + 28
@@ -95,21 +97,27 @@ Item {
             TextButton { visible: sec.changed; enabled: !!sec.fx; text: qsTr("Alle zurücksetzen"); onClicked: sec.assign("all", "") }
             TextButton { enabled: !!sec.fx; text: qsTr("Paket einfügen …"); onClicked: files.open() }
         }
-        Grid {
-            id: grid
+        // Das Raster richtet sich nach dem Platz, nie umgekehrt: Stünde es selbst im Layout, nennte es ihm
+        // seine Breite als Wunsch und rechnete aus der Antwort die nächste. Qt 6.8 kam da nicht heraus (D-237)
+        Item {
+            id: room
             Layout.fillWidth: true
-            spacing: 8
-            columns: Math.max(3, Math.floor((width + spacing) / 108))
-            readonly property real cell: Math.floor((width - (columns - 1) * spacing) / columns)
-            Repeater {
-                model: sec.roles
-                delegate: PointerTile {
-                    required property var modelData
-                    width: grid.cell
-                    pictureSize: 36; implicitHeight: 74
-                    enabled: !!sec.fx
-                    label: sec.names[modelData.role]; preview: modelData.preview; marked: !!modelData.source
-                    onPicked: { sec.error = ""; picker.open(modelData.role) }
+            implicitHeight: grid.implicitHeight
+            Grid {
+                id: grid
+                spacing: 8
+                columns: Math.max(3, Math.floor((room.width + spacing) / 108))
+                readonly property real cell: Math.floor((room.width - (columns - 1) * spacing) / columns)
+                Repeater {
+                    model: sec.roles
+                    delegate: PointerTile {
+                        required property var modelData
+                        width: grid.cell
+                        pictureSize: 36; implicitHeight: 74
+                        enabled: !!sec.fx
+                        label: sec.names[modelData.role]; preview: modelData.preview; marked: !!modelData.source
+                        onPicked: { sec.error = ""; picker.open(modelData.role) }
+                    }
                 }
             }
         }
