@@ -34,7 +34,7 @@ public:
         return out;
     }
 
-    // Läuft im Hintergrund (D-236), die Werte kommen mit changed()
+    // Läuft im Hintergrund (D-237), die Werte kommen mit changed()
     Q_INVOKABLE void refresh() { read([] {}); }
 
     // Ergebnis kommt über finished(key, code, meldung); code wie nocta-sysconf:

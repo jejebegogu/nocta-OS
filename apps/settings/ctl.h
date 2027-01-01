@@ -27,7 +27,7 @@ public:
     bool loading() const { return m_loading; } // noch nie eine Antwort
 
     // Zustand neu lesen und darauf warten, höchstens 3 s. Dauert es länger, kommt er nach
-    // (stateChanged); der letzte bekannte Zustand bleibt so lange stehen (D-236).
+    // (stateChanged); der letzte bekannte Zustand bleibt so lange stehen (D-237).
     Q_INVOKABLE void refresh() {
         // Eine laufende Abfrage hat vielleicht noch den alten Wert gelesen
         if (QProcess *old = m_reader) {
@@ -40,7 +40,7 @@ public:
         if (QPointer<QProcess> p = m_reader) p->waitForFinished(3000);
     }
     // Regelmäßige Abfrage, ohne das Fenster aufzuhalten. Immer nur eine zugleich, und danach viermal so
-    // lange Pause, wie sie gedauert hat: Ein gebremster Rechner hätte sonst nur noch damit zu tun (D-236).
+    // lange Pause, wie sie gedauert hat: Ein gebremster Rechner hätte sonst nur noch damit zu tun (D-237).
     Q_INVOKABLE void poll() {
         if (m_reader || (m_idle.isValid() && m_idle.elapsed() < 4 * m_took)) return;
         read();

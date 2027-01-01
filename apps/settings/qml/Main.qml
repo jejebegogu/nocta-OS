@@ -20,7 +20,7 @@ Window {
         running: startPage !== ""; interval: 1
         onTriggered: win.open(startPage, startFind)
     }
-    // Auch für einen zweiten Start, der hierher weitergereicht wird (D-236); leer = Seite bleibt
+    // Auch für einen zweiten Start, der hierher weitergereicht wird (D-237); leer = Seite bleibt
     function open(page, find) {
         if (page !== "") go(page)
         if (find !== "") { jumpTimer.target = qsTr(find); jumpTimer.tries = 0; jumpTimer.restart() }
@@ -190,7 +190,7 @@ Window {
     }
     NumberAnimation { id: revealAnim; target: flick; property: "contentY"; duration: Theme.durationOpen; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut }
 
-    // Wer gerade woanders arbeitet, schaut nicht auf Regler: Dann reicht ein Blick alle 15 s (D-236)
+    // Wer gerade woanders arbeitet, schaut nicht auf Regler: Dann reicht ein Blick alle 15 s (D-237)
     readonly property bool front: Qt.application.state === Qt.ApplicationActive
     onFrontChanged: if (front) ctl.poll()
     Timer { interval: win.front ? 2000 : 15000; running: true; repeat: true; onTriggered: ctl.poll() }

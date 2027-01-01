@@ -22,7 +22,7 @@ int main(int argc, char *argv[]) {
     const QStringList args = app.arguments();
     // --welcome: Rundgang beim ersten Anmelden (D-083) statt der Einstellungen
     const bool welcome = args.contains("--welcome");
-    // Ein zweiter Start öffnet kein zweites Fenster, sondern holt das offene (D-236)
+    // Ein zweiter Start öffnet kein zweites Fenster, sondern holt das offene (D-237)
     NoctaSingle single(welcome ? "nocta-welcome" : "nocta-settings");
     if (!single.first(args)) return 0;
     QQmlApplicationEngine engine;

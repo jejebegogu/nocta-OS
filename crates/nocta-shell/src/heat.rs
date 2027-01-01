@@ -1,4 +1,4 @@
-//! Tempo und Hitze für den Fehlerbericht (D-236): Wie schnell laufen Prozessor und Grafik gerade, wie warm
+//! Tempo und Hitze für den Fehlerbericht (D-237): Wie schnell laufen Prozessor und Grafik gerade, wie warm
 //! ist es, bremst sich der Rechner selbst, und wer arbeitet am meisten? „100 %“ in der Leiste sagt nichts
 //! über das Tempo: Ein Prozessor, der bei 400 MHz festhängt, ist mit Kleinkram voll ausgelastet.
 

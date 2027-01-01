@@ -1,4 +1,4 @@
-// Nur ein Fenster je Sitzung (D-236): Ein zweiter Start reicht seinen Auftrag an das laufende Programm
+// Nur ein Fenster je Sitzung (D-237): Ein zweiter Start reicht seinen Auftrag an das laufende Programm
 // weiter, holt dessen Fenster nach vorn und endet. Qt-Apps ohne eigene Dokumente binden das ein.
 #pragma once
 #include <QDir>

@@ -202,7 +202,7 @@ ColumnLayout {
             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold
             font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
         }
-        Item { // Raster nicht selbst ins Layout: siehe PointerRoles.qml (D-236)
+        Item { // Raster nicht selbst ins Layout: siehe PointerRoles.qml (D-237)
             id: room
             Layout.fillWidth: true
             implicitHeight: gr.implicitHeight

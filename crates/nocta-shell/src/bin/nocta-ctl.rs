@@ -81,7 +81,7 @@ fn main() {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     let ok = match a.as_slice() {
         // `settings`: was das Fenster der Einstellungen alle paar Sekunden braucht. Ton, WLAN und
-        // Bluetooth fragen dort die eigenen Seiten ab, hier kosteten sie nur Hilfsprogramme (D-236)
+        // Bluetooth fragen dort die eigenen Seiten ab, hier kosteten sie nur Hilfsprogramme (D-237)
         ["state"] | ["state", "settings"] => {
             let s = if args.len() == 1 { control::read_basic() } else { control::read_files() };
             let i = sysinfo::read();

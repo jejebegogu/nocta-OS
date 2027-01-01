@@ -98,7 +98,7 @@ Item {
             TextButton { enabled: !!sec.fx; text: qsTr("Paket einfügen …"); onClicked: files.open() }
         }
         // Das Raster richtet sich nach dem Platz, nie umgekehrt: Stünde es selbst im Layout, nennte es ihm
-        // seine Breite als Wunsch und rechnete aus der Antwort die nächste. Qt 6.8 kam da nicht heraus (D-236)
+        // seine Breite als Wunsch und rechnete aus der Antwort die nächste. Qt 6.8 kam da nicht heraus (D-237)
         Item {
             id: room
             Layout.fillWidth: true
