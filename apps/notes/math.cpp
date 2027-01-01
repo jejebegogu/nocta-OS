@@ -127,7 +127,7 @@ bool NoteCanvas::readMath(int page, const QRectF &sign, bool held, MathLine *out
         }
         if (both) line += got;
     }
-    if (!held) // rechts steht schon etwas: nichts darüberschreiben
+    if (!held && !closing) // rechts steht schon etwas: nichts darüberschreiben. <…=> ersetzt sich an seiner Stelle, da stört es nicht
         for (const ElementPtr &e : std::as_const(rest)) if (e->bounds().left() > sign.right() && e->bounds().left() < sign.right() + H * 2.5) return false;
 
     QVector<recognize::Input> in;
@@ -263,6 +263,32 @@ void NoteCanvas::tryMath() {
     // Nur wenn zuletzt ein = oder > entstanden ist
     QVector<recognize::Line> last;
     QRectF sign;
+    const auto finish = [&](const MathLine &m) {
+        const calc::Result r = calc::evaluate(m.text);
+        if (!r.ok) { if (!r.error.isEmpty()) emit message(r.error); return; }
+        m_mathLine = m;
+        writeResult(m, m.text, m.replace);
+    };
+    const auto looks = [](const Element &e, QChar c) {
+        return recognize::classify({lineOf(e)})[recognize::classes().indexOf(c)] > -1.2 || recognize::pointed(lineOf(e), c == '<' ? -1 : 1);
+    };
+    // Das < kam erst zum Schluss davor: dann steht das > schon weiter rechts
+    if (const ElementPtr open = items.isEmpty() ? ElementPtr() : items.last(); open && open->kind == Element::Stroke && !open->highlighter() && looks(*open, '<')) {
+        const QRectF a = open->bounds();
+        const double tall = std::max(a.width(), a.height());
+        QVector<std::pair<double, ElementPtr>> ends;
+        for (const ElementPtr &e : items) {
+            const QRectF b = e->bounds();
+            if (e == open || e->kind != Element::Stroke || e->highlighter() || b.left() < a.right() || b.left() > a.right() + tall * 30) continue;
+            if (std::abs(b.center().y() - a.center().y()) > tall || std::max(b.width(), b.height()) > tall * 2.5 || std::max(b.width(), b.height()) < tall * 0.4 || !looks(*e, '>')) continue;
+            ends << std::pair{b.left(), e};
+        }
+        std::sort(ends.begin(), ends.end(), [](const auto &x, const auto &y) { return x.first < y.first; });
+        for (const auto &[x, e] : std::as_const(ends)) {
+            MathLine m;
+            if (readMath(m_strokePage, e->bounds(), false, &m, e.get()) && m.replace && m.used.contains(open)) return finish(m);
+        }
+    }
     for (int i = items.size() - 1; i >= qMax<qsizetype>(0, items.size() - 2); i--) {
         if (items[i]->kind != Element::Stroke) break;
         last.prepend(lineOf(*items[i]));
@@ -274,11 +300,7 @@ void NoteCanvas::tryMath() {
         if (closing ? !is('>') && !recognize::pointed(last[0], 1) : !is('=')) continue;
         MathLine m;
         if (!readMath(m_strokePage, sign, false, &m, closing)) { if (closing) continue; return; }
-        const calc::Result r = calc::evaluate(m.text);
-        if (!r.ok) { if (!r.error.isEmpty()) emit message(r.error); return; }
-        m_mathLine = m;
-        writeResult(m, m.text, m.replace);
-        return;
+        return finish(m);
     }
     m_solveWait.start(500);
 }

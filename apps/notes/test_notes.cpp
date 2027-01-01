@@ -391,6 +391,19 @@ private slots:
         QVERIFY(m_c->property("zoomPercent").toDouble() < full * 0.6);
         m_c->setSize({900, 700});
     }
+    // Nach dem Schreiben darf nichts weiterlaufen: Ein Timer ohne Pause kostete einen ganzen Kern
+    void restsAfterWriting() {
+        struct Counter : QObject {
+            int timers = 0;
+            bool eventFilter(QObject *, QEvent *e) override { timers += e->type() == QEvent::Timer; return false; }
+        } counter;
+        m_c->openNotebook(book());
+        stroke({300, 300}, {500, 300});
+        QTest::qWait(400);
+        qApp->installEventFilter(&counter);
+        QTest::qWait(500);
+        QVERIFY2(counter.timers < 60, qPrintable(QString::number(counter.timers)));
+    }
     void fingerMovesPalmDoesNot() {
         m_c->openNotebook(book());
         const auto swipe = [&](int id, QPointF a, double dy, bool release = true) {
@@ -842,6 +855,23 @@ private slots:
                      qPrintable(QString("%1: %2 %3 %4 statt %5 %6 %7").arg(done.last()[0].toString()).arg(now.left()).arg(now.top()).arg(now.height()).arg(first.left()).arg(first.top()).arg(first.height())));
         }
         QVERIFY(done.last()[0].toString().endsWith("= 5"));
+    }
+    // Kästchen an Kästchen wie auf einem Charakterbogen: Tinte nebenan stört <…=> nicht, und das < darf zuletzt kommen
+    void replacesBesideInk() {
+        m_c->openNotebook(book({{"kind", "blank"}}));
+        QSignalSpy done(m_c, &NoteCanvas::mathDone);
+        const double wide = dice::writtenWidth("68-19=", 8);
+        for (const bool late : {false, true}) {
+            const double y = late ? 110 : 60;
+            hand("75", 40 + wide + 15, y);
+            if (!late) hand("<", 33, y);
+            hand("68-19=", 40, y);
+            if (late) { QTest::qWait(750); QCOMPARE(done.size(), 1); } // ohne Klammer: rechts ist kein Platz
+            hand(">", 41.5 + wide, y);
+            if (late) { QTest::qWait(750); QCOMPARE(done.size(), 1); hand("<", 33, y); }
+            QTRY_COMPARE_WITH_TIMEOUT(done.size(), late ? 2 : 1, 3000);
+            QCOMPARE(done.last()[0].toString(), QStringLiteral("68 − 19 = 49"));
+        }
     }
     void fillsIn() {
         m_c->openNotebook(book({{"kind", "blank"}}));

@@ -2265,8 +2265,8 @@ Prüfsumme und Kette zu einer vertrauten Wurzel ist nichts gültig. KI-PE-037, K
   entscheidet, welche Striche zusammengehören. Gelernt aus MNIST, freien Handschrift-Fonts und eigenen Vorlagen für deutsche
   Schreibweisen (1 mit Aufstrich, 7 mit Querstrich). Gerechnet wird nur, wenn die ganze Zeile Sinn ergibt; mitten in einer
   Zahl fängt keine Rechnung an.
-- **Ausfüllen:** 0,65 s nach dem „=“ steht das Ergebnis in der Tinte der Rechnung daneben. `<…=>` wird ganz ersetzt. Ein
-  Schild sagt kurz, was gelesen wurde, und lässt es ändern. Jeder Schritt ist ein Rückgängig.
+- **Ausfüllen:** 0,65 s nach dem „=“ steht das Ergebnis in der Tinte der Rechnung daneben. `<…=>` wird ganz ersetzt, auch
+  wenn rechts daneben etwas steht; ohne Klammern bleibt das Ergebnis dort aus. Ein Schild sagt kurz, was gelesen wurde, und lässt es ändern. Jeder Schritt ist ein Rückgängig.
 - **Gleichungen:** bis x², x darf im Nenner stehen. Steht etwa eine Sekunde nach dem letzten Strich eine lösbare Gleichung da,
   zeigt das Schild die Lösung; hingeschrieben wird sie erst auf Antippen, denn es könnte noch eine Ziffer folgen. Halten auf dem
   „=“ öffnet weiter die Karte.
