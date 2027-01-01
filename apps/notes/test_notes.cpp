@@ -376,6 +376,21 @@ private slots:
         m_c->openNotebook(dir);
         QCOMPARE(items(2).size(), 2);
     }
+    void behindTakesNoPenAndStaysWhole() {
+        m_c->openNotebook(book());
+        m_c->setEnabled(false); // liegt hinter dem anderen
+        stroke({300, 300}, {500, 300});
+        QCOMPARE(items().size(), 0);
+        m_c->setEnabled(true);
+        stroke({300, 300}, {500, 300});
+        QCOMPARE(items().size(), 1);
+        // Etwas kleiner gezoomt als die Breite: schmaler gemacht passt das Blatt wieder ganz hinein
+        const double full = m_c->property("zoomPercent").toDouble();
+        m_c->zoomTo(full * 0.9);
+        m_c->setSize({450, 700});
+        QVERIFY(m_c->property("zoomPercent").toDouble() < full * 0.6);
+        m_c->setSize({900, 700});
+    }
     void fingerMovesPalmDoesNot() {
         m_c->openNotebook(book());
         const auto swipe = [&](int id, QPointF a, double dy, bool release = true) {

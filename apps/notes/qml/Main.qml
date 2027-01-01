@@ -42,18 +42,41 @@ Window {
     readonly property var two: spare.item
     readonly property bool split: one.path !== "" && !!two && two.path !== ""
     readonly property string shape: stage.width >= stage.height ? "wide" : "tall" // quer und hochkant merken sich ihre eigene Anordnung
+    readonly property bool piled: split && cfg.split[shape] === "behind" // hintereinander, vorn liegt `pane`
     readonly property bool row: cfg.split[shape] !== "column"
+    readonly property size peek: Qt.size(20, 40) // so viel schaut vom hinteren hervor: rechts und oben
+    property real slide: 0                       // 0…1: das vordere ist zur Seite gezogen
+    property int slideTo: 1
     readonly property real gap: 12
     property real cut: cfg.split.ratio
     readonly property real cutAt: { const all = (row ? stage.width : stage.height) - gap, least = Math.min(300, all / 2); return Math.round(Math.max(least, Math.min(all - least, all * cut))) }
-    readonly property var covers: [offerSheet, bookSheet, divider, pill]
+    readonly property var covers: [offerSheet, bookSheet, divider, pill, tab]
     function place(e) {
         if (!split) return Qt.rect(stage.x, stage.y, stage.width, stage.height)
+        if (piled) { // beide gleich groß, so muss beim Wechseln nichts neu gezeichnet werden
+            const s = e === pane ? 0 : 1 - slide
+            return Qt.rect(stage.x + s * peek.width + (e === pane ? slideTo * slide * (stage.width + 30) : 0), stage.y + (1 - s) * peek.height, stage.width - peek.width, stage.height - peek.height)
+        }
         const a = e === first
         return row ? Qt.rect(stage.x + (a ? 0 : cutAt + gap), stage.y, a ? cutAt : stage.width - cutAt - gap, stage.height)
                    : Qt.rect(stage.x, stage.y + (a ? 0 : cutAt + gap), stage.width, a ? cutAt : stage.height - cutAt - gap)
     }
     function focusPane(e) { if (pane === e || !e.path) return; const was = pane; pane = e; was.canvas.rest() }
+    // Das hintere nach vorn: das vordere gleitet zur Seite und liegt danach hinten
+    function bringForward() {
+        if (!piled) return
+        const e = pane === one ? two : one
+        focusPane(e); slide = 0; e.canvas.forceActiveFocus()
+    }
+    function arrange(how) { slide = 0; setPart("split", { [shape]: how }) }
+    onPiledChanged: { sliding.stop(); slide = 0 }
+    SequentialAnimation {
+        id: sliding
+        property bool over: true
+        function go(done) { over = done; restart() }
+        NumberAnimation { target: win; property: "slide"; to: sliding.over ? 1 : 0; duration: Theme.durationSlow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut }
+        ScriptAction { script: if (sliding.over) win.bringForward() }
+    }
     function chooseBook(e) { focusPane(e); bookSheet.start(split) }
     function openBeside(p) {
         const at = pane.path === p ? pane.canvas.currentPage : -1
@@ -169,13 +192,19 @@ Window {
         readonly property rect spot: win.place(e)
         app: win; visible: path !== ""
         x: spot.x; y: spot.y; width: spot.width; height: spot.height
+        behind: win.piled && win.pane !== e; enabled: !behind; z: win.piled && !behind ? 1 : 0
         onClosed: win.paneClosed(e)
+        Rectangle { // Karte: sonst schiene das hintere durch das vordere
+            visible: win.piled; z: -1; anchors.fill: parent; radius: Theme.radiusLg; color: e.behind ? "#2f424f" : Theme.colorSurfaceSunken; border.width: 1; border.color: Theme.colorEdgeLight
+            Repeater { model: e.behind ? 0 : 6; delegate: Rectangle { required property int index; z: -1; anchors.fill: parent; anchors.margins: -2 * (index + 1); radius: parent.radius + 2 * (index + 1); color: "#12000000" } }
+        }
+        Rectangle { visible: e.behind || (dm.gone !== 0 && (dm.gone < 0) === (e === win.first)); z: 50; anchors.fill: parent; radius: Theme.radiusLg; color: "#000000"; opacity: 0.2 * (1 - win.slide) }
     }
     Pane { id: one }
     Loader { id: spare; active: false; sourceComponent: Component { Pane {} } } // erst, wenn jemand etwas daneben öffnet
     Item { // Teiler: ziehen verschiebt, die Knöpfe tauschen die Seiten und legen sie neben- oder untereinander
         id: divider
-        visible: win.split
+        visible: win.split && !win.piled
         x: stage.x + (win.row ? win.cutAt - 4 : 0); y: stage.y + (win.row ? 0 : win.cutAt - 4)
         width: win.row ? win.gap + 8 : stage.width; height: win.row ? stage.height : win.gap + 8
         Rectangle {
@@ -187,28 +216,72 @@ Window {
             id: dm; anchors.fill: parent; hoverEnabled: true; preventStealing: true
             cursorShape: win.row ? Qt.SplitHCursor : Qt.SplitVCursor
             property real from
-            onPressed: (m) => { const q = mapToItem(stage, m.x, m.y); from = (win.row ? q.x : q.y) - win.cutAt }
+            property real reach: 0.5 // wohin der Finger will, auch wenn der Teiler nicht weiter kann
+            onPressed: (m) => { reach = 0.5; const q = mapToItem(stage, m.x, m.y); from = (win.row ? q.x : q.y) - win.cutAt }
             onPositionChanged: (m) => {
                 if (!pressed) return
                 const q = mapToItem(stage, m.x, m.y), all = (win.row ? stage.width : stage.height) - win.gap
                 const f = ((win.row ? q.x : q.y) - from) / all
+                reach = f
                 win.cut = Math.max(0.1, Math.min(0.9, Math.abs(f - 0.5) < 0.015 ? 0.5 : f)) // Mitte zieht an
             }
-            onReleased: win.setPart("split", { ratio: win.cutAt / ((win.row ? stage.width : stage.height) - win.gap) })
+            onReleased: {
+                if (!gone) return win.setPart("split", { ratio: win.cutAt / ((win.row ? stage.width : stage.height) - win.gap) })
+                const e = gone < 0 ? (win.first === one ? win.two : one) : win.first
+                win.cut = win.cfg.split.ratio; reach = 0.5
+                win.focusPane(e); win.arrange("behind"); e.canvas.forceActiveFocus()
+            }
+            readonly property int gone: reach < 0.12 ? -1 : reach > 0.88 ? 1 : 0 // ganz über das andere gezogen
             onDoubleClicked: win.cut = 0.5
         }
         Rectangle {
             id: pill
             x: (parent.width - width) / 2; y: win.row ? (parent.height - height) / 2 : 14 - height // untereinander: über der Linie, darunter steht der Titel
-            width: win.row ? 36 : 104; height: win.row ? 104 : 36; radius: 18
+            width: win.row ? 36 : 140; height: win.row ? 144 : 36; radius: 18
             color: "#F41E2B35"; border.width: 1; border.color: Theme.colorEdgeLight
             Grid {
-                anchors.centerIn: parent; columns: win.row ? 1 : 3; spacing: 2; horizontalItemAlignment: Grid.AlignHCenter; verticalItemAlignment: Grid.AlignVCenter
+                anchors.centerIn: parent; columns: win.row ? 1 : 4; spacing: 2; horizontalItemAlignment: Grid.AlignHCenter; verticalItemAlignment: Grid.AlignVCenter
                 IconButton { width: 34; height: 38; iconSize: 18; icon: "swap"; tip: qsTr("Seiten tauschen"); onClicked: { win.first = win.first === one ? win.two : one; win.cut = 1 - win.cut; win.setPart("split", { ratio: win.cut }) } }
                 Item { width: win.row ? 18 : 6; height: win.row ? 6 : 18 // Griff
                     Rectangle { anchors.centerIn: parent; width: win.row ? 14 : 3; height: win.row ? 3 : 14; radius: 1.5; color: Theme.colorTextTertiary } }
-                IconButton { width: 34; height: 38; iconSize: 18; icon: win.row ? "stack" : "beside"; tip: win.row ? qsTr("Untereinander legen") : qsTr("Nebeneinander legen"); onClicked: win.setPart("split", { [win.shape]: win.row ? "column" : "row" }) }
+                IconButton { width: 34; height: 38; iconSize: 18; icon: win.row ? "below" : "beside"; tip: win.row ? qsTr("Untereinander legen") : qsTr("Nebeneinander legen"); onClicked: win.arrange(win.row ? "column" : "row") }
+                IconButton { width: 34; height: 38; iconSize: 18; icon: "behind"; tip: qsTr("Hintereinander legen"); onClicked: win.arrange("behind") }
             }
+        }
+    }
+    Item { // Reiter des hinteren Notizbuchs: antippen holt es nach vorn, wischen zieht das vordere weg
+        id: tab
+        readonly property var back: win.pane === one ? win.two : one
+        visible: win.piled; z: 2
+        x: stage.x + win.peek.width; y: stage.y; width: stage.width - win.peek.width; height: win.peek.height
+        Rectangle {
+            id: lip
+            anchors.centerIn: parent; width: Math.min(parent.width - 180, lt.implicitWidth + 74); height: 34; radius: 17
+            color: tm.pressed ? "#F42B3C48" : "#F41E2B35"; border.width: 1; border.color: tm.containsMouse || tm.pressed ? Theme.colorAccent : Theme.colorEdgeLight
+            Accessible.role: Accessible.Button; Accessible.name: qsTr("Nach vorn holen")
+            Icon { x: 14; anchors.verticalCenter: parent.verticalCenter; name: "behind"; width: 18; height: 18; color: Theme.colorAccent }
+            Label { id: lt; x: 42; width: parent.width - 60; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideMiddle; font.weight: Font.DemiBold
+                text: tab.back && tab.back.path ? library.title(tab.back.path) + (tab.back.canvas.pageCount > 1 && !tab.back.canvas.infinite ? "  " + (tab.back.canvas.currentPage + 1) + "/" + tab.back.canvas.pageCount : "") : "" }
+            MouseArea {
+                id: tm; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; preventStealing: true
+                property point from
+                property bool moved
+                onPressed: (m) => { sliding.stop(); from = mapToItem(stage, m.x, m.y); moved = false }
+                onPositionChanged: (m) => {
+                    if (!pressed) return
+                    const q = mapToItem(stage, m.x, m.y), dx = q.x - from.x, dy = q.y - from.y, d = Math.abs(dx) > Math.abs(dy) ? dx : Math.abs(dy)
+                    if (!moved && Math.abs(d) < 10) return
+                    moved = true; win.slideTo = d < 0 ? -1 : 1
+                    win.slide = Math.min(1, Math.abs(d) / Math.min(420, stage.width * 0.6))
+                }
+                onReleased: { if (!moved) win.slideTo = 1; sliding.go(!moved || win.slide > 0.22) }
+                onCanceled: sliding.go(false)
+            }
+        }
+        Row {
+            anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+            IconButton { width: 38; height: 38; iconSize: 19; icon: "beside"; tip: qsTr("Nebeneinander legen"); onClicked: win.arrange("row") }
+            IconButton { width: 38; height: 38; iconSize: 19; icon: "below"; tip: qsTr("Untereinander legen"); onClicked: win.arrange("column") }
         }
     }
     ParallelAnimation {

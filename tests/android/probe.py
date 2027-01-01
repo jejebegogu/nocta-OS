@@ -153,9 +153,15 @@ def start():
     time.sleep(7)
 
 
-adb("root")
-time.sleep(3)
-adb("wait-for-device")
+# Gleich nach dem Start legt adbd im Emulator manchmal noch auf ("unable to connect for root: closed")
+for left in range(9, -1, -1):
+    adb("root", check=not left)
+    time.sleep(3)
+    adb("wait-for-device")
+    if sh("id -u", check=False).strip() == "0":
+        break
+else:
+    raise SystemExit("adb root greift nicht")
 sh("settings put global hide_error_dialogs 1; settings put system accelerometer_rotation 0; settings put secure immersive_mode_confirmations confirmed; settings put secure stylus_handwriting_enabled 0; settings put secure show_ime_with_hard_keyboard 1; setprop log.tag.Penumbra DEBUG", check=False)
 adb("install", "-r", APK)
 adb("logcat", "-c")
