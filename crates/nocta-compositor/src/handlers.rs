@@ -99,6 +99,7 @@ impl CompositorHandler for Nocta {
                     self.place_new_window(&window);
                 }
                 self.center_fullscreen(&window);
+                self.note_window(&window);
             }
         }
         self.dnd_icon_commit(surface);
@@ -338,6 +339,10 @@ impl Nocta {
                 states.data_map.get::<XdgToplevelSurfaceData>().map(|d| d.lock().unwrap().initial_configure_sent).unwrap_or(true)
             });
             if !initial_sent {
+                // Windows-Programme rechnen mit ihrer eigenen ersten Größe und ziehen danach nach
+                if !self.is_windows_program(surface) {
+                    self.hint_remembered(&window);
+                }
                 window.toplevel().unwrap().send_configure();
             }
         }
@@ -454,6 +459,13 @@ impl Nocta {
         if asks {
             WindowData::get(window).pinned.set(true);
             window.override_z_index(smithay::desktop::space::RenderZindex::Shell as u8 + 2);
+        }
+        if self.place_remembered(window, &output) {
+            WindowData::get(window).placed.set(true);
+            WindowData::get(window).anim.start(crate::anim::Kind::Open);
+            self.queue_sound("window-open");
+            self.focus_window(window, smithay::utils::SERIAL_COUNTER.next_serial());
+            return;
         }
         let step = if asks { 0 } else { 28 * (self.cascade % 6) };
         self.cascade += !asks as i32;
@@ -611,6 +623,7 @@ impl Nocta {
             let to = decorations::visual_rect(window, l);
             data.anim.start(crate::anim::Kind::Resize { from, to });
         }
+        self.note_window(window);
         self.needs_redraw = true;
     }
 

@@ -174,6 +174,8 @@ pub struct Nocta {
     pub night: crate::night::NightLight,
     /// Einrasten während des Ziehens (snap.rs)
     pub snap: Option<crate::snap::SnapUi>,
+    /// Gemerkte Fenstergröße und -lage je App
+    pub winmem: crate::winmem::Store,
     /// Touchscreen, Stift, Tablet-Modus und Bildschirmtastatur (D-101)
     pub touch: crate::touch::TouchState,
     pub pen: crate::pen::PenState,
@@ -335,6 +337,7 @@ impl Nocta {
             hang: Default::default(),
             night: Default::default(),
             snap: None,
+            winmem: crate::winmem::Store::load(),
             touch: Default::default(),
             pen: Default::default(),
             tablet: crate::tablet::TabletState::new(),

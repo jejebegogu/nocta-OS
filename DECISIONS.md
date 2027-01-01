@@ -2809,3 +2809,19 @@ Party-Fenster, das von selbst auf den zweiten Bildschirm geht.
 **Alternativen:** HTML im Chromium-Fenster (vom Nutzer abgelehnt); GIMP oder ImageMagick zum Einlesen aufrufen (verworfen: groß,
 ImageMagick kann neuere Dateien nicht); Wegsuche um Wände beim Ziehen (verworfen: der DM entscheidet, wo es langgeht).
 **Folgen:** `qt6-image-formats-plugins` gehört zum System (WebP). Grenzen: KI-BATTLE-001.
+
+## D-239 · 2027-01-01 · angenommen · Apps öffnen so, wie ihr Fenster zuletzt war
+**Kontext:** Der Nutzer maximiert Penumbra, schließt es, und beim nächsten Öffnen ist es wieder klein in der Mitte. Wayland-Programme
+kennen ihre Lage nicht und können sie sich deshalb nicht selbst merken.
+**Entscheidung:** Der Compositor merkt sich je App Größe, Platz, maximiert und eingerastet (`winmem.rs`,
+`~/.config/nocta/windows.json`). Gilt für alle Programme, auch X11.
+- Es zählt das Hauptfenster: das erste offene der App. Weitere Fenster, Dialoge, Fenster fester Größe, schwebende Videos und
+  Passwortabfragen öffnen wie bisher.
+- Die Größe steht schon in der ersten Mitteilung an die App, sie zeichnet also nicht erst klein und springt dann.
+- Gemerkt wird erst, wenn sich nach dem Öffnen etwas ändert. Was nie angefasst wurde, öffnet weiter mittig.
+- Neue Fenster öffnen weiter auf dem Bildschirm mit dem Mauszeiger. Ist es ein anderer als beim letzten Mal, liegt das Fenster
+  dort mittig, mit derselben Größe.
+- Echtes Vollbild ohne Titelleiste wird nicht gemerkt, sondern der Stand davor: Viele Programme (z. B. ein Video in Discord) kämen
+  nach dem Neustart nicht mehr heraus.
+**Alternativen:** Jede Nocta-App merkt es sich selbst (verworfen: hilft fremden Programmen nicht, die Lage kennt sie nicht).
+**Folgen:** KI-COMP-027.
