@@ -2828,7 +2828,7 @@ Layout gaben sich endlos neue Werte, auch wenn die Seite nicht offen war. Jeder 
 **Alternativen:** D-Bus-Aktivierung für das eine Fenster (verworfen: braucht Dienstdatei und QtDBus für denselben Zweck).
 **Folgen:** Seiten mit eigener Abfrage (Ton, Bildschirme) warten weiter kurz auf `nocta-ctl`.
 
-## D-238 · 2027-01-01 · angenommen · WLAN-Passwörter gehen direkt an NetworkManager, nicht über nmcli --ask
+## D-246 · 2027-01-01 · angenommen · WLAN-Passwörter gehen direkt an NetworkManager, nicht über nmcli --ask
 
 Gemeldet: Nach einem Tippfehler stand im WLAN-Passwort altes und neues zusammen („zügichZügich“), „Vergessen“ tat
 nichts Sichtbares, alles dauerte lange. Ursachen: `nmcli --ask dev wifi connect` lässt bei falschem Passwort das Profil

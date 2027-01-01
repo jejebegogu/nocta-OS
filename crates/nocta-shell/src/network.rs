@@ -2,7 +2,7 @@
 //!
 //! Alles über NetworkManager, zum Lesen und für gespeicherte Netze über `nmcli`.
 //!
-//! Neue Netze mit Passwort oder Benutzername legt Nocta direkt über D-Bus an (D-148, D-238), nie mit
+//! Neue Netze mit Passwort oder Benutzername legt Nocta direkt über D-Bus an (D-148, D-246), nie mit
 //! dem Passwort als Argument (sonst stünde es in der Prozessliste). `nmcli --ask` taugt dafür nicht:
 //! Es lässt bei einem falschen Passwort das Profil stehen und schreibt bei der nächsten Eingabe das alte
 //! Passwort vor das neue. Netze mit Anmeldeseite im Browser erkennt NetworkManager über seine
