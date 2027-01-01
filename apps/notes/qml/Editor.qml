@@ -9,8 +9,8 @@ Item {
     property string path: ""
     property alias canvas: canvas
     signal closed()
-    property bool behind: false // liegt hinter dem anderen, nur der Rand schaut hervor
-    readonly property bool current: visible && app.pane === e // von zweien nebeneinander die, in der man arbeitet
+    property bool behind: false // liegt hinter einem anderen, nur der Rand schaut hervor
+    readonly property bool current: visible && app.pane === e // von mehreren die, in der man arbeitet
     readonly property bool narrow: width < 600                // Handy hochkant oder schmale Hälfte
     property bool barHere: true                               // Werkzeuge schweben nur über einer
     function bar() { if (!canvas.busy) barHere = current }     // nie unter dem schreibenden Stift auftauchen
@@ -85,7 +85,7 @@ Item {
             TextButton { visible: canvas.pageKind === "vocab"; icon: "cards"; label: qsTr("Üben"); main: true; anchors.verticalCenter: parent.verticalCenter; onClicked: vocab.open() }
             IconButton { icon: "wheel"; tip: qsTr("Waffenrad"); visible: !e.narrow; onClicked: wheel.open(canvas.width / 2, canvas.height / 2) }
             IconButton { icon: canvas.horizontal ? "scroll" : "flip"; visible: !canvas.infinite && !e.narrow; tip: canvas.horizontal ? qsTr("Nach unten scrollen") : qsTr("Seiten umblättern"); onClicked: canvas.horizontal = !canvas.horizontal }
-            IconButton { icon: "beside"; tip: e.app.split ? qsTr("Anderes Notizbuch hier öffnen") : qsTr("Daneben öffnen"); visible: !e.narrow; onClicked: e.app.chooseBook(e) }
+            IconButton { icon: "beside"; tip: e.app.split ? qsTr("Notizbuch dazulegen oder ersetzen") : qsTr("Daneben öffnen"); visible: !e.narrow; onClicked: e.app.chooseBook(e) }
             IconButton { icon: "plus"; tip: qsTr("Einfügen"); onClicked: adding.open() }
             IconButton { icon: "paper"; tip: qsTr("Papier"); visible: !e.narrow; onClicked: paper.start(canvas.currentPage) }
             IconButton { icon: "export"; tip: qsTr("Exportieren"); visible: !e.narrow; onClicked: exporting.open() }
@@ -240,7 +240,7 @@ Item {
         Entry { visible: !canvas.infinite; icon: "pages"; label: qsTr("Seitenübersicht"); onHit: strip.shown = !strip.shown }
         Entry { icon: "wheel"; label: qsTr("Waffenrad"); onHit: wheel.open(canvas.width / 2, canvas.height / 2) }
         Entry { visible: !canvas.infinite; icon: canvas.horizontal ? "scroll" : "flip"; label: canvas.horizontal ? qsTr("Nach unten scrollen") : qsTr("Seiten umblättern"); onHit: canvas.horizontal = !canvas.horizontal }
-        Entry { icon: "beside"; label: e.app.split ? qsTr("Anderes Notizbuch hier öffnen") : qsTr("Daneben öffnen"); onHit: e.app.chooseBook(e) }
+        Entry { icon: "beside"; label: e.app.split ? qsTr("Notizbuch dazulegen oder ersetzen") : qsTr("Daneben öffnen"); onHit: e.app.chooseBook(e) }
         Entry { icon: "paper"; label: qsTr("Papier"); onHit: paper.start(canvas.currentPage) }
         Entry { icon: "export"; label: qsTr("Exportieren"); onHit: exporting.open() }
         Entry { icon: "gear"; label: qsTr("Einstellungen"); onHit: settings.open() }

@@ -3,9 +3,11 @@
 // kann das nur für ganze Fenster; hier rechnet es der Prozessor klein vor, ohne eigenen Shader.
 #pragma once
 #include "canvas.h"
+#include <QElapsedTimer>
 #include <QPainterPath>
 #include <QPointer>
 #include <QQuickPaintedItem>
+#include <QTimer>
 
 class GlassItem : public QQuickPaintedItem {
     Q_OBJECT
@@ -33,9 +35,11 @@ protected:
 
 private:
     void refresh();
+    void follow(); // das Blatt bewegt sich: höchstens 20-mal je Sekunde neu
     QRectF body() const { return boundingRect().adjusted(pad(), pad(), -pad(), -pad()); }
     QPainterPath outline(double inset) const;
     QImage shadow(const QPainterPath &path);
+    void face(QPainter *p, const QPainterPath &path);
 
     QPointer<NoteCanvas> m_canvas;
     QString m_shape = "card";
@@ -46,6 +50,12 @@ private:
     QRectF m_backRect;   // Lage in eigenen Koordinaten
     QImage m_shadow;
     QString m_shadowKey;
+    // Alles über dem Grund hängt nur an Form und Größe, beim Zoomen also nie neu
+    QImage m_face;
+    QString m_faceKey;
+    QPainterPath m_path, m_edge;
+    QElapsedTimer m_since;
+    QTimer m_later;
 };
 
 // Lupe der Pipette: die Bildpunkte rund um `spot`, die mittlere ist eingerahmt

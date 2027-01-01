@@ -9,6 +9,7 @@ namespace {
 constexpr double kShrink = 6;  // so viel kleiner wird der Grund gerechnet
 constexpr double kBevel = 7;   // Breite der gewölbten Kante
 constexpr double kReach = 26;  // so weit außen liest sie
+constexpr int kFollowMs = 50;  // so oft folgt der Grund einem bewegten Blatt
 
 // Dreimal Kastenfilter, waagrecht und senkrecht: fast eine Glocke
 void soften(QImage &img, int r) {
@@ -68,6 +69,8 @@ const QImage &grain() {
 GlassItem::GlassItem(QQuickItem *parent) : QQuickPaintedItem(parent) {
     setAntialiasing(true);
     connect(this, &GlassItem::changed, this, &GlassItem::refresh);
+    m_later.setSingleShot(true);
+    connect(&m_later, &QTimer::timeout, this, &GlassItem::refresh);
 }
 
 void GlassItem::setCanvas(NoteCanvas *c) {
@@ -75,9 +78,9 @@ void GlassItem::setCanvas(NoteCanvas *c) {
     if (m_canvas) m_canvas->disconnect(this);
     m_canvas = c;
     if (c) {
-        connect(c, &NoteCanvas::viewChanged, this, &GlassItem::refresh);
-        connect(c, &NoteCanvas::painted, this, &GlassItem::refresh);
-        connect(c, &NoteCanvas::currentPageChanged, this, &GlassItem::refresh);
+        connect(c, &NoteCanvas::viewChanged, this, &GlassItem::follow);
+        connect(c, &NoteCanvas::painted, this, &GlassItem::follow);
+        connect(c, &NoteCanvas::currentPageChanged, this, &GlassItem::follow);
     }
     emit changed();
 }
@@ -85,6 +88,13 @@ void GlassItem::setCanvas(NoteCanvas *c) {
 void GlassItem::refresh() {
     if (isVisible()) polish();
     else m_back = {};
+}
+
+void GlassItem::follow() {
+    if (m_later.isActive()) return;
+    const qint64 wait = m_since.isValid() ? kFollowMs - m_since.elapsed() : 0;
+    if (wait > 0) m_later.start(int(wait));
+    else refresh();
 }
 
 void GlassItem::geometryChange(const QRectF &n, const QRectF &o) {
@@ -105,6 +115,7 @@ void GlassItem::updatePolish() {
         m_back = m_canvas->backdrop(m_backRect.translated(mid), 1 / kShrink);
         soften(m_back, 3);
         saturate(m_back, 2.0);
+        m_since.start();
     }
     update();
 }
@@ -157,9 +168,51 @@ QImage GlassItem::shadow(const QPainterPath &path) {
 void GlassItem::paint(QPainter *p) {
     const QRectF b = body();
     if (b.width() < 2 || b.height() < 2) return;
+    const QTransform to = p->worldTransform();
+    const double k = std::hypot(to.m11(), to.m12());
+    const QString key = QString("%1 %2 %3 %4 %5 %6 %7").arg(m_shape).arg(width()).arg(height()).arg(m_radius).arg(m_inner).arg(m_count).arg(k);
+    if (key != m_faceKey) {
+        m_faceKey = key;
+        m_path = outline(0);
+        m_edge = m_path.subtracted(outline(kBevel));
+        m_face = QImage((boundingRect().size() * k).toSize() + QSize(1, 1), QImage::Format_ARGB32_Premultiplied);
+        m_face.fill(Qt::transparent);
+        QPainter q(&m_face);
+        q.scale(k, k);
+        face(&q, m_path);
+    }
+    p->setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+    if (m_shape != "wedge" && !m_back.isNull()) {
+        const QPointF mid = b.center();
+        const auto fill = [&](const QPainterPath &where, double grow) {
+            QBrush br(m_back);
+            QTransform t;
+            t.translate(mid.x(), mid.y());
+            t.scale(grow, grow);
+            t.translate(m_backRect.x() - mid.x(), m_backRect.y() - mid.y());
+            t.scale(m_backRect.width() / m_back.width(), m_backRect.height() / m_back.height());
+            br.setTransform(t);
+            p->fillPath(where, br);
+        };
+        fill(m_path, 1);
+        // Gewölbte Kante: liest weiter außen, wie dickes Glas
+        const double most = qMax(b.width(), b.height()) / 2;
+        fill(m_edge, most / (most + kReach * 0.7));
+    }
+    if (std::abs(to.m12()) < 1e-9 && std::abs(to.m21()) < 1e-9) { // Bildpunkt auf Bildpunkt
+        p->resetTransform();
+        p->drawImage(QPointF(std::round(to.dx()), std::round(to.dy())), m_face);
+        p->setWorldTransform(to);
+    } else {
+        p->drawImage(QRectF(QPointF(0, 0), QSizeF(m_face.size()) / k), m_face);
+    }
+}
+
+// Schatten, Tönung, Glanz, Lichtkante und Körnung, ohne den Grund
+void GlassItem::face(QPainter *p, const QPainterPath &path) {
+    const QRectF b = body();
     const bool wedge = m_shape == "wedge", ring = m_shape == "ring";
     p->setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-    const QPainterPath path = outline(0);
     p->drawImage(QRectF(QPointF(0, 0), QSizeF(shadow(path).size()) * 3), shadow(path));
     p->setCompositionMode(QPainter::CompositionMode_Clear); // unter dem Glas kein eigener Schatten
     p->fillPath(path, Qt::black);
@@ -172,22 +225,6 @@ void GlassItem::paint(QPainter *p) {
         g.setColorAt(1, QColor(110, 240, 219, 245));
         p->fillPath(path, g);
     } else {
-        if (!m_back.isNull()) {
-            const auto fill = [&](const QPainterPath &where, double grow) {
-                QBrush br(m_back);
-                QTransform t;
-                t.translate(mid.x(), mid.y());
-                t.scale(grow, grow);
-                t.translate(m_backRect.x() - mid.x(), m_backRect.y() - mid.y());
-                t.scale(m_backRect.width() / m_back.width(), m_backRect.height() / m_back.height());
-                br.setTransform(t);
-                p->fillPath(where, br);
-            };
-            fill(path, 1);
-            // Gewölbte Kante: liest weiter außen, wie dickes Glas
-            const double most = qMax(b.width(), b.height()) / 2;
-            fill(path.subtracted(outline(kBevel)), most / (most + kReach * 0.7));
-        }
         QLinearGradient tint(b.topLeft(), b.bottomLeft());
         tint.setColorAt(0, QColor(28, 52, 62, 206));
         tint.setColorAt(1, QColor(14, 25, 32, 224));

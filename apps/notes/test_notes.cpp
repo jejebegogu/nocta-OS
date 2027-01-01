@@ -391,6 +391,39 @@ private slots:
         QVERIFY(m_c->property("zoomPercent").toDouble() < full * 0.6);
         m_c->setSize({900, 700});
     }
+    void zoomStaysLight() {
+        m_c->openNotebook(book());
+        stroke({300, 300}, {600, 300});
+        QTest::qWait(500);
+        const auto wheel = [&](int by) {
+            QWheelEvent e({450, 350}, {450, 350}, {0, by}, {0, 0}, Qt::NoButton, Qt::ControlModifier, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(m_c, &e);
+        };
+        for (int i = 0; i < 20; i++) { wheel(12); QTest::qWait(5); }
+        QTest::qWait(500);
+        QSignalSpy tiles(m_c, &NoteCanvas::painted);
+        for (int i = 0; i < 20; i++) { wheel(-16); QTest::qWait(5); }
+        QCOMPARE(tiles.size(), 0); // in der alten Auflösung wird nichts mehr gerechnet
+        QTest::qWait(500);
+        QVERIFY(tiles.size() > 0);
+    }
+    void oneWindowPerNotebook() {
+        const QString dir = book();
+        const QString name = QDir::tempPath() + "/nocta-notes-" + QCryptographicHash::hash(QFileInfo(dir).canonicalFilePath().toUtf8(), QCryptographicHash::Sha1).toHex().left(16) + ".lock";
+        const QByteArray was = qgetenv("XDG_RUNTIME_DIR");
+        qputenv("XDG_RUNTIME_DIR", QDir::tempPath().toUtf8());
+        {
+            QLockFile other(name); // wie ein zweites Penumbra
+            QVERIFY(other.tryLock(0));
+            QVERIFY(!m_c->openNotebook(dir).isEmpty());
+            QVERIFY(!m_c->book());
+        }
+        QVERIFY(m_c->openNotebook(dir).isEmpty());
+        QVERIFY(!QLockFile(name).tryLock(0));
+        m_c->closeNotebook();
+        QVERIFY(QLockFile(name).tryLock(0));
+        qputenv("XDG_RUNTIME_DIR", was);
+    }
     // Nach dem Schreiben darf nichts weiterlaufen: Ein Timer ohne Pause kostete einen ganzen Kern
     void restsAfterWriting() {
         struct Counter : QObject {

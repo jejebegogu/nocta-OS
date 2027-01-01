@@ -23,10 +23,18 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 - Gelb ab 25 %, rot ab 10 %, je eine Meldung, einzeln abschaltbar. Nachweis: `each_threshold_warns_once_and_can_be_turned_off`,
   `battery_colors_follow_the_limits`; Meldungen und Schalter mit nachgestelltem Akku im Compositor angesehen.
 
+### 2027-01-01 · Penumbra: leichter zoomen, bis zu sechs Notizbücher (D-174)
+- Meldung vom Laptop: Zoomen ruckelt manchmal mit zwei Notizbüchern. Nachgestellt mit zwei Bögen als PNG: Die Werkzeugleiste malte ihr Glas
+  bei jedem Bild neu und hielt dabei die Oberfläche an, und beim Herauszoomen entstanden Kacheln in der alten, zu feinen Auflösung.
+- Nachweis: Glas malen 2,2 statt jetzt 0,7 ms und höchstens 20-mal je Sekunde, unnötige Kacheln 41 statt jetzt 0 je Geste, Warten auf den
+  Abgleich im Mittel 13,5 statt jetzt 8 ms (Software-OpenGL). Test `zoomStaysLight`. Auf dem Laptop ungemessen.
+- Bis zu sechs Notizbücher in einem Fenster, als Kacheln oder mit Reitern hintereinander; geprüft mit vier in 1920×1200 und dreien in
+  1200×1920. Dasselbe Notizbuch in einem zweiten Penumbra wird abgelehnt (Test `oneWindowPerNotebook`).
+
 ### 2027-01-01 · Penumbra: `<…=>` rechnet auch Kästchen an Kästchen (D-175)
 - Meldung vom Laptop mit Bild: `<68-19=>` auf einem Charakterbogen (eingefügtes PNG) tat nichts, `68-19=` schon. Nachgestellt: Stand
   rechts daneben Tinte, etwa im Nachbarkästchen, brach das Lesen ohne Meldung ab. Die Regel schützt ein Ergebnis, das neben das = soll; bei
-  `<…=>` ersetzt es die Rechnung und braucht den Platz nicht. Ob am Laptop daneben etwas stand, ist noch nicht bestätigt.
+  `<…=>` ersetzt es die Rechnung und braucht den Platz nicht. Am Laptop stand dort eine 0 (vom Nutzer bestätigt).
 - Das `<` darf jetzt auch als letzter Strich kommen.
 - Nachweis: Test `replacesBesideInk`; die Striche aus dem Bild nachgezogen, in sechs Größen und auf einem PNG richtig gelesen.
 

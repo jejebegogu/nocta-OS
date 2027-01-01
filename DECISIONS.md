@@ -2159,6 +2159,12 @@ Dateien. Am wichtigsten ist der Handballen-Schutz.
   schmal). Beide sind gleich groß, das hintere schaut oben und rechts hervor. Sein Reiter oben holt es nach vorn: antippen
   oder wischen. Der Teiler, ganz über eine Seite gezogen, führt auch dorthin. Nur der Reiter wechselt, nicht der
   Rand rechts: Dort liegt die Hand.
+- **Mehrere Notizbücher:** Bis zu sechs in einem Fenster (Wunsch vom 1.1.2027: mindestens vier). Offen nebeneinander teilen sie sich
+  zwei Hälften, bei dreien ist das erste groß. Hintereinander hat ab dreien jedes einen Reiter an festem Platz. Dasselbe Notizbuch
+  geht in einem Fenster mehrmals, in einem zweiten Penumbra nicht: Jedes schriebe die Seiten des anderen über. Eine Sperrdatei im
+  Laufzeitordner verhindert das und gibt auch nach einem Absturz frei.
+- **Zoomen:** Solange sich der Maßstab ändert, werden keine Kacheln gerechnet. Darunter liegt jede sichtbare Seite einmal ganz und
+  grob. Das Glas der Leiste folgt dem Blatt höchstens 20-mal je Sekunde, und alles über seinem Grund wird nur einmal je Größe gemalt.
 - **Scrollleiste:** Steht links, per Griff oder Einstellung auch rechts: Dort liegt bei Rechtshändern die Hand. Finger und Stift
   fassen nur den Griff an, daneben gehört die Berührung dem Blatt.
 - **Stift:** Die untere Taste 0,18 s über dem Blatt halten schaltet auf Radieren, bis der Stift nach dem Radieren abhebt (Wunsch
