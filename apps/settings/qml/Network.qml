@@ -24,6 +24,8 @@ ColumnLayout {
     readonly property bool cardReady: on && wifi.device === "ready"
     // Aufgeklapptes Formular: Die Seite soll so weit rollen, dass es ganz zu sehen ist
     signal reveal(var item)
+    // Ein Verbindungsversuch ist vorbei; das Passwortfeld markiert seinen Inhalt zum Überschreiben
+    signal rejected(string ssid)
     spacing: 16
     // Erst der Zustand, der sofort da ist, dann die Suche: Sie dauert auf echten Karten viele Sekunden
     function start() {
@@ -33,6 +35,13 @@ ColumnLayout {
     function refresh(rescan) {
         if (rescan) scanning = true;
         ctl.runAsync(rescan ? "wifi-rescan" : "wifi", rescan ? ["wifi", "rescan"] : ["wifi"])
+    }
+    // Nach jeder Änderung: nur der Zustand, ohne auf eine Suche zu warten
+    function peek() { ctl.runAsync("wifi-peek", ["wifi", "now"]) }
+    function fail(ssid, message) {
+        const e = Object.assign({}, errors);
+        if (message === "") delete e[ssid]; else e[ssid] = message;
+        errors = e;
     }
     // Eine neue Liste baut alle Zeilen neu. Solange jemand ein Passwort tippt oder Angaben liest, wartet sie
     function show(r) {
@@ -50,7 +59,13 @@ ColumnLayout {
         if (misses > 1) { pending = null; wifi = null }
     }
     onActiveChanged: { if (active && !scanning) start(); if (!active) details = "" }
-    Timer { interval: 8000; repeat: true; running: page.active && page.busy === "" && !page.scanning; onTriggered: page.refresh(false) }
+    // Meist nur nachsehen, seltener suchen. Während einer Suche erscheint so auch, was sie schon gefunden hat
+    Timer {
+        property int round: 0
+        interval: page.scanning ? 2000 : 5000
+        repeat: true; running: page.active && page.busy === ""
+        onTriggered: if (!page.scanning && ++round % 6 === 0) page.refresh(false); else page.peek()
+    }
     Connections {
         target: ctl
         function onDone(tag, r) {
@@ -58,37 +73,42 @@ ColumnLayout {
                 page.take(r);
                 if (r.networks !== undefined && r.enabled) page.refresh(true);
                 else page.scanning = false;
-            } else if (tag === "wifi" || tag === "wifi-rescan") {
+            } else if (tag === "wifi" || tag === "wifi-rescan" || tag === "wifi-peek") {
                 if (tag === "wifi-rescan") page.scanning = false;
                 page.take(r);
             } else if (tag.startsWith("wifi-connect:")) {
                 const ssid = tag.slice(13);
                 const message = r.ok ? "" : (r.message || r.error || qsTr("Verbindung fehlgeschlagen"));
-                const e = Object.assign({}, page.errors);
-                if (r.ok) { delete e[ssid]; page.open = "" } else e[ssid] = message;
-                page.errors = e;
-                if (page.manual) { page.manualError = message; if (r.ok) page.manual = false }
+                page.fail(ssid, message);
                 page.busy = "";
-                page.refresh(false);
+                if (page.manual) { page.manualError = message; if (r.ok) page.manual = false }
+                else if (r.ok) page.open = "";
+                // Gespeichertes Passwort falsch: gleich ein neues eingeben lassen
+                else if (r.password && page.open === "") page.open = ssid;
+                page.rejected(ssid);
+                page.peek();
                 // Anmeldeseite nötig? Die Prüfung läuft erst, wenn die Verbindung steht
                 if (r.ok) ctl.runAsync("wifi-portal", ["wifi", "portal"]);
             } else if (tag === "wifi-link") {
                 page.linkError = r.ok ? "" : (r.error || qsTr("Umschalten fehlgeschlagen"));
                 // Schalter zeigt wieder, was wirklich gilt
                 if (!r.ok && page.wifi) page.wifi = Object.assign({}, page.wifi);
-                page.refresh(false);
+                page.peek();
+            } else if (tag.startsWith("wifi-forget:")) {
+                page.fail(tag.slice(12), r.ok ? "" : (r.error || qsTr("Vergessen fehlgeschlagen")));
+                page.peek();
             } else if (tag.startsWith("wifi-")) {
-                page.refresh(false);
+                page.peek();
             }
         }
     }
     function connectTo(ssid, pw) {
-        busy = ssid; details = "";
+        busy = ssid; details = ""; fail(ssid, "");
         ctl.runAsync("wifi-connect:" + ssid, ["wifi", "connect", ssid], pw || "");
     }
     // Angaben aus JoinForm; das Passwort geht über die Standardeingabe
     function join(data) {
-        busy = data.ssid; manualError = "";
+        busy = data.ssid; manualError = ""; fail(data.ssid, "");
         ctl.runAsync("wifi-connect:" + data.ssid, ["wifi", "join"], JSON.stringify(data));
     }
     function bars(signal) { return signal >= 75 ? 4 : signal >= 50 ? 3 : signal >= 25 ? 2 : 1 }
@@ -196,7 +216,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     title: netRow.modelData.ssid
                     subtitle: netRow.isBusy ? qsTr("Verbinde …")
-                        : ((netRow.isOpen && netRow.modelData.enterprise ? "" : page.errors[netRow.modelData.ssid]) || (netRow.modelData.active ? qsTr("Verbunden") : (netRow.modelData.known ? qsTr("Gespeichert") : (netRow.modelData.enterprise ? qsTr("Anmeldung mit Benutzername · ") + netRow.modelData.security : netRow.modelData.security ? qsTr("Gesichert · ") + netRow.modelData.security : qsTr("Offen")))))
+                        : ((netRow.isOpen ? "" : page.errors[netRow.modelData.ssid]) || (netRow.modelData.active ? qsTr("Verbunden") : (netRow.modelData.known ? qsTr("Gespeichert") : (netRow.modelData.enterprise ? qsTr("Anmeldung mit Benutzername · ") + netRow.modelData.security : netRow.modelData.security ? qsTr("Gesichert · ") + netRow.modelData.security : qsTr("Offen")))))
                     divider: !netRow.isOpen
                     RowLayout {
                         spacing: 12
@@ -219,9 +239,9 @@ ColumnLayout {
                             primary: !netRow.isOpen
                             text: netRow.isOpen ? qsTr("Abbrechen") : qsTr("Verbinden")
                             onClicked: {
-                                if (netRow.modelData.security === "" || netRow.modelData.known) page.connectTo(netRow.modelData.ssid, "")
-                                else if (netRow.isOpen) page.open = ""
-                                else { page.details = ""; page.open = netRow.modelData.ssid; page.manual = false; if (!netRow.modelData.enterprise) { pw.forceActiveFocus(); page.reveal(pw.parent) } }
+                                if (netRow.isOpen) { page.fail(netRow.modelData.ssid, ""); page.open = "" }
+                                else if (netRow.modelData.security === "" || netRow.modelData.known) page.connectTo(netRow.modelData.ssid, "")
+                                else { page.details = ""; page.manual = false; page.open = netRow.modelData.ssid }
                             }
                         }
                     }
@@ -234,29 +254,54 @@ ColumnLayout {
                     onLoaded: page.reveal(this)
                     sourceComponent: WifiInfo {
                         ssid: netRow.modelData.ssid
-                        onForgot: { page.details = ""; ctl.runAsync("wifi-forget", ["wifi", "forget", netRow.modelData.ssid]) }
+                        onForgot: { page.details = ""; ctl.runAsync("wifi-forget:" + netRow.modelData.ssid, ["wifi", "forget", netRow.modelData.ssid]) }
                     }
                 }
-                // Passwortfeld klappt unter dem Netz auf
-                RowLayout {
-                    visible: netRow.isOpen && !netRow.modelData.enterprise
+                // Passwortfeld klappt unter dem Netz auf, jedes Mal frisch und leer
+                Loader {
+                    active: netRow.isOpen && !netRow.modelData.enterprise
+                    visible: active
                     Layout.fillWidth: true
-                    Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 12
-                    spacing: 10
-                    NTextField {
-                        id: pw
-                        Layout.fillWidth: true
-                        echoMode: show.checked ? TextInput.Normal : TextInput.Password
-                        placeholderText: qsTr("Passwort für ") + netRow.modelData.ssid
-                        onAccepted: if (text.length > 0) page.connectTo(netRow.modelData.ssid, text)
-                    }
-                    NSwitch { id: show }
-                    Text { text: qsTr("Anzeigen"); color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
-                    TextButton {
-                        primary: true
-                        text: netRow.isBusy ? qsTr("Verbinde …") : qsTr("Verbinden")
-                        enabled: pw.text.length > 0 && page.busy === ""
-                        onClicked: page.connectTo(netRow.modelData.ssid, pw.text)
+                    onLoaded: page.reveal(this)
+                    sourceComponent: ColumnLayout {
+                        spacing: 6
+                        Component.onCompleted: pw.forceActiveFocus()
+                        Connections {
+                            target: page
+                            function onRejected(ssid) { if (ssid === netRow.modelData.ssid) { pw.forceActiveFocus(); pw.selectAll() } }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 16; Layout.rightMargin: 16
+                            Layout.bottomMargin: wrong.visible ? 0 : 12
+                            spacing: 10
+                            NTextField {
+                                id: pw
+                                Layout.fillWidth: true
+                                echoMode: show.checked ? TextInput.Normal : TextInput.Password
+                                placeholderText: qsTr("Passwort für ") + netRow.modelData.ssid
+                                readOnly: netRow.isBusy
+                                onTextEdited: page.fail(netRow.modelData.ssid, "")
+                                onAccepted: if (text.length > 0 && page.busy === "") page.connectTo(netRow.modelData.ssid, text)
+                            }
+                            NSwitch { id: show; Accessible.name: qsTr("Passwort anzeigen") }
+                            Text { text: qsTr("Anzeigen"); color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
+                            TextButton {
+                                primary: true
+                                text: netRow.isBusy ? qsTr("Verbinde …") : qsTr("Verbinden")
+                                enabled: pw.text.length > 0 && page.busy === ""
+                                onClicked: page.connectTo(netRow.modelData.ssid, pw.text)
+                            }
+                        }
+                        Text {
+                            id: wrong
+                            visible: text !== ""
+                            text: page.errors[netRow.modelData.ssid] || ""
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 28; Layout.rightMargin: 16; Layout.bottomMargin: 12
+                            wrapMode: Text.Wrap; color: Theme.colorDanger
+                            font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption
+                        }
                     }
                 }
                 // Schulnetz, Uni, Firma: Benutzername und Passwort

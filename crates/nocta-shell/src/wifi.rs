@@ -1,7 +1,7 @@
 //! WLAN im Einzelnen (D-183): Angaben zu einem Netz (Adressen, Lease, Sicherheit), Passwort und
 //! QR-Code, NAT-Typ auf Knopfdruck und das automatische Verbinden („zuletzt benutzt“ oder „bestes“).
 
-use crate::network::{nmcli, split_terse};
+use crate::network::{nmcli, profile_of, split_terse, Profile};
 use nocta_i18n::{pick, tf, tr};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -136,9 +136,9 @@ fn address_rows(fields: &[(String, String)], now: i64) -> Vec<(String, String)> 
 }
 
 /// Gespeichertes Profil: Feld → Wert (`connection show`, ohne Geheimnisse)
-fn profile(name: &str) -> Option<HashMap<String, String>> {
+fn profile(p: &Profile) -> Option<HashMap<String, String>> {
     let fields = "connection.autoconnect,802-11-wireless.hidden,802-11-wireless-security.key-mgmt";
-    let t = run(&["-t", "-e", "no", "-f", fields, "connection", "show", "id", name])?;
+    let t = run(&["-t", "-e", "no", "-f", fields, "connection", "show", p.select.0, &p.select.1])?;
     Some(parse_device(&t).into_iter().collect())
 }
 
@@ -152,7 +152,7 @@ pub fn info(ssid: &str) -> Value {
     let list = run(&["-t", "-f", "IN-USE,SSID,BSSID,CHAN,FREQ,RATE,SIGNAL,SECURITY,DEVICE", "dev", "wifi", "list", "--rescan", "no"]);
     let mut aps: Vec<Ap> = parse_aps(&list.unwrap_or_default()).into_iter().filter(|a| a.ssid == ssid).collect();
     aps.sort_by_key(|a| (std::cmp::Reverse(a.active), std::cmp::Reverse(a.signal)));
-    let saved = profile(ssid);
+    let saved = profile_of(ssid).and_then(|p| profile(&p));
     let mut rows: Vec<(String, String)> = Vec::new();
     if let Some(a) = aps.first() {
         rows.push((tr("Signalstärke").into(), format!("{} % ({})", a.signal, signal_word(a.signal))));
@@ -213,11 +213,13 @@ fn qr_rows(text: &str) -> Vec<String> {
 
 /// `nocta-ctl wifi secret SSID`: Passwort eines gespeicherten Netzes und QR-Code zum Weitergeben
 pub fn secret(ssid: &str) -> Value {
-    let Some(p) = profile(ssid) else { return json!({"ok": false, "error": tr("Dieses Netz ist nicht gespeichert.")}) };
+    let Some((which, p)) = profile_of(ssid).and_then(|w| profile(&w).map(|p| (w, p))) else {
+        return json!({"ok": false, "error": tr("Dieses Netz ist nicht gespeichert.")});
+    };
     let field = |k: &str| p.get(k).map(String::as_str).unwrap_or_default();
     let key_mgmt = field("802-11-wireless-security.key-mgmt");
     let key = if key_mgmt == "wpa-eap" { "802-1x.password" } else { "802-11-wireless-security.psk" };
-    let out = run(&["-s", "-t", "-e", "no", "-g", key, "connection", "show", "id", ssid]);
+    let out = run(&["-s", "-t", "-e", "no", "-g", key, "connection", "show", which.select.0, &which.select.1]);
     let password = out.as_deref().map(|t| t.strip_suffix('\n').unwrap_or(t).to_string()).unwrap_or_default();
     if password.is_empty() && !matches!(key_mgmt, "" | "owe") {
         return json!({"ok": false, "error": tr("Das Passwort ist nicht lesbar.")});
@@ -396,7 +398,9 @@ pub fn set_prefer(p: Prefer) -> Result<(), String> {
 
 /// Von selbst mit diesem Netz verbinden?
 pub fn set_autoconnect(ssid: &str, on: bool) -> bool {
-    run(&["connection", "modify", "id", ssid, "connection.autoconnect", if on { "yes" } else { "no" }]).is_some()
+    profile_of(ssid).is_some_and(|p| {
+        run(&["connection", "modify", p.select.0, &p.select.1, "connection.autoconnect", if on { "yes" } else { "no" }]).is_some()
+    })
 }
 
 #[derive(Debug, Clone, PartialEq)]

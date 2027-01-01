@@ -488,6 +488,23 @@ wlan_check() {
         mkdir -p /run/NetworkManager/conf.d
         printf '[connection-nocta-probe]\nmatch-device=type:wifi\nipv4.dhcp-timeout=4\nipv6.ra-timeout=4\n' > /run/NetworkManager/conf.d/99-nocta-probe.conf
         nmcli general reload conf >/dev/null 2>&1
+        # Netz aus der Liste (D-246): Ein falsches Passwort wird schnell als falsch gemeldet und bleibt nicht
+        # gespeichert, das nächste zählt für sich, und „Vergessen“ löscht jedes Profil des Netzes
+        w_t=$(date +%s)
+        w_no=$(echo falschfalsch | timeout 80 nocta-ctl wifi connect NoctaProbe 2>&1)
+        w_t=$(($(date +%s) - w_t))
+        w_kept=$(nmcli -t -f NAME connection show | grep -c '^NoctaProbe')
+        w_yes=$(echo noctaprobe | timeout 80 nocta-ctl wifi connect NoctaProbe 2>&1)
+        for n in NoctaProbe 'NoctaProbe 1'; do
+            nmcli connection add save no type wifi ifname "$w_cl" con-name "$n" ssid NoctaProbe autoconnect no \
+                wifi-sec.key-mgmt wpa-psk wifi-sec.psk falschfalsch >/dev/null 2>>/run/nocta-wlan.log
+        done
+        w_stale=$(timeout 80 nocta-ctl wifi connect NoctaProbe </dev/null 2>&1)
+        w_forget=$(nocta-ctl wifi forget NoctaProbe 2>&1)
+        w_rest=$(nmcli -t -f NAME connection show | grep -c '^NoctaProbe')
+        log "NOCTA-DRM-LOG: wlanpasswort: falsch=$w_no nach=${w_t}s behalten=$w_kept richtig=$w_yes alt=$w_stale vergessen=$w_forget rest=$w_rest"
+        echo "$w_no" | grep -q 'Das Passwort stimmt' && [ "$w_t" -lt 23 ] && [ "$w_kept" = 0 ] && echo "$w_yes" | grep -q 'keine Adresse' \
+            && echo "$w_stale" | grep -q '"password":true' && echo "$w_forget" | grep -q '"ok":true' && [ "$w_rest" = 0 ] && msg="$msg wlanpasswort=ok"
         nmcli connection modify nocta-probe-ap 802-11-wireless.ssid NoctaVersteckt 802-11-wireless.hidden yes 2>>/run/nocta-wlan.log
         nmcli -w 20 connection up nocta-probe-ap >/dev/null 2>>/run/nocta-wlan.log
         w_join=$(echo '{"ssid":"NoctaVersteckt","hidden":true,"security":"personal","password":"noctaprobe"}' | timeout 80 nocta-ctl wifi join 2>&1)

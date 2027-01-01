@@ -961,6 +961,10 @@ fn sound(args: &[&str]) -> bool {
 /// WLAN-Befehle; Antworten als JSON auf stdout
 fn wifi(args: &[&str]) -> bool {
     use nocta_shell::network;
+    let joined = |o: network::Outcome| {
+        println!("{}", json!({"ok": o.ok, "message": o.message, "password": o.password}));
+        o.ok
+    };
     match args {
         [] | ["now"] | ["rescan"] => {
             let v = network::state_json(match args {
@@ -976,9 +980,7 @@ fn wifi(args: &[&str]) -> bool {
             let mut pw = String::new();
             let _ = std::io::stdin().read_line(&mut pw);
             let pw = pw.trim_end_matches(['\r', '\n']);
-            let (ok, message) = network::connect(ssid, (!pw.is_empty()).then_some(pw));
-            println!("{}", json!({"ok": ok, "message": message}));
-            ok
+            joined(network::connect(ssid, (!pw.is_empty()).then_some(pw)))
         }
         // Von Hand: verstecktes Netz oder Anmeldung mit Benutzername. Angaben samt Passwort als eine
         // JSON-Zeile auf der Standardeingabe (network::Join)
@@ -986,9 +988,10 @@ fn wifi(args: &[&str]) -> bool {
             let mut line = String::new();
             let _ = std::io::stdin().read_line(&mut line);
             let v = serde_json::from_str(&line).unwrap_or_default();
-            let (ok, message) = network::Join::from_json(&v).map_or_else(|e| (false, e), |j| network::join(&j));
-            println!("{}", json!({"ok": ok, "message": message}));
-            ok
+            match network::Join::from_json(&v) {
+                Ok(j) => joined(network::join(&j)),
+                Err(message) => joined(network::Outcome { ok: false, message, password: false }),
+            }
         }
         // Verlangt das Netz eine Anmeldung im Browser? Frisch geprüft
         ["portal"] => {
@@ -1033,11 +1036,7 @@ fn wifi(args: &[&str]) -> bool {
             Some(l) => report(nocta_shell::wifi::set_link(l)),
             None => false,
         },
-        ["forget", ssid] => {
-            let ok = network::forget(ssid);
-            println!("{}", json!({"ok": ok}));
-            ok
-        }
+        ["forget", ssid] => report(network::forget(ssid)),
         _ => false,
     }
 }
