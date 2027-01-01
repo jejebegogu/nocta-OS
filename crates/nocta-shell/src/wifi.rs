@@ -513,6 +513,7 @@ pub fn keep_connected() {
         let mut failed: HashMap<String, u32> = HashMap::new();
         let mut ranked = Instant::now();
         let mut linked = Vec::new();
+        let mut guard = Ipv4Guard::default();
         loop {
             std::thread::sleep(Duration::from_secs(5));
             // Neue Netze kennen „WLAN bevorzugen“ noch nicht
@@ -524,6 +525,7 @@ pub fn keep_connected() {
                 }
                 linked = now;
             }
+            guard.look(&devices);
             if prefer() == Prefer::Best && ranked.elapsed() > Duration::from_secs(60) {
                 rank();
                 ranked = Instant::now();
@@ -560,6 +562,150 @@ pub fn keep_connected() {
             next = Instant::now() + Duration::from_secs((15u64 << tries.min(5)).min(300));
         }
     });
+}
+
+// ---------------------------------------------------------------- Verbunden, aber ohne IPv4 (D-252)
+
+/// Karten mit IPv4, aus `/proc/net/route`: Jede Adresse bringt mindestens den Weg ins eigene Netz mit
+fn cards_with_ipv4(routes: &str) -> Vec<&str> {
+    routes.lines().skip(1).filter_map(|l| l.split_whitespace().next()).collect()
+}
+
+/// Stehende Verbindungen (Kabel und WLAN) ohne IPv4: (Karte, Profilname)
+fn without_ipv4(devices: &str, routes: &str) -> Vec<(String, String)> {
+    let have = cards_with_ipv4(routes);
+    let fields = devices.lines().map(split_terse).filter(|f| f.len() >= 4 && matches!(f[1].as_str(), "wifi" | "ethernet"));
+    fields.filter(|f| f[2] == "connected" && !have.contains(&f[0].as_str())).map(|f| (f[0].clone(), f[3].clone())).collect()
+}
+
+/// UUIDs der Netze, die schon einmal IPv4 vergeben haben. Reine IPv6-Netze lässt Nocta so in Ruhe
+fn ipv4_path() -> Option<std::path::PathBuf> {
+    crate::config_dir().map(|d| d.join("ipv4-networks"))
+}
+
+fn uuid_on(card: &str) -> Option<String> {
+    run(&["-g", "GENERAL.CON-UUID", "device", "show", card]).map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
+}
+
+fn had_ipv4(uuid: &str) -> bool {
+    ipv4_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| t.lines().any(|l| l == uuid))
+}
+
+fn remember_ipv4(uuid: &str) {
+    let Some(path) = ipv4_path().filter(|_| !had_ipv4(uuid)) else { return };
+    let old = std::fs::read_to_string(&path).unwrap_or_default();
+    // Die letzten 200 Netze reichen
+    let lines: Vec<&str> = old.lines().chain([uuid]).collect();
+    let _ = std::fs::create_dir_all(path.parent().unwrap());
+    let _ = std::fs::write(&path, lines[lines.len().saturating_sub(200)..].join("\n") + "\n");
+}
+
+/// Karten, denen gerade die gewohnte IPv4-Adresse fehlt
+fn lost_ipv4(devices: &str) -> Vec<String> {
+    let routes = std::fs::read_to_string("/proc/net/route").unwrap_or_default();
+    let missing = without_ipv4(devices, &routes).into_iter().map(|(card, _)| card);
+    missing.filter(|card| uuid_on(card).is_some_and(|u| had_ipv4(&u))).collect()
+}
+
+/// Fehlt einer stehenden Verbindung die gewohnte IPv4-Adresse? Für `nocta-ctl wifi`
+pub(crate) fn ipv4_missing(devices: &str) -> bool {
+    !lost_ipv4(devices).is_empty()
+}
+
+/// Adresse sofort neu anfragen. Die Verbindung bleibt dabei stehen. NetworkManager startet DHCP nur neu,
+/// wenn sich an den IPv4-Einstellungen etwas ändert (ein bloßes `reapply` tut nichts), deshalb jedes Mal
+/// eine andere, lange Wartezeit. Sie gilt nur für die laufende Verbindung, das Profil bleibt unberührt
+fn ask_again(card: &str) -> bool {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    run(&["device", "modify", card, "ipv4.dhcp-timeout", &(100_000 + now % 100_000).to_string()]).is_some()
+}
+
+/// `nocta-ctl wifi renew`
+pub fn renew() -> Result<(), String> {
+    let devices = run(&["-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"]).unwrap_or_default();
+    if lost_ipv4(&devices).iter().all(|card| ask_again(card)) {
+        Ok(())
+    } else {
+        Err(tr("Keine Berechtigung, das Netzwerk zu ändern.").into())
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Remedy {
+    /// Nur die Adresse neu anfragen
+    Ask,
+    /// Einmal neu verbinden, falls die Karte Rundrufe des Routers nicht mehr hört
+    Reconnect,
+}
+
+/// Was nach wie vielen Sekunden ohne IPv4 dran ist. Danach versucht es nur noch NetworkManager selbst
+const REMEDIES: [(u64, Remedy); 7] = [
+    (15, Remedy::Ask),
+    (30, Remedy::Ask),
+    (60, Remedy::Reconnect),
+    (120, Remedy::Ask),
+    (180, Remedy::Ask),
+    (300, Remedy::Ask),
+    (600, Remedy::Ask),
+];
+
+/// Karte und Profil, denen IPv4 fehlt oder gerade noch fehlte
+struct Gap {
+    since: Instant,
+    /// Nächster Eintrag in `REMEDIES`
+    step: usize,
+    /// Seit wann die Adresse wieder da oder die Karte weg ist
+    gone: Option<Instant>,
+}
+
+/// So lange muss die Adresse halten, bis die Zählung von vorn beginnt: Nach jeder neuen Anfrage zeigt
+/// NetworkManager die alte Adresse noch rund 15 s, auch wenn der Router schweigt
+const SETTLED: u64 = 40;
+
+/// Antwortet der Router kurz nicht auf die Adressanfrage, wirft NetworkManager die IPv4-Adresse weg, bleibt
+/// mit IPv6 „verbunden“ und fragt immer seltener, zuletzt etwa jede Minute. Seiten ohne IPv6 wie github.com
+/// sind so lange nicht zu finden
+#[derive(Default)]
+struct Ipv4Guard {
+    /// Verbindungen mit IPv4, schon vermerkt
+    seen: Vec<(String, String)>,
+    missing: HashMap<(String, String), Gap>,
+}
+
+impl Ipv4Guard {
+    fn look(&mut self, devices: &str) {
+        let Ok(routes) = std::fs::read_to_string("/proc/net/route") else { return };
+        let missing = without_ipv4(devices, &routes);
+        let up = without_ipv4(devices, "");
+        self.seen.retain(|c| up.contains(c));
+        for c in up.iter().filter(|c| !missing.contains(c)) {
+            if !self.seen.contains(c) {
+                if let Some(uuid) = uuid_on(&c.0) {
+                    remember_ipv4(&uuid);
+                }
+                self.seen.push(c.clone());
+            }
+        }
+        self.missing.retain(|c, gap| {
+            if missing.contains(c) {
+                gap.gone = None;
+                return true;
+            }
+            gap.gone.get_or_insert_with(Instant::now).elapsed().as_secs() < SETTLED
+        });
+        for c in missing {
+            let gap = self.missing.entry(c.clone()).or_insert_with(|| Gap { since: Instant::now(), step: 0, gone: None });
+            let passed = gap.since.elapsed().as_secs();
+            let Some((_, remedy)) = REMEDIES.get(gap.step).filter(|(after, _)| passed >= *after) else { continue };
+            gap.step += 1;
+            let Some(uuid) = uuid_on(&c.0).filter(|u| had_ipv4(u)) else { continue };
+            eprintln!("nocta-panel: {} seit {passed} s ohne IPv4 (dhcp4), {remedy:?}", c.0);
+            match remedy {
+                Remedy::Ask => ask_again(&c.0),
+                Remedy::Reconnect => run(&["-w", "45", "connection", "up", "uuid", &uuid, "ifname", &c.0]).is_some(),
+            };
+        }
+    }
 }
 
 // ---------------------------------------------------------------- Kabel oder WLAN (D-212)
@@ -663,6 +809,17 @@ mod tests {
         assert_eq!(get("Globale Adresse (IPv6)"), "2001:db8::5/64");
         assert_eq!(get("IP-Lease"), "10 Tage, noch 1 Tag 1 Std.");
         assert_eq!(get("MAC-Adresse dieses Geräts"), "00:11:22:33:44:55");
+    }
+
+    #[test]
+    fn notices_a_connection_without_ipv4() {
+        let devices = "wlan0:wifi:connected:Heim\neth0:ethernet:connected:Kabel\nwlan1:wifi:connecting (getting IP configuration):Oma\nlo:loopback:connected (externally):lo\n";
+        let head = "Iface\tDestination\tGateway\n";
+        let eth = format!("{head}eth0\t00000000\t0101A8C0\n");
+        assert_eq!(without_ipv4(devices, &eth), [("wlan0".to_string(), "Heim".to_string())]);
+        assert_eq!(without_ipv4(devices, &format!("{eth}wlan0\t0001A8C0\t00000000\n")), []);
+        assert!(REMEDIES.windows(2).all(|w| w[0].0 < w[1].0), "der Reihe nach");
+        assert_eq!(REMEDIES.iter().filter(|r| r.1 == Remedy::Reconnect).count(), 1, "höchstens einmal trennen");
     }
 
     #[test]

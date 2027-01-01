@@ -900,6 +900,10 @@ geprüft (das echte nimmt die Profile an), noch an keinem echten Schulnetz. Fehl
 Gemeldet vom Nutzer. Die ständige Suche durch die Leiste ist behoben (D-182), ob sie die einzige Ursache war, zeigt erst das Gerät.
 Der Fehlerbericht (Einstellungen → System) enthält dafür den Abschnitt „WLAN“.
 
+## KI-NET-003 · GitHub im WLAN zeitweise nicht auffindbar (2027-01-01)
+Gemeldet vom Nutzer. Vermutete Ursache: kurz keine IPv4-Adresse; Nocta holt sie seit D-252 zurück. Am Gerät unbestätigt, und warum
+der Router nicht antwortete, ist offen. Der Fehlerbericht nennt IPv4-Adressen und DNS-Server.
+
 ## KI-BT-001 · Bluetooth: erster Umfang (2026-12-25)
 Suchen, Koppeln, Verbinden und Entfernen sind gegen ein nachgestelltes BlueZ geprüft, mit echtem Funk und echten
 Geräten noch nicht. Fehlt: Koppeln, das vom anderen Gerät ausgeht, Dateien senden, mehrere Adapter (es gilt der erste).

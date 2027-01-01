@@ -1037,6 +1037,8 @@ fn wifi(args: &[&str]) -> bool {
             None => false,
         },
         ["forget", ssid] => report(network::forget(ssid)),
+        // Fehlende IPv4-Adresse sofort neu anfragen (D-252)
+        ["renew"] => report(nocta_shell::wifi::renew()),
         _ => false,
     }
 }

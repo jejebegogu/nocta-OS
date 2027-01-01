@@ -2891,3 +2891,21 @@ Mit WPA3, auch gemischt mit WPA2, erkennt NetworkManager ein falsches Passwort n
 gefunden“ (im Boot-Test gemessen). Bei gutem Empfang (ab 40 %) bricht Nocta deshalb nach 15 s ohne Anmeldung ab und
 sagt, dass das Passwort wahrscheinlich nicht stimmt; bei schwachem nennt es auch den Empfang. Für ein schon gespeichertes
 Netz bleibt es bei der Wartezeit von NetworkManager.
+
+## D-252 · 2027-01-01 · angenommen · Nocta holt eine verlorene IPv4-Adresse selbst zurück
+
+Gemeldet: Am Laptop waren github.com und developer.download.nvidia.com nicht aufzulösen („No address associated with
+hostname“), andere Server im selben Lauf schon. Das passt zu einer Verbindung nur mit IPv6: github.com hat keine
+IPv6-Adresse. Am Gerät nicht bestätigt, nachgestellt mit echtem NetworkManager 1.46 und dnsmasq: Schweigt der Router auf
+eine Adressanfrage, nimmt NetworkManager nach rund 15 s die IPv4-Adresse weg, bleibt „verbunden“ und fragt in
+wachsenden Abständen (bis 64 s). Zu sehen war davon nichts.
+
+Die Leiste achtet jetzt alle 5 s auf stehende Verbindungen ohne IPv4 (`/proc/net/route`). Nach 15 und 30 s fragt sie die
+Adresse neu an, nach 60 s verbindet sie einmal neu, danach noch viermal eine Anfrage bis Minute 10. Die Anfrage ist
+`nmcli device modify … ipv4.dhcp-timeout` mit wechselndem Wert: Ein `reapply` ohne Änderung startet DHCP nicht neu (gemessen
+und im Quelltext). Die Verbindung bleibt dabei stehen, das Profil unberührt. Nocta greift nur bei Netzen ein, die schon einmal
+IPv4 vergeben haben (UUIDs in `~/.config/nocta/ipv4-networks`); reine IPv6-Netze bleiben in Ruhe.
+Einstellungen → Netzwerk zeigt „Keine IPv4-Adresse“ mit „Neu anfragen“, der Fehlerbericht zählt Adressen und DNS-Server.
+
+Verworfen: `ipv4.may-fail=no` oder `ipv4.required-timeout` für alle Netze. Beides hilft nur beim Verbinden, nicht beim
+Verlust danach, und ersteres sperrt reine IPv6-Netze aus.

@@ -1715,3 +1715,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
   jedes Profil des Netzes, Änderungen erscheinen ohne Warten auf eine Suche (D-246). Nachweis: `tests/radio.rs`,
   Vergessen mit echtem NetworkManager 1.46, headless durchgeklickt; Boot-Test `wlanpasswort` mit simuliertem Funk.
   Auf dem Framework Laptop 12 noch unbestätigt.
+
+### WLAN: verbunden, aber ohne IPv4-Adresse (2027-01-01)
+- Fehlt einer Verbindung die gewohnte IPv4-Adresse, fragt Nocta sie neu an, zeigt es unter Netzwerk und im Fehlerbericht
+  (D-252). Nachweis: echter NetworkManager 1.46 mit stummem DHCP-Server, kurzer und langer Ausfall heilen von allein;
+  Erkennung als Unit-Test, Anzeige headless. Über Funk und am Framework Laptop 12 unbestätigt (KI-NET-003).

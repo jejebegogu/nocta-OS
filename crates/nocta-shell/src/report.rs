@@ -448,6 +448,13 @@ fn wifi_state(ssids: &[String]) -> String {
     let nmcli = |args: &[&str]| run("nmcli", args).unwrap_or_default();
     let mut out = nmcli(&["-t", "-f", "RUNNING,STATE,CONNECTIVITY,WIFI-HW,WIFI", "general"]) + "\n";
     out += &nmcli(&["-f", "DEVICE,TYPE,STATE", "device"]);
+    // Fehlt IPv4 oder der DNS-Server, sind manche Seiten nicht zu finden, obwohl „verbunden“ dasteht
+    let count = |f: &str, key: &str| nmcli(&["-t", "-f", f, "device", "show"]).lines().filter(|l| l.starts_with(key)).count();
+    let (v4, v6) = (count("IP4", "IP4.ADDRESS"), count("IP6", "IP6.ADDRESS"));
+    let dns = std::fs::read_to_string("/etc/resolv.conf").unwrap_or_default();
+    let dns: Vec<&str> =
+        dns.lines().filter_map(|l| l.strip_prefix("nameserver ")).map(|a| if a.contains(':') { "IPv6" } else { "IPv4" }).collect();
+    out += &format!("\nIPv4-Adressen: {v4}, IPv6-Adressen: {v6} (mit lo), DNS-Server: {}\n", dns.join(" "));
     out.push('\n');
     out += &nmcli(&["-f", "IN-USE,SIGNAL,FREQ,RATE,SECURITY", "dev", "wifi", "list", "--rescan", "no"]);
     out.push('\n');
