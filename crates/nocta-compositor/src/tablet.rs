@@ -8,7 +8,8 @@
 //!
 //! Einstellungen in `~/.config/nocta/touch`: `rotate=on|off`, `osk=auto|always|off`,
 //! `dots=on|off` (Kreis unter jedem Finger, touch_fx.rs), `button=x,y` (Platz des Tastaturknopfs), `lock=on|off`
-//! (Bildschirmtastatur gesperrt).
+//! (Bildschirmtastatur gesperrt), `osk_wide=w,h,x` und `osk_tall=w,h,x` (gezogene Größe der
+//! Bildschirmtastatur quer und hochkant).
 
 use crate::decorations;
 use crate::outputs::{self, OutputConf};
@@ -51,6 +52,17 @@ impl OskMode {
     }
 }
 
+/// Von Hand gezogene Größe der Bildschirmtastatur, als Anteile (0…1), damit sie auch nach einem
+/// anderen Zoom passt
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OskSize {
+    /// Breite und Höhe, gemessen am Bildschirm
+    pub w: f32,
+    pub h: f32,
+    /// Platz im freien Raum daneben: 0 links, 1 rechts
+    pub x: f32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Config {
     pub rotate: bool,
@@ -61,25 +73,34 @@ pub struct Config {
     pub button: (f32, f32),
     /// Bildschirmtastatur gesperrt: klappt nicht auf, bis man das Schloss am Knopf aufhält
     pub lock: bool,
+    /// Größe der Bildschirmtastatur quer und hochkant; None = Vorgabe
+    pub osk_wide: Option<OskSize>,
+    pub osk_tall: Option<OskSize>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { rotate: true, osk: OskMode::Auto, dots: true, button: (1.0, 1.0), lock: false }
+        Config { rotate: true, osk: OskMode::Auto, dots: true, button: (1.0, 1.0), lock: false, osk_wide: None, osk_tall: None }
     }
 }
 
 pub fn parse(text: &str) -> Config {
     let mut c = Config::default();
+    let part = |s: &str| s.trim().parse::<f32>().ok().filter(|v| (0.0..=1.0).contains(v));
+    let size = |v: &str| {
+        let mut p = v.split(',').map(part);
+        Some(OskSize { w: p.next()??, h: p.next()??, x: p.next()?? })
+    };
     for (k, v) in text.lines().filter_map(|l| l.split_once('=')) {
         match k.trim() {
             "rotate" => c.rotate = v.trim() != "off",
             "lock" => c.lock = v.trim() == "on",
             "dots" => c.dots = v.trim() != "off",
             "button" => {
-                let part = |s: &str| s.trim().parse::<f32>().ok().filter(|v| (0.0..=1.0).contains(v));
                 c.button = v.split_once(',').and_then(|(x, y)| Some((part(x)?, part(y)?))).unwrap_or(c.button);
             }
+            "osk_wide" => c.osk_wide = size(v),
+            "osk_tall" => c.osk_tall = size(v),
             "osk" => c.osk = OskMode::parse(v.trim()).unwrap_or(c.osk),
             _ => {}
         }
@@ -104,16 +125,19 @@ pub fn save(c: &Config) -> std::io::Result<()> {
         std::fs::create_dir_all(d)?;
     }
     let on = |b: bool| if b { "on" } else { "off" };
+    let size = |name: &str, s: Option<OskSize>| s.map_or(String::new(), |s| format!("{name}={:.4},{:.4},{:.4}\n", s.w, s.h, s.x));
     std::fs::write(
         p,
         format!(
-            "rotate={}\nosk={}\ndots={}\nbutton={:.4},{:.4}\nlock={}\n",
+            "rotate={}\nosk={}\ndots={}\nbutton={:.4},{:.4}\nlock={}\n{}{}",
             on(c.rotate),
             c.osk.name(),
             on(c.dots),
             c.button.0,
             c.button.1,
-            on(c.lock)
+            on(c.lock),
+            size("osk_wide", c.osk_wide),
+            size("osk_tall", c.osk_tall)
         ),
     )
 }
@@ -374,5 +398,7 @@ mod tests {
             Config { rotate: false, osk: OskMode::Always, dots: false, ..Config::default() }
         );
         assert_eq!(parse("osk=quatsch"), Config::default());
+        assert_eq!(parse("osk_tall=1,0.3,0.5").osk_tall, Some(OskSize { w: 1.0, h: 0.3, x: 0.5 }));
+        assert_eq!(parse("osk_tall=1,0.3\nosk_wide=1,NaN,2"), Config::default());
     }
 }

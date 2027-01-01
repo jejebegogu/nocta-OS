@@ -19,10 +19,10 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
-### 2027-01-01 · Apps öffnen so, wie sie zuletzt waren (D-239)
-- Größe, Platz, maximiert und eingerastet werden je App gemerkt, auch über einen Neustart.
-- Nachweis: `apps_open_the_way_they_were_left`, `x11_apps_open_the_way_they_were_left` (xterm); echtes Penumbra (Qt 6.4) headless:
-  maximiert geschlossen, wieder geöffnet, vom ersten Bild an maximiert; zurückgeholt wieder 1180×800. Am Gerät noch ungesehen.
+### 2027-01-01 · Bildschirmtastatur in der Größe ziehbar (D-238)
+- Ecken und Griff oben an der Tastatur ändern Breite, Höhe und Platz, quer und hochkant getrennt gemerkt; doppelt antippen stellt zurück.
+- Nachweis: `keyboard_can_be_resized_and_reset` (Finger und Maus gegen den headless Compositor), Rechentests in `osk.rs`, Bilder in
+  1200×1920 und 1920×1200. Am Laptop noch ungesehen.
 
 ### 2027-01-01 · Einstellungen lasten den Prozessor nicht mehr aus (D-237)
 - Meldung vom Framework Laptop 12: 100 % Last, Einstellungen gehen nicht auf, 14 Fenster offen. Ursache: Endlosschleife im
@@ -37,6 +37,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 - Nachweis: `battlemap-test` (14 Tests, GIMP-Dateien mit echtem GIMP 2.10 erzeugt); mit Qt 6.4 und 6.8 unter Xvfb mit Maus und Tastatur durchgeklickt,
   Party-Fenster auf einem nachgestellten zweiten Bildschirm. Große Map (6000×4000, 72 Tokens): Pinselstrich unter 1 ms, Schaden 13 ms.
   Am Fernseher und am Laptop noch ungesehen (KI-BATTLE-001).
+
+### 2027-01-01 · Apps öffnen so, wie sie zuletzt waren (D-239)
+- Größe, Platz, maximiert und eingerastet werden je App gemerkt, auch über einen Neustart.
+- Nachweis: `apps_open_the_way_they_were_left`, `x11_apps_open_the_way_they_were_left` (xterm); echtes Penumbra (Qt 6.4) headless:
+  maximiert geschlossen, wieder geöffnet, vom ersten Bild an maximiert; zurückgeholt wieder 1180×800. Am Gerät noch ungesehen.
 
 ### 2026-12-31 · Strom sparen am Laptop (D-235)
 - Energiemodus (power-profiles-daemon), unter 20 % Akku von selbst „Sparsam“; Bereitschaft nach 15 Minuten ohne Eingabe im Akkubetrieb; zugeklappt und

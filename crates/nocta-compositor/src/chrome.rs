@@ -1180,6 +1180,45 @@ pub fn identify_badge(number: usize, name: &str, mode: &str, primary: bool, scal
     Frame { pixels: to_argb8888(&pm), size: (pm.width() as i32, pm.height() as i32), offset: (-pad, -pad) }
 }
 
+const CARD_SHADOWS: [&str; 2] = ["window-contact", "window-active"];
+
+/// Schatten einer schwebenden Kachel, RGBA. Große Kacheln strecken ein kleines gemerktes Bild:
+/// Den Weichzeichner über die ganze Bildschirmtastatur laufen zu lassen, kostet je Bild mehr als
+/// 50 ms, und sie ändert beim Ziehen mit jedem Bild ihre Größe (D-238).
+fn card_shadow(w: i32, h: i32, k: i32) -> (Pixmap, i32) {
+    thread_local!(static SMALL: std::cell::RefCell<Option<(i32, std::rc::Rc<Frame>)>> = const { std::cell::RefCell::new(None) });
+    let radius = tokens().radius("xl") as f32;
+    let small = |w, h| {
+        SMALL.with_borrow_mut(|c| match c {
+            Some((old, f)) if *old == k => f.clone(),
+            _ => {
+                let (pm, pad) = card_shadow_full(w, h, k);
+                let size = (pm.width() as i32, pm.height() as i32);
+                let f = std::rc::Rc::new(Frame { pixels: pm.take(), size, offset: (-pad, -pad) });
+                *c = Some((k, f.clone()));
+                f
+            }
+        })
+    };
+    stretch_shadow(w, h, k, shadow_reach(&CARD_SHADOWS, radius), small)
+        .and_then(|s| {
+            let size = tiny_skia::IntSize::from_wh(s.size.0 as u32, s.size.1 as u32)?;
+            Some((Pixmap::from_vec(s.expand(), size)?, -s.small.offset.0))
+        })
+        .unwrap_or_else(|| card_shadow_full(w, h, k))
+}
+
+fn card_shadow_full(w: i32, h: i32, k: i32) -> (Pixmap, i32) {
+    let t = tokens();
+    let pad = CARD_SHADOWS.iter().map(|n| (t.shadows[*n].0.blur + t.shadows[*n].0.y.abs()).ceil() as i32).max().unwrap_or(0) + 2;
+    let mut pm = Pixmap::new(((w + 2 * pad) * k) as u32, ((h + 2 * pad) * k) as u32).expect("Fläche > 0");
+    for n in CARD_SHADOWS {
+        let (sh, c) = &t.shadows[n];
+        shadow_layer(&mut pm, pad * k, w, h, t.radius("xl") as f32, sh, *c, k as f32);
+    }
+    (pm, pad)
+}
+
 /// Schwebende Glaskachel `w`×`h` (logisch) mit weichem Schatten, Lichtkante und Glanz. Gibt die
 /// Fläche in Gerätepixeln und den Schattenrand (logisch) zurück. Fast deckend und ohne
 /// Hintergrund-Blur, damit sie auf jedem Bildinhalt lesbar bleibt.
@@ -1188,14 +1227,7 @@ fn floating_card(w: i32, h: i32, k: i32) -> (Pixmap, i32) {
     let kf = k as f32;
     let (wf, hf) = (w as f32, h as f32);
     let radius = t.radius("xl") as f32;
-    let names = ["window-contact", "window-active"];
-    let pad = names.iter().map(|n| (t.shadows[*n].0.blur + t.shadows[*n].0.y.abs()).ceil() as i32).max().unwrap_or(0) + 2;
-    let (pw, ph) = ((w + 2 * pad) * k, (h + 2 * pad) * k);
-    let mut pm = Pixmap::new(pw as u32, ph as u32).expect("Fläche > 0");
-    for n in names {
-        let (sh, c) = &t.shadows[n];
-        shadow_layer(&mut pm, pad * k, w, h, radius, sh, *c, kf);
-    }
+    let (mut pm, pad) = card_shadow(w, h, k);
     let tf = Transform::from_scale(kf, kf).pre_translate(pad as f32, pad as f32);
     if let Some(shape) = rounded_rect(0.0, 0.0, wf, hf, [radius; 4]) {
         // Schatten unter der Kachel ausstanzen, dann fast deckendes Glas
@@ -2076,16 +2108,18 @@ fn osk_key(pm: &mut Pixmap, key: &crate::osk::Key, pressed: bool, ox: f32, oy: f
         let s = Stroke { width: 1.0, ..Stroke::default() };
         pm.stroke_path(&p, &vgradient(y, y + h, with_alpha(e, 0.25), with_alpha(e, 0.03)), &s, tf, None);
     }
+    // Schrift und Symbole wachsen mit der Taste (D-238)
+    let f = (h / 54.0).min(w / 48.0).clamp(0.55, 1.8);
     let col = t.color(if pressed || key.on { "text-on-accent" } else { "text-primary" });
     let (cx, cy) = (x + w / 2.0, y + h / 2.0);
-    if key.special && osk_symbol(pm, &key.label, cx, cy, col, tf) {
+    if key.special && osk_symbol(pm, &key.label, 0.0, 0.0, col, tf.pre_translate(cx, cy).pre_scale(f, f)) {
         return;
     }
-    let px = if key.special { 14.0 } else { 20.0 };
+    let px = f * if key.special { 14.0 } else { 20.0 };
     draw_text(pm, &key.label, px * kf, (x + ox + 2.0) * kf, (x + w + ox - 2.0) * kf, (cy + oy) * kf, col, true);
     if !key.hint.is_empty() {
         let hc = t.color("text-tertiary");
-        draw_text(pm, &key.hint, 11.0 * kf, (x + w + ox - 18.0) * kf, (x + w + ox - 4.0) * kf, (y + oy + 10.0) * kf, hc, true);
+        draw_text(pm, &key.hint, 11.0 * f * kf, (x + w + ox - 18.0 * f) * kf, (x + w + ox - 4.0) * kf, (y + oy + 10.0 * f) * kf, hc, true);
     }
 }
 
@@ -2155,10 +2189,35 @@ fn osk_symbol(pm: &mut Pixmap, name: &str, cx: f32, cy: f32, col: Color, tf: Tra
     true
 }
 
-/// Ganze Bildschirmtastatur `w`×`h` (logisch) mit Schatten
-pub fn osk(w: i32, h: i32, keys: &[crate::osk::Key], scale: i32) -> Frame {
+/// Ganze Bildschirmtastatur `w`×`h` (logisch) mit Schatten; `held` = Teil der Griffleiste, an dem
+/// gerade gezogen wird
+pub fn osk(w: i32, h: i32, keys: &[crate::osk::Key], held: Option<crate::osk::Grip>, scale: i32) -> Frame {
+    use crate::osk::Grip;
     let k = scale.max(1);
     let (mut pm, pad) = floating_card(w, h, k);
+    let tf = Transform::from_scale(k as f32, k as f32).pre_translate(pad as f32, pad as f32);
+    for grip in [Grip::Left, Grip::Middle, Grip::Right] {
+        let mut b = PathBuilder::new();
+        let (wf, mid) = (w as f32, w as f32 / 2.0);
+        match grip {
+            Grip::Middle => {
+                b.move_to(mid - 22.0, 14.0);
+                b.line_to(mid + 22.0, 14.0);
+            }
+            // Winkel, der der Ecke folgt
+            _ => {
+                let x = |v: f32| if grip == Grip::Left { v } else { wf - v };
+                b.move_to(x(11.0), 24.0);
+                b.quad_to(x(11.0), 11.0, x(24.0), 11.0);
+            }
+        }
+        let col = tokens().color(if held == Some(grip) { "accent" } else { "text-tertiary" });
+        if let Some(p) = b.finish() {
+            let s =
+                Stroke { width: if grip == Grip::Middle { 4.0 } else { 3.0 }, line_cap: tiny_skia::LineCap::Round, ..Stroke::default() };
+            pm.stroke_path(&p, &paint(col), &s, tf, None);
+        }
+    }
     for key in keys {
         osk_key(&mut pm, key, false, pad as f32, pad as f32, k as f32);
     }
@@ -2214,6 +2273,16 @@ pub fn osk_button(name: &str, size: i32, scale: i32) -> Frame {
 #[cfg(test)]
 mod stretch_tests {
     use super::*;
+
+    #[test]
+    fn card_shadow_equals_full_raster() {
+        for (w, h, k) in [(1120, 352, 1), (583, 301, 2), (48, 48, 1)] {
+            let ((a, pa), (b, pb)) = (card_shadow(w, h, k), card_shadow_full(w, h, k));
+            assert_eq!((a.width(), a.height(), pa), (b.width(), b.height(), pb));
+            let worst = a.data().iter().zip(b.data()).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+            assert!(worst <= 1, "{w}x{h}: Abweichung {worst}");
+        }
+    }
 
     /// Gestreckter Schatten = voll gerechneter Schatten (höchstens Rundung um eine Stufe)
     #[test]

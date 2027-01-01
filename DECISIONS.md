@@ -2793,6 +2793,22 @@ rund 1 % eines Kerns und zeichneten in 20 s ein Bild (Release-Bau, headless-gles
 Auslagerung auf die Platte, Nocta nutzt nur zram).
 **Folgen:** KI-POWER-002.
 
+## D-239 · 2027-01-01 · angenommen · Apps öffnen so, wie ihr Fenster zuletzt war
+**Kontext:** Der Nutzer maximiert Penumbra, schließt es, und beim nächsten Öffnen ist es wieder klein in der Mitte. Wayland-Programme
+kennen ihre Lage nicht und können sie sich deshalb nicht selbst merken.
+**Entscheidung:** Der Compositor merkt sich je App Größe, Platz, maximiert und eingerastet (`winmem.rs`,
+`~/.config/nocta/windows.json`). Gilt für alle Programme, auch X11.
+- Es zählt das Hauptfenster: das erste offene der App. Weitere Fenster, Dialoge, Fenster fester Größe, schwebende Videos und
+  Passwortabfragen öffnen wie bisher.
+- Die Größe steht schon in der ersten Mitteilung an die App, sie zeichnet also nicht erst klein und springt dann.
+- Gemerkt wird erst, wenn sich nach dem Öffnen etwas ändert. Was nie angefasst wurde, öffnet weiter mittig.
+- Neue Fenster öffnen weiter auf dem Bildschirm mit dem Mauszeiger. Ist es ein anderer als beim letzten Mal, liegt das Fenster
+  dort mittig, mit derselben Größe.
+- Echtes Vollbild ohne Titelleiste wird nicht gemerkt, sondern der Stand davor: Viele Programme (z. B. ein Video in Discord) kämen
+  nach dem Neustart nicht mehr heraus.
+**Alternativen:** Jede Nocta-App merkt es sich selbst (verworfen: hilft fremden Programmen nicht, die Lage kennt sie nicht).
+**Folgen:** KI-COMP-027.
+
 ## D-236 · 2027-01-01 · angenommen · Battlemap für D&D als eigene native App
 **Kontext:** Der Nutzer leitet D&D mit einem Fernseher am Laptop und will Maps, Tokens und Nebel zeigen, ohne dass die Party sieht, was
 verborgen ist. Seine bisherigen Maps liegen als GIMP-Dateien mit rund 60 Tokens vor.
@@ -2828,18 +2844,17 @@ Layout gaben sich endlos neue Werte, auch wenn die Seite nicht offen war. Jeder 
 **Alternativen:** D-Bus-Aktivierung für das eine Fenster (verworfen: braucht Dienstdatei und QtDBus für denselben Zweck).
 **Folgen:** Seiten mit eigener Abfrage (Ton, Bildschirme) warten weiter kurz auf `nocta-ctl`.
 
-## D-239 · 2027-01-01 · angenommen · Apps öffnen so, wie ihr Fenster zuletzt war
-**Kontext:** Der Nutzer maximiert Penumbra, schließt es, und beim nächsten Öffnen ist es wieder klein in der Mitte. Wayland-Programme
-kennen ihre Lage nicht und können sie sich deshalb nicht selbst merken.
-**Entscheidung:** Der Compositor merkt sich je App Größe, Platz, maximiert und eingerastet (`winmem.rs`,
-`~/.config/nocta/windows.json`). Gilt für alle Programme, auch X11.
-- Es zählt das Hauptfenster: das erste offene der App. Weitere Fenster, Dialoge, Fenster fester Größe, schwebende Videos und
-  Passwortabfragen öffnen wie bisher.
-- Die Größe steht schon in der ersten Mitteilung an die App, sie zeichnet also nicht erst klein und springt dann.
-- Gemerkt wird erst, wenn sich nach dem Öffnen etwas ändert. Was nie angefasst wurde, öffnet weiter mittig.
-- Neue Fenster öffnen weiter auf dem Bildschirm mit dem Mauszeiger. Ist es ein anderer als beim letzten Mal, liegt das Fenster
-  dort mittig, mit derselben Größe.
-- Echtes Vollbild ohne Titelleiste wird nicht gemerkt, sondern der Stand davor: Viele Programme (z. B. ein Video in Discord) kämen
-  nach dem Neustart nicht mehr heraus.
-**Alternativen:** Jede Nocta-App merkt es sich selbst (verworfen: hilft fremden Programmen nicht, die Lage kennt sie nicht).
-**Folgen:** KI-COMP-027.
+## D-238 · 2027-01-01 · angenommen · Bildschirmtastatur in der Größe ziehbar
+**Kontext:** Der Nutzer findet die feste Größe am Framework Laptop 12 (hochkant, mit Touch) grausam und will sie ändern können.
+**Entscheidung:**
+- Über den Tasten liegt eine Griffleiste. Die oberen Ecken ziehen Breite und Höhe, der Griff in der Mitte zieht die Höhe oder schiebt
+  die Tastatur zur Seite (die erste Richtung entscheidet, in der Mitte rastet sie ein). Doppelt antippen stellt die Vorgabe her.
+  Geht mit Finger, Stift und Maus.
+- Der untere Rand bleibt stehen. Höchstens 60 % der Bildschirmhöhe, mindestens 340 Punkte breit. Schrift und Symbole wachsen mit.
+- Quer und hochkant haben je eine eigene Größe, gespeichert als Anteile in `~/.config/nocta/touch` (`osk_wide`, `osk_tall`).
+- Fenster passen sich erst beim Loslassen an, sonst müssten Apps bei jedem Bild neu zeichnen. Solange gezogen wird, streckt der
+  Compositor das fertige Bild; ruht der Finger 120 ms, zeichnet er scharf nach.
+- Der Schatten schwebender Kacheln entsteht wie bei Fenstern aus einem kleinen gestreckten Bild (Tastatur: 65 ms auf 31 ms).
+**Alternativen:** Regler in den Einstellungen (verworfen: man sieht die Tastatur dabei nicht); frei schwebend mitten im Bild
+(verworfen: Fenster machen nur unten Platz).
+**Folgen:** Die Tastatur ist in der Vorgabe 18 Punkte höher. KI-INPUT-003.
