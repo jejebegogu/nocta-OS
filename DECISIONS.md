@@ -2792,3 +2792,19 @@ rund 1 % eines Kerns und zeichneten in 20 s ein Bild (Release-Bau, headless-gles
 (verworfen als Vorgabe: Das Gerät ruckelte gerade erst, bleibt aber wählbar); Ruhezustand nach der Bereitschaft (offen: braucht
 Auslagerung auf die Platte, Nocta nutzt nur zram).
 **Folgen:** KI-POWER-002.
+
+## D-237 · 2027-01-01 · angenommen · WLAN-Passwörter gehen direkt an NetworkManager, nicht über nmcli --ask
+
+Gemeldet: Nach einem Tippfehler stand im WLAN-Passwort altes und neues zusammen („zügichZügich“), „Vergessen“ tat
+nichts Sichtbares, alles dauerte lange. Ursachen: `nmcli --ask dev wifi connect` lässt bei falschem Passwort das Profil
+stehen. Beim nächsten Versuch nimmt es dieses Profil, fragt nach einem neuen Passwort und füllt die Eingabe mit dem alten
+vor (`nmc_rl_set_deftext` in nmcli/common.c); was Nocta schickt, landet dahinter. Die Oberfläche bot für ein
+gespeichertes Netz außerdem kein Passwortfeld an und wartete nach jeder Änderung auf eine ganze Suche.
+
+Jetzt legt `nocta-ctl wifi connect` das Netz über D-Bus an wie `wifi join` (D-148), nennt NetworkManager den
+Zugangspunkt (der ergänzt WEP, WPA2 oder WPA3) und löscht das Profil, wenn es nicht klappt. Zu kurze Passwörter lehnt Nocta
+ohne Versuch ab. Scheitert ein gespeichertes Netz am Passwort, klappt das Feld auf; nach einem Fehlschlag ist der
+Inhalt markiert, Tippen ersetzt ihn. Profile gehören zu einem Netz nach SSID, nicht nach Name: „Vergessen“ löscht
+auch „Heim 1“. Ein eigener Hotspot gleichen Namens bleibt. Nach Änderungen zeigt die Seite sofort den Zustand.
+
+Grenze: Bei reinem WPA3 meldet NetworkManager ein falsches Passwort erst nach seiner eigenen Wartezeit (rund 25 s).

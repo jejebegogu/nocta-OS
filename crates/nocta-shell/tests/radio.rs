@@ -133,15 +133,85 @@ impl Manager {
         device: OwnedObjectPath,
         _ap: OwnedObjectPath,
     ) -> (OwnedObjectPath, OwnedObjectPath) {
-        let password = String::try_from(settings["802-1x"]["password"].try_clone().unwrap()).unwrap();
+        let secret = settings.get("802-1x").map_or_else(|| &settings["802-11-wireless-security"]["psk"], |x| &x["password"]);
+        let password = String::try_from(secret.try_clone().unwrap()).unwrap();
         self.0.lock().unwrap().push(settings);
         let e = SignalEmitter::new(c, device).unwrap();
-        let end = if password == "richtig" { (100, 90, 0) } else { (120, 60, 7) };
+        let end = if password.starts_with("richtig") { (100, 90, 0) } else { (120, 60, 7) };
         for (new, old, reason) in [(30, 110, 60), (40, 30, 0), (50, 40, 0), end] {
             Wlan::state_changed(&e, new, old, reason).await.unwrap();
         }
         let path = |p: &str| OwnedObjectPath::try_from(format!("{NM}/{p}/1")).unwrap();
         (path("Settings"), path("ActiveConnection"))
+    }
+}
+
+/// WLAN-Karte mit einem Zugangspunkt
+struct Radio;
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Device.Wireless")]
+impl Radio {
+    fn get_all_access_points(&self) -> Vec<OwnedObjectPath> {
+        vec![OwnedObjectPath::try_from(format!("{NM}/AccessPoint/1")).unwrap()]
+    }
+}
+
+/// „Heim“ mit WPA2
+struct AccessPoint;
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.AccessPoint")]
+impl AccessPoint {
+    #[zbus(property)]
+    fn ssid(&self) -> Vec<u8> {
+        b"Heim".to_vec()
+    }
+    #[zbus(property)]
+    fn strength(&self) -> u8 {
+        80
+    }
+    #[zbus(property)]
+    fn flags(&self) -> u32 {
+        1
+    }
+    #[zbus(property)]
+    fn wpa_flags(&self) -> u32 {
+        0
+    }
+    #[zbus(property)]
+    fn rsn_flags(&self) -> u32 {
+        0x188
+    }
+}
+
+/// Gespeicherte Netze: Nummer → (Name, SSID, Betriebsart)
+type Store = Arc<Mutex<std::collections::BTreeMap<u32, (&'static str, &'static str, &'static str)>>>;
+
+struct SavedList(Store);
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Settings")]
+impl SavedList {
+    fn list_connections(&self) -> Vec<OwnedObjectPath> {
+        self.0.lock().unwrap().keys().map(|n| OwnedObjectPath::try_from(format!("{NM}/Settings/{n}")).unwrap()).collect()
+    }
+}
+
+struct Saved(Store, u32);
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Settings.Connection")]
+impl Saved {
+    fn get_settings(&self) -> HashMap<String, HashMap<String, zbus::zvariant::Value<'static>>> {
+        let (id, ssid, mode) = self.0.lock().unwrap()[&self.1];
+        let group = |v: Vec<(&str, zbus::zvariant::Value<'static>)>| v.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+        HashMap::from([
+            (
+                "connection".into(),
+                group(vec![("id", id.into()), ("uuid", format!("u{}", self.1).into()), ("type", "802-11-wireless".into())]),
+            ),
+            ("802-11-wireless".into(), group(vec![("ssid", ssid.as_bytes().to_vec().into()), ("mode", mode.into())])),
+        ])
+    }
+    fn delete(&self) {
+        self.0.lock().unwrap().remove(&self.1);
     }
 }
 
@@ -274,7 +344,7 @@ fn joins_a_school_network_with_a_user_name() {
     assert_eq!(wrong["ok"], false);
     assert!(wrong["message"].as_str().unwrap().contains("Benutzername"), "{wrong}");
     assert_eq!(*deleted.lock().unwrap(), 1, "kein kaputtes Profil bleibt zurück");
-    assert_eq!(s.ask(&["wifi", "join"], &school("richtig")), json!({"ok": true, "message": "Verbunden mit Schulnetz"}));
+    assert_eq!(s.ask(&["wifi", "join"], &school("richtig")), json!({"ok": true, "message": "Verbunden mit Schulnetz", "password": false}));
     assert_eq!(*deleted.lock().unwrap(), 1);
     let sent = asked.lock().unwrap();
     assert_eq!(<&str>::try_from(&sent[1]["802-11-wireless-security"]["key-mgmt"]).unwrap(), "wpa-eap");
@@ -336,4 +406,54 @@ fn wifi_can_go_before_the_cable() {
         ]
     );
     assert_eq!(s.ask(&["wifi", "now"], "")["link"], "wifi");
+}
+
+#[test]
+fn a_wrong_password_leaves_nothing_behind_and_forgetting_removes_every_profile() {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    // 1: von NetworkManager angelegt wie ein neues Profil; 2 und 3: alte Reste, das zweite heißt anders als das Netz
+    let store: Store = Arc::new(Mutex::new(
+        [
+            (2, ("Heim", "Heim", "infrastructure")),
+            (3, ("Heim 1", "Heim", "infrastructure")),
+            (4, ("Heim", "Heim", "ap")),
+            (5, ("Oma", "Oma", "infrastructure")),
+        ]
+        .into(),
+    ));
+    let deleted = Arc::new(Mutex::new(0));
+    let Some(s) = setup("passwort", |b| {
+        let mut b = b
+            .serve_at(NM, Manager(asked.clone()))
+            .and_then(|b| b.serve_at(format!("{NM}/Devices/1"), Wlan))
+            .and_then(|b| b.serve_at(format!("{NM}/Devices/1"), Radio))
+            .and_then(|b| b.serve_at(format!("{NM}/AccessPoint/1"), AccessPoint))
+            .and_then(|b| b.serve_at(format!("{NM}/Settings"), SavedList(store.clone())))
+            .and_then(|b| b.serve_at(format!("{NM}/Settings/1"), Profile(deleted.clone())))
+            .unwrap();
+        for n in 2..=5 {
+            b = b.serve_at(format!("{NM}/Settings/{n}"), Saved(store.clone(), n)).unwrap();
+        }
+        b.name("org.freedesktop.NetworkManager").unwrap()
+    }) else {
+        return;
+    };
+    // Zu kurz: Antwort ohne Verbindungsversuch
+    let short = s.ask(&["wifi", "connect", "Heim"], "kurz");
+    assert!(short["message"].as_str().unwrap().contains("8 Zeichen") && short["password"] == true, "{short}");
+    assert!(asked.lock().unwrap().is_empty());
+
+    let wrong = s.ask(&["wifi", "connect", "Heim"], "falsch-zügig");
+    assert_eq!(wrong, json!({"ok": false, "message": "Das Passwort stimmt nicht. Groß- und Kleinschreibung zählt.", "password": true}));
+    assert_eq!(*deleted.lock().unwrap(), 1, "kein Profil mit falschem Passwort bleibt zurück");
+    assert_eq!(s.ask(&["wifi", "connect", "Heim"], "richtig-Zügig")["ok"], true);
+    {
+        let sent = asked.lock().unwrap();
+        let psk = |i: usize| <&str>::try_from(&sent[i]["802-11-wireless-security"]["psk"]).unwrap().to_string();
+        assert_eq!((psk(0), psk(1)), ("falsch-zügig".into(), "richtig-Zügig".into()), "jede Eingabe zählt für sich");
+    }
+    assert_eq!(s.ask(&["wifi", "connect", "Fort"], "richtig-richtig")["message"], "Das Netz ist nicht mehr in Reichweite.");
+
+    assert_eq!(s.ask(&["wifi", "forget", "Heim"], ""), json!({"ok": true}));
+    assert_eq!(store.lock().unwrap().keys().copied().collect::<Vec<_>>(), [4, 5], "Hotspot und andere Netze bleiben");
 }

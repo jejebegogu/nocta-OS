@@ -1672,3 +1672,9 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2026-12-31.
 - Von unten hochwischen und halten zeigt alle offenen Apps als Dias im Kreis; antippen öffnet, hochschieben schließt (D-231).
   Nachweis: vier neue Touch-Tests; mit sechs echten Nocta-Apps headless durchgespielt, quer und hochkant. Am Gerät noch
   unbestätigt (KI-INPUT-010).
+
+### WLAN: falsches Passwort, Vergessen, Wartezeiten (2027-01-01)
+- Ein falsches Passwort wird als falsch gemeldet und nicht gespeichert, das nächste zählt für sich, „Vergessen“ löscht
+  jedes Profil des Netzes, Änderungen erscheinen ohne Warten auf eine Suche (D-237). Nachweis: `tests/radio.rs`,
+  Vergessen mit echtem NetworkManager 1.46, headless durchgeklickt; Boot-Test `wlanpasswort` mit simuliertem Funk.
+  Auf dem Framework Laptop 12 noch unbestätigt.

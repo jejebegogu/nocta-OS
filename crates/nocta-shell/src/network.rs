@@ -1,11 +1,11 @@
 //! Netzwerke: WLAN-Liste, Verbinden mit Passwort, Trennen, kabelgebundene Verbindung (D-051).
 //!
-//! Alles über NetworkManager (`nmcli`). Das Passwort geht über die Standardeingabe an
-//! `nmcli --ask`, nie als Argument (sonst stünde es in der Prozessliste).
+//! Alles über NetworkManager, zum Lesen und für gespeicherte Netze über `nmcli`.
 //!
-//! Versteckte Netze und WPA-Enterprise (Schule, Uni, Firma) legt [`join`] direkt über D-Bus an
-//! (D-148): `nmcli dev wifi connect` kann kein 802.1X, und `nmcli connection add` nähme das
-//! Passwort nur als Argument. Netze mit Anmeldeseite im Browser erkennt NetworkManager über seine
+//! Neue Netze mit Passwort oder Benutzername legt Nocta direkt über D-Bus an (D-148, D-237), nie mit
+//! dem Passwort als Argument (sonst stünde es in der Prozessliste). `nmcli --ask` taugt dafür nicht:
+//! Es lässt bei einem falschen Passwort das Profil stehen und schreibt bei der nächsten Eingabe das alte
+//! Passwort vor das neue. Netze mit Anmeldeseite im Browser erkennt NetworkManager über seine
 //! Verbindungsprüfung ([`portal`], [`watch_portal`]).
 
 use nocta_i18n::{tf, tr};
@@ -156,10 +156,10 @@ pub fn state_json(scan: Scan) -> Value {
         Scan::Auto => "auto",
         Scan::Yes => "yes",
     };
-    let known = run(&["-t", "-f", "NAME,TYPE", "connection", "show"]).map(|t| parse_known(&t)).unwrap_or_default();
-    let list = run(&["-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", rescan])
-        .map(|t| parse_wifi_list(&t, &known))
-        .unwrap_or_default();
+    let list = run(&["-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", rescan]).unwrap_or_default();
+    // Erst nach der Liste: Eine Suche dauert Sekunden, in denen jemand ein Netz vergessen kann
+    let known: Vec<String> = profiles().into_iter().map(|p| p.ssid).collect();
+    let list = parse_wifi_list(&list, &known);
     // Kabel: Geräte vom Typ ethernet mit Zustand
     let wired = run(&["-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"])
         .map(|t| {
@@ -198,42 +198,107 @@ pub fn enterprise(security: &str) -> bool {
     security.contains("802.1X")
 }
 
-/// Bei NetworkManager gespeichertes Netz einschalten (auch versteckte und WPA-Enterprise)
-fn activate_known(ssid: &str) -> (bool, String) {
-    match nmcli().args(["-w", "45", "connection", "up", "id", ssid]).output() {
-        Ok(o) if o.status.success() => (true, tf!("Verbunden mit {ssid}", "Connected to {ssid}")),
-        Ok(o) => (false, explain(&String::from_utf8_lossy(&o.stderr))),
-        Err(_) => (false, tr("nmcli nicht gefunden").into()),
+/// Gespeichertes WLAN. Was zu einem Netz gehört, entscheidet die SSID und nicht der Name des Profils:
+/// NetworkManager nennt ein zweites Profil desselben Netzes „Heim 1“
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Profile {
+    /// Auswahl für `nmcli connection …`: „uuid“ oder „id“ und der Wert dazu
+    pub select: (&'static str, String),
+    pub ssid: String,
+    /// Zuletzt verbunden (Unixzeit), 0 = noch nie
+    used: u64,
+    path: Option<OwnedObjectPath>,
+}
+
+type Settings = HashMap<String, HashMap<String, zbus::zvariant::OwnedValue>>;
+
+/// Profil aus `GetSettings`; `None`, wenn es kein WLAN ist oder ein eigener Zugangspunkt (Hotspot)
+fn profile_from(s: &Settings, path: OwnedObjectPath) -> Option<Profile> {
+    let get = |group: &str, key: &str| s.get(group)?.get(key)?.try_clone().ok();
+    let text = |group: &str, key: &str| get(group, key).and_then(|v| String::try_from(v).ok());
+    if text("connection", "type")? != "802-11-wireless" || text("802-11-wireless", "mode").as_deref() == Some("ap") {
+        return None;
+    }
+    let ssid = Vec::<u8>::try_from(get("802-11-wireless", "ssid")?).ok()?;
+    Some(Profile {
+        select: ("uuid", text("connection", "uuid")?),
+        ssid: String::from_utf8_lossy(&ssid).into_owned(),
+        used: get("connection", "timestamp").and_then(|v| u64::try_from(v).ok()).unwrap_or(0),
+        path: Some(path),
+    })
+}
+
+fn bus_profiles(bus: &zbus::blocking::Connection) -> Option<Vec<Profile>> {
+    let m = bus.call_method(Some(NM), "/org/freedesktop/NetworkManager/Settings", Some(NM_SETTINGS), "ListConnections", &()).ok()?;
+    let paths: Vec<OwnedObjectPath> = m.body().deserialize().ok()?;
+    let read = |p: OwnedObjectPath| {
+        let m = bus.call_method(Some(NM), &p, Some(NM_PROFILE), "GetSettings", &()).ok()?;
+        profile_from(&m.body().deserialize().ok()?, p)
+    };
+    Some(paths.into_iter().filter_map(read).collect())
+}
+
+/// Alle gespeicherten WLANs. Ohne D-Bus gilt der Name des Profils als SSID
+fn profiles() -> Vec<Profile> {
+    let bus = zbus::blocking::connection::Builder::system().and_then(|b| b.method_timeout(Duration::from_secs(5)).build());
+    bus.ok().and_then(|b| bus_profiles(&b)).unwrap_or_else(|| {
+        let names = run(&["-t", "-f", "NAME,TYPE", "connection", "show"]).map(|t| parse_known(&t)).unwrap_or_default();
+        names.into_iter().map(|n| Profile { select: ("id", n.clone()), ssid: n, used: 0, path: None }).collect()
+    })
+}
+
+/// Das gespeicherte Profil zu einem Netz, bei mehreren das zuletzt benutzte
+pub(crate) fn profile_of(ssid: &str) -> Option<Profile> {
+    profiles().into_iter().filter(|p| p.ssid == ssid).max_by_key(|p| p.used)
+}
+
+/// Ergebnis von [`connect`] und [`join`]
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outcome {
+    pub ok: bool,
+    pub message: String,
+    /// Wahrscheinlich liegt es am Passwort: Die Oberfläche fragt noch einmal danach
+    pub password: bool,
+}
+
+impl Outcome {
+    fn failed(message: impl Into<String>) -> Self {
+        Self { ok: false, message: message.into(), password: false }
     }
 }
 
-/// Mit einem WLAN verbinden. Ohne Passwort: offenes oder gespeichertes Netz. Ergebnis: (ok, Meldung).
-pub fn connect(ssid: &str, password: Option<&str>) -> (bool, String) {
-    use std::io::Write;
+/// Gespeichertes Netz einschalten (auch versteckte und WPA-Enterprise)
+fn activate_known(ssid: &str, p: &Profile) -> Outcome {
+    let (ok, message) = match nmcli().args(["-w", "45", "connection", "up", p.select.0, &p.select.1]).output() {
+        Ok(o) if o.status.success() => (true, tf!("Verbunden mit {ssid}", "Connected to {ssid}")),
+        Ok(o) => (false, explain(&String::from_utf8_lossy(&o.stderr))),
+        Err(_) => (false, tr("nmcli nicht gefunden").into()),
+    };
+    let password = !ok && (message == tr(WRONG_PASSWORD) || message == tr(NOT_FOUND_OR_REFUSED));
+    Outcome { ok, message, password }
+}
+
+/// Mit einem WLAN aus der Liste verbinden. Ohne Passwort: offenes oder gespeichertes Netz.
+pub fn connect(ssid: &str, password: Option<&str>) -> Outcome {
     if password.is_none() {
-        let known = run(&["-t", "-f", "NAME,TYPE", "connection", "show"]).map(|t| parse_known(&t)).unwrap_or_default();
-        if known.iter().any(|k| k == ssid) {
-            return activate_known(ssid);
+        if let Some(p) = profile_of(ssid) {
+            return activate_known(ssid, &p);
         }
     }
-    let mut cmd = nmcli();
-    if password.is_some() {
-        cmd.arg("--ask");
-    }
-    cmd.args(["dev", "wifi", "connect", ssid])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
-    let Ok(mut child) = cmd.spawn() else { return (false, tr("nmcli nicht gefunden").into()) };
-    if let (Some(pw), Some(mut stdin)) = (password, child.stdin.take()) {
-        let _ = writeln!(stdin, "{pw}");
-    }
-    let Ok(out) = child.wait_with_output() else { return (false, tr("nmcli antwortet nicht").into()) };
-    let err = String::from_utf8_lossy(&out.stderr).to_string() + &String::from_utf8_lossy(&out.stdout);
-    if out.status.success() {
-        return (true, tf!("Verbunden mit {ssid}", "Connected to {ssid}"));
-    }
-    (false, explain(&err))
+    join_with(
+        &Join {
+            ssid: ssid.into(),
+            hidden: false,
+            security: if password.is_some() { Security::Personal } else { Security::Open },
+            password: password.unwrap_or_default().into(),
+            user: String::new(),
+            anonymous: String::new(),
+            domain: String::new(),
+            ca_file: String::new(),
+            ttls: false,
+        },
+        true,
+    )
 }
 
 /// Verschlüsselung eines von Hand eingegebenen Netzes
@@ -292,10 +357,7 @@ impl Join {
             return Err(tr("Der Netzwerkname ist zu lang (höchstens 32 Byte).").into());
         }
         match j.security {
-            // 64 Zeichen sind der fertige Schlüssel in Hexadezimalziffern
-            Security::Personal if !(8..=64).contains(&j.password.len()) => {
-                return Err(tr("Das Passwort hat bei WLAN mindestens 8 Zeichen.").into());
-            }
+            Security::Personal => check_length(&j.password)?,
             Security::Enterprise if j.user.is_empty() || j.password.is_empty() => {
                 return Err(tr("Benutzername und Passwort fehlen.").into());
             }
@@ -354,6 +416,59 @@ impl Join {
     }
 }
 
+/// WPA2 erlaubt 8 bis 63 Zeichen; 64 sind der fertige Schlüssel in Hexadezimalziffern
+fn check_length(password: &str) -> Result<(), String> {
+    match password.len() {
+        0..=7 => Err(tr("Das Passwort hat bei WLAN mindestens 8 Zeichen.").into()),
+        8..=63 => Ok(()),
+        64 if password.bytes().all(|b| b.is_ascii_hexdigit()) => Ok(()),
+        _ => Err(tr("Das Passwort ist zu lang (höchstens 63 Zeichen).").into()),
+    }
+}
+
+/// Zugangspunkt in Reichweite
+#[derive(Debug, Clone)]
+struct Ap {
+    path: OwnedObjectPath,
+    strength: u8,
+    /// NM80211ApFlags, 1 = verschlüsselt
+    flags: u32,
+    /// WPA- und RSN-Merkmale zusammen (NM80211ApSecurityFlags)
+    security: u32,
+}
+
+const SEC_PSK: u32 = 0x100;
+const SEC_SAE: u32 = 0x400;
+
+impl Ap {
+    fn wep(&self) -> bool {
+        self.flags & 1 != 0 && self.security == 0
+    }
+    /// Nur WPA3: Dort darf das Passwort beliebig lang sein
+    fn only_sae(&self) -> bool {
+        self.security & SEC_SAE != 0 && self.security & SEC_PSK == 0
+    }
+}
+
+/// Stärkster Zugangspunkt eines Netzes, den die Karte gerade kennt
+fn find_ap(bus: &zbus::blocking::Connection, dev: &OwnedObjectPath, ssid: &str) -> Option<Ap> {
+    const AP: &str = "org.freedesktop.NetworkManager.AccessPoint";
+    let m = bus.call_method(Some(NM), dev, Some("org.freedesktop.NetworkManager.Device.Wireless"), "GetAllAccessPoints", &()).ok()?;
+    let paths: Vec<OwnedObjectPath> = m.body().deserialize().ok()?;
+    let read = |path: OwnedObjectPath| {
+        let number = |name: &str| property::<u32>(bus, path.as_str(), AP, name).unwrap_or(0);
+        if property::<Vec<u8>>(bus, path.as_str(), AP, "Ssid")? != ssid.as_bytes() {
+            return None;
+        }
+        let strength = property::<u8>(bus, path.as_str(), AP, "Strength").unwrap_or(0);
+        let (flags, security) = (number("Flags"), number("WpaFlags") | number("RsnFlags"));
+        Some(Ap { path, strength, flags, security })
+    };
+    paths.into_iter().filter_map(read).max_by_key(|a| a.strength)
+}
+
+const NM_SETTINGS: &str = "org.freedesktop.NetworkManager.Settings";
+const NM_PROFILE: &str = "org.freedesktop.NetworkManager.Settings.Connection";
 const NM: &str = "org.freedesktop.NetworkManager";
 const NM_PATH: &str = "/org/freedesktop/NetworkManager";
 const NM_DEVICE: &str = "org.freedesktop.NetworkManager.Device";
@@ -367,6 +482,7 @@ fn property<T: TryFrom<zbus::zvariant::OwnedValue>>(c: &zbus::blocking::Connecti
     T::try_from(v).ok()
 }
 
+const WRONG_PASSWORD: &str = "Das Passwort stimmt nicht. Groß- und Kleinschreibung zählt.";
 const NOT_FOUND_OR_REFUSED: &str = "Netz nicht gefunden oder Passwort falsch. Beim Namen zählt auch Groß- und Kleinschreibung.";
 
 /// Warum die Verbindung nicht zustande kam (NMDeviceStateReason)
@@ -379,23 +495,28 @@ fn reason_text(reason: u32, security: Security) -> String {
             tr("Anmeldung abgelehnt. Stimmen Benutzername, Passwort, Anmeldeart und Server?").into()
         }
         7 if security == Security::Open => tr("Dieses Netz verlangt ein Passwort.").into(),
-        7..=11 => tr("Anmeldung abgelehnt. Stimmen Passwort und Sicherheit?").into(),
+        7..=11 => tr(WRONG_PASSWORD).into(),
         5 | 15..=17 => tr("Verbunden, aber das Netz vergibt keine Adresse (DHCP).").into(),
         _ => tf!("Verbindung fehlgeschlagen (NetworkManager, Grund {reason}).", "Connection failed (NetworkManager, reason {reason})."),
     }
 }
 
-/// Netz von Hand: versteckt, mit Passwort oder mit Benutzername (802.1X). Klappt es nicht, bleibt
-/// kein halbes Profil zurück; klappt es, ersetzt das neue ältere Profile desselben Netzes.
-pub fn join(j: &Join) -> (bool, String) {
-    match try_join(j) {
-        Ok(()) => (true, tf!("Verbunden mit {}", "Connected to {}", j.ssid)),
-        Err(e) => (false, e),
+/// Netz von Hand: versteckt, mit Passwort oder mit Benutzername (802.1X)
+pub fn join(j: &Join) -> Outcome {
+    join_with(j, false)
+}
+
+/// Klappt es nicht, bleibt kein halbes Profil zurück; klappt es, ersetzt das neue ältere Profile
+/// desselben Netzes. `listed`: aus der Netzliste gewählt, die Verschlüsselung verrät der Zugangspunkt
+fn join_with(j: &Join, listed: bool) -> Outcome {
+    match try_join(j, listed) {
+        Ok(()) => Outcome { ok: true, message: tf!("Verbunden mit {}", "Connected to {}", j.ssid), password: false },
+        Err(o) => o,
     }
 }
 
-fn try_join(j: &Join) -> Result<(), String> {
-    let call = |e: zbus::Error| match &e {
+fn rejected(e: zbus::Error) -> String {
+    match &e {
         zbus::Error::MethodError(name, text, _) => {
             let text = text.clone().unwrap_or_default();
             if name.contains("PermissionDenied") || text.contains("privileges") {
@@ -405,10 +526,14 @@ fn try_join(j: &Join) -> Result<(), String> {
             }
         }
         _ => tr("NetworkManager antwortet nicht.").to_string(),
-    };
+    }
+}
+
+fn try_join(j: &Join, listed: bool) -> Result<(), Outcome> {
+    let call = |e: zbus::Error| Outcome::failed(rejected(e));
     let bus = zbus::blocking::connection::Builder::system()
         .and_then(|b| b.method_timeout(JOIN_TIMEOUT).build())
-        .map_err(|_| tr("Systembus nicht erreichbar.").to_string())?;
+        .map_err(|_| Outcome::failed(tr("Systembus nicht erreichbar.")))?;
     let devices: Vec<OwnedObjectPath> =
         bus.call_method(Some(NM), NM_PATH, Some(NM), "GetDevices", &()).and_then(|m| m.body().deserialize()).map_err(call)?;
     // Am liebsten eine Karte, die suchen kann; eine, die selbst Zugangspunkt ist (Hotspot), bleibt in Ruhe
@@ -418,7 +543,25 @@ fn try_join(j: &Join) -> Result<(), String> {
         .filter(|d| number(d, NM_DEVICE, "DeviceType") == Some(2))
         .filter(|d| number(d, "org.freedesktop.NetworkManager.Device.Wireless", "Mode") != Some(3))
         .max_by_key(|d| number(d, NM_DEVICE, "State").unwrap_or(0) >= 30)
-        .ok_or(tr("Keine WLAN-Karte erkannt."))?;
+        .ok_or_else(|| Outcome::failed(tr("Keine WLAN-Karte erkannt.")))?;
+
+    let ap = if listed { find_ap(&bus, dev, &j.ssid) } else { None };
+    let mut settings = j.settings();
+    if listed {
+        let ap = ap.as_ref().ok_or_else(|| Outcome::failed(tr("Das Netz ist nicht mehr in Reichweite.")))?;
+        if j.security == Security::Personal {
+            let key = if ap.wep() {
+                "wep-key0"
+            } else {
+                if !ap.only_sae() {
+                    check_length(&j.password).map_err(|message| Outcome { ok: false, message, password: true })?;
+                }
+                "psk"
+            };
+            // Ohne „key-mgmt“ ergänzt NetworkManager das Passende zum Zugangspunkt (WEP, WPA2, WPA3)
+            settings.insert("802-11-wireless-security", HashMap::from([(key, Var::from(j.password.as_str()))]));
+        }
+    }
 
     // Zustandswechsel der Karte mithören, bevor es losgeht: Der Grund eines Fehlschlags steht nur dort
     let rule = zbus::MatchRule::builder()
@@ -438,33 +581,35 @@ fn try_join(j: &Join) -> Result<(), String> {
         }
     });
 
-    let root = zbus::zvariant::ObjectPath::try_from("/").unwrap();
+    let target = ap.map_or_else(|| OwnedObjectPath::try_from("/").unwrap(), |a| a.path);
     let (profile, active): (OwnedObjectPath, OwnedObjectPath) = bus
-        .call_method(Some(NM), NM_PATH, Some(NM), "AddAndActivateConnection", &(j.settings(), dev, root))
+        .call_method(Some(NM), NM_PATH, Some(NM), "AddAndActivateConnection", &(settings, dev, target))
         .and_then(|m| m.body().deserialize())
         .map_err(call)?;
     let uuid: Option<String> = property(&bus, active.as_str(), NM_ACTIVE, "Uuid");
     let result = wait_connected(&states, || property::<u32>(&bus, active.as_str(), NM_ACTIVE, "State") == Some(2));
     if let Err(reason) = result {
-        let _ = bus.call_method(Some(NM), &profile, Some("org.freedesktop.NetworkManager.Settings.Connection"), "Delete", &());
-        return Err(reason.map_or(tr("Zeitüberschreitung beim Verbinden.").into(), |r| reason_text(r, j.security)));
+        let _ = bus.call_method(Some(NM), &profile, Some(NM_PROFILE), "Delete", &());
+        return Err(match reason {
+            Some(r) => Outcome {
+                ok: false,
+                message: reason_text(r, j.security),
+                password: j.security != Security::Open && matches!(r, 7..=11 | 53),
+            },
+            None => Outcome::failed(tr("Zeitüberschreitung beim Verbinden.")),
+        });
     }
     if let Some(uuid) = uuid {
-        let list = run(&["-t", "-f", "UUID,NAME,TYPE", "connection", "show"]).unwrap_or_default();
-        for old in outdated(&list, &j.ssid, &uuid) {
-            run(&["connection", "delete", "uuid", &old]);
+        for old in outdated(bus_profiles(&bus).unwrap_or_default(), &j.ssid, &uuid) {
+            let _ = bus.call_method(Some(NM), &old, Some(NM_PROFILE), "Delete", &());
         }
     }
     Ok(())
 }
 
-/// Profile desselben Netzes außer dem gerade angelegten (UUIDs)
-fn outdated(list: &str, ssid: &str, keep: &str) -> Vec<String> {
-    list.lines()
-        .map(split_terse)
-        .filter(|f| f.len() >= 3 && f[2] == "802-11-wireless" && f[1] == ssid && f[0] != keep)
-        .map(|f| f[0].clone())
-        .collect()
+/// Profile desselben Netzes außer dem gerade angelegten
+fn outdated(all: Vec<Profile>, ssid: &str, keep: &str) -> Vec<OwnedObjectPath> {
+    all.into_iter().filter(|p| p.ssid == ssid && p.select.1 != keep).filter_map(|p| p.path).collect()
 }
 
 /// Wartet auf „verbunden“ (100). Fehler: Grund aus „fehlgeschlagen“ (120), `None` bei Zeitablauf.
@@ -538,7 +683,7 @@ pub fn open_portal() -> bool {
 pub fn explain(err: &str) -> String {
     let e = err.to_lowercase();
     if e.contains("secrets were required") || e.contains("802-1x") || e.contains("password") && e.contains("invalid") {
-        tr("Das Passwort stimmt nicht.").into()
+        tr(WRONG_PASSWORD).into()
     } else if e.contains("no network with ssid") {
         tr("Das Netz ist nicht mehr in Reichweite.").into()
     } else if e.contains("network could not be found") {
@@ -561,9 +706,17 @@ pub fn disconnect() -> bool {
     dev.is_some_and(|d| run(&["device", "disconnect", &d]).is_some())
 }
 
-/// Gespeichertes Netz vergessen.
-pub fn forget(ssid: &str) -> bool {
-    run(&["connection", "delete", "id", ssid]).is_some()
+/// Gespeichertes Netz vergessen, mit allen Profilen dazu. Eine stehende Verbindung endet damit.
+pub fn forget(ssid: &str) -> Result<(), String> {
+    let bus = zbus::blocking::connection::Builder::system().and_then(|b| b.method_timeout(Duration::from_secs(10)).build());
+    let found = bus.as_ref().ok().and_then(bus_profiles);
+    let (Ok(bus), Some(all)) = (bus, found) else {
+        return Err(tr("NetworkManager antwortet nicht.").into());
+    };
+    for path in all.into_iter().filter(|p| p.ssid == ssid).filter_map(|p| p.path) {
+        bus.call_method(Some(NM), &path, Some(NM_PROFILE), "Delete", &()).map_err(rejected)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -650,13 +803,15 @@ mod tests {
 
     #[test]
     fn join_replaces_only_profiles_of_the_same_network() {
-        let list = "neu:Schulnetz:802-11-wireless\nalt:Schulnetz:802-11-wireless\nk:Schulnetz:802-3-ethernet\nz:Zuhause:802-11-wireless\n";
-        assert_eq!(outdated(list, "Schulnetz", "neu"), ["alt"]);
+        let path = |p: &str| OwnedObjectPath::try_from(format!("/{p}")).unwrap();
+        let net = |uuid: &str, ssid: &str| Profile { select: ("uuid", uuid.into()), ssid: ssid.into(), used: 0, path: Some(path(uuid)) };
+        let all = vec![net("neu", "Schulnetz"), net("alt", "Schulnetz"), net("z", "Zuhause")];
+        assert_eq!(outdated(all, "Schulnetz", "neu"), [path("alt")]);
     }
 
     #[test]
     fn explains_errors() {
-        assert_eq!(explain("Error: Connection activation failed: Secrets were required, but not provided."), "Das Passwort stimmt nicht.");
+        assert_eq!(explain("Error: Connection activation failed: Secrets were required, but not provided."), WRONG_PASSWORD);
         assert_eq!(explain("Error: No network with SSID 'X' found."), "Das Netz ist nicht mehr in Reichweite.");
         assert_eq!(explain("Error: irgendwas anderes"), "irgendwas anderes");
     }

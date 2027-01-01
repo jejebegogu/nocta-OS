@@ -19,6 +19,14 @@ class Ctl : public QObject {
     Q_PROPERTY(bool available READ available NOTIFY stateChanged)
 public:
     using QObject::QObject;
+    // Ein laufendes WLAN-Verbinden überlebt das Schließen des Fensters: Nur nocta-ctl selbst räumt ein
+    // Profil mit falschem Passwort wieder weg
+    ~Ctl() override {
+        for (QProcess *p : findChildren<QProcess *>(QStringLiteral("wifi-connect"))) {
+            p->disconnect();
+            p->setParent(nullptr);
+        }
+    }
     QVariantMap state() const { return m_state; }
     bool available() const { return m_available; }
 
@@ -54,6 +62,7 @@ public:
     // (z. B. ein Passwort, das nicht in der Prozessliste stehen soll). Ergebnis über done(tag, …).
     Q_INVOKABLE void runAsync(const QString &tag, const QStringList &args, const QString &input = QString()) {
         auto *p = new QProcess(this);
+        if (tag.startsWith(QLatin1String("wifi-connect:"))) p->setObjectName(QStringLiteral("wifi-connect"));
         connect(p, &QProcess::finished, this, [this, p, tag](int, QProcess::ExitStatus) {
             const auto doc = QJsonDocument::fromJson(p->readAllStandardOutput());
             emit done(tag, doc.isObject() ? doc.toVariant().toMap()
