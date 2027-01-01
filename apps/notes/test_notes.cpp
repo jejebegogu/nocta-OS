@@ -391,6 +391,19 @@ private slots:
         QVERIFY(m_c->property("zoomPercent").toDouble() < full * 0.6);
         m_c->setSize({900, 700});
     }
+    // Nach dem Schreiben darf nichts weiterlaufen: Ein Timer ohne Pause kostete einen ganzen Kern
+    void restsAfterWriting() {
+        struct Counter : QObject {
+            int timers = 0;
+            bool eventFilter(QObject *, QEvent *e) override { timers += e->type() == QEvent::Timer; return false; }
+        } counter;
+        m_c->openNotebook(book());
+        stroke({300, 300}, {500, 300});
+        QTest::qWait(400);
+        qApp->installEventFilter(&counter);
+        QTest::qWait(500);
+        QVERIFY2(counter.timers < 60, qPrintable(QString::number(counter.timers)));
+    }
     void fingerMovesPalmDoesNot() {
         m_c->openNotebook(book());
         const auto swipe = [&](int id, QPointF a, double dy, bool release = true) {

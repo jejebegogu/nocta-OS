@@ -62,6 +62,9 @@ NoteCanvas::NoteCanvas(QQuickItem *parent) : QQuickItem(parent) {
     m_settle.setSingleShot(true);
     m_settle.setInterval(130);
     connect(&m_settle, &QTimer::timeout, this, &NoteCanvas::settle);
+    m_still.setSingleShot(true); // Stift steht auf dem Papier still: kein Geräusch
+    m_still.setInterval(60);
+    connect(&m_still, &QTimer::timeout, this, [this] { m_scratch.set(0, 0); });
     m_quiet.setSingleShot(true);
     m_quiet.setInterval(1500);
     connect(&m_quiet, &QTimer::timeout, this, [this] { if (m_out) m_out->setActive(false); });
