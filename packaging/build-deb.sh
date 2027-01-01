@@ -76,6 +76,8 @@ cat > "$D/DEBIAN/postinst" <<'S'
 set -e
 # Nocta-Dateien unter /etc nachziehen (D-095), vor esp-sync wegen initramfs-Teilen
 [ -x /usr/lib/nocta/etc-sync ] && /usr/lib/nocta/etc-sync || true
+# nala soll auch Updates zeigen, die neue Pakete mitbringen (D-236)
+[ -x /usr/lib/nocta/nala-config ] && /usr/lib/nocta/nala-config || true
 # Kernel-Abbild auf der ESP/Boot-Partition aktuell halten und Dienste neu einlesen
 [ -x /usr/lib/nocta/esp-sync ] && /usr/lib/nocta/esp-sync >/dev/null 2>&1 || true
 # Grafisches Startmenü (D-110) auf der EFI-Partition aktualisieren und beim UEFI anmelden
