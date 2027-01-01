@@ -66,7 +66,7 @@
 //! nocta-ctl folders set screenshots|reports ORDNER | reset screenshots|reports
 //! nocta-ctl report status              → zeichnet die Grafikkarte oder der Prozessor? (JSON)
 //! nocta-ctl idle [screen_off|lock|suspend|battery_screen_off|battery_suspend=SEK …] → Leerlauf lesen bzw. setzen (0 = nie)
-//! nocta-ctl power [profile=power-saver|balanced|performance] [saver_below=PROZENT] → Energiemodus (D-235), Antwort als JSON
+//! nocta-ctl power [profile=power-saver|balanced|performance] [saver_below=PROZENT] [warn_low|warn_critical=0|1] → Energiemodus (D-235), Akkuwarnung (D-253), Antwort als JSON
 //! nocta-ctl night [JSON]                 → Nachtlicht lesen bzw. setzen ({"on","temperature",
 //!                                         "from","to"} oder "schedule": null), Antwort als JSON
 
@@ -407,15 +407,14 @@ fn main() {
         }
         ["power", rest @ ..] => {
             use nocta_shell::power;
+            let mut cfg = power::Config::load();
             let mut error = None;
             for kv in rest {
                 let r = match kv.split_once('=') {
                     Some(("profile", p)) if power::PROFILES.contains(&p) => power::set_profile(p),
-                    Some(("saver_below", n)) if n.parse::<u32>().is_ok_and(|n| n <= 100) => {
-                        power::set_saver_below(n.parse().unwrap()).map_err(|e| e.to_string())
-                    }
+                    Some((k, v)) if cfg.set(k, v) => cfg.save().map_err(|e| e.to_string()),
                     _ => {
-                        eprintln!("Aufruf: nocta-ctl power [profile=power-saver|balanced|performance] [saver_below=0…100]");
+                        eprintln!("Aufruf: nocta-ctl power [profile=power-saver|balanced|performance] [saver_below=0…100] [warn_low|warn_critical=0|1]");
                         std::process::exit(2);
                     }
                 };
@@ -427,7 +426,7 @@ fn main() {
                 json!({
                     "ok": error.is_none(), "error": error,
                     "profile": now.as_ref().map(|p| &p.0), "profiles": now.as_ref().map(|p| &p.1),
-                    "saver_below": power::saver_below(),
+                    "saver_below": cfg.saver_below, "warn_low": cfg.warn_low, "warn_critical": cfg.warn_critical,
                 })
             );
             error.is_none()

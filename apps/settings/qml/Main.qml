@@ -1003,7 +1003,7 @@ Window {
                     objectName: "Energie" // Seite für die Suche (D-097)
                     visible: win.here === "Energie"
                     NRow {
-                        title: qsTr("Akku"); divider: false
+                        title: qsTr("Akku"); divider: !!win.st.battery
                         subtitle: !win.st.battery ? qsTr("Kein Akku gefunden") : parts(win.st.battery).join(" · ")
                         function parts(b) {
                             const p = [b.charging ? qsTr("Wird geladen") : qsTr("Entlädt")]
@@ -1015,9 +1015,24 @@ Window {
                         Text {
                             visible: !!win.st.battery
                             text: win.st.battery ? win.st.battery.percent + " %" : ""
-                            color: win.st.battery && win.st.battery.percent <= 15 && !win.st.battery.charging ? Theme.colorDanger : Theme.colorTextPrimary
+                            // Grenzen wie in der Leiste (D-253)
+                            color: !win.st.battery || win.st.battery.charging || win.st.battery.percent > 25 ? Theme.colorTextPrimary
+                                 : win.st.battery.percent > 10 ? Theme.colorWarning : Theme.colorDanger
                             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg; font.weight: Font.DemiBold
                         }
+                    }
+                    NRow {
+                        visible: !!win.st.battery
+                        title: qsTr("Warnung bei 25 %")
+                        subtitle: qsTr("Meldung, sobald der Akku gelb wird")
+                        NSwitch { checked: !!powerGroup.cfg.warn_low; onToggled: powerGroup.set("warn_low", checked ? "1" : "0") }
+                    }
+                    NRow {
+                        visible: !!win.st.battery
+                        title: qsTr("Warnung bei 10 %")
+                        subtitle: qsTr("Meldung, sobald der Akku rot wird, auch bei „Nicht stören“")
+                        divider: false
+                        NSwitch { checked: !!powerGroup.cfg.warn_critical; onToggled: powerGroup.set("warn_critical", checked ? "1" : "0") }
                     }
                 }
 
