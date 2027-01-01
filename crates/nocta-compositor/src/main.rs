@@ -76,6 +76,7 @@ mod touchpad;
 mod video_window;
 mod watchdog;
 mod winit;
+mod winmem;
 mod xdnd;
 mod xwayland;
 mod zoom_pill;
@@ -231,6 +232,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         event_loop.handle().insert_source(Timer::from_duration(every), move |_, _, state: &mut Nocta| {
             render::send_hidden_frames(state);
             gpu_glass::trim_pool();
+            state.winmem.flush();
             TimeoutAction::ToDuration(every)
         })?;
     }
@@ -275,6 +277,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     event_loop.run(None, &mut state, |state| {
         let _ = state.display_handle.flush_clients();
     })?;
+    state.winmem.flush();
     drop(state);
     if exit_code.get() != 0 {
         std::process::exit(exit_code.get());

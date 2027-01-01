@@ -38,6 +38,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
   Party-Fenster auf einem nachgestellten zweiten Bildschirm. Große Map (6000×4000, 72 Tokens): Pinselstrich unter 1 ms, Schaden 13 ms.
   Am Fernseher und am Laptop noch ungesehen (KI-BATTLE-001).
 
+### 2027-01-01 · Apps öffnen so, wie sie zuletzt waren (D-239)
+- Größe, Platz, maximiert und eingerastet werden je App gemerkt, auch über einen Neustart.
+- Nachweis: `apps_open_the_way_they_were_left`, `x11_apps_open_the_way_they_were_left` (xterm); echtes Penumbra (Qt 6.4) headless:
+  maximiert geschlossen, wieder geöffnet, vom ersten Bild an maximiert; zurückgeholt wieder 1180×800. Am Gerät noch ungesehen.
+
 ### 2027-01-01 · Nala übersieht keine Nocta-Updates mehr (D-242)
 - Meldung des Nutzers: Das App-Center bot Nocta 0.190 an, `sudo nala upgrade` meldete „All packages are up to date“.
 - Ursache: Das Update brachte ein neues Paket mit (power-profiles-daemon). Ab Werk lässt nala solche Updates stumm aus.

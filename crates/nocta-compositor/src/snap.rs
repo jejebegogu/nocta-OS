@@ -94,6 +94,15 @@ impl Slot {
         Slot::RightTwoThirds,
     ];
 
+    /// Name in der Datei der gemerkten Fenster (winmem.rs)
+    pub fn name(self) -> String {
+        format!("{self:?}")
+    }
+
+    pub fn parse(name: &str) -> Option<Slot> {
+        Self::ALL.into_iter().find(|s| s.name() == name)
+    }
+
     /// Platz zu einem Feld der Layout-Auswahl (alle Felder außer Vollbild haben einen)
     fn of_zone(f: (f32, f32, f32, f32)) -> Option<Slot> {
         Self::ALL.into_iter().find(|s| s.fraction() == f)
@@ -340,8 +349,10 @@ impl Nocta {
     /// Fenster in eine Fläche (logisch, inkl. Titelleiste) setzen; alte Größe merken.
     pub fn snap_window(&mut self, window: &Window, r: Rectangle<i32, Logical>, slot: Slot) {
         let Some(toplevel) = window.toplevel() else { return };
-        self.queue_sound("snap");
         let data = WindowData::get(window);
+        if data.placed.get() {
+            self.queue_sound("snap");
+        }
         let tb = decorations::frame_top(window);
         let from = self.space.element_location(window).map(|l| decorations::visual_rect(window, l));
         let maximized = toplevel.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Maximized));
@@ -361,6 +372,7 @@ impl Nocta {
             data.anim.start(crate::anim::Kind::Resize { from, to });
         }
         self.regroup(window);
+        self.note_window(window);
         self.needs_redraw = true;
     }
 

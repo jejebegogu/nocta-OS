@@ -597,6 +597,7 @@ Format: ID · Komponente · Beschreibung · Workaround/Plan.
   - Die echte Größe kommt aus der EDID. Meldet ein Bildschirm keine, zählen für die Maus die Pixel, und die Einstellungen zeichnen ihn danach.
   - Ein Fenster, das über zwei verschieden feine Bildschirme ragt, ist wie unter Windows auf dem einen größer als auf dem anderen.
   - Auf echter Hardware (DRM) ungesehen, ebenso der eingebaute Mauszeiger (wird nur dort gezeichnet).
+- **KI-COMP-027** · Gemerkte Fenstergrößen (D-239): Steam und seine Spiele sind ausgenommen, sie richten sich selbst ein. Zeigt ein Programm vor dem Hauptfenster ein Ladebild mit veränderbarer Größe unter demselben Namen, bekommt das Ladebild den gemerkten Stand. X11-Programme merken sich Größe, Platz und maximiert, aber kein Einrasten. Windows-Programme (nocta-run) bekommen den Stand erst nach dem ersten Bild, mit ihnen noch ungetestet.
 - **KI-COMP-007** · Das Glanzlicht folgt noch nicht dem Zeiger (Glasshaus: `--mx/--my`), es sitzt fest oben links. Hover-Anheben von Fenstern um eine Ebene fehlt ebenfalls (braucht Animationen, M2).
 
 ## KI-SHELL-001 · Dock ohne Namens-Tooltip

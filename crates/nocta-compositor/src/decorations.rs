@@ -74,6 +74,9 @@ pub struct WindowData {
     /// Windows-Programm (nocta-run); dessen eigene Titelleiste hat immer alle Knöpfe
     pub windows_program: Cell<bool>,
     pub placed: Cell<bool>,
+    /// Hauptfenster seiner App und sein zuletzt gesehener Stand (winmem.rs)
+    pub main: Cell<bool>,
+    pub noted: Cell<Option<(Option<Rectangle<i32, Logical>>, bool, Option<crate::snap::Slot>)>>,
     /// Zuletzt mitgeteilte Skalierung (display.rs), 0 = noch keine
     pub scale: Cell<f64>,
     pub restore: Cell<Option<Rectangle<i32, Logical>>>,
@@ -137,6 +140,8 @@ impl WindowData {
             csd: Cell::new(false),
             windows_program: Cell::new(false),
             placed: Cell::new(false),
+            main: Cell::new(false),
+            noted: Cell::new(None),
             scale: Cell::new(0.0),
             anim: Default::default(),
             genie: RefCell::new(None),

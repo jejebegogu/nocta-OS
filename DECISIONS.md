@@ -2797,6 +2797,22 @@ rund 1 % eines Kerns und zeichneten in 20 s ein Bild (Release-Bau, headless-gles
 Auslagerung auf die Platte, Nocta nutzt nur zram).
 **Folgen:** KI-POWER-002.
 
+## D-239 · 2027-01-01 · angenommen · Apps öffnen so, wie ihr Fenster zuletzt war
+**Kontext:** Der Nutzer maximiert Penumbra, schließt es, und beim nächsten Öffnen ist es wieder klein in der Mitte. Wayland-Programme
+kennen ihre Lage nicht und können sie sich deshalb nicht selbst merken.
+**Entscheidung:** Der Compositor merkt sich je App Größe, Platz, maximiert und eingerastet (`winmem.rs`,
+`~/.config/nocta/windows.json`). Gilt für alle Programme, auch X11.
+- Es zählt das Hauptfenster: das erste offene der App. Weitere Fenster, Dialoge, Fenster fester Größe, schwebende Videos und
+  Passwortabfragen öffnen wie bisher.
+- Die Größe steht schon in der ersten Mitteilung an die App, sie zeichnet also nicht erst klein und springt dann.
+- Gemerkt wird erst, wenn sich nach dem Öffnen etwas ändert. Was nie angefasst wurde, öffnet weiter mittig.
+- Neue Fenster öffnen weiter auf dem Bildschirm mit dem Mauszeiger. Ist es ein anderer als beim letzten Mal, liegt das Fenster
+  dort mittig, mit derselben Größe.
+- Echtes Vollbild ohne Titelleiste wird nicht gemerkt, sondern der Stand davor: Viele Programme (z. B. ein Video in Discord) kämen
+  nach dem Neustart nicht mehr heraus.
+**Alternativen:** Jede Nocta-App merkt es sich selbst (verworfen: hilft fremden Programmen nicht, die Lage kennt sie nicht).
+**Folgen:** KI-COMP-027.
+
 ## D-242 · 2027-01-01 · angenommen · „nala upgrade“ nimmt Updates mit neuen Paketen mit
 **Kontext:** Bekommt nocta-desktop eine neue Abhängigkeit, zeigt das App-Center das Update, `nala upgrade` aber meldet „All packages
 are up to date“. Ab Werk verhält es sich wie `apt-get upgrade`, installiert also nichts Neues, und verschweigt das Zurückgehaltene.

@@ -240,7 +240,7 @@ impl Nocta {
         if data.restore.get().is_none() {
             data.restore.set(Some(Rectangle::new(self.space.element_location(&w).unwrap_or_default(), x.geometry().size)));
         }
-        if !x.is_maximized() {
+        if !x.is_maximized() && data.placed.get() {
             self.queue_sound("maximize");
         }
         let _ = x.set_maximized(true);
@@ -332,7 +332,9 @@ impl XwmHandler for Nocta {
         if !x.is_fullscreen() && (x11_wants_fullscreen(self, &x) || auto) {
             let _ = x.set_fullscreen(true);
         }
-        let geo = self.x11_placement(&x);
+        let top = if x11_wants_frame(&x) { crate::decorations::titlebar_height() } else { 0 };
+        let recalled = self.recall_x11(&x, top);
+        let geo = recalled.map_or_else(|| self.x11_placement(&x), |(r, _)| r);
         let _ = x.configure(geo);
         let window = Window::new_x11_window(x.clone());
         WindowData::get(&window).placed.set(true);
@@ -341,6 +343,11 @@ impl XwmHandler for Nocta {
             WindowData::get(&window).fullscreen_auto.set(auto);
         }
         self.space.map_element(window.clone(), geo.loc, true);
+        if recalled.is_some_and(|(_, maximized)| maximized) {
+            WindowData::get(&window).placed.set(false); // ohne Ton für das Maximieren
+            self.x11_maximize(&x);
+            WindowData::get(&window).placed.set(true);
+        }
         if !x.is_override_redirect() {
             repeat_position(self, &x);
             self.queue_sound("window-open");

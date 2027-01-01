@@ -122,6 +122,7 @@ impl PointerGrab<Nocta> for MoveGrab {
     fn unset(&mut self, data: &mut Nocta) {
         // Abgebrochen (z. B. Fenster geschlossen): Auswahl und Vorschau verschwinden ohne Einrasten
         crate::snap::drag_end(data, false);
+        data.note_window(&self.window);
     }
 }
 

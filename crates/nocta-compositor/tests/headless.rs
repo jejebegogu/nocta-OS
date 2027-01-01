@@ -3203,3 +3203,170 @@ fn lid_does_nothing_without_a_builtin_screen() {
     assert_eq!(lid(&c, true)["dark"], false);
     assert!(!screen_is_off(&c));
 }
+
+/// Auch X11-Programme öffnen wieder maximiert, und danach zurück in ihrer alten Größe
+#[test]
+fn x11_apps_open_the_way_they_were_left() {
+    let have = |p: &str| Command::new("sh").args(["-c", &format!("command -v {p}")]).output().is_ok_and(|o| o.status.success());
+    if std::env::var_os("CI").is_none() && !["Xwayland", "xterm"].iter().all(|p| have(p)) {
+        eprintln!("übersprungen: Xwayland oder xterm fehlt");
+        return;
+    }
+    let c = start_backend_env("winmem-x11", "headless", "1280x800", &[("NOCTA_XWAYLAND", "1")]);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let display = loop {
+        let v = ipc(&c, serde_json::json!({"cmd": "version"}));
+        if v["xwm"] == true {
+            break format!(":{}", v["xdisplay"]);
+        }
+        assert!(Instant::now() < deadline, "Xwayland startet nicht");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let open = || {
+        let term = Command::new("xterm")
+            .args(["-T", "x-winmem", "-geometry", "60x15", "-e", "sleep 60"])
+            .env("DISPLAY", &display)
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        wait_windows(&c, |l| l.iter().any(|w| w["title"] == "x-winmem" && w["focused"] == true));
+        std::thread::sleep(Duration::from_millis(500)); // erster Inhalt
+        Kill(term)
+    };
+    let first = open();
+    let small = stand(&c, "x-winmem");
+    assert!(!small.4);
+    // Maximieren-Knopf
+    let toggle = || {
+        let (bx, by) = button_pos(&window_by_title(&c, "x-winmem"), 1);
+        for b in ["press", "release"] {
+            ipc(&c, serde_json::json!({"cmd": "pointer", "x": bx, "y": by, "button": b}));
+        }
+    };
+    toggle();
+    wait_windows(&c, |l| l.iter().any(|w| w["maximized"] == true));
+    std::thread::sleep(Duration::from_millis(500));
+    let big = stand(&c, "x-winmem");
+    drop(first);
+    wait_windows(&c, |l| l.is_empty());
+    let _second = open();
+    assert_eq!(stand(&c, "x-winmem"), big);
+    toggle();
+    wait_windows(&c, |l| l.iter().any(|w| w["maximized"] == false && w["width"].as_i64() == Some(small.2)));
+    assert_eq!(stand(&c, "x-winmem"), small);
+}
+
+/// Fenster `title` der App `app`; die App zeichnet wie eine echte in der Größe, die sie mitgeteilt bekommt
+fn open_following(c: &Compositor, title: &str, app: &str) -> (Connection, wayland_client::EventQueue<Client>, Client, TestWindow) {
+    let conn = Connection::from_socket(UnixStream::connect(c.runtime.join(&c.socket)).unwrap()).unwrap();
+    let mut q = conn.new_event_queue();
+    let qh = q.handle();
+    conn.display().get_registry(&qh, ());
+    let mut st = Client::default();
+    q.roundtrip(&mut st).unwrap();
+    let surface = st.compositor.clone().unwrap().create_surface(&qh, ());
+    let xdg = st.wm_base.clone().unwrap().get_xdg_surface(&surface, &qh, ());
+    let toplevel = xdg.get_toplevel(&qh, ());
+    toplevel.set_title(title.into());
+    toplevel.set_app_id(app.into());
+    surface.commit();
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured);
+    let win = TestWindow { surface, shm: st.shm.clone().unwrap(), qh, runtime: c.runtime.clone(), argb: 0xFF3366CC, toplevel };
+    let (w, h) = st.configured_size;
+    win.draw(&conn, &mut q, &mut st, if w > 0 { w } else { W }, if h > 0 { h } else { H });
+    (conn, q, st, win)
+}
+
+/// Lage, Größe, maximiert, eingerastet?
+fn stand(c: &Compositor, title: &str) -> (i64, i64, i64, i64, bool) {
+    let w = window_by_title(c, title);
+    let n = |k: &str| w[k].as_i64().unwrap();
+    (n("x"), n("y"), n("width"), n("height"), w["maximized"] == true)
+}
+
+fn close_and_wait(c: &Compositor, app: (Connection, wayland_client::EventQueue<Client>, Client, TestWindow)) {
+    drop(app);
+    wait_windows(c, |l| l.is_empty());
+}
+
+/// Eine App öffnet wieder so, wie ihr Fenster zuletzt war, auch nach einem Neustart
+#[test]
+fn apps_open_the_way_they_were_left() {
+    let mut c = start_with_size("winmem", "1280x800");
+    let super_key = |c: &Compositor, code: u32| {
+        key(c, 125, "press");
+        tap(c, code);
+        key(c, 125, "release");
+    };
+    let first = open_following(&c, "Notiz", "nocta.notiz");
+    let fresh = stand(&c, "Notiz");
+    assert_eq!((fresh.2, fresh.3, fresh.4), (W as i64, H as i64, false));
+    close_and_wait(&c, first);
+
+    // Nichts geändert: öffnet wie eine neue App, also mittig
+    let (conn, mut q, mut st, win) = open_following(&c, "Notiz", "nocta.notiz");
+    assert_eq!((stand(&c, "Notiz").2, stand(&c, "Notiz").4), (W as i64, false));
+    super_key(&c, 103); // Super+↑: maximieren
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size.0 > 1000);
+    let full = st.configured_size;
+    win.draw(&conn, &mut q, &mut st, full.0, full.1);
+    let maximized = stand(&c, "Notiz");
+    assert!(maximized.4);
+    close_and_wait(&c, (conn, q, st, win));
+
+    // Maximiert geschlossen: schon die erste Größenmeldung ist die volle
+    let app = open_following(&c, "Notiz", "nocta.notiz");
+    assert_eq!(app.2.configured_size, full, "die App zeichnet nicht erst klein");
+    assert_eq!(stand(&c, "Notiz"), maximized);
+
+    // Zweites Fenster derselben App und andere Apps bleiben, wie sie waren
+    let second = open_following(&c, "Zweites", "nocta.notiz");
+    let other = open_following(&c, "Andere", "nocta.andere");
+    for t in ["Zweites", "Andere"] {
+        assert_eq!((stand(&c, t).2, stand(&c, t).4), (W as i64, false), "{t}");
+    }
+    drop((second, other));
+    wait_windows(&c, |l| l.len() == 1);
+
+    // Nach einem Neustart des Compositors gilt es weiter. Zurückgeholt hat es die alte Größe
+    std::thread::sleep(Duration::from_millis(1500));
+    close_and_wait(&c, app);
+    let _ = c.child.kill();
+    let _ = c.child.wait();
+    let config = c.runtime.join("nocta/windows.json");
+    let saved = std::fs::read_to_string(&config).expect("Datei geschrieben");
+    let other_home = std::env::temp_dir().join(format!("nocta-test-winmem-home-{}", std::process::id()));
+    std::fs::create_dir_all(other_home.join("nocta")).unwrap();
+    std::fs::write(other_home.join("nocta/windows.json"), &saved).unwrap();
+    let c = start_backend_env("winmem3", "headless", "1280x800", &[("XDG_CONFIG_HOME", other_home.to_str().unwrap())]);
+    let (conn, mut q, mut st, win) = open_following(&c, "Notiz", "nocta.notiz");
+    assert_eq!(stand(&c, "Notiz"), maximized);
+    super_key(&c, 108); // Super+↓: zurück auf die Größe davor
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size == (W, H));
+    win.draw(&conn, &mut q, &mut st, W, H);
+
+    // Verschoben und eingerastet wird ebenso gemerkt
+    let (x, y, ..) = stand(&c, "Notiz");
+    let at = |px: i64, py: i64, button: Option<&str>| {
+        ipc(&c, serde_json::json!({"cmd": "pointer", "x": px as f64, "y": py as f64, "button": button}))
+    };
+    at(x + 60, y - 12, Some("press"));
+    for i in 1..=5 {
+        at(x + 60 - 30 * i, y - 12 + 10 * i, None);
+    }
+    at(x - 90, y + 38, Some("release"));
+    let moved = stand(&c, "Notiz");
+    assert_eq!((moved.0, moved.1), (x - 150, y + 50));
+    close_and_wait(&c, (conn, q, st, win));
+    let (conn, mut q, mut st, win) = open_following(&c, "Notiz", "nocta.notiz");
+    assert_eq!(stand(&c, "Notiz"), moved);
+    super_key(&c, 105); // Super+←: linke Hälfte
+    roundtrip_until(&conn, &mut q, &mut st, |s| s.configured_size.0 > W);
+    let half = st.configured_size;
+    win.draw(&conn, &mut q, &mut st, half.0, half.1);
+    let left = stand(&c, "Notiz");
+    close_and_wait(&c, (conn, q, st, win));
+    let _app = open_following(&c, "Notiz", "nocta.notiz");
+    assert_eq!(stand(&c, "Notiz"), left);
+    let _ = std::fs::remove_dir_all(other_home);
+}
