@@ -1,0 +1,12 @@
+#!/bin/sh
+# „nala upgrade“ holt auch Updates, die neue Pakete mitbringen (D-242). Ab Werk überspringt nala sie und meldet
+# „All packages are up to date“. Ändert /etc/nala/nala.conf genau einmal: Wer danach zurückstellt, behält das.
+# Aufruf aus dem postinst und beim Bau des Abbilds; anderes Wurzelverzeichnis mit: nala-config VERZ
+set -eu
+R=${1:-}
+CONF=$R/etc/nala/nala.conf
+DONE=$R/var/lib/nocta/nala-full-upgrade
+[ -f "$CONF" ] && [ ! -e "$DONE" ] || exit 0
+sed -i 's/^full_upgrade = false$/full_upgrade = true/' "$CONF"
+mkdir -p "$R/var/lib/nocta"
+: > "$DONE"

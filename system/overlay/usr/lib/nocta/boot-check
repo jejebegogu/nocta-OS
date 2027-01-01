@@ -9,8 +9,8 @@ command -v fish >/dev/null && msg="$msg fish=ok"
 fish -n /etc/fish/conf.d/nocta.fish 2>/dev/null && fish -n /etc/fish/conf.d/nocta-session.fish 2>/dev/null \
   && [ "$(fish -i -c 'echo $fish_color_command' </dev/null 2>/dev/null | tail -n1)" = "5EE8D2 --bold" ] \
   && msg="$msg fishtheme=ok"
-# nala liest dieselbe Paketliste wie apt (D-221)
-nala list --installed fish 2>/dev/null | grep -q '^fish ' && msg="$msg nala=ok"
+# nala liest dieselbe Paketliste wie apt (D-221) und überspringt keine Updates mit neuen Paketen (D-242)
+nala list --installed fish 2>/dev/null | grep -q '^fish ' && grep -qx 'full_upgrade = true' /etc/nala/nala.conf && msg="$msg nala=ok"
 [ "$(limp bizzkit 2>/dev/null)" = "Grrrrr" ] && msg="$msg limp=ok"
 command -v nocta-compositor >/dev/null && msg="$msg compositor=ok"
 

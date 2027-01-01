@@ -38,6 +38,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
   Party-Fenster auf einem nachgestellten zweiten Bildschirm. Große Map (6000×4000, 72 Tokens): Pinselstrich unter 1 ms, Schaden 13 ms.
   Am Fernseher und am Laptop noch ungesehen (KI-BATTLE-001).
 
+### 2027-01-01 · Nala übersieht keine Nocta-Updates mehr (D-242)
+- Meldung des Nutzers: Das App-Center bot Nocta 0.190 an, `sudo nala upgrade` meldete „All packages are up to date“.
+- Ursache: Das Update brachte ein neues Paket mit (power-profiles-daemon). Ab Werk lässt nala solche Updates stumm aus.
+- Nachgestellt mit nala 0.16.0 und zwei Testpaketen: vorher dieselbe Meldung, mit der Änderung wird beides installiert. Wer den
+  Schalter zurückstellt, behält das. Am Laptop noch ungesehen.
+
 ### 2026-12-31 · Strom sparen am Laptop (D-235)
 - Energiemodus (power-profiles-daemon), unter 20 % Akku von selbst „Sparsam“; Bereitschaft nach 15 Minuten ohne Eingabe im Akkubetrieb; zugeklappt und
   noch wach: Bereitschaft wird nachgeholt. Einstellungen → Energie zeigt Watt, Restzeit und Akkuzustand.
