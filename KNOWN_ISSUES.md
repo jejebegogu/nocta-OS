@@ -901,8 +901,9 @@ Gemeldet vom Nutzer. Die ständige Suche durch die Leiste ist behoben (D-182), o
 Der Fehlerbericht (Einstellungen → System) enthält dafür den Abschnitt „WLAN“.
 
 ## KI-NET-003 · GitHub im WLAN zeitweise nicht auffindbar (2027-01-01)
-Gemeldet vom Nutzer. Vermutete Ursache: kurz keine IPv4-Adresse; Nocta holt sie seit D-252 zurück. Am Gerät unbestätigt, und warum
-der Router nicht antwortete, ist offen. Der Fehlerbericht nennt IPv4-Adressen und DNS-Server.
+Gemeldet vom Nutzer. Am Gerät belegt: Die IPv4-Adresse geht mitten in der Verbindung verloren, und der Repeater antwortet erst nach
+Neuverbinden wieder. Nocta verbindet dann selbst neu (D-256), die Lücke dauert rund 20 s. Ob das am Gerät reicht, ist offen;
+auch, ob wirklich der Wechsel der Funkstelle der Auslöser ist.
 
 ## KI-BT-001 · Bluetooth: erster Umfang (2026-12-25)
 Suchen, Koppeln, Verbinden und Entfernen sind gegen ein nachgestelltes BlueZ geprüft, mit echtem Funk und echten

@@ -620,13 +620,19 @@ fn ask_again(card: &str) -> bool {
     run(&["device", "modify", card, "ipv4.dhcp-timeout", &(100_000 + now % 100_000).to_string()]).is_some()
 }
 
+/// Ganz neu verbinden. Manche Repeater beantworten nach einem Wechsel der Funkstelle keine Adressanfrage mehr,
+/// bis sich die Karte neu anmeldet (D-256)
+fn reconnect(card: &str, uuid: &str) -> bool {
+    run(&["-w", "45", "connection", "up", "uuid", uuid, "ifname", card]).is_some()
+}
+
 /// `nocta-ctl wifi renew`
 pub fn renew() -> Result<(), String> {
     let devices = run(&["-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"]).unwrap_or_default();
-    if lost_ipv4(&devices).iter().all(|card| ask_again(card)) {
+    if lost_ipv4(&devices).iter().all(|card| uuid_on(card).is_some_and(|u| reconnect(card, &u))) {
         Ok(())
     } else {
-        Err(tr("Keine Berechtigung, das Netzwerk zu ändern.").into())
+        Err(tr("Verbindung fehlgeschlagen").into())
     }
 }
 
@@ -634,20 +640,28 @@ pub fn renew() -> Result<(), String> {
 enum Remedy {
     /// Nur die Adresse neu anfragen
     Ask,
-    /// Einmal neu verbinden, falls die Karte Rundrufe des Routers nicht mehr hört
     Reconnect,
 }
 
 /// Was nach wie vielen Sekunden ohne IPv4 dran ist. Danach versucht es nur noch NetworkManager selbst
-const REMEDIES: [(u64, Remedy); 7] = [
-    (15, Remedy::Ask),
+const REMEDIES: [(u64, Remedy); 6] = [
     (30, Remedy::Ask),
     (60, Remedy::Reconnect),
     (120, Remedy::Ask),
-    (180, Remedy::Ask),
+    (180, Remedy::Reconnect),
     (300, Remedy::Ask),
-    (600, Remedy::Ask),
+    (600, Remedy::Reconnect),
 ];
+
+/// Was jetzt dran ist, und der nächste Eintrag in `REMEDIES`. Ging die Adresse mitten in der Verbindung verloren
+/// (`lost`), hat der Router schon rund 15 s geschwiegen: gleich neu verbinden. Direkt nach dem Verbinden
+/// kommt IPv4 dagegen oft später als IPv6, da hilft Warten
+fn remedy(step: usize, passed: u64, lost: bool) -> Option<(Remedy, usize)> {
+    if lost {
+        return Some((Remedy::Reconnect, step));
+    }
+    REMEDIES.get(step).filter(|(after, _)| passed >= *after).map(|(_, r)| (*r, step + 1))
+}
 
 /// Karte und Profil, denen IPv4 fehlt oder gerade noch fehlte
 struct Gap {
@@ -662,7 +676,8 @@ struct Gap {
 /// NetworkManager die alte Adresse noch rund 15 s, auch wenn der Router schweigt
 const SETTLED: u64 = 40;
 
-/// Antwortet der Router kurz nicht auf die Adressanfrage, wirft NetworkManager die IPv4-Adresse weg, bleibt
+/// Wechselt die Karte zu einer anderen Funkstelle desselben Netzes, fragt NetworkManager die Adresse neu an.
+/// Schweigt der Router, wirft NetworkManager die IPv4-Adresse weg, bleibt
 /// mit IPv6 „verbunden“ und fragt immer seltener, zuletzt etwa jede Minute. Seiten ohne IPv6 wie github.com
 /// sind so lange nicht zu finden
 #[derive(Default)]
@@ -675,7 +690,13 @@ struct Ipv4Guard {
 impl Ipv4Guard {
     fn look(&mut self, devices: &str) {
         let Ok(routes) = std::fs::read_to_string("/proc/net/route") else { return };
-        let missing = without_ipv4(devices, &routes);
+        let mut missing = without_ipv4(devices, &routes);
+        if missing.iter().any(|c| self.seen.contains(c)) {
+            // Nur ein kurzer Adresswechsel? Nach 2 s noch einmal hinsehen
+            std::thread::sleep(Duration::from_secs(2));
+            let routes = std::fs::read_to_string("/proc/net/route").unwrap_or_default();
+            missing = without_ipv4(devices, &routes);
+        }
         let up = without_ipv4(devices, "");
         self.seen.retain(|c| up.contains(c));
         for c in up.iter().filter(|c| !missing.contains(c)) {
@@ -696,13 +717,15 @@ impl Ipv4Guard {
         for c in missing {
             let gap = self.missing.entry(c.clone()).or_insert_with(|| Gap { since: Instant::now(), step: 0, gone: None });
             let passed = gap.since.elapsed().as_secs();
-            let Some((_, remedy)) = REMEDIES.get(gap.step).filter(|(after, _)| passed >= *after) else { continue };
-            gap.step += 1;
+            // Je Verlust nur einmal sofort; erst mit neuer Adresse zählt die Verbindung wieder als gesehen
+            let lost = self.seen.iter().position(|s| *s == c).map(|i| self.seen.remove(i)).is_some();
+            let Some((remedy, next)) = remedy(gap.step, passed, lost) else { continue };
+            gap.step = next;
             let Some(uuid) = uuid_on(&c.0).filter(|u| had_ipv4(u)) else { continue };
             eprintln!("nocta-panel: {} seit {passed} s ohne IPv4 (dhcp4), {remedy:?}", c.0);
             match remedy {
                 Remedy::Ask => ask_again(&c.0),
-                Remedy::Reconnect => run(&["-w", "45", "connection", "up", "uuid", &uuid, "ifname", &c.0]).is_some(),
+                Remedy::Reconnect => reconnect(&c.0, &uuid),
             };
         }
     }
@@ -819,7 +842,11 @@ mod tests {
         assert_eq!(without_ipv4(devices, &eth), [("wlan0".to_string(), "Heim".to_string())]);
         assert_eq!(without_ipv4(devices, &format!("{eth}wlan0\t0001A8C0\t00000000\n")), []);
         assert!(REMEDIES.windows(2).all(|w| w[0].0 < w[1].0), "der Reihe nach");
-        assert_eq!(REMEDIES.iter().filter(|r| r.1 == Remedy::Reconnect).count(), 1, "höchstens einmal trennen");
+        // Mitten in der Verbindung verloren: sofort. Frisch verbunden: warten
+        assert_eq!(remedy(0, 0, true), Some((Remedy::Reconnect, 0)));
+        assert_eq!(remedy(0, 20, false), None);
+        assert_eq!(remedy(0, 30, false), Some((Remedy::Ask, 1)));
+        assert_eq!(remedy(REMEDIES.len(), 9999, false), None);
     }
 
     #[test]
