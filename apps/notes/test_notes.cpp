@@ -856,6 +856,23 @@ private slots:
         }
         QVERIFY(done.last()[0].toString().endsWith("= 5"));
     }
+    // Kästchen an Kästchen wie auf einem Charakterbogen: Tinte nebenan stört <…=> nicht, und das < darf zuletzt kommen
+    void replacesBesideInk() {
+        m_c->openNotebook(book({{"kind", "blank"}}));
+        QSignalSpy done(m_c, &NoteCanvas::mathDone);
+        const double wide = dice::writtenWidth("68-19=", 8);
+        for (const bool late : {false, true}) {
+            const double y = late ? 110 : 60;
+            hand("75", 40 + wide + 15, y);
+            if (!late) hand("<", 33, y);
+            hand("68-19=", 40, y);
+            if (late) { QTest::qWait(750); QCOMPARE(done.size(), 1); } // ohne Klammer: rechts ist kein Platz
+            hand(">", 41.5 + wide, y);
+            if (late) { QTest::qWait(750); QCOMPARE(done.size(), 1); hand("<", 33, y); }
+            QTRY_COMPARE_WITH_TIMEOUT(done.size(), late ? 2 : 1, 3000);
+            QCOMPARE(done.last()[0].toString(), QStringLiteral("68 − 19 = 49"));
+        }
+    }
     void fillsIn() {
         m_c->openNotebook(book({{"kind", "blank"}}));
         const double z = m_c->pxPerMm();

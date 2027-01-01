@@ -19,6 +19,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2027-01-01 · Penumbra: `<…=>` rechnet auch Kästchen an Kästchen (D-175)
+- Meldung vom Laptop mit Bild: `<68-19=>` auf einem Charakterbogen (eingefügtes PNG) tat nichts, `68-19=` schon. Nachgestellt: Stand
+  rechts daneben Tinte, etwa im Nachbarkästchen, brach das Lesen ohne Meldung ab. Die Regel schützt ein Ergebnis, das neben das = soll; bei
+  `<…=>` ersetzt es die Rechnung und braucht den Platz nicht. Ob am Laptop daneben etwas stand, ist noch nicht bestätigt.
+- Das `<` darf jetzt auch als letzter Strich kommen.
+- Nachweis: Test `replacesBesideInk`; die Striche aus dem Bild nachgezogen, in sechs Größen und auf einem PNG richtig gelesen.
+
 ### 2027-01-01 · Penumbra lastet keinen Kern mehr aus
 - Meldung vom Framework Laptop 12 (0.190): `nocta-notes` dauerhaft bei 8,3 % von 12 Threads, also einem ganzen Kern. Ursache: Der
   Timer, der das Schreibgeräusch bei stillstehendem Stift beenden soll, hatte keine Zeit gesetzt und lief ab dem ersten Strich
