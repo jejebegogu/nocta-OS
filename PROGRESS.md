@@ -22,7 +22,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 ### 2027-01-01 · Penumbra: `<…=>` rechnet auch Kästchen an Kästchen (D-175)
 - Meldung vom Laptop mit Bild: `<68-19=>` auf einem Charakterbogen (eingefügtes PNG) tat nichts, `68-19=` schon. Nachgestellt: Stand
   rechts daneben Tinte, etwa im Nachbarkästchen, brach das Lesen ohne Meldung ab. Die Regel schützt ein Ergebnis, das neben das = soll; bei
-  `<…=>` ersetzt es die Rechnung und braucht den Platz nicht. Ob am Laptop daneben etwas stand, ist noch nicht bestätigt.
+  `<…=>` ersetzt es die Rechnung und braucht den Platz nicht. Am Laptop stand dort eine 0 (vom Nutzer bestätigt).
 - Das `<` darf jetzt auch als letzter Strich kommen.
 - Nachweis: Test `replacesBesideInk`; die Striche aus dem Bild nachgezogen, in sechs Größen und auf einem PNG richtig gelesen.
 
