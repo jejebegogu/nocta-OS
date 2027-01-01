@@ -19,7 +19,6 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
-<<<<<<< HEAD
 ### 2027-01-01 · Leiste: CPU, RAM und GPU fehlten, wenn eine App schwieg
 - Alle Messwerte kamen aus einem Faden. Fragte er einen Player, der nie antwortet, blieb er für immer stehen: zbus füllt den
   Eigenschafts-Cache ohne Frist. Danach fehlte alles, was neu auf die Leiste kam, auf jedem Bildschirm.
@@ -27,12 +26,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
   und `nmcli` haben eine Frist. Die Leiste fragt auch nicht mehr nebenbei alle Tonströme und Bluetooth ab.
 - Nachweis: `a_silent_player_does_not_block` (hing vorher), `a_silent_tool_is_given_up_on`, Bilder vorher und nachher mit einem
   hängenden `wpctl`. Die Spuren vom Haupt-PC passen dazu, beweisen den stummen Player aber nicht.
-=======
+
 ### 2027-01-01 · CPU-Temperatur in der Leiste (D-254)
 - Eigener Baustein neben „CPU und RAM“, gelb ab 85 °C, rot ab 95 °C, entfernbar und verschiebbar wie alle anderen.
 - Nachweis: `processor_temperature_comes_from_the_processor`, `hot_processor_changes_color`, `config_roundtrip_place_and_defaults`;
   die Leiste im headless-Compositor mit nachgestellten Fühlern angesehen. Echte Fühler (Ryzen, Framework 12) stehen aus.
->>>>>>> origin/main
 
 ### 2027-01-01 · Akkuwarnung bei 25 % und 10 % (D-253)
 - Gelb ab 25 %, rot ab 10 %, je eine Meldung, einzeln abschaltbar. Nachweis: `each_threshold_warns_once_and_can_be_turned_off`,
