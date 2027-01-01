@@ -10,13 +10,14 @@
 //! oder Stift bedient wird. Er lässt sich an jede Stelle ziehen und achtet darauf, dass ihn beim
 //! Schreiben nicht der Handballen auslöst (D-178). Daneben sitzt ein
 //! Schloss: Antippen sperrt die Tastatur, sie klappt dann nicht mehr auf; Halten entsperrt sie
-//! wieder (D-187). Umschalt, Strg und AltGr gelten für die
+//! wieder (D-187). Der Griff oben zieht die Tastatur höher, flacher oder zur Seite, die oberen
+//! Ecken auch breiter und schmaler; doppelt antippen stellt sie zurück (D-238). Umschalt, Strg und AltGr gelten für die
 //! nächste Taste; Umschalt zweimal antippen rastet ein.
 
 use crate::outputs::empty_buffer;
 use crate::render::NoctaElement;
 use crate::state::Nocta;
-use crate::tablet::OskMode;
+use crate::tablet::{OskMode, OskSize};
 use nocta_i18n::tr;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::input::{KeyState, TouchSlot};
@@ -28,8 +29,8 @@ use smithay::input::keyboard::{xkb, Keycode};
 use smithay::output::Output;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{Logical, Point, Rectangle, Transform};
-use std::cell::RefCell;
+use smithay::utils::{Logical, Point, Rectangle, Size, Transform};
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -49,6 +50,21 @@ const ROWS: [&[(u32, f32)]; 5] = [
 ];
 const UNITS: f32 = 13.5;
 const PAD: f32 = 10.0;
+/// Griffleiste über den Tasten
+const TOP: f32 = 28.0;
+/// Breite der Ecken in der Griffleiste
+const CORNER: f32 = 72.0;
+/// Kleinste Tastatur: darunter trifft kein Finger mehr
+const MIN_W: i32 = 340;
+const MIN_ROW: f32 = 28.0;
+/// Höchstens dieser Anteil des Bildschirms, sonst bleibt kein Platz für die App
+const MAX_H: f32 = 0.6;
+/// So nah an der Mitte rastet die verschobene Tastatur dort ein
+const SNAP: i32 = 16;
+/// Zweimal kurz angetippt: Größe zurücksetzen
+const DOUBLE_TAP: Duration = Duration::from_millis(400);
+/// Ruht der Finger beim Ziehen so lange, wird die Tastatur wieder scharf gezeichnet
+const SHARPEN: Duration = Duration::from_millis(120);
 const GAP: f32 = 6.0;
 /// Abstand der Tastatur zum Bildschirmrand
 const MARGIN: i32 = 8;
@@ -97,6 +113,25 @@ struct Hold {
     to: Option<Point<i32, Logical>>,
 }
 
+/// Teil der Griffleiste
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Grip {
+    Left,
+    Middle,
+    Right,
+}
+
+/// Finger, Stift oder Maus zieht an der Griffleiste
+struct Sizing {
+    grip: Grip,
+    slot: Option<TouchSlot>,
+    start: Point<f64, Logical>,
+    /// Lage der Tastatur beim Aufsetzen
+    from: Rectangle<i32, Logical>,
+    /// Gezogen statt angetippt; in der Mitte: `true` = zur Seite, `false` = in der Höhe
+    sideways: Option<bool>,
+}
+
 type Cache = (String, MemoryRenderBuffer, (i32, i32));
 
 #[derive(Default)]
@@ -121,6 +156,13 @@ pub struct Osk {
     /// Beschriftung je Taste: normal, mit Umschalt, mit AltGr
     labels: HashMap<u32, (String, String, String)>,
     hold: Option<Hold>,
+    sizing: Option<Sizing>,
+    /// Größe zuletzt beim Ziehen geändert
+    resized: Option<Instant>,
+    /// Größe, in der das gemerkte Bild gezeichnet ist
+    drawn: Cell<Size<i32, Logical>>,
+    /// Griffleiste zuletzt angetippt
+    grip_tap: Option<Instant>,
     /// Stift zuletzt am Bildschirm
     pen_seen: Option<Instant>,
     switch_cache: RefCell<Option<Cache>>,
@@ -153,11 +195,67 @@ fn row_height(out: (i32, i32)) -> f32 {
     (out.1 as f32 * 0.07).clamp(40.0, 58.0)
 }
 
-/// Größe der Tastatur auf einem Bildschirm (logisch)
-fn size_on(out: (i32, i32)) -> (i32, i32) {
-    let w = (out.0 - 2 * MARGIN).clamp(200, 1120);
-    let h = 2.0 * PAD + ROWS.len() as f32 * row_height(out) + (ROWS.len() - 1) as f32 * GAP;
-    (w, h.round() as i32)
+fn height(row: f32) -> f32 {
+    TOP + PAD + ROWS.len() as f32 * row + (ROWS.len() - 1) as f32 * GAP
+}
+
+/// Kleinste und größte Tastatur auf einem Bildschirm
+fn limits(out: (i32, i32)) -> ((i32, i32), (i32, i32)) {
+    let max = ((out.0 - 2 * MARGIN).max(200), (out.1 as f32 * MAX_H) as i32);
+    let min = (MIN_W.min(max.0), height(MIN_ROW).round() as i32);
+    (min, (max.0, max.1.max(min.1)))
+}
+
+/// Lage der Tastatur auf einem Bildschirm (logisch, global), `size` = von Hand gezogen
+fn place(geo: Rectangle<i32, Logical>, size: Option<OskSize>) -> Rectangle<i32, Logical> {
+    let out = (geo.size.w, geo.size.h);
+    let (min, max) = limits(out);
+    let (w, h, x) = match size {
+        Some(s) => ((s.w * out.0 as f32).round() as i32, (s.h * out.1 as f32).round() as i32, s.x),
+        None => (max.0.min(1120), height(row_height(out)).round() as i32, 0.5),
+    };
+    let (w, h) = (w.clamp(min.0, max.0), h.clamp(min.1, max.1));
+    let left = MARGIN + ((out.0 - 2 * MARGIN - w).max(0) as f32 * x).round() as i32;
+    Rectangle::new(geo.loc + Point::from((left, out.1 - h - MARGIN)), (w, h).into())
+}
+
+/// Gegenstück zu `place`
+fn measure(geo: Rectangle<i32, Logical>, r: Rectangle<i32, Logical>) -> OskSize {
+    let free = geo.size.w - 2 * MARGIN - r.size.w;
+    let x = if free > 0 { (r.loc.x - geo.loc.x - MARGIN) as f32 / free as f32 } else { 0.5 };
+    OskSize { w: r.size.w as f32 / geo.size.w as f32, h: r.size.h as f32 / geo.size.h as f32, x: x.clamp(0.0, 1.0) }
+}
+
+/// Lage nach dem Ziehen um `d`: Der untere Rand bleibt stehen, an einer Ecke auch die andere Seite
+fn dragged(
+    geo: Rectangle<i32, Logical>,
+    from: Rectangle<i32, Logical>,
+    grip: Grip,
+    sideways: bool,
+    d: Point<i32, Logical>,
+) -> Rectangle<i32, Logical> {
+    let (min, max) = limits((geo.size.w, geo.size.h));
+    let (lo, hi) = (geo.loc.x + MARGIN, geo.loc.x + geo.size.w - MARGIN);
+    let (mut l, mut r) = (from.loc.x, from.loc.x + from.size.w);
+    let bottom = from.loc.y + from.size.h;
+    let mut h = from.size.h;
+    match grip {
+        Grip::Left => l = (l + d.x).clamp(lo.min(r - min.0), r - min.0),
+        Grip::Right => r = (r + d.x).clamp(l + min.0, hi.max(l + min.0)),
+        Grip::Middle if sideways => {
+            let mid = lo + (hi - lo - from.size.w) / 2;
+            l = (l + d.x).clamp(lo, (hi - from.size.w).max(lo));
+            if (l - mid).abs() < SNAP {
+                l = mid;
+            }
+            r = l + from.size.w;
+        }
+        Grip::Middle => {}
+    }
+    if !sideways {
+        h = (h - d.y).clamp(min.1, max.1);
+    }
+    Rectangle::new((l, bottom - h).into(), (r - l, h).into())
 }
 
 /// Beschriftung einer Taste auf Ebene `level` der Belegung
@@ -214,8 +312,33 @@ impl Nocta {
             return None;
         }
         let geo = self.space.output_geometry(&self.osk_output()?)?;
-        let (w, h) = size_on((geo.size.w, geo.size.h));
-        Some(Rectangle::new((geo.loc.x + (geo.size.w - w) / 2, geo.loc.y + geo.size.h - h - MARGIN).into(), (w, h).into()))
+        let c = &self.tablet.config;
+        Some(place(geo, if geo.size.h > geo.size.w { c.osk_tall } else { c.osk_wide }))
+    }
+
+    /// Größe merken, quer und hochkant getrennt; None = Vorgabe
+    fn osk_set_size(&mut self, geo: Rectangle<i32, Logical>, size: Option<OskSize>) {
+        let c = &mut self.tablet.config;
+        *(if geo.size.h > geo.size.w { &mut c.osk_tall } else { &mut c.osk_wide }) = size;
+        self.needs_redraw = true;
+    }
+
+    /// Griffleiste losgelassen: Größe behalten, zweimal angetippt zurück zur Vorgabe
+    fn osk_grip_up(&mut self, s: Sizing) {
+        self.needs_redraw = true;
+        if s.sideways.is_none() {
+            if self.osk.grip_tap.take().is_none_or(|t| t.elapsed() > DOUBLE_TAP) {
+                self.osk.grip_tap = Some(Instant::now());
+                return;
+            }
+            let Some(geo) = self.osk_output().and_then(|o| self.space.output_geometry(&o)) else { return };
+            self.osk_set_size(geo, None);
+        }
+        self.osk_save();
+        if self.osk.visible {
+            self.osk_restore_window();
+            self.osk_make_room();
+        }
     }
 
     /// Knopf zum Öffnen (anfangs unten rechts), solange mit Finger oder Stift bedient wird
@@ -268,6 +391,17 @@ impl Nocta {
     /// Finger oder Stift bewegt sich, während er auf dem Knopf liegt
     pub fn osk_motion(&mut self, slot: Option<TouchSlot>, pos: Point<f64, Logical>) {
         let Some(geo) = self.osk_output().and_then(|o| self.space.output_geometry(&o)) else { return };
+        if let Some(s) = self.osk.sizing.as_mut().filter(|s| s.slot == slot) {
+            let d = pos - s.start;
+            if s.sideways.is_none() && d.x.hypot(d.y) < DRAG {
+                return;
+            }
+            let sideways = *s.sideways.get_or_insert(s.grip == Grip::Middle && d.x.abs() > d.y.abs());
+            let r = dragged(geo, s.from, s.grip, sideways, d.to_i32_round());
+            self.osk_set_size(geo, Some(measure(geo, r)));
+            self.osk.resized = Some(Instant::now());
+            return;
+        }
         let Some(h) = self.osk.hold.as_mut().filter(|h| h.slot == slot) else { return };
         let d = pos - h.start;
         if h.to.is_none() && d.x.hypot(d.y) < DRAG {
@@ -361,14 +495,14 @@ impl Nocta {
 
     pub fn osk_keys(&self) -> Vec<Key> {
         let Some(r) = self.osk_rect() else { return Vec::new() };
-        let rh = (r.size.h as f32 - 2.0 * PAD - (ROWS.len() - 1) as f32 * GAP) / ROWS.len() as f32;
+        let rh = (r.size.h as f32 - TOP - PAD - (ROWS.len() - 1) as f32 * GAP) / ROWS.len() as f32;
         let unit = (r.size.w as f32 - 2.0 * PAD) / UNITS;
         let mut keys = Vec::new();
         let shifted = self.osk.shift > 0;
         for (y, row) in ROWS.iter().enumerate() {
             let mut x = PAD;
             for &(code, w) in row.iter() {
-                let rect = (x + GAP / 2.0, PAD + y as f32 * (rh + GAP), w * unit - GAP, rh);
+                let rect = (x + GAP / 2.0, TOP + y as f32 * (rh + GAP), w * unit - GAP, rh);
                 x += w * unit;
                 let (text, hint) = match special(code) {
                     Some(s) => (s.to_string(), String::new()),
@@ -436,6 +570,21 @@ impl Nocta {
         }
         let Some(r) = self.osk_rect().filter(|r| !self.is_frozen() && r.to_f64().contains(pos)) else { return false };
         let (x, y) = ((pos.x - r.loc.x as f64) as f32, (pos.y - r.loc.y as f64) as f32);
+        if self.osk.sizing.is_some() {
+            // Während des Ziehens tippt kein zweiter Finger
+            return true;
+        }
+        if y < TOP - GAP / 2.0 {
+            let grip = match x {
+                x if x < CORNER => Grip::Left,
+                x if x > r.size.w as f32 - CORNER => Grip::Right,
+                _ => Grip::Middle,
+            };
+            self.osk.sizing = Some(Sizing { grip, slot, start: pos, from: r, sideways: None });
+            self.needs_redraw = true;
+            return true;
+        }
+        self.osk.grip_tap = None;
         // Auch die Lücke zwischen zwei Tasten zählt zur nächstgelegenen Taste
         let dist = |k: &Key| {
             let dx = (k.rect.0 - x).max(x - k.rect.0 - k.rect.2).max(0.0);
@@ -475,6 +624,10 @@ impl Nocta {
     pub fn osk_up(&mut self, slot: Option<TouchSlot>, time: u32) {
         if let Some(h) = self.osk.hold.take_if(|h| h.slot == slot) {
             self.osk_button_up(h);
+            return;
+        }
+        if let Some(s) = self.osk.sizing.take_if(|s| s.slot == slot) {
+            self.osk_grip_up(s);
             return;
         }
         if self.osk.pressed.as_ref().is_some_and(|p| p.0 == slot) {
@@ -596,9 +749,17 @@ impl Nocta {
         if self.osk.hide_at.is_some_and(|t| Instant::now() >= t) {
             self.osk_hide();
         }
+        if self.osk_stretching() {
+            self.needs_redraw = true;
+        }
         if self.osk.since.is_some_and(|t| t.elapsed().as_secs_f32() < anim_secs()) {
             self.needs_redraw = true;
         }
+    }
+
+    /// Es wird gerade gezogen: Das fertige Bild strecken statt neu zeichnen, damit es flüssig bleibt
+    fn osk_stretching(&self) -> bool {
+        self.osk.sizing.is_some() && self.osk.resized.is_some_and(|t| t.elapsed() < SHARPEN)
     }
 
     pub fn osk_show(&mut self, manual: bool) {
@@ -628,19 +789,27 @@ impl Nocta {
         }
         let time = self.start_time.elapsed().as_millis() as u32;
         self.osk_release(time);
+        if self.osk.sizing.take().is_some_and(|s| s.sideways.is_some()) {
+            self.osk_save();
+        }
         self.osk.visible = false;
         self.osk.manual = false;
         self.osk.shift = 0;
         self.osk.ctrl = false;
         self.osk.altgr = false;
+        self.osk_restore_window();
+        self.osk_refit();
+        self.needs_redraw = true;
+    }
+
+    /// Hochgeschobenes Fenster zurück an seinen Platz
+    fn osk_restore_window(&mut self) {
         if let Some((w, from, to)) = self.osk.moved.take() {
             // Nur zurück, wenn es niemand inzwischen verschoben hat
             if self.space.element_location(&w) == Some(to) {
                 self.relocate(&w, from);
             }
         }
-        self.osk_refit();
-        self.needs_redraw = true;
     }
 
     /// Maximierte und eingerastete Fenster an den Platz mit oder ohne Tastatur anpassen
@@ -748,8 +917,52 @@ where
         let (b, o) = cached(&state.osk.press_cache, format!("{key:?}{k}"), k, || crate::chrome::osk_pressed(key, k));
         push(&b, rx + key.rect.0.floor() as f64 + o.0 as f64, ry + key.rect.1.floor() as f64 + o.1 as f64, e);
     }
-    let id = format!("{:?}{:?}{k}", r.size, keys);
-    let (b, o) = cached(&state.osk.cache, id, k, || crate::chrome::osk(r.size.w, r.size.h, &keys, k));
+    let grip = state.osk.sizing.as_ref().map(|s| s.grip);
+    let held = state.osk.cache.borrow().as_ref().filter(|_| state.osk_stretching()).map(|(_, b, o)| (b.clone(), *o));
+    if let Some((b, o)) = held {
+        let from = state.osk.drawn.get();
+        let (sx, sy) = (r.size.w as f64 / from.w.max(1) as f64, r.size.h as f64 / from.h.max(1) as f64);
+        // Der Schattenrand (o ist sein negativer Versatz) streckt sich mit
+        let whole = ((from.w - 2 * o.0) as f64 * sx, (from.h - 2 * o.1) as f64 * sy);
+        let loc = ((rx - geo.loc.x as f64 + o.0 as f64 * sx) * scale, (ry - geo.loc.y as f64 + o.1 as f64 * sy) * scale);
+        // Ohne Quelle nähme smithay einen Ausschnitt in Zielgröße, statt zu strecken
+        let src = Rectangle::from_size(Size::from(((from.w - 2 * o.0) as f64, (from.h - 2 * o.1) as f64)));
+        let size = Size::from((whole.0.round() as i32, whole.1.round() as i32));
+        if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, loc, &b, Some(e), Some(src), Some(size), Kind::Unspecified) {
+            out.push(NoctaElement::Memory(e));
+        }
+        return out;
+    }
+    state.osk.drawn.set(r.size);
+    let id = format!("{:?}{:?}{grip:?}{k}", r.size, keys);
+    let (b, o) = cached(&state.osk.cache, id, k, || crate::chrome::osk(r.size.w, r.size.h, &keys, grip, k));
     push(&b, rx + o.0 as f64, ry + o.1 as f64, e);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(x: i32, y: i32, w: i32, h: i32) -> Rectangle<i32, Logical> {
+        Rectangle::new((x, y).into(), (w, h).into())
+    }
+
+    #[test]
+    fn dragged_size_survives_saving() {
+        // Framework Laptop 12, quer und hochkant, dazu ein Bildschirm daneben
+        for geo in [rect(0, 0, 1920, 1200), rect(0, 0, 1200, 1920), rect(-1280, 40, 1280, 800)] {
+            let from = place(geo, None);
+            for (grip, sideways) in [(Grip::Left, false), (Grip::Right, false), (Grip::Middle, false), (Grip::Middle, true)] {
+                for d in [(0, 0), (37, -51), (-90, 13), (5000, 5000), (-5000, -5000)] {
+                    let r = dragged(geo, from, grip, sideways, d.into());
+                    assert!(geo.contains_rect(r), "{geo:?} {grip:?} {d:?}: {r:?}");
+                    assert_eq!(r.loc.y + r.size.h, geo.loc.y + geo.size.h - MARGIN);
+                    assert_eq!(place(geo, Some(measure(geo, r))), r, "{grip:?} {d:?}");
+                }
+            }
+            let r = dragged(geo, from, Grip::Right, false, (-100, -40).into());
+            assert_eq!((r.loc.x, r.size.w, r.size.h), (from.loc.x, from.size.w - 100, from.size.h + 40));
+        }
+    }
 }
