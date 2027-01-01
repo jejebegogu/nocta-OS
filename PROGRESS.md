@@ -22,7 +22,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 ### 2027-01-01 · Battlemap für D&D (D-236)
 - Neue App `nocta-battlemap`: DM-Fenster und Party-Fenster, Inventar mit Ordnern und Gruppen, Raster und Bewegung in ft, Nebel in Ebenen,
   Wände, Türen und Räume mit Licht, Zauberflächen, Status-Ringe, HP, Initiative, Notizen, Laserpointer, GIMP-Import, `.battlemap`-Dateien.
-- Nachweis: `battlemap-test` (14 Tests, GIMP-Dateien mit echtem GIMP 2.10 erzeugt); unter Xvfb mit Maus und Tastatur durchgeklickt,
+- Nachweis: `battlemap-test` (14 Tests, GIMP-Dateien mit echtem GIMP 2.10 erzeugt); mit Qt 6.4 und 6.8 unter Xvfb mit Maus und Tastatur durchgeklickt,
   Party-Fenster auf einem nachgestellten zweiten Bildschirm. Große Map (6000×4000, 72 Tokens): Pinselstrich unter 1 ms, Schaden 13 ms.
   Am Fernseher und am Laptop noch ungesehen (KI-BATTLE-001).
 

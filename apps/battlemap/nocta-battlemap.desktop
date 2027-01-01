@@ -8,5 +8,5 @@ Comment[de]=Maps, Tokens und Nebel für die Party auf dem Fernseher zeigen
 Keywords=dnd;d&d;dungeons;dragons;battlemap;map;token;fog;vtt;rpg;rollenspiel;nebel;karte;
 Exec=nocta-battlemap %f
 Icon=nocta-battlemap
-Categories=Game;RolePlaying;Utility;
+Categories=Game;RolePlaying;
 MimeType=application/x-nocta-battlemap;
