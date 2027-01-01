@@ -69,6 +69,7 @@ class NoteCanvas : public QQuickItem {
     Q_PROPERTY(QPointF pointerPos READ pointerPos NOTIFY pointerChanged)
     // Stift schwebt oder schreibt: die App zeigt selbst, wo er ist
     Q_PROPERTY(bool penShown READ penShown NOTIFY pointerChanged)
+    Q_PROPERTY(bool penOver READ penOver NOTIFY pointerChanged) // Stift ist über dem Blatt: Finger daneben sind die Hand
     Q_PROPERTY(bool laserDot READ laserDot NOTIFY pointerChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY pointerChanged)
 
@@ -106,6 +107,7 @@ public:
     Q_INVOKABLE void goToPage(int i, bool animate = false);
     Q_INVOKABLE void turn(int direction);
     Q_INVOKABLE void scrollToFraction(double f);
+    Q_INVOKABLE bool palmAt(QPointF p) const; // wäre eine Berührung hier gerade die schreibende Hand?
     Q_INVOKABLE void zoomTo(double percent);
     Q_INVOKABLE void fitPage();
 
@@ -172,6 +174,7 @@ public:
     bool erasing() const;
     bool pointerShown() const { return m_pointerShown; }
     QPointF pointerPos() const { return m_pointer; }
+    bool penOver() const { return m_palm.near && !m_elsewhere; }
     bool penShown() const { return m_pointerShown && m_palm.near; }
     bool laserDot() const { return m_down && m_action == Action::Laser && !m_laserTrail; }
     bool busy() const { return m_down; }
@@ -456,7 +459,7 @@ private:
     bool m_pointerShown = false;
     int m_buttons = 0;
 
-    struct Finger { QPointF start, last; qint64 ms; bool dead; };
+    struct Finger { QPointF start, last; qint64 ms; bool dead; qint64 moved = -1000; QPointF rest; };
     QHash<int, Finger> m_fingers;
     enum class Touch { None, Pending, Pan, Zoom, Turn, Object, Draw, Dead } m_touch = Touch::None;
     QPointF m_touchOff, m_velocity;
@@ -468,6 +471,9 @@ private:
     double m_pull = 0; // Zug am Rand in px, bevor er nachgibt
     double m_touchZoom = 0;
     qint64 m_touchStart = 0, m_touchLast = 0;
+    bool m_late = false; // erst als Hand gegolten, dann doch gewischt
+    void fingersAreHand();
+    bool swipedAnyway(qint64 now, double cm);
     double m_nativeZoom = 1;
 
     // Auswahl

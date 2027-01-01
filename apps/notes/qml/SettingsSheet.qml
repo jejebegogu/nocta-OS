@@ -21,10 +21,13 @@ Sheet {
     component Head: Label { font.weight: Font.DemiBold; color: Theme.colorAccent; topPadding: 6 }
 
     Head { text: qsTr("Hand und Finger") }
-    Line { title: qsTr("Handballen-Schutz"); sub: qsTr("Streng wartet nach dem Schreiben länger, bis ein Finger wieder das Blatt bewegt.")
+    Line { title: qsTr("Handballen-Schutz"); sub: qsTr("Zügig wischen schiebt das Blatt auch gleich nach dem Schreiben. Streng lässt sich davon schwerer überzeugen.")
         Chips { width: 236; model: [{ value: 0, label: qsTr("Aus") }, { value: 1, label: qsTr("Normal") }, { value: 2, label: qsTr("Streng") }]; current: s.app.cfg.palm; onPicked: (v) => s.app.set({ palm: v }) } }
     Line { title: qsTr("Mit dem Finger schreiben"); sub: qsTr("Dann bewegen zwei Finger das Blatt.")
         NSwitch { checked: s.app.cfg.finger; onToggled: s.app.set({ finger: checked }) } }
+
+    Line { title: qsTr("Scrollleiste"); sub: qsTr("Am besten dort, wo deine Hand nicht liegt. Du kannst sie auch am Griff hinüberziehen.")
+        Chips { width: 180; model: [{ value: "left", label: qsTr("Links") }, { value: "right", label: qsTr("Rechts") }]; current: s.app.cfg.rail; onPicked: (v) => s.app.set({ rail: v }) } }
 
     Head { text: qsTr("Schreibgefühl") }
     Line { title: qsTr("Stabilisierung"); sub: qsTr("Mehr glättet Zittern stärker, weniger folgt dem Stift direkter.")

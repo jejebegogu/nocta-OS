@@ -14,13 +14,15 @@ Item {
     readonly property bool upright: place === "left" || place === "right"
     readonly property real spot: app.cfg.bar.at
     readonly property real gap: 10
+    readonly property real railLeft: app.cfg.rail !== "right" ? 14 : 0 // neben der Scrollleiste
+    readonly property real railRight: 14 - railLeft
     readonly property real gripSize: 24
     property bool dragging: false
     property bool lively: false          // erst nach dem Öffnen bewegt sich etwas
     property point drag
     // Platz, den das Blatt zu Beginn frei lässt
     readonly property rect room: { const t = (upright ? width : height) + 2 * gap
-        return place === "left" ? Qt.rect(goal.width + 2 * gap, 0, 0, 0) : place === "right" ? Qt.rect(0, 0, goal.width + 2 * gap + 14, 0)
+        return place === "left" ? Qt.rect(goal.width + 2 * gap + railLeft, 0, 0, 0) : place === "right" ? Qt.rect(0, 0, goal.width + 2 * gap + railRight, 0)
             : place === "bottom" ? Qt.rect(0, 0, 0, goal.height + 2 * gap) : Qt.rect(0, goal.height + 2 * gap, 0, 0) }
 
     readonly property size goal: upright
@@ -28,7 +30,7 @@ Item {
         : Qt.size(Math.min(parent.width - leftEdge - 2 * gap - 16, Math.max(tools.wish + 2 * gripSize + 12, penbar.wish + 28)), 103)
     function clamp(v, a, b) { return Math.max(a, Math.min(b, v)) }
     readonly property point home: upright
-        ? Qt.point(place === "left" ? leftEdge + gap : parent.width - goal.width - gap - 14, clamp(spot * parent.height - goal.height / 2, gap, parent.height - goal.height - gap))
+        ? Qt.point(place === "left" ? leftEdge + gap + railLeft : parent.width - goal.width - gap - railRight, clamp(spot * parent.height - goal.height / 2, gap, parent.height - goal.height - gap))
         : Qt.point(clamp(leftEdge + spot * (parent.width - leftEdge) - goal.width / 2, leftEdge + gap, parent.width - goal.width - gap), place === "top" ? gap : parent.height - goal.height - gap)
     width: goal.width; height: goal.height
     x: dragging ? drag.x : home.x

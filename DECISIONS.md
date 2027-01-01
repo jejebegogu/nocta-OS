@@ -2152,7 +2152,11 @@ Dateien. Am wichtigsten ist der Handballen-Schutz.
 - **Tinte:** Striche sind Punkte mit Druck in Millimetern, der Umriss entsteht beim Zeichnen je nach Stift. Fertige Seiten
   liegen als Kacheln bereit und werden in Nebenfäden gerechnet, nur der laufende Strich kommt je Bild neu.
 - **Handballen:** Solange der Stift in der Nähe ist und kurz danach zählt kein Finger. Kam die Hand vor dem Stift, wird ihr
-  Schubser zurückgenommen. Drei Berührungen auf einmal sind eine Hand, keine Geste.
+  Schubser zurückgenommen. Drei Berührungen auf einmal sind eine Hand, keine Geste. Ein Finger kurz nach dem Schreiben zählt
+  doch, wenn er in den ersten 0,4 s einen Zentimeter weit wischt (oder zwei auseinandergehen); kommt der Stift gleich danach,
+  wird auch das zurückgenommen. Eine liegende Hand sperrt die andere nicht.
+- **Scrollleiste:** Steht links, per Griff oder Einstellung auch rechts: Dort liegt bei Rechtshändern die Hand. Finger und Stift
+  fassen nur den Griff an, daneben gehört die Berührung dem Blatt.
 - **Stift:** Die untere Taste 0,18 s über dem Blatt halten schaltet auf Radieren, bis der Stift nach dem Radieren abhebt (Wunsch
   des Nutzers: Halten beim Radieren strengt an, bloßes Antippen soll nichts auslösen). Nochmal halten nimmt es zurück, nach 5 s
   ohne Stift verfällt es. Mit gedrückter Taste aufsetzen radiert sofort. Die obere (BTN_STYLUS) öffnet das Waffenrad.
