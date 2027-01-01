@@ -151,7 +151,7 @@ rollback_check() {
 rollback_check
 
 # Qt-App $1 im Test-Compositor starten; Fenster mit app_id $1 → "$2=ok", Foto auf Platz $3.
-# Kommt die App zur Ruhe? Eine Endlosschleife im Layout lässt das Fenster aufgehen, füllt es aber nie (D-242).
+# Kommt die App zur Ruhe? Eine Endlosschleife im Layout lässt das Fenster aufgehen, füllt es aber nie (D-237).
 # Nur der Hauptfaden zählt: Das Zeichnen ohne Grafikkarte läuft in eigenen Fäden.
 app_rests() {
     for _ in 1 2 3 4; do
@@ -174,7 +174,7 @@ app_check() {
     grep -i "RENDERER\|Could not\|Fehler\|error" /run/$app.log | head -n 6 \
         | sed "s/^/NOCTA-DRM-LOG: $flag: /" > /dev/ttyS0 2>/dev/null
     if echo "$a_windows" | grep -q "\"app_id\":\"$app\""; then
-        if app_rests "$a_pid"; then msg="$msg $flag=ok"; else log "NOCTA-DRM-LOG: $flag: $app rechnet ohne Ende (D-242)"; fi
+        if app_rests "$a_pid"; then msg="$msg $flag=ok"; else log "NOCTA-DRM-LOG: $flag: $app rechnet ohne Ende (D-237)"; fi
         nocta-compositor ipc "$rt/ipc.sock" "{\"cmd\":\"screenshot\",\"path\":\"/run/$app.png\"}" | grep -q '"ok":true' \
             && send_shot "$slot" "/run/$app.png" && msg="$msg ${flag}shot=ok"
     else
