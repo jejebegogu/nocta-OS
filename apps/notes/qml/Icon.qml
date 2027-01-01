@@ -77,7 +77,8 @@ Canvas {
         case "pages": c.beginPath(); c.roundedRect(3, 4, 7, 7, 1.5, 1.5); c.roundedRect(3, 14, 7, 7, 1.5, 1.5); c.stroke(); line(14, 5.5, 21, 5.5); line(14, 9, 19, 9); line(14, 15.5, 21, 15.5); line(14, 19, 19, 19); break
         case "scroll": c.beginPath(); c.roundedRect(6, 1, 12, 8.4, 1.5, 1.5); c.roundedRect(6, 14.6, 12, 8.4, 1.5, 1.5); c.stroke(); line(3.5, 12, 20.5, 12); break
         case "beside": c.beginPath(); c.roundedRect(2.5, 4.5, 19, 15, 2.5, 2.5); c.stroke(); line(12, 4.5, 12, 19.5); break
-        case "stack": c.beginPath(); c.roundedRect(4.5, 2.5, 15, 19, 2.5, 2.5); c.stroke(); line(4.5, 12, 19.5, 12); break
+        case "below": c.beginPath(); c.roundedRect(4.5, 2.5, 15, 19, 2.5, 2.5); c.stroke(); line(4.5, 12, 19.5, 12); break
+        case "behind": c.beginPath(); c.roundedRect(3, 8, 14, 13.5, 2.5, 2.5); c.stroke(); line(7, 5, 7, 2.5, 21, 2.5, 21, 16.5, 19.5, 16.5); break
         case "swap": line(4, 8.5, 20, 8.5); line(16, 4.5, 20, 8.5, 16, 12.5); line(20, 16, 4, 16); line(8, 12.5, 4, 16, 8, 20); break
         case "flip": c.beginPath(); c.moveTo(12, 5.5); c.bezierCurveTo(9, 3, 5, 3.4, 2.5, 4.5); c.lineTo(2.5, 19); c.bezierCurveTo(5, 18, 9, 17.6, 12, 20); c.bezierCurveTo(15, 17.6, 19, 18, 21.5, 19); c.lineTo(21.5, 4.5); c.bezierCurveTo(19, 3.4, 15, 3, 12, 5.5); c.lineTo(12, 20); c.stroke(); break
         case "paper": shape(5, 2.5, 19, 2.5, 19, 21.5, 5, 21.5); c.stroke(); line(8, 8, 16, 8); line(8, 12, 16, 12); line(8, 16, 16, 16); break
@@ -116,7 +117,6 @@ Canvas {
         case "magnet": c.beginPath(); c.moveTo(5, 4); c.lineTo(5, 12.5); c.arc(12, 12.5, 7, Math.PI, 0, true); c.lineTo(19, 4); c.lineTo(15, 4); c.lineTo(15, 12.5); c.arc(12, 12.5, 3, 0, Math.PI, false); c.lineTo(9, 4); c.closePath(); c.stroke(); line(5, 8, 9, 8); line(15, 8, 19, 8); break
         case "fit": line(4, 9, 4, 4, 9, 4); line(15, 4, 20, 4, 20, 9); line(20, 15, 20, 20, 15, 20); line(9, 20, 4, 20, 4, 15); break
         case "infinite": c.beginPath(); c.moveTo(12, 12); c.bezierCurveTo(8, 6, 2.5, 7, 2.5, 12); c.bezierCurveTo(2.5, 17, 8, 18, 12, 12); c.bezierCurveTo(16, 6, 21.5, 7, 21.5, 12); c.bezierCurveTo(21.5, 17, 16, 18, 12, 12); c.stroke(); break
-        case "swap": line(4, 8.5, 20, 8.5); line(16, 4.5, 20, 8.5, 16, 12.5); line(20, 16, 4, 16); line(8, 12, 4, 16, 8, 20); break
         case "shuffle": c.beginPath(); c.moveTo(3, 7); c.bezierCurveTo(11, 7, 11, 17, 20, 17); c.moveTo(3, 17); c.bezierCurveTo(11, 17, 11, 7, 20, 7); c.stroke(); line(17.5, 4.2, 20.5, 7, 17.5, 9.8); line(17.5, 14.2, 20.5, 17, 17.5, 19.8); break
         case "stack": shape(12, 3, 21, 8, 12, 13, 3, 8); c.stroke(); line(3, 12, 12, 17, 21, 12); line(3, 16, 12, 21, 21, 16); break
         }

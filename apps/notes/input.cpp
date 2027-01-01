@@ -68,7 +68,7 @@ bool NoteCanvas::eventFilter(QObject *o, QEvent *e) {
     case QEvent::TabletRelease: break;
     default: return QQuickItem::eventFilter(o, e);
     }
-    if (o != window() || !m_book || !isVisible()) return false;
+    if (o != window() || !m_book || !isVisible() || !isEnabled()) return false; // liegt hinter dem anderen
     auto *t = static_cast<QTabletEvent *>(e);
     const bool tip = t->buttons() & Qt::LeftButton;
     bool elsewhere = m_elsewhere;

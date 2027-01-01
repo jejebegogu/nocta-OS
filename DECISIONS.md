@@ -2155,6 +2155,10 @@ Dateien. Am wichtigsten ist der Handballen-Schutz.
   Schubser zurückgenommen. Drei Berührungen auf einmal sind eine Hand, keine Geste. Ein Finger kurz nach dem Schreiben zählt
   doch, wenn er in den ersten 0,4 s einen Zentimeter weit wischt (oder zwei auseinandergehen); kommt der Stift gleich danach,
   wird auch das zurückgenommen. Eine liegende Hand sperrt die andere nicht.
+- **Hintereinander:** Dritte Anordnung neben „neben-“ und „untereinander“ (Wunsch vom 1.1.2027, hochkant sind zwei halbe Blätter zu
+  schmal). Beide sind gleich groß, das hintere schaut oben und rechts hervor. Sein Reiter oben holt es nach vorn: antippen
+  oder wischen. Der Teiler, ganz über eine Seite gezogen, führt auch dorthin. Nur der Reiter wechselt, nicht der
+  Rand rechts: Dort liegt die Hand.
 - **Scrollleiste:** Steht links, per Griff oder Einstellung auch rechts: Dort liegt bei Rechtshändern die Hand. Finger und Stift
   fassen nur den Griff an, daneben gehört die Berührung dem Blatt.
 - **Stift:** Die untere Taste 0,18 s über dem Blatt halten schaltet auf Radieren, bis der Stift nach dem Radieren abhebt (Wunsch
@@ -2808,6 +2812,16 @@ kennen ihre Lage nicht und können sie sich deshalb nicht selbst merken.
   nach dem Neustart nicht mehr heraus.
 **Alternativen:** Jede Nocta-App merkt es sich selbst (verworfen: hilft fremden Programmen nicht, die Lage kennt sie nicht).
 **Folgen:** KI-COMP-027.
+
+## D-242 · 2027-01-01 · angenommen · „nala upgrade“ nimmt Updates mit neuen Paketen mit
+**Kontext:** Bekommt nocta-desktop eine neue Abhängigkeit, zeigt das App-Center das Update, `nala upgrade` aber meldet „All packages
+are up to date“. Ab Werk verhält es sich wie `apt-get upgrade`, installiert also nichts Neues, und verschweigt das Zurückgehaltene.
+**Entscheidung:** `/usr/lib/nocta/nala-config` stellt im postinst einmalig `full_upgrade = true` in `/etc/nala/nala.conf`. Danach
+bleibt die Datei unberührt.
+**Alternativen:** Neue Abhängigkeiten nur noch empfehlen (verworfen: was Nocta braucht, muss sicher ankommen); eigene Fassung von
+nala (verworfen: Pflegeaufwand); nur auf `nala full-upgrade` hinweisen (verworfen: niemand ahnt, dass etwas fehlt).
+**Folgen:** `nala upgrade` darf wie `apt full-upgrade` auch Pakete entfernen, zeigt sie vorher an und fragt. Bringt Debian eine neue
+Fassung der nala.conf, fragt dpkg im Terminal nach, welche gelten soll.
 
 ## D-236 · 2027-01-01 · angenommen · Battlemap für D&D als eigene native App
 **Kontext:** Der Nutzer leitet D&D mit einem Fernseher am Laptop und will Maps, Tokens und Nebel zeigen, ohne dass die Party sieht, was

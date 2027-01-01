@@ -43,6 +43,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 - Nachweis: `apps_open_the_way_they_were_left`, `x11_apps_open_the_way_they_were_left` (xterm); echtes Penumbra (Qt 6.4) headless:
   maximiert geschlossen, wieder geöffnet, vom ersten Bild an maximiert; zurückgeholt wieder 1180×800. Am Gerät noch ungesehen.
 
+### 2027-01-01 · Nala übersieht keine Nocta-Updates mehr (D-242)
+- Meldung des Nutzers: Das App-Center bot Nocta 0.190 an, `sudo nala upgrade` meldete „All packages are up to date“.
+- Ursache: Das Update brachte ein neues Paket mit (power-profiles-daemon). Ab Werk lässt nala solche Updates stumm aus.
+- Nachgestellt mit nala 0.16.0 und zwei Testpaketen: vorher dieselbe Meldung, mit der Änderung wird beides installiert. Wer den
+  Schalter zurückstellt, behält das. Am Laptop noch ungesehen.
+
 ### 2026-12-31 · Strom sparen am Laptop (D-235)
 - Energiemodus (power-profiles-daemon), unter 20 % Akku von selbst „Sparsam“; Bereitschaft nach 15 Minuten ohne Eingabe im Akkubetrieb; zugeklappt und
   noch wach: Bereitschaft wird nachgeholt. Einstellungen → Energie zeigt Watt, Restzeit und Akkuzustand.
@@ -330,6 +336,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 - OneNote öffnet damit in der Testumgebung sein erstes Fenster, ein Meldungsfenster, noch ohne sichtbaren Inhalt. Offen: KI-PE-054, KI-PE-075, KI-PE-077,
   KI-PE-078.
 - Nachweis: Tests `software_graphics`, `text_layout` und `office_start` in 64 und 32 Bit. Auf dem echten PC noch ungesehen.
+
+### 2027-01-01 · Penumbra: zwei Notizbücher hintereinander
+- Wunsch des Nutzers (Bild vom Laptop, hochkant): eins hinter das andere schieben, versetzt sichtbar, oben per Knopf oder
+  Wischen nach vorn holen. Gemerkt wird die Anordnung für quer und hochkant getrennt.
+- Ein Blatt, das vorher ganz ins Fenster passte, wird beim Verkleinern nicht mehr abgeschnitten. „Alles auf einen Stapel“ bei
+  den Vokabeln hat sein Symbol wieder.
+- Nachweis: `behindTakesNoPenAndStaysWhole`, in der App quer und hochkant mit Stift, Finger und Maus. Am Gerät noch ungesehen.
 
 ### 2027-01-01 · Penumbra: Scrollleiste wandert, Wischen gleich nach dem Schreiben
 - Meldungen des Nutzers: Die rechte Hand scrollte über die Scrollleiste, und nach dem Schreiben ließ sich das Blatt 2 bis 3 s
