@@ -376,30 +376,37 @@ fn proton_style_fullscreen_is_recognized() {
         x.0.flush().unwrap();
         std::thread::sleep(Duration::from_millis(30));
     };
-    let held = || {
-        (0..60).any(|_| {
+    // Die Sperre selbst abfragen, nicht die Position vergleichen: Xwayland meldet nach jeder Bewegung
+    // die gedachte Lage zurück, und Nocta übernimmt sie. Die Position wandert also auch festgehalten.
+    let held = |what: &str| {
+        let mut last = serde_json::Value::Null;
+        for _ in 0..100 {
             recenter();
-            let held = mouse(serde_json::json!({"dx": 40.0, "dy": 0.0})) == mouse(serde_json::json!({"dx": 40.0, "dy": 0.0}));
-            // Solange Xwayland noch nicht festhält, nicht auf den anderen Bildschirm hinauslaufen
-            if !held {
-                mouse(serde_json::json!({"x": 640.0, "y": 270.0}));
+            last = ipc(&c, serde_json::json!({"cmd": "pointer", "dx": 40.0, "dy": 0.0}));
+            if last["held"] == true {
+                return;
             }
-            held
-        })
+            // Solange Xwayland noch nicht festhält, nicht auf den anderen Bildschirm hinauslaufen
+            mouse(serde_json::json!({"x": 640.0, "y": 270.0}));
+        }
+        let x11 = x.0.query_pointer(g).unwrap().reply();
+        let windows = ipc(&c, serde_json::json!({"cmd": "windows"}));
+        panic!("{what}: Zeiger {last}, in X11 {x11:?}, Fenster {windows}");
     };
-    assert!(held(), "Mausblick hält die Maus fest");
+    held("Mausblick hält die Maus fest");
     alt_tab();
     window(&c, "waylandfenster", |w| w["focused"] == true);
     let from = mouse(serde_json::json!({"dx": 0.0, "dy": 0.0}));
     for i in 1..=9 {
         recenter();
-        assert_eq!(mouse(serde_json::json!({"dx": 100.0, "dy": 0.0})).0, from.0 + 100.0 * i as f64, "frei, Schritt {i}");
+        let r = ipc(&c, serde_json::json!({"cmd": "pointer", "dx": 100.0, "dy": 0.0}));
+        assert_eq!((&r["x"], &r["held"]), (&(from.0 + 100.0 * i as f64).into(), &false.into()), "frei, Schritt {i}");
     }
     window(&c, "waylandfenster", |w| w["focused"] == true);
     alt_tab();
     window(&c, "fangspiel", |w| w["focused"] == true);
     assert!(mouse(serde_json::json!({"dx": 0.0, "dy": 0.0})).0 < 1280.0, "Maus wieder im Spiel");
-    assert!(held(), "und wieder festgehalten");
+    held("und wieder festgehalten");
     let _ = foot.kill();
     let _ = foot.wait();
 }

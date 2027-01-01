@@ -560,7 +560,7 @@ pub fn handle(req: &Value, state: &mut Nocta) -> Value {
                 state.send_axis(frame.value(Axis::Vertical, n * 15.0).v120(Axis::Vertical, (n * 120.0) as i32));
             }
             let _ = state.display_handle.flush_clients();
-            json!({"ok": true, "x": state.pointer_location.x, "y": state.pointer_location.y})
+            json!({"ok": true, "x": state.pointer_location.x, "y": state.pointer_location.y, "held": state.pointer_held()})
         }
         // Testhilfe wie `pointer`: Touchpad-Geste, Werte wie von libinput. Mit "begin" (Finger),
         // "dx"/"dy"/"scale"/"rotation" bewegen, mit "end" (true = abgebrochen) aufhören.
