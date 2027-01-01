@@ -2155,6 +2155,10 @@ Dateien. Am wichtigsten ist der Handballen-Schutz.
   Schubser zurückgenommen. Drei Berührungen auf einmal sind eine Hand, keine Geste. Ein Finger kurz nach dem Schreiben zählt
   doch, wenn er in den ersten 0,4 s einen Zentimeter weit wischt (oder zwei auseinandergehen); kommt der Stift gleich danach,
   wird auch das zurückgenommen. Eine liegende Hand sperrt die andere nicht.
+- **Hintereinander:** Dritte Anordnung neben „neben-“ und „untereinander“ (Wunsch vom 1.1.2027, hochkant sind zwei halbe Blätter zu
+  schmal). Beide sind gleich groß, das hintere schaut oben und rechts hervor. Sein Reiter oben holt es nach vorn: antippen
+  oder wischen. Der Teiler, ganz über eine Seite gezogen, führt auch dorthin. Nur der Reiter wechselt, nicht der
+  Rand rechts: Dort liegt die Hand.
 - **Scrollleiste:** Steht links, per Griff oder Einstellung auch rechts: Dort liegt bei Rechtshändern die Hand. Finger und Stift
   fassen nur den Griff an, daneben gehört die Berührung dem Blatt.
 - **Stift:** Die untere Taste 0,18 s über dem Blatt halten schaltet auf Radieren, bis der Stift nach dem Radieren abhebt (Wunsch
@@ -2793,6 +2797,16 @@ rund 1 % eines Kerns und zeichneten in 20 s ein Bild (Release-Bau, headless-gles
 Auslagerung auf die Platte, Nocta nutzt nur zram).
 **Folgen:** KI-POWER-002.
 
+## D-242 · 2027-01-01 · angenommen · „nala upgrade“ nimmt Updates mit neuen Paketen mit
+**Kontext:** Bekommt nocta-desktop eine neue Abhängigkeit, zeigt das App-Center das Update, `nala upgrade` aber meldet „All packages
+are up to date“. Ab Werk verhält es sich wie `apt-get upgrade`, installiert also nichts Neues, und verschweigt das Zurückgehaltene.
+**Entscheidung:** `/usr/lib/nocta/nala-config` stellt im postinst einmalig `full_upgrade = true` in `/etc/nala/nala.conf`. Danach
+bleibt die Datei unberührt.
+**Alternativen:** Neue Abhängigkeiten nur noch empfehlen (verworfen: was Nocta braucht, muss sicher ankommen); eigene Fassung von
+nala (verworfen: Pflegeaufwand); nur auf `nala full-upgrade` hinweisen (verworfen: niemand ahnt, dass etwas fehlt).
+**Folgen:** `nala upgrade` darf wie `apt full-upgrade` auch Pakete entfernen, zeigt sie vorher an und fragt. Bringt Debian eine neue
+Fassung der nala.conf, fragt dpkg im Terminal nach, welche gelten soll.
+
 ## D-236 · 2027-01-01 · angenommen · Battlemap für D&D als eigene native App
 **Kontext:** Der Nutzer leitet D&D mit einem Fernseher am Laptop und will Maps, Tokens und Nebel zeigen, ohne dass die Party sieht, was
 verborgen ist. Seine bisherigen Maps liegen als GIMP-Dateien mit rund 60 Tokens vor.
@@ -2827,6 +2841,21 @@ Layout gaben sich endlos neue Werte, auch wenn die Seite nicht offen war. Jeder 
 - Der Fehlerbericht nennt Takt, Temperaturen, Drosselgründe und die zwölf fleißigsten Programme.
 **Alternativen:** D-Bus-Aktivierung für das eine Fenster (verworfen: braucht Dienstdatei und QtDBus für denselben Zweck).
 **Folgen:** Seiten mit eigener Abfrage (Ton, Bildschirme) warten weiter kurz auf `nocta-ctl`.
+
+## D-238 · 2027-01-01 · angenommen · Bildschirmtastatur in der Größe ziehbar
+**Kontext:** Der Nutzer findet die feste Größe am Framework Laptop 12 (hochkant, mit Touch) grausam und will sie ändern können.
+**Entscheidung:**
+- Über den Tasten liegt eine Griffleiste. Die oberen Ecken ziehen Breite und Höhe, der Griff in der Mitte zieht die Höhe oder schiebt
+  die Tastatur zur Seite (die erste Richtung entscheidet, in der Mitte rastet sie ein). Doppelt antippen stellt die Vorgabe her.
+  Geht mit Finger, Stift und Maus.
+- Der untere Rand bleibt stehen. Höchstens 60 % der Bildschirmhöhe, mindestens 340 Punkte breit. Schrift und Symbole wachsen mit.
+- Quer und hochkant haben je eine eigene Größe, gespeichert als Anteile in `~/.config/nocta/touch` (`osk_wide`, `osk_tall`).
+- Fenster passen sich erst beim Loslassen an, sonst müssten Apps bei jedem Bild neu zeichnen. Solange gezogen wird, streckt der
+  Compositor das fertige Bild; ruht der Finger 120 ms, zeichnet er scharf nach.
+- Der Schatten schwebender Kacheln entsteht wie bei Fenstern aus einem kleinen gestreckten Bild (Tastatur: 65 ms auf 31 ms).
+**Alternativen:** Regler in den Einstellungen (verworfen: man sieht die Tastatur dabei nicht); frei schwebend mitten im Bild
+(verworfen: Fenster machen nur unten Platz).
+**Folgen:** Die Tastatur ist in der Vorgabe 18 Punkte höher. KI-INPUT-003.
 
 ## D-246 · 2027-01-01 · angenommen · WLAN-Passwörter gehen direkt an NetworkManager, nicht über nmcli --ask
 

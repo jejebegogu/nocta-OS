@@ -19,6 +19,11 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2027-01-01 · Bildschirmtastatur in der Größe ziehbar (D-238)
+- Ecken und Griff oben an der Tastatur ändern Breite, Höhe und Platz, quer und hochkant getrennt gemerkt; doppelt antippen stellt zurück.
+- Nachweis: `keyboard_can_be_resized_and_reset` (Finger und Maus gegen den headless Compositor), Rechentests in `osk.rs`, Bilder in
+  1200×1920 und 1920×1200. Am Laptop noch ungesehen.
+
 ### 2027-01-01 · Einstellungen lasten den Prozessor nicht mehr aus (D-237)
 - Meldung vom Framework Laptop 12: 100 % Last, Einstellungen gehen nicht auf, 14 Fenster offen. Ursache: Endlosschleife im
   Zeiger-Raster unter „Aussehen“, mit Qt 6.8.2 nachgestellt (10 s Laufzeit: 9,9 s Rechenzeit, jetzt 0,5 s und danach Ruhe).
@@ -32,6 +37,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 - Nachweis: `battlemap-test` (14 Tests, GIMP-Dateien mit echtem GIMP 2.10 erzeugt); mit Qt 6.4 und 6.8 unter Xvfb mit Maus und Tastatur durchgeklickt,
   Party-Fenster auf einem nachgestellten zweiten Bildschirm. Große Map (6000×4000, 72 Tokens): Pinselstrich unter 1 ms, Schaden 13 ms.
   Am Fernseher und am Laptop noch ungesehen (KI-BATTLE-001).
+
+### 2027-01-01 · Nala übersieht keine Nocta-Updates mehr (D-242)
+- Meldung des Nutzers: Das App-Center bot Nocta 0.190 an, `sudo nala upgrade` meldete „All packages are up to date“.
+- Ursache: Das Update brachte ein neues Paket mit (power-profiles-daemon). Ab Werk lässt nala solche Updates stumm aus.
+- Nachgestellt mit nala 0.16.0 und zwei Testpaketen: vorher dieselbe Meldung, mit der Änderung wird beides installiert. Wer den
+  Schalter zurückstellt, behält das. Am Laptop noch ungesehen.
 
 ### 2026-12-31 · Strom sparen am Laptop (D-235)
 - Energiemodus (power-profiles-daemon), unter 20 % Akku von selbst „Sparsam“; Bereitschaft nach 15 Minuten ohne Eingabe im Akkubetrieb; zugeklappt und
@@ -320,6 +331,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 - OneNote öffnet damit in der Testumgebung sein erstes Fenster, ein Meldungsfenster, noch ohne sichtbaren Inhalt. Offen: KI-PE-054, KI-PE-075, KI-PE-077,
   KI-PE-078.
 - Nachweis: Tests `software_graphics`, `text_layout` und `office_start` in 64 und 32 Bit. Auf dem echten PC noch ungesehen.
+
+### 2027-01-01 · Penumbra: zwei Notizbücher hintereinander
+- Wunsch des Nutzers (Bild vom Laptop, hochkant): eins hinter das andere schieben, versetzt sichtbar, oben per Knopf oder
+  Wischen nach vorn holen. Gemerkt wird die Anordnung für quer und hochkant getrennt.
+- Ein Blatt, das vorher ganz ins Fenster passte, wird beim Verkleinern nicht mehr abgeschnitten. „Alles auf einen Stapel“ bei
+  den Vokabeln hat sein Symbol wieder.
+- Nachweis: `behindTakesNoPenAndStaysWhole`, in der App quer und hochkant mit Stift, Finger und Maus. Am Gerät noch ungesehen.
 
 ### 2027-01-01 · Penumbra: Scrollleiste wandert, Wischen gleich nach dem Schreiben
 - Meldungen des Nutzers: Die rechte Hand scrollte über die Scrollleiste, und nach dem Schreiben ließ sich das Blatt 2 bis 3 s

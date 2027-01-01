@@ -9,6 +9,7 @@ Item {
     property string path: ""
     property alias canvas: canvas
     signal closed()
+    property bool behind: false // liegt hinter dem anderen, nur der Rand schaut hervor
     readonly property bool current: visible && app.pane === e // von zweien nebeneinander die, in der man arbeitet
     readonly property bool narrow: width < 600                // Handy hochkant oder schmale Hälfte
     property bool barHere: true                               // Werkzeuge schweben nur über einer
@@ -66,7 +67,7 @@ Item {
     // Kopfzeile
     Item {
         id: top
-        width: parent.width; height: 46
+        width: parent.width; height: 46; visible: !e.behind
         Row {
             x: 6; anchors.verticalCenter: parent.verticalCenter
             IconButton { icon: e.app.split ? "close" : "back"; tip: e.app.split ? qsTr("Diese Seite schließen") : qsTr("Zu den Notizbüchern"); onClicked: e.leave() }
@@ -78,7 +79,7 @@ Item {
             anchors.centerIn: parent; width: Math.max(0, parent.width - 640); horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; visible: width > 60
             text: e.path ? library.title(e.path) : ""; color: e.current ? Theme.colorTextPrimary : Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBodyLg; font.weight: Font.DemiBold
         }
-        Rectangle { visible: e.app.split && e.current; anchors.horizontalCenter: parent.horizontalCenter; y: 1; width: Math.min(120, parent.width / 3); height: 3; radius: 1.5; color: Theme.colorAccent }
+        Rectangle { visible: e.app.split && !e.app.piled && e.current; anchors.horizontalCenter: parent.horizontalCenter; y: 1; width: Math.min(120, parent.width / 3); height: 3; radius: 1.5; color: Theme.colorAccent }
         Row {
             anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
             TextButton { visible: canvas.pageKind === "vocab"; icon: "cards"; label: qsTr("Üben"); main: true; anchors.verticalCenter: parent.verticalCenter; onClicked: vocab.open() }

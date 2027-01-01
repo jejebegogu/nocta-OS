@@ -433,6 +433,13 @@ fn press_key(c: &Compositor, code: u64) {
     tap(c, k["x"].as_f64().unwrap(), k["y"].as_f64().unwrap());
 }
 
+fn press_finger_two(c: &Compositor, code: u64) {
+    let o = ipc(c, json!({"cmd": "osk"}));
+    let k = o["keys"].as_array().unwrap().iter().find(|k| k["code"] == code).unwrap().clone();
+    finger(c, 1, "down", k["x"].as_f64().unwrap(), k["y"].as_f64().unwrap());
+    finger(c, 1, "up", 0.0, 0.0);
+}
+
 const PLAIN: Wants = Wants { touch: false, pen: false, text: false, move_on_touch: false };
 const LEFT_CLICK: [&str; 2] = ["button 0x110 Pressed", "button 0x110 Released"];
 
@@ -943,6 +950,86 @@ fn keyboard_button_moves_and_ignores_the_palm() {
     assert_eq!(mid(), (764.0, 36.0));
     tap(&c, 764.0, 36.0);
     wait_osk(&c, true);
+}
+
+#[test]
+fn keyboard_can_be_resized_and_reset() {
+    let c = start("groesse");
+    ipc(&c, json!({"cmd": "tablet", "folded": true}));
+    tap(&c, 5.0, 100.0);
+    let mut a = App::open(&c, "A", "test", (300, 200), PLAIN);
+    a.st.toplevel.clone().unwrap().set_maximized();
+    a.until("maximiert", |s| s.size.0 > 1000);
+    a.draw(a.st.size);
+    let rect = || -> [f64; 4] { serde_json::from_value(ipc(&c, json!({"cmd": "osk"}))["rect"].clone()).unwrap() };
+    let saved = || std::fs::read_to_string(c.runtime.join("nocta/touch")).unwrap_or_default();
+    let drag = |from: (f64, f64), d: (f64, f64)| {
+        finger(&c, 0, "down", from.0, from.1);
+        finger(&c, 0, "move", from.0 + d.0, from.1 + d.1);
+        finger(&c, 0, "up", 0.0, 0.0);
+    };
+    ipc(&c, json!({"cmd": "osk", "show": true}));
+    let first = rect();
+    a.until("über der Tastatur", |s| (s.size.1 as f64) < first[1]);
+    a.draw(a.st.size);
+    let before = a.st.size;
+    // Rechte obere Ecke nach innen und oben: schmaler und höher, links und unten bleibt stehen
+    // Schon während des Ziehens reicht das (gestreckte) Bild bis an den unteren Rand
+    let space = |c: &Compositor| pixel(c, "ziehen.png", 600, 770);
+    std::thread::sleep(Duration::from_millis(600)); // Einblenden abwarten
+    space(&c);
+    let want = space(&c);
+    let corner = (first[0] + first[2] - 20.0, first[1] + 12.0);
+    finger(&c, 0, "down", corner.0, corner.1);
+    finger(&c, 0, "move", corner.0, corner.1 - 150.0);
+    let got = space(&c);
+    assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < 25), "{got:?} statt {want:?}");
+    finger(&c, 0, "move", corner.0, corner.1);
+    finger(&c, 0, "up", 0.0, 0.0);
+    assert_eq!(rect(), first);
+    drag((first[0] + first[2] - 20.0, first[1] + 12.0), (-300.0, -60.0));
+    let r = rect();
+    assert_eq!(r, [first[0], first[1] - 60.0, first[2] - 300.0, first[3] + 60.0]);
+    a.until("Fenster macht Platz", |s| s.size.1 == before.1 - 60);
+    // Die Tasten sitzen noch richtig und tippen
+    a.take();
+    press_key(&c, 30);
+    assert!(a.take().contains(&"key 30 Pressed".into()));
+    // Griff zur Seite schiebt, Griff nach unten macht flacher; zweiter Finger tippt dabei nichts
+    drag((r[0] + r[2] / 2.0, r[1] + 12.0), (100.0, 5.0));
+    assert_eq!(rect(), [r[0] + 100.0, r[1], r[2], r[3]]);
+    a.take();
+    finger(&c, 0, "down", r[0] + r[2] / 2.0, r[1] + 12.0);
+    finger(&c, 0, "move", r[0] + r[2] / 2.0, r[1] + 42.0);
+    press_finger_two(&c, 30);
+    finger(&c, 0, "up", 0.0, 0.0);
+    assert_eq!(rect(), [r[0] + 100.0, r[1] + 30.0, r[2], r[3] - 30.0]);
+    assert!(!a.take().iter().any(|l| l.starts_with("key 30")));
+    assert!(saved().contains("osk_wide="), "{}", saved());
+    // Nach dem Zuklappen gilt sie weiter, hochkant hat ihre eigene Größe
+    let last = rect();
+    ipc(&c, json!({"cmd": "osk", "show": false}));
+    ipc(&c, json!({"cmd": "osk", "show": true}));
+    assert_eq!(rect(), last);
+    ipc(&c, json!({"cmd": "tablet", "orientation": "left-up"}));
+    ipc(&c, json!({"cmd": "osk", "show": true}));
+    assert_eq!(rect()[2], 784.0);
+    ipc(&c, json!({"cmd": "tablet", "orientation": "normal"}));
+    ipc(&c, json!({"cmd": "osk", "show": true}));
+    assert_eq!(rect(), last);
+    // Mit der Maus geht es auch
+    ipc(&c, json!({"cmd": "pointer", "x": last[0] + 20.0, "y": last[1] + 12.0}));
+    ipc(&c, json!({"cmd": "pointer", "button": "press"}));
+    ipc(&c, json!({"cmd": "pointer", "x": last[0] - 30.0, "y": last[1] + 12.0}));
+    ipc(&c, json!({"cmd": "pointer", "button": "release"}));
+    assert_eq!(rect(), [last[0] - 50.0, last[1], last[2] + 50.0, last[3]]);
+    // Einmal antippen ändert nichts, zweimal stellt zurück
+    let r = rect();
+    tap(&c, r[0] + r[2] / 2.0, r[1] + 12.0);
+    assert_eq!(rect(), r);
+    tap(&c, r[0] + r[2] / 2.0, r[1] + 12.0);
+    assert_eq!(rect(), first);
+    assert!(!saved().contains("osk_wide="), "{}", saved());
 }
 
 #[test]

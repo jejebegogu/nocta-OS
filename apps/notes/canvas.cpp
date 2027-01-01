@@ -420,7 +420,8 @@ void NoteCanvas::geometryChange(const QRectF &n, const QRectF &o) {
         // Breite geändert (Seitenleiste, Drehen): Seite bleibt im gleichen Verhältnis
         m_beyond = false;
         const double wasFit = qMin(o.width() - m_left - m_right - 24, 1150.0) / qMax(20.0, m_docWidth);
-        if (std::abs(m_zoom - wasFit) < 0.02) {
+        // Passte sie vorher ganz ins Fenster, soll sie danach nicht abgeschnitten sein
+        if (std::abs(m_zoom - wasFit) < 0.02 || (m_zoom < wasFit && m_zoom > fitZoom())) {
             const double y = m_off.y();
             m_zoom = fitZoom();
             m_off.setY(y);

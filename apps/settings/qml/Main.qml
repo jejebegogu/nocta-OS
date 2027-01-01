@@ -851,7 +851,7 @@ Window {
                     }
                     NRow {
                         title: qsTr("Bildschirmtastatur"); divider: false
-                        subtitle: qsTr("Erscheint beim Antippen eines Textfelds. In Apps, die das nicht melden, öffnet sie ein Knopf am Bildschirmrand. Er lässt sich an eine andere Stelle ziehen. Das Schloss daneben hält sie zu, bis du es gedrückt hältst.")
+                        subtitle: qsTr("Erscheint beim Antippen eines Textfelds. In Apps, die das nicht melden, öffnet sie ein Knopf am Bildschirmrand. Er lässt sich an eine andere Stelle ziehen. Das Schloss daneben hält sie zu, bis du es gedrückt hältst. Die Größe änderst du am Griff und an den Ecken oben an der Tastatur, doppelt antippen stellt sie zurück.")
                         NSelect {
                             model: [
                                 { value: "auto", label: qsTr("Nur umgeklappt") },
