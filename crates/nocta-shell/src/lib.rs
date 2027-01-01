@@ -61,6 +61,7 @@ pub mod sysinfo;
 pub mod terminal;
 pub mod text;
 pub mod timers;
+pub mod tool;
 pub mod tray;
 pub mod updates;
 pub mod wallpaper;

@@ -84,13 +84,11 @@ const WIFI_NAMES: [&str; 8] = ["-t", "-f", "ACTIVE,SSID", "dev", "wifi", "list",
 
 /// `nmcli` über network.rs: englische Ausgabe, weil hier Zustände wie „enabled“ ausgewertet werden
 fn nmcli(args: &[&str]) -> Option<String> {
-    let out = crate::network::nmcli().args(args).stderr(std::process::Stdio::null()).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    crate::tool::output(crate::network::nmcli().args(args), std::time::Duration::from_secs(10))
 }
 
 fn run(prog: &str, args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new(prog).args(args).stderr(std::process::Stdio::null()).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    crate::tool::output(std::process::Command::new(prog).args(args), std::time::Duration::from_secs(3))
 }
 
 /// `wpctl get-volume` → „Volume: 0.40 [MUTED]“
