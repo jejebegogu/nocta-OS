@@ -2793,6 +2793,41 @@ rund 1 % eines Kerns und zeichneten in 20 s ein Bild (Release-Bau, headless-gles
 Auslagerung auf die Platte, Nocta nutzt nur zram).
 **Folgen:** KI-POWER-002.
 
+## D-236 · 2027-01-01 · angenommen · Battlemap für D&D als eigene native App
+**Kontext:** Der Nutzer leitet D&D mit einem Fernseher am Laptop und will Maps, Tokens und Nebel zeigen, ohne dass die Party sieht, was
+verborgen ist. Seine bisherigen Maps liegen als GIMP-Dateien mit rund 60 Tokens vor.
+**Entscheidung:** `apps/battlemap` (Qt/QML, kein HTML). Ein Programm, zwei Fenster über demselben Zustand: das DM-Fenster und das
+Party-Fenster, das von selbst auf den zweiten Bildschirm geht.
+- Was die Party nicht sehen darf, kommt gar nicht erst in ihr Modell (`MapScene` mit `party`): versteckte Tokens, Notizen, Zahlen und
+  Namen der Gegner. Nebel ist für sie deckend schwarz, für den DM halb durchsichtig.
+- Nebel ist je Ebene eine Graustufen-Maske (höchstens 2048 Punkte). Ein Raum ist eine Nebelebene mit Umriss aus Wänden; „Adaptive
+  FOW“ nimmt daraus weg, was Tokens mit Licht an Wänden und geschlossenen Türen vorbei sehen. Gesehenes bleibt offen.
+- HP, Status und Tempo gehören zum Token im Inventar und gelten auf allen Maps.
+- `.battlemap` ist ein Zip mit `battlemap.json` und allen Bildern. Der laufende Stand sichert sich zusätzlich von selbst.
+- GIMP-Dateien liest ein eigener Leser (`xcf.cpp`, v0 bis 3.x, RLE und zlib, Gruppen, Masken). Liegen mehrere Tokens auf einer Ebene, werden sie an
+  den durchsichtigen Stellen getrennt.
+**Alternativen:** HTML im Chromium-Fenster (vom Nutzer abgelehnt); GIMP oder ImageMagick zum Einlesen aufrufen (verworfen: groß,
+ImageMagick kann neuere Dateien nicht); Wegsuche um Wände beim Ziehen (verworfen: der DM entscheidet, wo es langgeht).
+**Folgen:** `qt6-image-formats-plugins` gehört zum System (WebP). Grenzen: KI-BATTLE-001.
+
+## D-237 · 2027-01-01 · angenommen · Einstellungen: keine Endlosschleife, ein Fenster, sparsame Abfrage
+**Kontext:** Meldung vom Framework Laptop 12: 100 % Last, Laptop heiß, Einstellungen gehen nicht auf oder bleiben leer; 14 Fenster
+waren offen. Gemessen am Gerät: Ein einzelnes `nocta-settings` braucht in 15 s 14,8 s Rechenzeit. Nachgestellt mit Qt 6.8.2 (die
+Fassung in Debian trixie); mit Qt 6.4 tritt es nicht auf. Ursache: Das Zeiger-Raster (D-230) stand als `Grid` mit
+`Layout.fillWidth` im Layout und rechnete aus seiner Breite die Breite der Kacheln, die wieder seine Wunschbreite ergibt. Raster und
+Layout gaben sich endlos neue Werte, auch wenn die Seite nicht offen war. Jeder weitere Klick startete noch so einen Prozess.
+**Entscheidung:**
+- Ein Raster, dessen Spalten sich nach dem Platz richten, steht nie selbst im Layout, sondern in einem `Item`, das die Breite
+  vorgibt. Gilt für die Zeiger und die Hintergrundbilder. Die Zeigerbilder laden erst, wenn die Seite offen ist.
+- `nocta-settings` läuft nur einmal je Sitzung (`apps/shared/single.h`): Ein zweiter Start gibt `--page`/`--find` weiter, holt das
+  Fenster über den Compositor nach vorn und endet, auch wenn das erste gerade hängt.
+- Der Zustand kommt im Hintergrund, auch beim Start. `nocta-ctl state settings` lässt Ton, WLAN und Bluetooth weg, die das Fenster
+  dort nie brauchte; statt mehrerer Hilfsprogramme läuft noch eines. Abgefragt wird alle 2 s, im Hintergrund alle 15 s.
+- Der Boot-Test lässt eine App nur durch, wenn ihr Hauptfaden nach dem Öffnen zur Ruhe kommt. Vorher reichte ein Fenster.
+- Der Fehlerbericht nennt Takt, Temperaturen, Drosselgründe und die zwölf fleißigsten Programme.
+**Alternativen:** D-Bus-Aktivierung für das eine Fenster (verworfen: braucht Dienstdatei und QtDBus für denselben Zweck).
+**Folgen:** Seiten mit eigener Abfrage (Ton, Bildschirme) warten weiter kurz auf `nocta-ctl`.
+
 ## D-238 · 2027-01-01 · angenommen · WLAN-Passwörter gehen direkt an NetworkManager, nicht über nmcli --ask
 
 Gemeldet: Nach einem Tippfehler stand im WLAN-Passwort altes und neues zusammen („zügichZügich“), „Vergessen“ tat

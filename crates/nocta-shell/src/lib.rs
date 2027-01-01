@@ -30,6 +30,7 @@ pub mod dock_preview;
 pub mod dock_widgets;
 pub mod gpu;
 pub mod greetd;
+pub mod heat;
 pub mod icons;
 pub mod island;
 pub mod launcher;

@@ -14,6 +14,7 @@
 //! nocta-ctl media volume-up|volume-down|mute|mic-mute|play-pause|next|previous|brightness-up|
 //!                 brightness-down  → Medientaste ausführen, Einblendung über die Compositor-IPC
 //! nocta-ctl state                      → JSON mit allen vorhandenen Backends (fehlend = null)
+//! nocta-ctl state settings             → dasselbe ohne Ton und WLAN (startet dafür keine Hilfsprogramme)
 //! nocta-ctl set volume 0.0–1.0 | mute toggle | brightness 0.0–1.0 | wifi on|off | dnd on|off
 //!                | update_check on|off (Hintergrundsuche nach Updates)
 //!                | scale 0.5…3 (Zoom aller Bildschirme, über die Compositor-IPC)
@@ -79,8 +80,10 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     let ok = match a.as_slice() {
-        ["state"] => {
-            let s = control::read();
+        // `settings`: was das Fenster der Einstellungen alle paar Sekunden braucht. Ton, WLAN und
+        // Bluetooth fragen dort die eigenen Seiten ab, hier kosteten sie nur Hilfsprogramme (D-237)
+        ["state"] | ["state", "settings"] => {
+            let s = if args.len() == 1 { control::read_basic() } else { control::read_files() };
             let i = sysinfo::read();
             let m = nocta_design::motion::prefs();
             let areas: Vec<_> = nocta_design::motion::AREAS.iter().map(|(k, n)| json!({"key": k, "name": tr(n)})).collect();

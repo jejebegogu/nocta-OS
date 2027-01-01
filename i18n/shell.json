@@ -814,5 +814,6 @@
 "Neu starten": "Restart",
 "Schließen": "Close",
 "Das Programm lässt sich nicht beenden. Es wartet auf ein Gerät oder den Grafiktreiber.": "The app can't be stopped. It is waiting for a device or the graphics driver.",
-"Stromverbrauch": "Power consumption"
+"Stromverbrauch": "Power consumption",
+"Tempo und Hitze": "Speed and heat"
 }

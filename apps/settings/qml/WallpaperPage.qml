@@ -202,58 +202,62 @@ ColumnLayout {
             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption; font.weight: Font.DemiBold
             font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6
         }
-        Grid {
-            id: gr
+        Item { // Raster nicht selbst ins Layout: siehe PointerRoles.qml (D-237)
+            id: room
             Layout.fillWidth: true
-            columns: Math.max(2, Math.floor(width / 200)); spacing: Theme.spacingMd
-            readonly property real cell: (width - (columns - 1) * spacing) / columns
-            Repeater {
-                model: tiles.entries
-                delegate: Item {
-                    id: tile
-                    required property var modelData
-                    readonly property bool sel: !!page.current && page.current.source === modelData.source
-                    width: gr.cell; height: gr.cell * 0.5 + 26
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button; Accessible.name: modelData.name
-                    Keys.onReturnPressed: page.pick(modelData.source)
-                    Keys.onSpacePressed: page.pick(modelData.source)
-                    Rectangle {
-                        id: frame
-                        width: parent.width; height: gr.cell * 0.5; radius: Theme.radiusMd
-                        color: "transparent"
-                        border.width: tile.sel || tile.activeFocus ? 2 : 1
-                        border.color: tile.sel ? Theme.colorAccent : (tile.activeFocus ? Theme.colorFocusRing : Theme.colorEdgeLightSoft)
-                        scale: tma.pressed ? 0.98 : (tma.containsMouse ? 1.02 : 1)
-                        Behavior on scale { NumberAnimation { duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
-                        Preview { anchors.fill: parent; anchors.margins: 4; source: tile.modelData.thumb ? "file://" + encodeURI(tile.modelData.thumb) : "" }
-                        MouseArea { id: tma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.pick(tile.modelData.source) }
-                        Rectangle { // Haken auf dem gewählten Bild
-                            visible: tile.sel
-                            anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 9
-                            width: 22; height: 22; radius: 11; color: Theme.colorAccent
-                            NGlyph { anchors.centerIn: parent; width: 14; height: 14; name: "check"; color: Theme.colorTextOnAccent }
-                        }
-                        Rectangle { // eigenes Bild entfernen
-                            visible: tiles.removable && (tma.containsMouse || rma.containsMouse || tile.activeFocus)
-                            anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 9
-                            width: 26; height: 26; radius: 13
-                            color: rma.containsMouse ? Theme.colorDanger : Theme.colorBackground
-                            NGlyph { anchors.centerIn: parent; width: 14; height: 14; name: "trash"; color: rma.containsMouse ? Theme.colorTextOnAccent : Theme.colorTextPrimary }
-                            MouseArea {
-                                id: rma
-                                anchors.fill: parent; hoverEnabled: true
-                                Accessible.role: Accessible.Button; Accessible.name: qsTr("Bild entfernen")
-                                onClicked: { page.message = ""; ctl.runAsync("wallpaper", ["wallpaper", "remove", tile.modelData.source]) }
+            implicitHeight: gr.implicitHeight
+            Grid {
+                id: gr
+                columns: Math.max(2, Math.floor(room.width / 200)); spacing: Theme.spacingMd
+                readonly property real cell: (room.width - (columns - 1) * spacing) / columns
+                Repeater {
+                    model: tiles.entries
+                    delegate: Item {
+                        id: tile
+                        required property var modelData
+                        readonly property bool sel: !!page.current && page.current.source === modelData.source
+                        width: gr.cell; height: gr.cell * 0.5 + 26
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.Button; Accessible.name: modelData.name
+                        Keys.onReturnPressed: page.pick(modelData.source)
+                        Keys.onSpacePressed: page.pick(modelData.source)
+                        Rectangle {
+                            id: frame
+                            width: parent.width; height: gr.cell * 0.5; radius: Theme.radiusMd
+                            color: "transparent"
+                            border.width: tile.sel || tile.activeFocus ? 2 : 1
+                            border.color: tile.sel ? Theme.colorAccent : (tile.activeFocus ? Theme.colorFocusRing : Theme.colorEdgeLightSoft)
+                            scale: tma.pressed ? 0.98 : (tma.containsMouse ? 1.02 : 1)
+                            Behavior on scale { NumberAnimation { duration: Theme.durationNormal; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+                            Preview { anchors.fill: parent; anchors.margins: 4; source: tile.modelData.thumb ? "file://" + encodeURI(tile.modelData.thumb) : "" }
+                            MouseArea { id: tma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.pick(tile.modelData.source) }
+                            Rectangle { // Haken auf dem gewählten Bild
+                                visible: tile.sel
+                                anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 9
+                                width: 22; height: 22; radius: 11; color: Theme.colorAccent
+                                NGlyph { anchors.centerIn: parent; width: 14; height: 14; name: "check"; color: Theme.colorTextOnAccent }
+                            }
+                            Rectangle { // eigenes Bild entfernen
+                                visible: tiles.removable && (tma.containsMouse || rma.containsMouse || tile.activeFocus)
+                                anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 9
+                                width: 26; height: 26; radius: 13
+                                color: rma.containsMouse ? Theme.colorDanger : Theme.colorBackground
+                                NGlyph { anchors.centerIn: parent; width: 14; height: 14; name: "trash"; color: rma.containsMouse ? Theme.colorTextOnAccent : Theme.colorTextPrimary }
+                                MouseArea {
+                                    id: rma
+                                    anchors.fill: parent; hoverEnabled: true
+                                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Bild entfernen")
+                                    onClicked: { page.message = ""; ctl.runAsync("wallpaper", ["wallpaper", "remove", tile.modelData.source]) }
+                                }
                             }
                         }
-                    }
-                    Text {
-                        anchors.top: frame.bottom; anchors.topMargin: 6; width: parent.width
-                        horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
-                        text: tile.modelData.name; textFormat: Text.PlainText
-                        color: tile.sel ? Theme.colorTextPrimary : Theme.colorTextSecondary
-                        font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
+                        Text {
+                            anchors.top: frame.bottom; anchors.topMargin: 6; width: parent.width
+                            horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                            text: tile.modelData.name; textFormat: Text.PlainText
+                            color: tile.sel ? Theme.colorTextPrimary : Theme.colorTextSecondary
+                            font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody
+                        }
                     }
                 }
             }

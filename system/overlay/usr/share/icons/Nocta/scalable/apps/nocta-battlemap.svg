@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- Battlemap: Glasquadrat, darin eine Map mit Raster, halb im Nebel, davor ein Token mit Status-Ring -->
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2F4553"/>
+      <stop offset="1" stop-color="#121B22"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.22" cy="0.12" r="0.75">
+      <stop offset="0" stop-color="#5EE8D2" stop-opacity="0.55"/>
+      <stop offset="0.55" stop-color="#2A9D8F" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#2A9D8F" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.75"/>
+      <stop offset="0.38" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="0.62" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="belly" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.7" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.35"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="53" fill="url(#body)"/>
+  <rect x="8" y="8" width="240" height="240" rx="53" fill="url(#glow)"/>
+  <rect x="8" y="8" width="240" height="240" rx="53" fill="url(#belly)"/>
+  <rect x="9.5" y="9.5" width="237" height="237" rx="51.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+  <defs>
+    <linearGradient id="map" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E9F4F1"/><stop offset="1" stop-color="#A9C4C2"/></linearGradient>
+    <linearGradient id="fog" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0E171D" stop-opacity="0"/><stop offset="0.35" stop-color="#0E171D" stop-opacity="0.92"/></linearGradient>
+    <linearGradient id="token" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8AF6E4"/><stop offset="1" stop-color="#2A9D8F"/></linearGradient>
+    <clipPath id="sheet"><rect x="48" y="48" width="160" height="160" rx="22"/></clipPath>
+  </defs>
+  <g clip-path="url(#sheet)">
+    <rect x="48" y="48" width="160" height="160" fill="url(#map)"/>
+    <path d="M88 48 V208 M128 48 V208 M168 48 V208 M48 88 H208 M48 128 H208 M48 168 H208" stroke="#1B2A33" stroke-opacity="0.45" stroke-width="4"/>
+    <rect x="112" y="48" width="96" height="160" fill="url(#fog)"/>
+  </g>
+  <rect x="49.5" y="49.5" width="157" height="157" rx="20.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="3"/>
+  <circle cx="118" cy="138" r="47" fill="#0E171D" fill-opacity="0.55"/>
+  <circle cx="118" cy="138" r="43" fill="none" stroke="#B57BFF" stroke-width="8" stroke-dasharray="52 15.5" stroke-linecap="round"/>
+  <circle cx="118" cy="138" r="33" fill="url(#token)" stroke="#FFFFFF" stroke-opacity="0.8" stroke-width="3"/>
+  <circle cx="118" cy="129" r="10" fill="#F4FBFA"/>
+  <path d="M99 157 C99 142 137 142 137 157 C131 164 105 164 99 157 Z" fill="#F4FBFA"/>
+</svg>

@@ -540,6 +540,7 @@ pub fn create() -> Result<PathBuf, String> {
     }
     section(tr("Deckel und Bereitschaft"), power());
     section(tr("Stromverbrauch"), crate::power::report());
+    section(tr("Tempo und Hitze"), crate::heat::report());
     // Das Kernelprotokoll darf nur der Verwalter lesen: ohne Recht fragt polkit einmal nach dem Passwort
     let j = [
         "-b",

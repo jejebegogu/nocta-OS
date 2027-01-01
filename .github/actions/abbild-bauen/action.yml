@@ -57,7 +57,7 @@ runs:
       shell: bash
       run: |
         packaging/pc-bau/melden.sh 3
-        for app in settings files tasks build-view store notes polkit-agent installer; do
+        for app in settings files tasks build-view store notes battlemap polkit-agent installer; do
           cmake -S apps/$app -B build/$app -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=/usr -DNOCTA_QML_DIR=/usr/lib/nocta/qml
           cmake --build build/$app -j"$(nproc)"

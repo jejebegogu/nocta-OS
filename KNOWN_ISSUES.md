@@ -672,7 +672,7 @@ wirksam (Lauf zu 9459a2b, `sysconf3=ok`; der Fehlschlag davor lag an der Messung
 Port 22); die Gruppe „Updates“ hat noch keine eigene Seite und erscheint unter „Leistung“. Jede Änderung
 fragt über pkexec nach dem Administrator-Passwort (Administratoren in aktiver Sitzung nicht, D-020);
 die Abfrage zeigt `nocta-polkit-agent` (D-022), der mit der Sitzung startet (D-022). Zustand wird alle
-2 s über `nocta-ctl state` gelesen (Polling, vgl. KI-SHELL-002). Steuerelemente haben noch keine
+2 s (15 s, solange ein anderes Fenster vorn ist) über `nocta-ctl state settings` gelesen (Polling, vgl. KI-SHELL-002). Steuerelemente haben noch keine
 eigenen `Accessible.name`-Texte (Bildschirmleser lesen nur die Qt-Standardrollen).
 
 ## KI-APPS-002 · Dateien: erster Umfang
@@ -1257,3 +1257,12 @@ auf NVIDIA weiter die Meldung; das gilt auch für Azahar als AppImage (dort Vulk
   oder `sudo update-initramfs -u`. Die Frage zeigt an, welche gilt.
 - Passwort ändern geht nur im Terminal: `sudo cryptsetup luksChangeKey <Partition>`. Einen Wiederherstellungsschlüssel gibt es nicht.
 - Auf echter Hardware noch nicht geprüft.
+
+## KI-BATTLE-001 · Battlemap: Grenzen der ersten Fassung (2027-01-01)
+- Mit echtem Fernseher, echtem Framework Laptop 12 und der GIMP-Datei des Nutzers ungeprüft. Der zweite Bildschirm ist nur nachgestellt.
+- GIMP: geprüft mit Dateien aus GIMP 2.10. Ebenenmodi (z. B. Multiplizieren) und Ebeneneffekte aus GIMP 3 werden nicht nachgerechnet,
+  Textebenen kommen als Bild.
+- Licht ist hell oder nicht: kein Dämmerlicht, keine Darkvision, keine Lichtquellen ohne Token.
+- Zustandseffekte laufen am Ende des Zugs ihres Trägers ab, nicht am Ende des Zugs dessen, der sie gewirkt hat.
+- Ein Status an einem kleinen Token steht als Farbring ohne Schrift da; die Namen stehen dann unten links am Fernseher.
+- Videos als Map gehen nicht, nur GIF und animiertes WebP.

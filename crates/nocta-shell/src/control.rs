@@ -164,9 +164,7 @@ pub fn sys_root() -> PathBuf {
 
 /// Aktuellen Zustand aller vorhandenen Backends lesen.
 pub fn read() -> State {
-    let root = &sys_root();
     State {
-        volume: run("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"]).as_deref().and_then(parse_wpctl),
         apps: crate::audio::graph()
             .streams
             .into_iter()
@@ -177,15 +175,28 @@ pub fn read() -> State {
             })
             .take(MAX_APPS)
             .collect(),
-        brightness: read_backlight(root),
+        bluetooth: crate::bluetooth::status(),
+        ..read_basic()
+    }
+}
+
+/// Wie [`read`], ohne die Lautstärke je App und ohne Bluetooth
+pub fn read_basic() -> State {
+    State {
+        volume: run("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"]).as_deref().and_then(parse_wpctl),
         wifi: nmcli(&["-t", "-f", "WIFI,CONNECTIVITY", "general"]).map(|r| {
             let mut w = parse_nmcli(&r, &nmcli(&WIFI_NAMES).unwrap_or_default());
             (w.wired, w.wifi_device) = parse_devices(&nmcli(&["-t", "-f", "TYPE,STATE", "device"]).unwrap_or_default());
             w
         }),
-        bluetooth: crate::bluetooth::status(),
-        battery: read_battery(root),
+        ..read_files()
     }
+}
+
+/// Nur was ohne fremde Programme zu lesen ist: Helligkeit und Akku
+pub fn read_files() -> State {
+    let root = &sys_root();
+    State { brightness: read_backlight(root), battery: read_battery(root), ..State::default() }
 }
 
 /// Gesamtlautstärke, bis 150 % (crate::audio::MAX_VOLUME)
