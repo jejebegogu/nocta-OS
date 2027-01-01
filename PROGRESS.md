@@ -1751,6 +1751,8 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 - Fehlt einer Verbindung die gewohnte IPv4-Adresse, fragt Nocta sie neu an, zeigt es unter Netzwerk und im Fehlerbericht
   (D-252). Nachweis: echter NetworkManager 1.46 mit stummem DHCP-Server, kurzer und langer Ausfall heilen von allein;
   Erkennung als Unit-Test, Anzeige headless. Über Funk und am Framework Laptop 12 unbestätigt (KI-NET-003).
+- Geht IPv4 mitten in der Verbindung verloren, verbindet Nocta sofort neu statt nur nachzufragen (D-256). Nachweis: wie oben;
+  am Repeater des Nutzers unbestätigt.
 
 ### Dia-Karussell ging am Laptop nicht auf (2027-01-01)
 - Loslassen weit genug oben öffnet jetzt auch, Zittern beim Halten stört nicht mehr (Nachtrag zu D-231). Nachweis: Test

@@ -2936,3 +2936,17 @@ unter 25 und unter 10 %, gewarnt wurde einmal bei 15 %, die Einstellungen färbt
 Jede Schwelle meldet sich einmal, bis das Netzteil steckt oder der Akku mehr als 3 Punkte darüber liegt. Die Warnung bei 10 % ist
 dringend und kommt auch bei „Nicht stören“. Schalter unter Einstellungen → Energie (`warn_low`, `warn_critical`).
 **Alternativen:** Frei wählbare Prozentwerte (verworfen: nicht gewünscht, und Farbe und Meldung könnten auseinanderlaufen).
+
+## D-256 · 2027-01-02 · angenommen · Geht IPv4 mitten in der Verbindung verloren, verbindet Nocta sofort neu
+
+Ergänzt D-252. Protokoll vom Framework Laptop 12 an einem Netz „…_EXT“ (wohl ein Repeater): Dreimal startet
+NetworkManager DHCP bei stehender Verbindung neu (45 s Frist, also nicht durch Nocta). Im Quelltext passiert das beim Wechsel der
+Funkstelle; der Wechsel selbst steht nur im Debug-Protokoll und ist daher nicht belegt. Danach blieb jede Anfrage bis zu zehn
+Minuten unbeantwortet, nach vollem Neuverbinden kam dieselbe Adresse meist in einer Sekunde. Nachfragen allein hilft also nicht.
+
+Fehlt einer Verbindung die Adresse, die sie schon hatte, verbindet Nocta beim nächsten Blick (höchstens 5 s) neu. Kommt IPv4
+nach einem frischen Verbinden nur später als IPv6, wartet Nocta 30 s, fragt nach und verbindet nach 60, 180 und 600 s neu.
+Der Knopf unter Netzwerk verbindet ebenfalls neu.
+
+Nicht gemacht: eine feste Funkstelle je Netz (verhindert den Wechsel auch, wenn er nötig ist) und das DHCP-Broadcast-Flag für alle
+WLAN-Karten (könnte dem Repeater helfen, aber ungeprüft und für andere Netze riskant).

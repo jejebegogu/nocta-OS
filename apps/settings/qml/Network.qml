@@ -150,9 +150,9 @@ ColumnLayout {
         Layout.fillWidth: true
         NRow {
             title: qsTr("Keine IPv4-Adresse")
-            subtitle: page.renewError || qsTr("Der Router hat keine vergeben. Manche Seiten, zum Beispiel GitHub, sind so nicht erreichbar. Nocta fragt von selbst weiter.")
+            subtitle: page.renewError || qsTr("Der Router hat keine vergeben. Manche Seiten, zum Beispiel GitHub, sind so nicht erreichbar. Nocta versucht es von selbst weiter.")
             divider: false
-            TextButton { text: qsTr("Neu anfragen"); onClicked: ctl.runAsync("wifi-renew", ["wifi", "renew"]) }
+            TextButton { text: qsTr("Neu verbinden"); onClicked: ctl.runAsync("wifi-renew", ["wifi", "renew"]) }
         }
     }
 
