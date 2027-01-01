@@ -39,11 +39,15 @@ fn start(name: &str) -> Compositor {
 }
 
 fn start_env(name: &str, envs: &[(&str, &Path)]) -> Compositor {
+    start_sized(name, "1200x800", envs)
+}
+
+fn start_sized(name: &str, size: &str, envs: &[(&str, &Path)]) -> Compositor {
     let runtime = std::env::temp_dir().join(format!("nocta-touch-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&runtime).unwrap();
     let ipc = runtime.join("ipc.sock");
     let mut child = Command::new(env!("CARGO_BIN_EXE_nocta-compositor"))
-        .args(["--backend", "headless", "--size", "1200x800", "--socket", "wl", "--ipc"])
+        .args(["--backend", "headless", "--size", size, "--socket", "wl", "--ipc"])
         .arg(&ipc)
         .env("XDG_RUNTIME_DIR", &runtime)
         .env("XDG_CONFIG_HOME", &runtime)
@@ -1220,7 +1224,39 @@ fn bottom_edge_still_belongs_to_apps() {
     finger(&c, 0, "up", 300.0, 400.0);
 }
 
-/// Hochgewischt, aber nicht gehalten: Es geht wieder zu
+/// Wie am Framework Laptop 12: hochkant, der Finger setzt am Dock auf, zittert und steht nie ganz
+/// still. Loslassen lässt das Karussell trotzdem offen
+#[test]
+fn shaky_finger_opens_the_carousel() {
+    let mm = Path::new("HEADLESS-1:164x262");
+    let c = start_sized("carousel-shaky", "1200x1920", &[("NOCTA_HEADLESS_MM", mm)]);
+    let _a = App::open(&c, "A", "test", (500, 400), PLAIN);
+    // Ohne Pause losgelassen
+    finger(&c, 0, "down", 600.0, 1885.0);
+    for i in 1..=10 {
+        finger(&c, 0, "move", 600.0 + i as f64 * 3.0, 1885.0 - i as f64 * 30.0);
+    }
+    finger(&c, 0, "up", 630.0, 1585.0);
+    let v = carousel(&c, "steht", |v| v["moving"] == false);
+    assert_eq!((v["open"].as_bool(), v["leaving"].as_bool()), (Some(true), Some(false)), "{v}");
+    tap(&c, 20.0, 60.0);
+    carousel(&c, "zu", |v| v["active"] == false);
+    // Zitternd gehalten: geht schon vor dem Loslassen auf
+    finger(&c, 0, "down", 600.0, 1885.0);
+    for i in 1..=10 {
+        finger(&c, 0, "move", 600.0, 1885.0 - i as f64 * 20.0);
+    }
+    let left = std::cell::Cell::new(false);
+    carousel(&c, "zitternd geöffnet", |v| {
+        left.set(!left.get());
+        finger(&c, 0, "move", if left.get() { 593.0 } else { 607.0 }, 1685.0);
+        v["open"] == true
+    });
+    finger(&c, 0, "up", 600.0, 1685.0);
+    assert_eq!(carousel(&c, "steht", |v| v["moving"] == false)["leaving"], false);
+}
+
+/// Nur ein kurzes Stück hochgewischt: Es geht wieder zu
 #[test]
 fn quick_swipe_does_not_open_the_carousel() {
     let c = start("carousel-quick");

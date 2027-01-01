@@ -30,15 +30,22 @@ const BTN_RIGHT: u32 = 0x111;
 const SLOP: f64 = 12.0;
 /// So nah am Rand gilt ein Finger als „am Rand“ (Streifen von verstecktem Dock/Leiste sind 2 px)
 const EDGE: f64 = 8.0;
-/// Streifen am unteren Rand, in dem das Hochwischen beginnt
+/// Streifen am unteren Rand, in dem das Hochwischen beginnt. In Millimetern, weil eine Fingerkuppe
+/// auf jedem Bildschirm gleich groß ist; in Pixeln, wo die Größe unbekannt ist oder die
+/// Bildschirmtastatur ihre unterste Reihe hat
+const RISE_EDGE_MM: f64 = 6.0;
 const RISE_EDGE: f64 = 20.0;
 /// So lange darf ein Finger dort ruhen, bevor er doch ein gewöhnlicher Finger ist
 const RISE_WAIT: Duration = Duration::from_millis(200);
-/// So weit hochwischen (Anteil der Bildschirmhöhe), damit Halten zählt
+/// So weit hochwischen, damit es aufgeht: Anteil der Bildschirmhöhe, höchstens aber so viele Millimeter
 const RISE_MIN: f64 = 0.11;
-/// Halten: so lange nicht weiter als `RISE_REST` bewegt
+const RISE_MIN_MM: f64 = 18.0;
+/// Halten: so lange nicht weiter als `RISE_REST` bewegt. Ein ruhender Finger zittert und rollt ab
 const RISE_HOLD: Duration = Duration::from_millis(170);
-const RISE_REST: f64 = 9.0;
+const RISE_REST_MM: f64 = 3.0;
+const RISE_REST: f64 = 16.0;
+/// Kürzer geruht ist geschnipst: Das holt ein verstecktes Dock
+const RISE_FLICK: Duration = Duration::from_millis(60);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Phase {
@@ -81,9 +88,11 @@ enum Finger {
 struct Rise {
     slot: TouchSlot,
     start: Point<f64, Logical>,
-    /// Bildschirm samt Höhe
     output: Output,
-    height: f64,
+    /// Ab dieser Strecke geht es auf
+    far: f64,
+    /// So weit darf ein ruhender Finger wandern
+    calm: f64,
     /// Zieht schon hoch, das Karussell folgt
     pulling: bool,
     last: Point<f64, Logical>,
@@ -106,6 +115,14 @@ pub struct TouchState {
     /// Kreise unter den Fingern
     pub dots: crate::touch_fx::Dots,
     next_id: u64,
+}
+
+/// Logische Pixel je Millimeter, falls der Bildschirm seine Größe kennt
+fn px_per_mm(output: &Output, height: i32) -> Option<f64> {
+    let mm = output.current_transform().transform_size(output.physical_properties().size).h;
+    let k = height as f64 / mm as f64;
+    // Manche Geräte melden Unsinn
+    (mm > 0 && (1.5..20.0).contains(&k)).then_some(k)
 }
 
 /// Zeiten der Geste laufen in der Zeitlupe (NOCTA_ANIM_SLOW) mit
@@ -304,14 +321,21 @@ impl Nocta {
         }
         let Some(output) = self.space.output_under(pos).next().cloned() else { return false };
         let Some(geo) = self.space.output_geometry(&output) else { return false };
-        if pos.y < (geo.loc.y + geo.size.h) as f64 - RISE_EDGE {
+        let mm = px_per_mm(&output, geo.size.h);
+        let keyboard = [self.osk_rect(), self.osk_button_rect(), self.osk_switch_rect()];
+        let edge = match mm {
+            Some(mm) if !keyboard.iter().flatten().any(|r| r.to_f64().contains(pos)) => (RISE_EDGE_MM * mm).max(RISE_EDGE),
+            _ => RISE_EDGE,
+        };
+        if pos.y < (geo.loc.y + geo.size.h) as f64 - edge {
             return false;
         }
         self.touch.next_id += 1;
         let id = self.touch.next_id;
         let now = std::time::Instant::now();
-        let height = geo.size.h as f64;
-        self.touch.rise = Some(Rise { slot, start: pos, output, height, pulling: false, last: pos, rest: (pos, now), id });
+        let far = mm.map_or(f64::MAX, |mm| RISE_MIN_MM * mm).min(RISE_MIN * geo.size.h as f64);
+        let calm = mm.map_or(RISE_REST, |mm| RISE_REST_MM * mm);
+        self.touch.rise = Some(Rise { slot, start: pos, output, far, calm, pulling: false, last: pos, rest: (pos, now), id });
         self.touch.fingers.insert(slot, (Finger::Rise, pos));
         let tick = Duration::from_millis(30);
         let r = self.loop_handle.insert_source(Timer::from_duration(tick), move |_, _, state: &mut Nocta| match state.rise_tick(id) {
@@ -335,7 +359,7 @@ impl Nocta {
                 self.rise_let_go(time);
                 return false;
             }
-        } else if rested >= slowed(RISE_HOLD) && r.start.y - last.y >= RISE_MIN * r.height {
+        } else if rested >= slowed(RISE_HOLD) && r.start.y - last.y >= r.far {
             self.touch.rise = None;
             self.carousel_open();
             // Derselbe Finger darf gleich weiterdrehen
@@ -360,7 +384,7 @@ impl Nocta {
     fn rise_motion(&mut self, pos: Point<f64, Logical>, time: u32) {
         let Some(r) = self.touch.rise.as_mut() else { return };
         r.last = pos;
-        if (pos.x - r.rest.0.x).hypot(pos.y - r.rest.0.y) > RISE_REST {
+        if (pos.x - r.rest.0.x).hypot(pos.y - r.rest.0.y) > r.calm {
             r.rest = (pos, std::time::Instant::now());
         }
         let d = pos - r.start;
@@ -375,8 +399,9 @@ impl Nocta {
         }
         let Some(r) = self.touch.rise.as_mut() else { return };
         r.pulling = true;
-        // Erst direkt, dann immer zäher: Ganz auf geht es erst beim Halten
-        let p = 0.7 * (1.0 - (-(-d.y).max(0.0) / (0.32 * r.height)).exp());
+        let height = self.space.output_geometry(&r.output).map_or(1.0, |g| g.size.h as f64);
+        // Erst direkt, dann immer zäher: Ganz auf geht es beim Halten oder Loslassen
+        let p = 0.7 * (1.0 - (-(-d.y).max(0.0) / (0.32 * height)).exp());
         self.carousel_pull(p);
     }
 
@@ -389,7 +414,8 @@ impl Nocta {
             self.touch.fingers.retain(|_, (f, _)| !matches!(f, Finger::Carousel));
             return self.carousel_up(false);
         };
-        let (slot, start) = (r.slot, r.start);
+        let (slot, start, way, rested) = (r.slot, r.start, r.start.y - r.last.y, r.rest.1.elapsed());
+        let far = way >= r.far;
         if !r.pulling {
             // Angetippt
             self.rise_let_go(time);
@@ -397,9 +423,17 @@ impl Nocta {
         }
         self.touch.rise = None;
         self.touch.fingers.remove(&slot);
+        let hidden = self.hidden_edge_at(Point::from((start.x, start.y.max(self.bottom_of(start) - EDGE))));
+        // Weit genug oben losgelassen heißt auch ohne Stillhalten: aufmachen
+        let open = far && (hidden.is_none() || rested >= slowed(RISE_FLICK));
+        tracing::info!("Hochgewischt: {way:.0} px, {} ms geruht, {}", rested.as_millis(), if open { "auf" } else { "wieder zu" });
+        if open {
+            self.carousel_open();
+            return;
+        }
         self.carousel_cancel();
         // Kurz hochgewischt, während Dock oder Leiste versteckt sind: Das holt sie weiterhin heraus
-        if let Some(p) = self.hidden_edge_at(Point::from((start.x, start.y.max(self.bottom_of(start) - EDGE)))) {
+        if let Some(p) = hidden {
             self.pointer_moved(p, time);
         }
     }
