@@ -17,7 +17,8 @@ public:
     bool fresh = false;
     bool done = false;
     bool broken = false; // auch nach dem Neuladen nicht zu holen
-    void reset() { log.clear(); fresh = done = broken = false; }
+    bool two = false; // dazu ein Update für Penumbra
+    void reset() { log.clear(); fresh = done = broken = two = false; }
 public slots:
     QDBusObjectPath CreateTransaction() { return QDBusObjectPath("/tx"); }
 };
@@ -36,12 +37,13 @@ public slots:
     void GetUpdates(qulonglong) {
         pk->log << "updates";
         if (!pk->done) emit Package(5, pk->fresh ? "nocta-desktop;0.138;amd64;nocta" : "nocta-desktop;0.135;amd64;nocta", "");
+        if (!pk->done && pk->two) emit Package(5, "nocta-notes;0.31;amd64;nocta", "");
         emit Finished(1, 0);
     }
     void GetDetails(const QStringList &) { emit Finished(1, 0); }
     void RefreshCache(bool) { pk->log << "refresh"; pk->fresh = true; emit Finished(1, 0); }
     void UpdatePackages(qulonglong, const QStringList &ids) {
-        pk->log << "update " + ids.join(',').section(';', 1, 1);
+        pk->log << "update " + (ids.size() == 1 ? ids[0].section(';', 1, 1) : ids.join(','));
         if (!pk->fresh || pk->broken) {
             emit ErrorCode(10, "404  Not Found");
             emit Finished(2, 0);
@@ -91,6 +93,19 @@ private slots:
             QTRY_VERIFY(!pk.busy() && pk.updates().isEmpty());
             QCOMPARE(pk.error(), QString());
             const QStringList want{"updates", "update 0.135", "refresh", "updates", "update 0.138", "updates"};
+            QCOMPARE(fake.log, want);
+        }
+        // Nur eine App aktualisieren: die andere bleibt liegen, auch nach dem Neuladen der Liste
+        fake.reset();
+        fake.two = true;
+        {
+            Pk pk;
+            QVERIFY(pk.getUpdates());
+            QTRY_VERIFY(!pk.busy() && pk.updates().size() == 2);
+            QVERIFY(!pk.updateOne("gibtesnicht"));
+            QVERIFY(pk.updateOne("nocta-notes"));
+            QTRY_VERIFY(!pk.busy() && pk.updates().isEmpty());
+            const QStringList want{"updates", "update 0.31", "refresh", "updates", "update 0.31", "updates"};
             QCOMPARE(fake.log, want);
         }
         // Auch die neue Version lässt sich nicht laden: Fehler zeigen, nicht weiter versuchen

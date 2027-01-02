@@ -78,15 +78,19 @@ bool Pk::getUpdates() { return start("updates", "GetUpdates", {QVariant::fromVal
 bool Pk::refreshCache() { return start("refresh", "RefreshCache", {false}); }
 bool Pk::install(const QString &id) { return start("install", "InstallPackages", {QVariant::fromValue(ONLY_TRUSTED), QStringList{id}}, id); }
 bool Pk::remove(const QString &id) { return start("remove", "RemovePackages", {QVariant::fromValue(ONLY_TRUSTED), QStringList{id}, true, false}, id); }
-bool Pk::updateAll() {
+bool Pk::updateAll() { return updateOne({}); }
+bool Pk::updateOne(const QString &name) {
+    if (busy()) return false;
+    m_only = name;
     m_retry = Retry::Allowed;
     return startUpdate();
 }
 bool Pk::startUpdate() {
     QStringList ids;
-    for (const QVariant &u : m_updates) ids << u.toMap()["id"].toString();
+    for (const QVariant &u : m_updates)
+        if (m_only.isEmpty() || u.toMap()["name"] == m_only) ids << u.toMap()["id"].toString();
     if (ids.isEmpty()) return false;
-    return start("update", "UpdatePackages", {QVariant::fromValue(ONLY_TRUSTED), ids});
+    return start("update", "UpdatePackages", {QVariant::fromValue(ONLY_TRUSTED), ids}, m_only.isEmpty() ? QString() : ids.first());
 }
 void Pk::snapshotThenUpdate() {
     if (m_snapBusy || busy()) return;

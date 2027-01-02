@@ -11,6 +11,7 @@ Rectangle {
     property bool notes: false      // Änderungsnotiz vorhanden → aufklappbar
     property bool expanded: false
     signal toggled()
+    signal update()                 // nur diese App aktualisieren
     readonly property bool working: pk.busy && pk.target === pkg.id && (pk.action === "install" || pk.action === "remove")
     // Desktop-Eintrag nur für installierte Pakete nachschlagen (dpkg-Dateiliste)
     readonly property string desktop: pkg.installed && showAction ? actions.desktopForPackage(pkg.name) : ""
@@ -18,6 +19,7 @@ Rectangle {
     // (Metapaket libreoffice hat keinen eigenen Eintrag: Symbol von Writer, Name und Text hier)
     readonly property var meta: {
         if (appstream.revision < 0) return {};
+        if (pkg.name === "nocta-notes") return { name: "Penumbra", icon: "nocta-notes" };
         const m = appstream.info(pkg.name);
         if (!m.name && pkg.name === "libreoffice")
             return { name: "LibreOffice", summary: qsTr("Büropaket: Texte, Tabellen, Präsentationen und mehr"), icon: appstream.info("libreoffice-writer").icon || "libreoffice-startcenter" };
@@ -39,7 +41,7 @@ Rectangle {
         name: row.title
     }
     Column {
-        anchors.left: tile.right; anchors.leftMargin: 14; anchors.right: act.left; anchors.rightMargin: 14
+        anchors.left: tile.right; anchors.leftMargin: 14; anchors.right: single.visible ? single.left : act.left; anchors.rightMargin: 14
         anchors.verticalCenter: parent.verticalCenter; spacing: 2
         Row {
             spacing: 8
@@ -53,6 +55,20 @@ Rectangle {
         Text { width: parent.width; text: row.meta.summary || row.pkg.summary || qsTr("Keine Beschreibung"); elide: Text.ElideRight; color: Theme.colorTextSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody }
         // Version und Quelle nur bei Updates; beim Stöbern als Tooltip-Text für Neugierige
         Text { visible: !row.showAction; width: parent.width; text: row.technical + (row.detail ? " · " + row.detail : "") + (row.notes ? (row.expanded ? qsTr("  ▴ Änderungen") : qsTr("  ▾ Änderungen")) : ""); elide: Text.ElideRight; color: Theme.colorTextTertiary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeCaption }
+    }
+    Rectangle { // Apps lassen sich einzeln aktualisieren, Bibliotheken nur mit allem anderen
+        id: single
+        readonly property bool here: pk.busy && pk.action === "update" && pk.target === row.pkg.id
+        visible: !row.showAction && row.meta.name !== undefined
+        anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
+        width: singleText.implicitWidth + 32; height: 34; radius: 17
+        opacity: (pk.busy || pk.snapshotBusy) && !here ? 0.4 : 1
+        color: singleMouse.containsMouse ? Theme.colorStateHover : Qt.rgba(1, 1, 1, 0.06); border.width: 1; border.color: Theme.colorBorder
+        Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Nur %1 aktualisieren").arg(row.title)
+        Text { id: singleText; anchors.centerIn: parent; text: single.here ? (pk.percentage >= 0 && pk.percentage <= 100 ? pk.percentage + " %" : "…") : qsTr("Aktualisieren"); color: Theme.colorTextPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
+        MouseArea { id: singleMouse; anchors.fill: parent; hoverEnabled: true; enabled: !pk.busy && !pk.snapshotBusy; onClicked: row.update() }
     }
     InstallButton {
         id: act

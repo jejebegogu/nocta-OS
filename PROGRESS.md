@@ -19,6 +19,12 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2027-01-02 · Penumbra als eigenes App-Update (D-260)
+- Paket `nocta-notes` mit eigenem Lauf (`penumbra.yml`), ohne Abbild und Boot-Test. Im App-Center hat jede App einen Knopf „Aktualisieren“.
+- Nachweis: Umstieg mit nachgebauten Paketen über `apt upgrade`, `nala upgrade` (mit `full_upgrade`) und PackageKit; Dateiübergabe mit dem
+  echten `nocta-desktop` 0.207; Veröffentlichen gegen ein nachgestelltes Release, auch zwei Läufe gleichzeitig und mit liegen gebliebener
+  Sperre; `staleListIsRefreshedOnce`; App-Center im headless-Compositor bedient. Auf dem Laptop steht es aus.
+
 ### 2027-01-02 · Penumbra: Zettel und Bilder ragen über den Seitenrand (D-174)
 - Frage vom Laptop: Ein eingefügtes Bild am Rand war am Blatt abgeschnitten, nur der Auswahlrahmen ragte hinaus. Gezeichnet wurde bisher
   nur innerhalb der Seite. Jetzt gibt es dafür eigene durchsichtige Kacheln über den Seiten.

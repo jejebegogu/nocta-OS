@@ -3,7 +3,7 @@ name: Penumbra für Android
 # Der Signierschlüssel liegt nicht hier: Das Repo ist öffentlich (apps/notes/android/README.md).
 on:
   push:
-    paths: ["apps/notes/**", "tests/android/**", ".github/workflows/android.yml"]
+    paths: ["apps/notes/**", "i18n/notes.json", "tests/android/**", ".github/workflows/android.yml"]
   workflow_dispatch:
 permissions:
   contents: read

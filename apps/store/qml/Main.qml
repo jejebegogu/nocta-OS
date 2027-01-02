@@ -20,6 +20,7 @@ Window {
     // Empfehlungen: echte Debian-Paketnamen, Daten kommen per Resolve aus den Quellen
     readonly property var recommended: ["firefox-esr", "thunderbird", "libreoffice", "gimp", "inkscape", "krita", "vlc", "obs-studio", "audacity", "kdenlive"]
 
+    property bool onlyUpdate: false // zuletzt eine App allein aktualisiert
     Component.onCompleted: { if (pk.available) { pk.resolve(recommended) } }
     Connections {
         target: pk
@@ -27,7 +28,7 @@ Window {
             if (action === "resolve" && win.page === 1) pk.getUpdates()
             if (action === "install") win.finishedInstall(ok, pk.target.split(";")[0], ok ? actions.desktopForPackage(pk.target.split(";")[0]) : "")
             if (action === "remove") win.say(ok ? qsTr("Entfernt") : qsTr("Entfernen fehlgeschlagen"))
-            if (action === "update") win.say(ok ? qsTr("Alle Updates installiert") : qsTr("Aktualisierung fehlgeschlagen"))
+            if (action === "update") win.say(ok ? (win.onlyUpdate ? qsTr("Update installiert") : qsTr("Alle Updates installiert")) : qsTr("Aktualisierung fehlgeschlagen"))
         }
     }
     function say(t) { notice = t; noticeTimer.restart() }
@@ -317,7 +318,7 @@ Window {
                             color: um.containsMouse ? Theme.colorAccentHover : Theme.colorAccent
                             Behavior on color { ColorAnimation { duration: Theme.durationHover; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easeOut } }
                             Text { id: ut; anchors.centerIn: parent; text: qsTr("Alle aktualisieren"); color: Theme.colorTextOnAccent; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeBody; font.weight: Font.DemiBold }
-                            MouseArea { id: um; anchors.fill: parent; hoverEnabled: true; enabled: !pk.busy && !pk.snapshotBusy; onClicked: snapSw.checked ? pk.snapshotThenUpdate() : pk.updateAll() }
+                            MouseArea { id: um; anchors.fill: parent; hoverEnabled: true; enabled: !pk.busy && !pk.snapshotBusy; onClicked: { win.onlyUpdate = false; snapSw.checked ? pk.snapshotThenUpdate() : pk.updateAll() } }
                         }
                     }
                     RowLayout { // Wiederherstellungspunkt vor dem Aktualisieren
@@ -365,6 +366,7 @@ Window {
                         readonly property bool loaded: ud.info.changelog !== undefined
                         PkgRow { pkg: ud.modelData; showAction: false; width: parent.width; detail: ud.info.size ? win.mb(ud.info.size) : ""
                             notes: true; expanded: ud.open
+                            onUpdate: { win.onlyUpdate = true; pk.updateOne(ud.modelData.name) }
                             onToggled: { ud.open = !ud.open; if (ud.open && !ud.loaded && !pk.busy) pk.updateDetail(ud.modelData.id) } }
                         Text {
                             visible: ud.open && !ud.loaded

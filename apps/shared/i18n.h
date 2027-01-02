@@ -38,7 +38,7 @@ inline bool german() { return localeName().startsWith("de"); }
 inline QHash<QString, QString> loadCatalog() {
     QHash<QString, QString> out;
     if (german()) return out;
-    for (const char *name : {"apps", "shell", "system"}) {
+    for (const char *name : {"apps", "shell", "system", "notes"}) {
         QFile f(QStringLiteral(":/i18n/%1.json").arg(QLatin1String(name)));
         if (!f.open(QIODevice::ReadOnly)) continue;
         const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();

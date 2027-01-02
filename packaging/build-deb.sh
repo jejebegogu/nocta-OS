@@ -2,7 +2,8 @@
 # Baut das Debian-Paket nocta-desktop aus den fertigen Nocta-Teilen (Update-Weg, KI-HW-001):
 # Rust-Programme, Qt-Apps samt QML-Modul und die Systemdateien unter /usr aus system/overlay.
 # /etc-Dateien kommen nach /usr/share/nocta/etc; /usr/lib/nocta/etc-sync übernimmt sie im postinst
-# nur, wo niemand sie selbst geändert hat (D-095).
+# nur, wo niemand sie selbst geändert hat (D-095). Penumbra hat ein eigenes Paket (notes-deb.sh, D-260); empfohlen statt
+# verlangt, weil sonst mit Penumbra auch nocta-desktop entfernt würde.
 #   packaging/build-deb.sh BIN_DIR EXTRA_ROOT AUSGABE_VERZ [VERSION]
 # Ohne VERSION: 1:0.N.JJJJMMTTHHMMSS (siehe unten; ohne „+“, das GitHub in Dateinamen von
 # Release-Anhängen ersetzt). Braucht dpkg-deb, kein root (--root-owner-group).
@@ -64,7 +65,7 @@ Architecture: amd64
 Maintainer: Nocta <nocta@localhost>
 Installed-Size: $SIZE
 Depends: network-manager, wpasupplicant, wireless-regdb, bluez, libspa-0.2-bluetooth, power-profiles-daemon, greetd, fish, foot, seatd, qt6-svg-plugins, qt6-image-formats-plugins, upower, libsecret-tools, dconf-gsettings-backend, appstream, xdg-desktop-portal, pipewire, wireplumber, rtkit, swh-plugins, libpipewire-0.3-0t64, libpoppler-qt6-3t64, libarchive13t64, python3
-Recommends: nala, ffmpeg, chromium, chromium-l10n, chromium-sandbox
+Recommends: nocta-notes, nala, ffmpeg, chromium, chromium-l10n, chromium-sandbox
 Section: x11
 Priority: optional
 Description: Nocta $NAME: Compositor, Shell, Apps und Windows-Schicht

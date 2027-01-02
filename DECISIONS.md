@@ -2962,3 +2962,17 @@ Der Knopf unter Netzwerk verbindet ebenfalls neu.
 
 Nicht gemacht: eine feste Funkstelle je Netz (verhindert den Wechsel auch, wenn er nötig ist) und das DHCP-Broadcast-Flag für alle
 WLAN-Karten (könnte dem Repeater helfen, aber ungeprüft und für andere Netze riskant).
+
+## D-260 · 2027-01-02 · angenommen · Penumbra hat ein eigenes Paket und eigene Updates
+**Kontext:** Wunsch: Penumbra als App-Update statt als Update des ganzen Systems. Bisher steckte es in `nocta-desktop`, jede Änderung
+brauchte also Abbild, Boot-Test und danach einen Neustart-Hinweis.
+**Entscheidung:** Penumbra kommt als Paket `nocta-notes` (`packaging/notes-deb.sh`) aus derselben Paketquelle. Eine Änderung nur daran löst
+`penumbra.yml` aus: bauen, testen, auf Debian 13 starten, veröffentlichen. Das Abbild baut dann nicht. Die Nummer `0.N.ZEIT` hängt nur
+vom Stand ab, derselbe Stand aus dem Abbild-Lauf ist also keine neue Fassung.
+- Design und Texte (`i18n/notes.json`) stecken im Programm, es passt damit zu jeder Nocta-Version.
+- `nocta-desktop` empfiehlt das Paket. apt, nala und das App-Center holen es beim Umstieg von selbst dazu, und Entfernen nimmt Nocta nicht
+  mit. `Replaces` hat keine Versionsgrenze, damit auch ein älteres `nocta-desktop` Penumbra nicht überschreibt.
+- Zwei Läufe dürfen die Quelle füllen. Der Anhang `sperre` lässt immer nur einen an die Liste, der andere Eintrag bleibt dabei stehen.
+- Im App-Center lassen sich Apps jetzt einzeln aktualisieren, Bibliotheken weiter nur zusammen.
+**Alternativen:** `Depends` statt `Recommends` (verworfen: Penumbra entfernen hieße Nocta entfernen); gemeinsame Concurrency-Gruppe statt
+Sperre (verworfen: GitHub wirft dort wartende Läufe weg); alle Apps einzeln (später möglich, hier nicht gewünscht).
