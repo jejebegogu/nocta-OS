@@ -24,6 +24,7 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 - Nachweis: Umstieg mit nachgebauten Paketen über `apt upgrade`, `nala upgrade` (mit `full_upgrade`) und PackageKit; Dateiübergabe mit dem
   echten `nocta-desktop` 0.207; Veröffentlichen gegen ein nachgestelltes Release, auch zwei Läufe gleichzeitig und mit liegen gebliebener
   Sperre; `staleListIsRefreshedOnce`; App-Center im headless-Compositor bedient. Auf dem Laptop steht es aus.
+- Der Start auf nacktem Debian fand einen Absturz aller Qt-Apps, sobald Sprache und `/etc/default/locale` fehlen. Behoben in `i18n.h`.
 
 ### 2027-01-02 · Penumbra: Zettel und Bilder ragen über den Seitenrand (D-174)
 - Frage vom Laptop: Ein eingefügtes Bild am Rand war am Blatt abgeschnitten, nur der Auswahlrahmen ragte hinaus. Gezeichnet wurde bisher

@@ -70,6 +70,9 @@ public:
 // Gleich nach QGuiApplication aufrufen: Texte, Zahlen und Datum in der Systemsprache
 inline void installLanguage(QCoreApplication &app) {
     QLocale::setDefault(QLocale(localeName().section('.', 0, 0)));
+    // Vor dem Anmelden laden: Fehlt /etc/default/locale, übersetzt Qt schon beim Laden die Fehlermeldung und fragt sonst
+    // den halb fertigen Katalog (Absturz beim Start)
+    catalog();
     app.installTranslator(new Translator(&app));
 }
 
