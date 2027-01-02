@@ -19,6 +19,13 @@ Nur Nachgewiesenes. Letzte Aktualisierung: 2027-01-01.
 - udev/DRM-Backend (`--backend drm`) ist implementiert; Nachweis läuft im QEMU-Boot-Test (virtio-gpu, Software-Rendering): Seitenwechsel gezählt (`presented`), foot als echter Client. Auf echter Hardware noch nicht getestet. Nach Anmeldung auf tty1 startet `nocta-session` den Compositor mit foot (Beenden: Super+Umschalt+E) – im CI noch nicht über logind nachgewiesen.
 
 ## Verlauf
+### 2027-01-02 · Penumbra: Zettel und Bilder ragen über den Seitenrand (D-174)
+- Frage vom Laptop: Ein eingefügtes Bild am Rand war am Blatt abgeschnitten, nur der Auswahlrahmen ragte hinaus. Gezeichnet wurde bisher
+  nur innerhalb der Seite. Jetzt gibt es dafür eigene durchsichtige Kacheln über den Seiten.
+- Der überstehende Teil lässt sich antippen, ziehen, beschreiben und radieren; Glas und Pipette sehen ihn.
+- Nachweis: Test `hangsOverTheEdge`, dazu in der laufenden App in 1920×1200 mit Bild rechts, gedrehtem Bild links und Haftnotiz über zwei
+  Seiten, auch beim Zoomen.
+
 ### 2027-01-01 · Leiste: CPU, RAM und GPU fehlten, wenn eine App schwieg
 - Alle Messwerte kamen aus einem Faden. Fragte er einen Player, der nie antwortet, blieb er für immer stehen: zbus füllt den
   Eigenschafts-Cache ohne Frist. Danach fehlte alles, was neu auf die Leiste kam, auf jedem Bildschirm.

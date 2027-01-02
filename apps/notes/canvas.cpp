@@ -211,6 +211,7 @@ int NoteCanvas::pageAt(double y) const {
 }
 
 int NoteCanvas::pageUnder(QPointF s) const {
+    if (const int over = overAt(s); over >= 0) return over;
     const QPointF d = toDoc(s);
     int i = pageAt(d.y());
     // Im Spalt zählt die nähere Seite
@@ -222,6 +223,31 @@ QPair<int, int> NoteCanvas::visiblePages() const {
     if (!m_book) return {0, -1};
     if (m_horizontal || infinite()) return {m_current, m_current};
     return {pageAt(toDoc({0, 0}).y()), pageAt(toDoc({0, height()}).y())};
+}
+
+QPair<int, int> NoteCanvas::nearPages() const {
+    const auto [a, b] = visiblePages();
+    if (!m_book || m_horizontal || infinite()) return {a, b};
+    return {qMax(0, a - 1), qMin(int(m_book->pages.size()) - 1, b + 1)};
+}
+
+Elements NoteCanvas::overhang(int i) const {
+    Elements out;
+    const Page &p = m_book->page(i);
+    if (p.style.infinite) return out;
+    for (const ElementPtr &e : p.items) if (render::overhangs(*e, p.style)) out << e;
+    return out;
+}
+
+int NoteCanvas::overAt(QPointF s) const {
+    if (!m_book || infinite()) return -1;
+    const auto [a, b] = nearPages();
+    for (int i = b; i >= a; i--) {
+        if (pageRect(i).contains(toDoc(s))) continue;
+        const QPointF q = toPage(i, s);
+        for (const ElementPtr &e : overhang(i)) if (e->corners().containsPoint(q, Qt::OddEvenFill)) return i;
+    }
+    return -1;
 }
 
 double NoteCanvas::fitZoom() const {
@@ -480,9 +506,18 @@ QImage NoteCanvas::backdrop(const QRectF &area, double scale) const {
         const QRectF r = pageRect(i);
         p.fillRect(QRectF(toScreen(r.topLeft()), r.size() * m_zoom).intersected(area), QColor(page.style.paper));
         for (auto it = m_tiles.cbegin(); it != m_tiles.cend(); ++it) {
-            if (it.key().page != &page || it->img.isNull()) continue;
+            if (it.key().page != &page || it.key().over || it->img.isNull()) continue;
             const QRect px = tilePixels(page, it.key(), m_scale);
             const QRectF to(toScreen(pageOrigin(i) + QPointF(px.topLeft()) / m_scale), QSizeF(px.size()) / m_scale * m_zoom);
+            if (to.intersects(area)) p.drawImage(to, it->img);
+        }
+    }
+    const auto [first, last] = nearPages();
+    for (auto it = m_tiles.cbegin(); it != m_tiles.cend(); ++it) {
+        if (!it.key().over || it->img.isNull()) continue;
+        for (int i = first; i <= last; i++) {
+            if (m_book->pages[i].get() != it.key().page) continue;
+            const QRectF to(toScreen(pageOrigin(i) + QPointF(it.key().x, it.key().y) * kTile / m_scale), QSizeF(kTile, kTile) / m_scale * m_zoom);
             if (to.intersects(area)) p.drawImage(to, it->img);
         }
     }
@@ -506,7 +541,7 @@ void NoteCanvas::itemChange(ItemChange c, const ItemChangeData &d) {
 
 QRect NoteCanvas::tilePixels(const Page &p, const Key &k, double scale) const {
     const QRect t(k.x * kTile, k.y * kTile, kTile, kTile);
-    if (p.style.infinite) return t;
+    if (p.style.infinite || k.over) return t;
     return t & QRect(0, 0, qMax(1, qRound(p.style.size.width() * scale)), qMax(1, qRound(p.style.size.height() * scale)));
 }
 
@@ -555,6 +590,22 @@ void NoteCanvas::requestTiles() {
     QSet<Key> keep;
     for (int i = qMax(0, a - (m_horizontal ? 0 : 1)); i <= qMin(int(m_book->pages.size()) - 1, b + (m_horizontal ? 0 : 1)); i++) {
         const QPointF o = pageOrigin(i);
+        const QRect sheet = QRectF(QPointF(0, 0), m_book->pages[i]->style.size * m_scale).toRect().adjusted(1, 1, -1, -1);
+        for (const ElementPtr &e : overhang(i)) {
+            if (m_floating && m_sel.contains(e)) continue;
+            const QRectF r = view.translated(-o).intersected(render::overhangRect(*e));
+            if (r.isEmpty()) continue;
+            for (int y = floorDiv(r.top() * m_scale, kTile); y <= floorDiv(r.bottom() * m_scale, kTile); y++)
+                for (int x = floorDiv(r.left() * m_scale, kTile); x <= floorDiv(r.right() * m_scale, kTile); x++) {
+                    const Key k{m_book->pages[i].get(), x, y, true};
+                    if (keep.contains(k) || sheet.contains(tilePixels(*k.page, k, m_scale))) continue;
+                    keep.insert(k);
+                    if (!m_tiles.contains(k)) { Tile &t = m_tiles[k]; t.epoch = t.least = ++m_overSerial; }
+                    const Tile &t = m_tiles[k];
+                    if (!t.pending && t.have != t.epoch)
+                        want << Want{k, i, len(o + QPointF(x + 0.5, y + 0.5) * kTile / m_scale - mid)};
+                }
+        }
         const QRectF r = view.intersected(pageRect(i)).translated(-o);
         if (r.isEmpty()) continue;
         const Page *p = m_book->pages[i].get();
@@ -570,7 +621,7 @@ void NoteCanvas::requestTiles() {
             }
     }
     for (auto it = m_tiles.begin(); it != m_tiles.end();)
-        if (!keep.contains(it.key()) && m_tiles.size() > 60) it = m_tiles.erase(it);
+        if (!keep.contains(it.key()) && (it.key().over || m_tiles.size() > 60)) it = m_tiles.erase(it);
         else ++it;
     std::sort(want.begin(), want.end(), [](const Want &x, const Want &y) { return x.d < y.d; });
     QSet<const Element *> skip;
@@ -586,12 +637,15 @@ void NoteCanvas::requestTiles() {
         m_pool.start([this, w, px, scale = m_scale, gen = m_gen.load(), epoch = t.epoch, snap = snaps[w.page], skip, edit = m_edit] {
             QImage img;
             if (gen == m_gen.load()) {
-                img = QImage(px.size(), QImage::Format_RGB32);
-                img.fill(QColor(snap.style.paper));
+                const bool over = w.k.over;
+                img = QImage(px.size(), over ? QImage::Format_ARGB32_Premultiplied : QImage::Format_RGB32);
+                img.fill(over ? QColor(Qt::transparent) : QColor(snap.style.paper));
                 QPainter p(&img);
                 p.translate(-px.topLeft());
                 p.scale(scale, scale);
-                render::page(p, snap, QRectF(px.x() / scale, px.y() / scale, px.width() / scale, px.height() / scale), scale, skip, false, edit.get());
+                const QRectF part(px.x() / scale, px.y() / scale, px.width() / scale, px.height() / scale);
+                if (over) render::overhang(p, snap, part, scale, skip, false, edit.get());
+                else render::page(p, snap, part, scale, skip, false, edit.get());
             }
             QMetaObject::invokeMethod(this, [this, w, gen, epoch, img] { tileDone(w.k, gen, epoch, img); }, Qt::QueuedConnection);
         });
@@ -653,7 +707,9 @@ void NoteCanvas::stamp(int page, const ElementPtr &e) {
         QPainter q(&t.img);
         q.translate(-r.topLeft());
         q.scale(m_scale, m_scale);
-        render::element(q, *e, p->style, m_book->dir, QRectF(QPointF(r.topLeft()) / m_scale, QSizeF(r.size()) / m_scale), m_scale);
+        const QRectF part(QPointF(r.topLeft()) / m_scale, QSizeF(r.size()) / m_scale);
+        if (it.key().over) render::overhang(q, m_book->snap(page), part, m_scale, {}, false, nullptr, e.get());
+        else render::element(q, *e, p->style, m_book->dir, part, m_scale);
         t.imgRev++;
         if (current) t.have = t.epoch;
     }
@@ -697,7 +753,8 @@ void NoteCanvas::paintLive() {
     const bool ink = pen;
     const int at = qBound(0, pen ? pen->m_strokePage : m_strokePage, pageCount() - 1);
     const bool lasso = m_down && m_action == Action::Lasso && m_lasso.size() > 1;
-    QPainterPath inkPath;
+    QPainterPath inkPath, over; // over: Zettel und Bilder, die über den Rand ragen
+    over.setFillRule(Qt::WindingFill);
     QRectF inkBox;
     const Page &page = *m_book->pages[at];
     const QPointF origin = pageOrigin(at);
@@ -705,6 +762,12 @@ void NoteCanvas::paintLive() {
     if (ink) {
         inkPath = ink::outline(pen->m_shown);
         const QRectF b = ink::bounds(pen->m_shown);
+        for (const ElementPtr &e : overhang(at)) {
+            QPolygonF shape;
+            for (const QPointF &q : e->corners()) shape << toScreen(q + origin);
+            over.addPolygon(shape);
+            over.closeSubpath();
+        }
         inkBox = QRectF(toScreen(b.topLeft() + origin), b.size() * m_zoom).adjusted(-2, -2, 2, 2);
     }
     const qint64 now = m_clock.elapsed();
@@ -724,23 +787,33 @@ void NoteCanvas::paintLive() {
             p.save();
             const QRectF pr = pageRect(at);
             const QRectF clip = QRectF(toScreen(pr.topLeft()), pr.size() * m_zoom).intersected(where);
+            QPainterPath paper;
+            if (!over.isEmpty()) {
+                paper.addRect(clip);
+                paper = paper.united(over);
+            }
+            const auto toPaper = [&] {
+                if (paper.isEmpty()) p.setClipRect(clip);
+                else p.setClipPath(paper);
+            };
             QColor c = pen->m_penColor;
             if (multiply) { // Textmarker mischt sich mit dem, was darunter liegt
-                p.setClipRect(clip);
+                toPaper();
                 p.setClipPath(QTransform(m_zoom, 0, 0, m_zoom, (origin.x() - m_off.x()) * m_zoom, (origin.y() - m_off.y()) * m_zoom).map(inkPath), Qt::IntersectClip);
                 p.fillRect(clip, QColor(page.style.paper));
-                for (auto tile = m_tiles.cbegin(); tile != m_tiles.cend(); ++tile) {
-                    if (tile.key().page != &page || tile->img.isNull()) continue;
-                    const QRect px = tilePixels(page, tile.key(), m_scale);
-                    p.drawImage(QRectF(toScreen(origin + QPointF(px.topLeft()) / m_scale), QSizeF(px.size()) / m_scale * m_zoom), tile->img);
-                }
+                for (const bool outside : {false, true})
+                    for (auto tile = m_tiles.cbegin(); tile != m_tiles.cend(); ++tile) {
+                        if (tile.key().page != &page || tile.key().over != outside || tile->img.isNull()) continue;
+                        const QRect px = tilePixels(page, tile.key(), m_scale);
+                        p.drawImage(QRectF(toScreen(origin + QPointF(px.topLeft()) / m_scale), QSizeF(px.size()) / m_scale * m_zoom), tile->img);
+                    }
                 p.setClipping(false);
                 c.setAlphaF(0.62);
                 p.setCompositionMode(QPainter::CompositionMode_Multiply);
             } else if (marker) {
                 c.setAlphaF(0.38);
             }
-            p.setClipRect(clip);
+            toPaper();
             p.translate(toScreen(origin));
             p.scale(m_zoom, m_zoom);
             p.fillPath(inkPath, c);
@@ -861,12 +934,13 @@ QSGNode *NoteCanvas::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
         scene->appendChildNode(fade);
     } else if (m_book && m_scale > 0) {
         const auto [a, b] = visiblePages();
+        const auto [first, last] = nearPages();
         const bool crisp = std::abs(m_zoom * d - m_scale) < 1e-6;
-        const auto drawTiles = [&](const Tiles &tiles, double scale, const QString &set, bool sharp) {
+        const auto drawTiles = [&](const Tiles &tiles, double scale, const QString &set, bool sharp, bool over) {
             for (auto it = tiles.cbegin(); it != tiles.cend(); ++it) {
-                if (it->img.isNull()) continue;
+                if (it->img.isNull() || it.key().over != over) continue;
                 int page = -1;
-                for (int i = a; i <= b; i++) if (m_book->pages[i].get() == it.key().page) page = i;
+                for (int i = over ? first : a; i <= (over ? last : b); i++) if (m_book->pages[i].get() == it.key().page) page = i;
                 if (page < 0) continue;
                 const QRect px = tilePixels(*it.key().page, it.key(), scale);
                 QPointF o = toScreen(pageOrigin(page));
@@ -874,8 +948,8 @@ QSGNode *NoteCanvas::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
                 const double k = m_zoom / scale;
                 const QRectF r(o + QPointF(px.topLeft()) * k, QSizeF(px.size()) * k);
                 if (!r.intersects(view)) continue;
-                const QString key = set + QString::number(quintptr(it.key().page), 16) + "," + QString::number(it.key().x) + "," + QString::number(it.key().y);
-                imageNode(texture(key, it->img, it->imgRev, true), r, sharp, scene);
+                const QString key = set + (over ? "r" : "") + QString::number(quintptr(it.key().page), 16) + "," + QString::number(it.key().x) + "," + QString::number(it.key().y);
+                imageNode(texture(key, it->img, it->imgRev, !over), r, sharp, scene);
             }
         };
         for (int i = a; i <= b; i++) {
@@ -901,8 +975,10 @@ QSGNode *NoteCanvas::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
                 if (r.intersects(view)) imageNode(t, r, false, scene);
             }
         // Der Maßstab ändert sich beim Zoomen, die Knoten tragen ihn dann nur gestreckt
-        if (!m_oldTiles.isEmpty()) drawTiles(m_oldTiles, m_oldScale, QStringLiteral("a%1:").arg(m_oldScale), false);
-        drawTiles(m_tiles, m_scale, QStringLiteral("a%1:").arg(m_scale), crisp);
+        for (const bool over : {false, true}) {
+            if (!m_oldTiles.isEmpty()) drawTiles(m_oldTiles, m_oldScale, QStringLiteral("a%1:").arg(m_oldScale), false, over);
+            drawTiles(m_tiles, m_scale, QStringLiteral("a%1:").arg(m_scale), crisp, over);
+        }
         if (m_floating && !m_float.isNull()) {
             const QPointF o = toScreen(pageOrigin(m_selPage));
             QTransform t;

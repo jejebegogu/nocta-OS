@@ -407,6 +407,70 @@ private slots:
         QTest::qWait(500);
         QVERIFY(tiles.size() > 0);
     }
+    // Ein Zettel am Rand hängt über das Blatt hinaus, lässt sich dort anfassen und beschreiben und fehlt auch beim Ausgeben nicht
+    void hangsOverTheEdge() {
+        const QString dir = book({{"kind", "blank"}, {"spacing", 8}});
+        m_c->openNotebook(dir);
+        for (int i = 0; i < 12; i++) {
+            QWheelEvent e({450, 200}, {450, 200}, {0, -120}, {0, -120}, Qt::NoButton, Qt::ControlModifier, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(m_c, &e);
+        }
+        QImage yellow(400, 300, QImage::Format_RGB32);
+        yellow.fill(QColor(255, 220, 60));
+        const QString file = m_home.path() + "/gelb.png";
+        QVERIFY(yellow.save(file));
+        QCOMPARE(m_c->insertFile(file, false), QString());
+        QTest::qWait(500);
+        const double zoom = m_c->zoomPercent() * 5.2 / 100;
+        QVERIFY2(210 * zoom < 700, qPrintable(QString::number(zoom)));
+        const auto box = [&] { return m_c->property("selectionBox").toRectF(); };
+        const double edge = 450 + 105 * zoom; // rechter Rand der Seite
+        const QPointF grip = box().center(), to(edge, grip.y());
+        near(true);
+        tablet(QEvent::TabletPress, grip, Qt::LeftButton, Qt::LeftButton);
+        QTest::qWait(500); // erst halten, dann greift er
+        for (int i = 1; i <= 20; i++) tablet(QEvent::TabletMove, grip + (to - grip) * i / 20, Qt::NoButton, Qt::LeftButton);
+        tablet(QEvent::TabletRelease, to, Qt::LeftButton, Qt::NoButton);
+        near(false);
+        const QPointF out(edge + box().width() / 4, box().center().y()), in(edge - box().width() / 4, out.y());
+        const double width = box().width();
+        const auto at = [&](QPointF p) { return m_win->grabWindow().pixelColor((p * m_win->devicePixelRatio()).toPoint()); };
+        const auto isYellow = [&](QPointF p) { const QColor c = at(p); return c.red() > 230 && c.green() > 190 && c.blue() < 110; };
+        m_c->clearSelection();
+        QTRY_VERIFY(isYellow(out));
+        QVERIFY(isYellow(in));
+        QVERIFY(QColor(m_c->colorAt(out)).blue() < 110); // auch für Pipette und Glas
+        QVERIFY(!isYellow(out + QPointF(width, 0)));
+
+        stroke(out - QPointF(15, 0), out + QPointF(15, 0)); // darauf schreiben
+        QCOMPARE(items().size(), 2);
+        QTRY_VERIFY(at(out).lightness() < 135);
+        stroke(out + QPointF(0, -20), out + QPointF(0, 20), true);
+        QTRY_VERIFY(isYellow(out));
+        m_c->undo();
+        QTRY_VERIFY(at(out).lightness() < 135);
+
+        m_c->setTool("hand");
+        stroke(out + QPointF(0, 12), out + QPointF(0, 12)); // antippen neben dem Blatt
+        QVERIFY(m_c->selected());
+        m_c->deleteSelection();
+        QTRY_VERIFY(!isYellow(out));
+        QCOMPARE(at(out), at(out + QPointF(width, 0))); // die Tinte allein zeigt sich dort nicht
+        m_c->undo();
+        QTRY_VERIFY(isYellow(out + QPointF(0, 12)));
+        m_c->saveNow();
+        QVERIFY(Notebook::flush());
+        QString error;
+        const auto go = [](double) { return true; };
+        QVERIFY(Library::writeExport(dir, "png", m_home.path() + "/hang.png", 0, 0, go, &error));
+        const QImage png(m_home.path() + "/hang.png");
+        const double wide = png.width() * 25.4 / 200;
+        QVERIFY2(wide > 215, qPrintable(QString::number(wide)));
+        QVERIFY(Library::writeExport(dir, "pdf", m_home.path() + "/hang.pdf", 0, 0, go, &error));
+        const auto pdf = Poppler::Document::load(m_home.path() + "/hang.pdf");
+        QVERIFY(pdf);
+        QVERIFY(std::abs(pdf->page(0)->pageSizeF().width() * 25.4 / 72 - wide) < 1);
+    }
     void oneWindowPerNotebook() {
         const QString dir = book();
         const QString name = QDir::tempPath() + "/nocta-notes-" + QCryptographicHash::hash(QFileInfo(dir).canonicalFilePath().toUtf8(), QCryptographicHash::Sha1).toHex().left(16) + ".lock";

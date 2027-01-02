@@ -259,6 +259,9 @@ private:
     QRectF pageRect(int i) const;
     int pageAt(double docY) const;
     int pageUnder(QPointF screen) const;
+    QPair<int, int> nearPages() const;        // dazu die Nachbarn, deren Zettel hereinragen können
+    Elements overhang(int page) const;        // was über den Rand dieser Seite ragt
+    int overAt(QPointF screen) const;         // Seite, zu der etwas Überstehendes an dieser Stelle gehört, sonst -1
     QPointF toDoc(QPointF s) const { return m_off + s / m_zoom; }
     QPointF toScreen(QPointF d) const { return (d - m_off) * m_zoom; }
     QPointF toPage(int i, QPointF s) const { return toDoc(s) - pageOrigin(i); }
@@ -283,8 +286,9 @@ private:
     struct Key {
         const Page *page;
         int x, y;
-        bool operator==(const Key &o) const { return page == o.page && x == o.x && y == o.y; }
-        friend size_t qHash(const Key &k, size_t seed = 0) { return qHashMulti(seed, quintptr(k.page), k.x, k.y); }
+        bool over = false; // durchsichtig: was über den Seitenrand ragt
+        bool operator==(const Key &o) const { return page == o.page && x == o.x && y == o.y && over == o.over; }
+        friend size_t qHash(const Key &k, size_t seed = 0) { return qHashMulti(seed, quintptr(k.page), k.x, k.y, k.over); }
     };
     struct Tile {
         QImage img;
@@ -413,6 +417,7 @@ private:
     int m_current = 0;
 
     Tiles m_tiles, m_oldTiles;
+    int m_overSerial = 1;     // jede neue Kachel über dem Rand beginnt mit einem neuen Stand
     QHash<const Page *, Tile> m_whole; // jede sichtbare Seite ganz und grob: liegt beim Zoomen darunter, wo Kacheln fehlen
     int m_wholeGen = 0;
     double m_scale = 0, m_oldScale = 0; // Gerätepixel je mm

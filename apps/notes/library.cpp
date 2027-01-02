@@ -284,7 +284,7 @@ bool Library::writeExport(const QString &path, const QString &format, const QStr
         for (int i = from; i <= to; i++) {
             PageSnap s = book->snap(i);
             s.style.texture = false; // Papierkörnung würde jede Seite um Megabytes aufblähen
-            const QRectF r = render::contentRect(s);
+            const QRectF r = render::fullRect(s); // ragt etwas über den Rand, wird diese Seite größer
             w.setPageSize(QPageSize(r.size(), QPageSize::Millimeter, QString(), QPageSize::ExactMatch));
             w.setPageMargins(QMarginsF());
             if (i == from ? !p.begin(&w) : !w.newPage()) { *error = nocta::tr("Das PDF lässt sich nicht schreiben."); return false; }
@@ -292,7 +292,7 @@ bool Library::writeExport(const QString &path, const QString &format, const QStr
             p.scale(600 / 25.4, 600 / 25.4);
             p.translate(-r.topLeft());
             p.setClipRect(r);
-            render::page(p, s, r, 220 / 25.4, {}, true);
+            render::sheet(p, s, 220 / 25.4, true);
             p.restore();
             book->pages[i]->items.clear();
             book->pages[i]->loaded = false;
@@ -304,8 +304,15 @@ bool Library::writeExport(const QString &path, const QString &format, const QStr
     }
     for (int i = from; i <= to; i++) {
         const PageSnap s = book->snap(i);
-        const QRectF r = render::contentRect(s);
-        const QImage img = render::image(s, r, qMin(200 / 25.4, 12000 / qMax(r.width(), r.height())));
+        const QRectF r = render::fullRect(s);
+        const double scale = qMin(200 / 25.4, 12000 / qMax(r.width(), r.height()));
+        QImage img(qMax(1, qRound(r.width() * scale)), qMax(1, qRound(r.height() * scale)), QImage::Format_RGB32);
+        img.fill(Qt::white);
+        QPainter p(&img);
+        p.scale(scale, scale);
+        p.translate(-r.topLeft());
+        render::sheet(p, s, scale);
+        p.end();
         // Eine Seite: genau die gewählte Datei. Mehrere: „Name 1.png“ … daneben, nichts überschreiben
         QString file = target;
         if (count > 1) {

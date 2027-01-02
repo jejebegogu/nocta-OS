@@ -256,7 +256,7 @@ void NoteCanvas::startAction(Action a, QPointF p, double pressure, qint64 ms) {
     }
     switch (a) {
     case Action::Ink: {
-        if (!pageRect(m_strokePage).adjusted(-3, -3, 3, 3).contains(toDoc(p))) { m_action = Action::Pan; break; }
+        if (!pageRect(m_strokePage).adjusted(-3, -3, 3, 3).contains(toDoc(p)) && overAt(p) != m_strokePage) { m_action = Action::Pan; break; }
         const ink::Pen pen = ink::penFromName(m_penKind);
         m_ink.begin(pen, m_penWidth, m_stabilize, m_pressureGain);
         m_ink.add(toPage(m_strokePage, p), ms / 1000.0, pressure);
