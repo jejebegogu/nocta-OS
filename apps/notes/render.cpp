@@ -78,6 +78,7 @@ void asset(QPainter &p, const QString &file, int pdfPage, const QRectF &box, con
         const QImage img = picture(file, int(std::ceil(box.width() / crop.width() * scale)));
         if (img.isNull()) return missing();
         p.setRenderHint(QPainter::SmoothPixmapTransform);
+        if (p.transform().type() > QTransform::TxScale) p.setRenderHint(QPainter::Antialiasing); // schräge Kanten glatt
         p.drawImage(box, img, QRectF(crop.x() * img.width(), crop.y() * img.height(), crop.width() * img.width(), crop.height() * img.height()));
         return;
     }
@@ -382,6 +383,52 @@ void page(QPainter &p, const PageSnap &s, const QRectF &clip, double scale, cons
     }
 }
 
+bool overhangs(const Element &e, const PageStyle &style) {
+    return e.kind != Element::Stroke && !style.infinite && !QRectF(QPointF(0, 0), style.size).adjusted(-0.2, -0.2, 0.2, 0.2).contains(e.bounds());
+}
+
+QRectF overhangRect(const Element &e) { return e.bounds().adjusted(-1, -1, 1, 3); }
+
+void overhang(QPainter &p, const PageSnap &s, const QRectF &clip, double scale, const QSet<const Element *> &skip, bool forPdf, const Element *wordless, const Element *only) {
+    p.save();
+    QPainterPath outside;
+    outside.addRect(clip);
+    // Ein Bildpunkt Überlappung, sonst blitzt beim Zoomen eine Fuge auf. Auf ganzen Bildpunkten, sonst schimmert der Schatten durch
+    const QPointF end(std::floor(s.style.size.width() * scale) - 1, std::floor(s.style.size.height() * scale) - 1);
+    QPainterPath sheet;
+    sheet.addRect(QRectF(QPointF(1, 1) / scale, end / scale));
+    p.setClipPath(outside.subtracted(sheet), Qt::IntersectClip);
+    QPainterPath under;
+    for (const ElementPtr &ptr : s.items) {
+        const Element &e = *ptr;
+        if (!skip.isEmpty() && skip.contains(&e)) continue;
+        const bool stroke = e.kind == Element::Stroke;
+        if (!stroke && overhangs(e, s.style)) {
+            QPainterPath shape;
+            shape.addPolygon(e.corners());
+            shape.closeSubpath();
+            under = under.united(shape);
+        }
+        if ((only && only != &e) || !overhangRect(e).intersects(clip) || (stroke && under.isEmpty())) continue;
+        p.save();
+        if (stroke) p.setClipPath(under, Qt::IntersectClip);
+        if (&e == wordless) textbox::paint(p, e, false);
+        else element(p, e, s.style, s.dir, clip, scale, forPdf);
+        p.restore();
+    }
+    p.restore();
+}
+
+void sheet(QPainter &p, const PageSnap &s, double scale, bool forPdf) {
+    const QRectF r = contentRect(s), full = fullRect(s);
+    if (full != r) p.fillRect(full, Qt::white);
+    p.save();
+    p.setClipRect(r, Qt::IntersectClip);
+    page(p, s, r, scale, {}, forPdf);
+    p.restore();
+    if (full != r) overhang(p, s, full, scale, {}, forPdf);
+}
+
 QImage image(const PageSnap &s, const QRectF &rect, double scale) {
     QImage img(qMax(1, qRound(rect.width() * scale)), qMax(1, qRound(rect.height() * scale)), QImage::Format_RGB32);
     img.fill(QColor(s.style.paper));
@@ -397,6 +444,14 @@ QRectF contentRect(const PageSnap &s) {
     QRectF r;
     for (const ElementPtr &e : s.items) r = r.isNull() ? e->bounds() : r.united(e->bounds());
     return r.isNull() ? QRectF(0, 0, 210, 148) : r.adjusted(-12, -12, 12, 12);
+}
+
+QRectF fullRect(const PageSnap &s) {
+    QRectF r = contentRect(s);
+    for (const ElementPtr &e : s.items) if (overhangs(*e, s.style)) r = r.united(overhangRect(*e));
+    constexpr double px = 25.4 / 200; // die Seite beginnt auf einem ganzen Bildpunkt
+    r.setTopLeft(QPointF(std::floor(r.left() / px), std::floor(r.top() / px)) * px);
+    return r;
 }
 
 QSizeF assetSize(const QString &dir, const QString &name, int pdfPage) {

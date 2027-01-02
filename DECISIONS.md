@@ -2174,6 +2174,9 @@ Dateien. Am wichtigsten ist der Handballen-Schutz.
   Laufzeitordner verhindert das und gibt auch nach einem Absturz frei.
 - **Zoomen:** Solange sich der Maßstab ändert, werden keine Kacheln gerechnet. Darunter liegt jede sichtbare Seite einmal ganz und
   grob. Das Glas der Leiste folgt dem Blatt höchstens 20-mal je Sekunde, und alles über seinem Grund wird nur einmal je Größe gemalt.
+- **Über den Rand:** Bilder, Zettel, Würfel und Textfelder dürfen über das Blatt hinausragen und liegen dort auch über der Nachbarseite.
+  Tinte zeigt sich außerhalb nur, wo so etwas unter ihr liegt. Zu welcher Seite etwas gehört, entscheidet seine Mitte. Beim
+  Ausgeben als PDF oder PNG wird eine solche Seite größer, statt etwas abzuschneiden.
 - **Scrollleiste:** Steht links, per Griff oder Einstellung auch rechts: Dort liegt bei Rechtshändern die Hand. Finger und Stift
   fassen nur den Griff an, daneben gehört die Berührung dem Blatt.
 - **Stift:** Die untere Taste 0,18 s über dem Blatt halten schaltet auf Radieren, bis der Stift nach dem Radieren abhebt (Wunsch
