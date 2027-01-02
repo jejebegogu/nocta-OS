@@ -30,9 +30,7 @@ int main(int argc, char *argv[]) {
     qmlRegisterType<LensItem>("Nocta.Notes", 1, 0, "LensItem");
     qmlRegisterType<GlassItem>("Nocta.Notes", 1, 0, "GlassItem");
     QQmlApplicationEngine engine;
-    engine.addImportPath("qrc:/nocta"); // Android bringt Nocta.Design in der App mit
-    if (QDir(NOCTA_SRC_QML_DIR "/Nocta/Design").exists()) engine.addImportPath(NOCTA_SRC_QML_DIR);
-    engine.addImportPath(NOCTA_QML_DIR);
+    engine.addImportPath("qrc:/nocta"); // Nocta.Design
     NoctaMotion motion("apps"); // Einstellungen → Animationen
     motion.install(engine);
     Library library;

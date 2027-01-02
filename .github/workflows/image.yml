@@ -2,6 +2,8 @@ name: Image
 on:
   push:
     branches: [main]
+    # Penumbra kommt über penumbra.yml allein an die Geräte (D-260), Notizen gar nicht
+    paths-ignore: ["apps/notes/**", "i18n/notes.json", "packaging/notes-deb.sh", ".github/workflows/penumbra.yml", ".github/workflows/android.yml", "tests/android/**", "*.md"]
   workflow_dispatch:
     inputs:
       iso:

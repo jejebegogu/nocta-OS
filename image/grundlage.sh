@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Grundlage für schnelle Update-Bauten auf dem PC des Nutzers (D-199): ein fertiges Abbild, das den
-# vollen Boot-Test bestanden hat. Solange sich an seinem Aufbau nichts ändert, kommt nur das neue Paket
-# nocta-desktop hinein, so wie es auch die Geräte per Update bekommen.
-#   image/grundlage.sh nehmen PAKET.deb AUSGABE.img   Kopie mit neuem Paket; Exit 1: bitte voll bauen
+# vollen Boot-Test bestanden hat. Solange sich an seinem Aufbau nichts ändert, kommen nur die neuen
+# Pakete (nocta-desktop, nocta-notes) hinein, so wie es auch die Geräte per Update bekommen.
+#   image/grundlage.sh nehmen DEB_VERZ AUSGABE.img    Kopie mit neuen Paketen; Exit 1: bitte voll bauen
 #   image/grundlage.sh merken ABBILD.img              getestetes Abbild als Grundlage behalten (verschiebt es)
 #   image/grundlage.sh vergessen                      Grundlage löschen
 # Braucht sudo (loop-Mount). NOCTA_GRUNDLAGE: Ordner, NOCTA_GRUNDLAGE_TAGE: danach wieder voll bauen.
@@ -12,7 +12,7 @@ ORDNER="${NOCTA_GRUNDLAGE:-$HOME/nocta-grundlage}"
 TAGE="${NOCTA_GRUNDLAGE_TAGE:-7}"
 # Alles, was ins Abbild kommt, aber nicht über das Paket, dazu Installer und Startmenü: Deren
 # Installationstests laufen nur beim vollen Bau.
-TEILE=(image system/overlay/etc packaging/build-deb.sh tests/pe/crt_hello.c
+TEILE=(image system/overlay/etc packaging/build-deb.sh packaging/notes-deb.sh tests/pe/crt_hello.c
     crates/nocta-install crates/nocta-boot apps/installer
     system/overlay/usr/lib/nocta/esp-sync system/overlay/usr/lib/nocta/boot-menu)
 
@@ -42,11 +42,11 @@ einspielen() {
     sudo mount -o "loop,offset=$((start * 512)),subvol=@" "$2" "$m"
     sudo mount -t proc proc "$m/proc"
     sudo mount --bind /dev "$m/dev"
-    sudo cp "$deb" "$m/tmp/neu.deb"
+    sudo mkdir "$m/tmp/neu" && sudo cp "$deb"/nocta-*.deb "$m/tmp/neu/"
     # Ohne /sys: Die Skripte des Pakets sollen kein UEFI und keine Platten des Bau-Rechners sehen
-    sudo chroot "$m" env DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 dpkg -i /tmp/neu.deb
-    sudo rm -f "$m/tmp/neu.deb"
-    soll=$(dpkg-deb -f "$deb" Version)
+    sudo chroot "$m" env DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 sh -c 'dpkg -i /tmp/neu/*.deb'
+    sudo rm -rf "$m/tmp/neu"
+    soll=$(dpkg-deb -f "$deb"/nocta-desktop_*.deb Version)
     ist=$(sudo chroot "$m" dpkg-query -W -f='${Status} ${Version}' nocta-desktop)
     [[ "$ist" == "install ok installed $soll" ]]
     # Das Paket baut das initramfs neu. Auf den Geräten bringt esp-sync es auf die ESP, im chroot nicht

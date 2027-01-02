@@ -53,6 +53,7 @@ public:
     // Ist die Paketliste veraltet (Quelle hat inzwischen ein neueres Paket), wird sie einmal neu
     // geladen und das Aktualisieren wiederholt
     Q_INVOKABLE bool updateAll();
+    Q_INVOKABLE bool updateOne(const QString &name);       // nur dieses Paket und was es dafür braucht
     // Erst Wiederherstellungspunkt anlegen, dann aktualisieren. Abgelehntes Passwort bricht ab;
     // geht der Punkt aus anderen Gründen nicht (z. B. kein Btrfs), wird mit Hinweis aktualisiert.
     Q_INVOKABLE void snapshotThenUpdate();
@@ -95,6 +96,7 @@ private:
     Retry m_retry = Retry::None;
     bool m_available = false;
     QDBusObjectPath m_tx;
+    QString m_only; // updateOne: Paketname, sonst leer
     QString m_action, m_target, m_error;
     uint m_errorCode = 0; // PkErrorEnum
     int m_pct = -1;

@@ -20,8 +20,7 @@ foreach(f ${PENUMBRA_FONTS})
     qt_add_resources(penumbra "font_${n}" PREFIX "/fonts" BASE ${d} FILES ${f})
 endforeach()
 include(${CMAKE_CURRENT_SOURCE_DIR}/../shared/i18n.cmake)
-nocta_i18n(penumbra)
-target_compile_definitions(penumbra PRIVATE NOCTA_QML_DIR="/nicht/da" NOCTA_SRC_QML_DIR="/nicht/da")
+nocta_i18n(penumbra notes)
 target_link_libraries(penumbra PRIVATE Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickTemplates2 Qt6::Svg aaudio jnigraphics)
 set_target_properties(penumbra PROPERTIES
     QT_ANDROID_PACKAGE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/android

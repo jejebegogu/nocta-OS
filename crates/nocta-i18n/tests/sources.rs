@@ -69,7 +69,7 @@ fn calls(text: &str, call: &str) -> Vec<String> {
 }
 
 fn catalogs() -> BTreeMap<String, BTreeMap<String, String>> {
-    ["apps", "shell", "system"]
+    ["apps", "shell", "system", "notes"]
         .iter()
         .map(|n| {
             let text = std::fs::read_to_string(root().join(format!("i18n/{n}.json"))).unwrap();

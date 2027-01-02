@@ -1,0 +1,70 @@
+name: Penumbra
+# Penumbra als eigenes Paket nocta-notes (D-260): bauen, testen, auf Debian starten und von main aus in die
+# Paketquelle legen. Ohne Abbild und Boot-Test, weil sich am Rest von Nocta nichts ändert.
+on:
+  push:
+    # Dieselben Teile zählen in packaging/notes-deb.sh für die Versionsnummer
+    paths: ["apps/notes/**", "shell/Nocta/Design/**", "apps/shared/**", "i18n/notes.json", "packaging/notes-deb.sh", "packaging/publish-apt.sh", "system/overlay/usr/share/icons/Nocta/scalable/apps/nocta-notes.svg", ".github/workflows/penumbra.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: penumbra-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  paket:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # die Versionsnummer zählt die Änderungen
+      - name: Abhängigkeiten
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake qt6-base-dev qt6-declarative-dev libpoppler-qt6-dev libpipewire-0.3-dev \
+            qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtqml-workerscript
+      - run: packaging/notes-deb.sh build/deb
+        env:
+          NOCTA_NOTES_BUILD: build/notes
+      - name: Tests
+        run: |
+          cmake --build build/notes -j"$(nproc)" --target notes-test
+          QT_QPA_PLATFORM=offscreen NOCTA_LANG=de build/notes/notes-test
+      - name: Auf Debian 13 einspielen und starten
+        run: |
+          docker run --rm -v "$PWD/build/deb:/deb:ro" debian:trixie sh -ec '
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends /deb/nocta-notes_*.deb >/dev/null
+            export HOME=/tmp/h XDG_RUNTIME_DIR=/tmp/h QT_QPA_PLATFORM=offscreen; mkdir -m 700 /tmp/h
+            rc=0; timeout 10 nocta-notes >/tmp/log 2>&1 || rc=$?
+            cat /tmp/log
+            [ "$rc" = 124 ] || { echo "::error::Penumbra endet beim Start mit $rc"; exit 1; }
+            ! grep -E "qrc:|is not installed|cannot open|failed to load" /tmp/log'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nocta-notes
+          path: build/deb/*.deb
+          if-no-files-found: error
+          retention-days: 14
+  veroeffentlichen:
+    needs: paket
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # Anhänge des Releases „apt“
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: nocta-notes
+          path: build/deb
+      - run: sudo apt-get update && sudo apt-get install -y apt-utils
+      - name: Paketquelle aktualisieren
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOCTA_APT_SIGNING_KEY: ${{ secrets.NOCTA_APT_SIGNING_KEY }}
+        run: packaging/publish-apt.sh build/deb

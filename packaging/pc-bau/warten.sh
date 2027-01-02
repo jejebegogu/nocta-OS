@@ -107,7 +107,11 @@ if [[ "$ART" == bau ]]; then
     pakete=("$tmp"/deb/nocta-desktop_*_amd64.deb)
     [[ ${#pakete[@]} -eq 1 && "$(dpkg-deb -f "${pakete[0]}" Package 2>/dev/null)" == nocta-desktop ]] \
         || github_macht "vom PC kam kein gültiges Paket"
-    { mkdir -p "$ZIEL" && cp "${pakete[0]}" "$ZIEL/"; } || github_macht "das Paket ließ sich nicht ablegen"
+    for p in "$tmp"/deb/nocta-notes_*_amd64.deb; do   # Penumbra (D-260); ältere Stände haben es noch nicht
+        [[ ! -f "$p" || "$(dpkg-deb -f "$p" Package 2>/dev/null)" == nocta-notes ]] || github_macht "vom PC kam kein gültiges Paket für Penumbra"
+        [[ ! -f "$p" ]] || pakete+=("$p")
+    done
+    { mkdir -p "$ZIEL" && cp "${pakete[@]}" "$ZIEL/"; } || github_macht "das Paket ließ sich nicht ablegen"
     # Privater Artefakt-Speicher ist knapp (500 MB), das Paket liegt jetzt hier
     gh api -X DELETE "repos/$REPO/actions/artifacts/$artefakt" >/dev/null 2>&1
 fi

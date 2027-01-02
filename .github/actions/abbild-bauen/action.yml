@@ -57,7 +57,7 @@ runs:
       shell: bash
       run: |
         packaging/pc-bau/melden.sh 3
-        for app in settings files tasks build-view store notes battlemap polkit-agent installer; do
+        for app in settings files tasks build-view store battlemap polkit-agent installer; do
           cmake -S apps/$app -B build/$app -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=/usr -DNOCTA_QML_DIR=/usr/lib/nocta/qml
           cmake --build build/$app -j"$(nproc)"
@@ -71,6 +71,9 @@ runs:
     - name: Debian-Paket nocta-desktop (Update-Weg)
       shell: bash
       run: packaging/build-deb.sh target/release build/extra-root build/deb
+    - name: Debian-Paket nocta-notes (Penumbra, D-260)
+      shell: bash
+      run: packaging/notes-deb.sh build/deb
     - uses: actions/upload-artifact@v4
       with:
         name: nocta-deb
@@ -101,7 +104,7 @@ runs:
       shell: bash
       run: |
         packaging/pc-bau/melden.sh 4
-        if image/grundlage.sh nehmen build/deb/nocta-desktop_*.deb build/nocta.img; then echo "kurz=1" >> "$GITHUB_OUTPUT"; fi
+        if image/grundlage.sh nehmen build/deb build/nocta.img; then echo "kurz=1" >> "$GITHUB_OUTPUT"; fi
     - name: Image bauen
       if: steps.grundlage.outputs.kurz != '1'
       shell: bash

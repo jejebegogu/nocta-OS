@@ -25,12 +25,13 @@ for b in "$SRC"/bin/*; do
     [[ -f "$b" ]] && install -m 0755 "$b" "$R/usr/bin/$(basename "$b")"
 done
 
-# Paket nocta-desktop registrieren (D-036): dieselben Dateien wie oben, aber dpkg kennt sie jetzt,
+# Pakete registrieren (D-036): nocta-desktop hat dieselben Dateien wie oben, aber dpkg kennt sie jetzt. Penumbra kommt nur so
+# ins Abbild (nocta-notes, D-260),
 # und neuere Versionen aus der Nocta-Paketquelle kommen als normales Update
 if compgen -G "$SRC/deb/*.deb" >/dev/null; then
     cp "$SRC"/deb/*.deb "$R/tmp/"
-    chroot "$R" sh -c 'dpkg -i /tmp/nocta-desktop_*.deb' >/dev/null
-    rm -f "$R"/tmp/nocta-desktop_*.deb
+    chroot "$R" sh -c 'dpkg -i /tmp/nocta-*.deb' >/dev/null
+    rm -f "$R"/tmp/nocta-*.deb
 fi
 
 # 32-Bit-Grafik für Steam und ältere Spiele (D-041): i386 als Fremdarchitektur, Mesa (OpenGL und
