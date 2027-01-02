@@ -78,6 +78,7 @@ void asset(QPainter &p, const QString &file, int pdfPage, const QRectF &box, con
         const QImage img = picture(file, int(std::ceil(box.width() / crop.width() * scale)));
         if (img.isNull()) return missing();
         p.setRenderHint(QPainter::SmoothPixmapTransform);
+        if (p.transform().type() > QTransform::TxScale) p.setRenderHint(QPainter::Antialiasing); // schräge Kanten glatt
         p.drawImage(box, img, QRectF(crop.x() * img.width(), crop.y() * img.height(), crop.width() * img.width(), crop.height() * img.height()));
         return;
     }
